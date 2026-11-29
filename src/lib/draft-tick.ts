@@ -10,8 +10,8 @@
  * Two callers:
  *   - /api/draft/[id]/tick     — a connected client posts here when its local
  *                                timer hits 0 (responsive path).
- *   - /api/cron/draft-tick     — Vercel Cron sweeps every active draft every
- *                                minute (backstop for the all-tabs-closed case).
+ *   - /api/cron/draft-tick     — Vercel Cron sweeps active drafts every five
+ *                                minutes (backstop for the all-tabs-closed case).
  *
  * Every operation is idempotent: system_* guard on the expected turn and
  * resolve_auction guards on expiry + auction status, so the client tick and the
@@ -22,7 +22,7 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('draftTick')
 
-// Cron retries a broken draft every minute. Log a new error at error level,
+// Cron retries a broken draft every five minutes. Log a new error at error level,
 // and the same error again for the same draft and step at warn level only.
 // shortcut: per-instance memory, so each cold start logs once at error; move
 // to a durable drafts.tick_error_until backoff if logs still flood.

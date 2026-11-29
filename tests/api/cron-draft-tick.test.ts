@@ -10,6 +10,7 @@ const processDraftTick = vi.fn(async (id: string) => ({ draftId: id, action: 'no
 vi.mock('@/lib/draft-tick', () => ({ processDraftTick: (id: string) => processDraftTick(id) }))
 
 const queries: string[][] = []
+let activeCount = 1
 vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
     from() {
@@ -22,13 +23,13 @@ vi.mock('@/lib/supabase-server', () => ({
           return builder
         }
       }
-      builder.then = (resolve: (v: unknown) => void) => resolve({ data: [{ id: 'd1' }], count: 1, error: null })
+      builder.then = (resolve: (v: unknown) => void) => resolve({ data: [{ id: 'd1' }], count: activeCount, error: null })
       return builder
     },
   }),
 }))
 
-import { GET } from '@/app/api/cron/draft-tick/route'
+import { DRAFT_TICK_CRON_INTERVAL_MS, GET, MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/app/api/cron/draft-tick/route'
 
 const call = (authorization?: string) => GET(new NextRequest('http://localhost/api/cron/draft-tick', {
   headers: authorization ? { authorization } : {},
@@ -36,6 +37,7 @@ const call = (authorization?: string) => GET(new NextRequest('http://localhost/a
 
 beforeEach(() => {
   queries.length = 0
+  activeCount = 1
   processDraftTick.mockClear()
 })
 afterEach(() => { vi.unstubAllEnvs() })
@@ -61,5 +63,43 @@ describe('/api/cron/draft-tick', () => {
     expect(processDraftTick).toHaveBeenCalledWith('d1')
     expect(queries).toHaveLength(2)
     for (const q of queries) expect(q).toContain('is(deleted_at,)')
+  })
+
+  // The old pager used floor(now / 60_000) % pageCount. A */5 schedule steps
+  // that index by 5, so five pages stay on page 0 and ten pages only see 0 and 5.
+  it('visits every page across 20 successive five-minute runs', () => {
+    const start = Date.UTC(2026, 0, 1, 0, 0, 0)
+    for (const pages of [5, 10]) {
+      const seen = new Set<number>()
+      for (let i = 0; i < 20; i++) {
+        const selected = selectDraftTickPage(start + i * DRAFT_TICK_CRON_INTERVAL_MS, pages * MAX_DRAFTS_PER_RUN)
+        expect(selected.pageCount).toBe(pages)
+        expect(selected.rangeStart).toBe(selected.page * MAX_DRAFTS_PER_RUN)
+        seen.add(selected.page)
+      }
+      expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: pages }, (_, i) => i))
+    }
+  })
+
+  it('asks the database for the page selected for that five-minute slot', async () => {
+    vi.stubEnv('CRON_SECRET', 's')
+    const now = Date.UTC(2026, 0, 1, 0, 25, 0)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(now)
+    activeCount = 10 * MAX_DRAFTS_PER_RUN
+    const selected = selectDraftTickPage(now, activeCount)
+
+    try {
+      const res = await call('Bearer s')
+      expect(res.status).toBe(200)
+      await expect(res.json()).resolves.toMatchObject({
+        page: selected.page + 1,
+        pageCount: selected.pageCount,
+        totalActive: activeCount,
+      })
+      const rangeCall = queries.flat().find((entry) => entry.startsWith('range('))
+      expect(rangeCall).toBe(`range(${selected.rangeStart},${selected.rangeStart + MAX_DRAFTS_PER_RUN - 1})`)
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 })

@@ -10,13 +10,31 @@ export const dynamic = 'force-dynamic'
 const log = createLogger('api/cron/draft-tick')
 
 // Never process an unbounded number of drafts in one invocation.
-const MAX_DRAFTS_PER_RUN = 200
+export const MAX_DRAFTS_PER_RUN = 200
+
+// Must match the vercel.json cron (`*/5 * * * *`). The page index advances
+// once per scheduled run. Indexing by the wall-clock minute stepped the page
+// by 5 between runs, so a page count that shares a factor with 5 (5, 10, …)
+// left some drafts off the backstop forever.
+export const DRAFT_TICK_CRON_INTERVAL_MS = 5 * 60_000
+
+/** Which 200-draft page this invocation should sweep. `page` is 0-indexed. */
+export function selectDraftTickPage(nowMs: number, totalActive: number): {
+  page: number
+  pageCount: number
+  rangeStart: number
+} {
+  const pageCount = Math.max(1, Math.ceil(totalActive / MAX_DRAFTS_PER_RUN))
+  const page = Math.floor(nowMs / DRAFT_TICK_CRON_INTERVAL_MS) % pageCount
+  return { page, pageCount, rangeStart: page * MAX_DRAFTS_PER_RUN }
+}
 
 /**
  * Vercel Cron backstop that guarantees drafts make progress even when no client
  * is connected to drive the timer. Configured in vercel.json to run every
- * minute. Sweeps every active draft and advances any whose turn / auction has
- * timed out. Idempotent with the client-triggered /api/draft/[id]/tick route.
+ * five minutes. Sweeps a page of active drafts and advances any whose turn /
+ * auction has timed out. Idempotent with the client-triggered
+ * /api/draft/[id]/tick route.
  *
  * Auth: Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when
  * CRON_SECRET is set in the project env. We reject anything else so the
@@ -49,9 +67,7 @@ export async function GET(request: NextRequest) {
     }
 
     const total = totalActive ?? 0
-    const pageCount = Math.max(1, Math.ceil(total / MAX_DRAFTS_PER_RUN))
-    const page = Math.floor(Date.now() / 60_000) % pageCount
-    const rangeStart = page * MAX_DRAFTS_PER_RUN
+    const { page, pageCount, rangeStart } = selectDraftTickPage(Date.now(), total)
     const { data: activeDrafts, error } = await db
       .from('drafts')
       .select('id')

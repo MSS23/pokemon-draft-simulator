@@ -172,7 +172,7 @@ export function useDraftTimers({
     // turn_started_at update cancels this timer (cleanup below), so giving
     // non-turn clients a wider, later window means the on-turn client (or the
     // first of the others) advances the draft and the rest never fire. The
-    // per-minute cron remains the backstop if nobody is connected.
+    // five-minute cron remains the backstop if nobody is connected.
     const delay = isUserTurn ? 500 : 2500 + Math.random() * 4000
 
     autoSkipTimerRef.current = setTimeout(() => {

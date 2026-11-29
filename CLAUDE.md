@@ -181,7 +181,7 @@ const currentTeam = useDraftStore(state =>
 Do NOT drive picks/auctions/turn-timeouts purely client-side. The engine is server-authoritative:
 - **Interactive pick**: `make_draft_pick` RPC — requires `clerk_user_id() = p_user_id`, enforces global `UNIQUE (draft_id, pokemon_id)`. Not granted to `anon`.
 - **Auction resolution**: `resolve_auction` RPC — idempotent + expiry-guarded, safe for every client to call at timer=0.
-- **Absent-user progression** (auto-pick from wishlist / turn skip): the `system_make_pick` / `system_advance_turn` RPCs, **service-role only**, invoked by `src/lib/draft-tick.ts` via `POST /api/draft/[id]/tick` (client-triggered) and `GET /api/cron/draft-tick` (Vercel Cron backstop, every minute, guarded by `CRON_SECRET`).
+- **Absent-user progression** (auto-pick from wishlist / turn skip): the `system_make_pick` / `system_advance_turn` RPCs, **service-role only**, invoked by `src/lib/draft-tick.ts` via `POST /api/draft/[id]/tick` (client-triggered) and `GET /api/cron/draft-tick` (Vercel Cron backstop, every five minutes, guarded by `CRON_SECRET`).
 
 ### Custom Hooks
 

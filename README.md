@@ -21,7 +21,7 @@ standings, trades, waivers, playoffs) or a tournament. Live at
   built-in formats are written to `pokemon_tiers` at draft creation so the
   server, not the client, decides what a pick costs.
 - **Realtime** — Supabase Realtime keeps every participant in sync; a Vercel
-  Cron backstop (`/api/cron/draft-tick`, every minute) auto-picks from
+  Cron backstop (`/api/cron/draft-tick`, every five minutes) auto-picks from
   wishlists or skips absent players.
 - **Accounts or guests** — Clerk sign-in, or play as a guest via an httpOnly
   cookie issued by `/api/guest/session`. Share a 6-character room code.
