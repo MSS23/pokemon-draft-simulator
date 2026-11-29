@@ -47,6 +47,17 @@ until they are applied (staging first, prod only with Manraj's OK):
   and resume back-dates `turn_started_at` in the database. Until it is
   applied, resume still restarts the turn clock (043 forces NOW()).
 
+### Pending (2026-11-29, draft chat MVP, not applied anywhere)
+
+- `20261129180000_draft_chat_ready` (`054`): draft chat. Players and the host
+  only can read or write `chat_messages` (030's public-draft SELECT is dropped),
+  INSERT needs the draft to be setup / active / paused, 280-char CHECK
+  (`NOT VALID`), BEFORE INSERT trigger (trim, `created_at = now()`, name
+  snapshot, 1 / 2 s and 30 / 5 min per sender, SQLSTATE `PT429`), UPDATE
+  removed, `realtime_chat_select_p054` on topic `chat:<draft uuid>`. Needs
+  Manraj's OK; prod apply in the Friday 4 Dec batch. The chat UI is on behind
+  `env.features.teamChat`, so ship the app deploy only after this is applied.
+
 After an MCP apply, repair each ledger row to the file version as above.
 
 ## Rules
