@@ -5,18 +5,21 @@
 --     (drafts.host_id) can read or write. Joined spectators (team_id NULL),
 --     public-draft viewers and anon see nothing: 030's public-draft-anyone
 --     SELECT policy is dropped.
---   * The room is read-only once the draft is completed, deleted or
---     soft-deleted: INSERT needs status setup / active / paused and
---     deleted_at NULL. History stays readable.
+--   * The room is read-only once the draft is completed, cancelled, deleted
+--     or soft-deleted: INSERT and DELETE need status setup / active / paused
+--     and deleted_at NULL. History stays readable.
 --   * Client inserts are plain text, 1-280 characters after trimming, sent as
 --     the caller (sender_id = clerk_user_id()).
 --   * BEFORE INSERT trigger: trims the text, stamps created_at = now() (so a
 --     client cannot backdate around the limit), snapshots sender_name from
 --     participants.display_name, and rate-limits 1 message / 2 s and
 --     30 messages / 5 min per (draft_id, sender_id). The error uses SQLSTATE
---     PT429, which PostgREST returns as HTTP 429.
---   * DELETE stays sender-or-host (025c). UPDATE is removed: the MVP has no
---     edits, and an edit after the draft ends would break read-only.
+--     PT429, which PostgREST returns as HTTP 429. Sends are counted in
+--     chat_rate_events, not chat_messages, so deleting a message does not
+--     free a slot.
+--   * DELETE: sender or host (as 025c), and only while the room is writable.
+--     UPDATE is removed: the MVP has no edits, and an edit after the draft
+--     ends would break read-only.
 --   * Realtime: SELECT on topic chat:<draft uuid> for players and the host
 --     only. No INSERT branch (writes go through the table; the server fans
 --     out postgres_changes). chat_messages stays in supabase_realtime.
@@ -93,7 +96,34 @@ DROP POLICY IF EXISTS chat_messages_update_self ON public.chat_messages;
 DROP POLICY IF EXISTS chat_messages_update ON public.chat_messages;
 REVOKE UPDATE ON public.chat_messages FROM anon, authenticated;
 REVOKE ALL ON public.chat_messages FROM anon;
--- chat_messages_delete_self_or_host (025c) is kept as is.
+
+-- Same lifecycle as INSERT: no deletes once the room is read-only.
+DROP POLICY IF EXISTS chat_messages_delete_self_or_host ON public.chat_messages;
+CREATE POLICY chat_messages_delete_self_or_host ON public.chat_messages
+  FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.drafts d
+       WHERE d.id = chat_messages.draft_id
+         AND d.status IN ('setup', 'active', 'paused')
+         AND d.deleted_at IS NULL
+         AND (chat_messages.sender_id = public.clerk_user_id()
+              OR d.host_id = public.clerk_user_id()))
+  );
+
+-- ---------------------------------------------------------------------
+-- Rate-limit ledger: one row per accepted send, independent of the
+-- deletable history. Clients have no access; only the trigger writes it.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.chat_rate_events (
+  draft_id uuid NOT NULL REFERENCES public.drafts(id) ON DELETE CASCADE,
+  sender_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_rate_events_sender_idx
+  ON public.chat_rate_events (draft_id, sender_id, created_at);
+ALTER TABLE public.chat_rate_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.chat_rate_events FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- BEFORE INSERT: normalise + rate limit
@@ -124,20 +154,25 @@ BEGIN
   -- Serialise one sender's inserts so two parallel requests cannot both pass.
   PERFORM pg_advisory_xact_lock(hashtext('chat:' || NEW.draft_id::text || ':' || NEW.sender_id));
 
-  -- shortcut: a sender who deletes their own messages frees those slots; add a
-  -- per-sender counter table if send-then-delete spam shows up.
+  -- Count from the ledger, not chat_messages: deleting a message frees nothing.
+  DELETE FROM public.chat_rate_events e
+   WHERE e.draft_id = NEW.draft_id AND e.sender_id = NEW.sender_id
+     AND e.created_at <= now() - interval '5 minutes';
+
   IF EXISTS (
-    SELECT 1 FROM public.chat_messages m
-     WHERE m.draft_id = NEW.draft_id AND m.sender_id = NEW.sender_id
-       AND m.created_at > now() - interval '2 seconds'
+    SELECT 1 FROM public.chat_rate_events e
+     WHERE e.draft_id = NEW.draft_id AND e.sender_id = NEW.sender_id
+       AND e.created_at > now() - interval '2 seconds'
   ) OR (
-    SELECT count(*) FROM public.chat_messages m
-     WHERE m.draft_id = NEW.draft_id AND m.sender_id = NEW.sender_id
-       AND m.created_at > now() - interval '5 minutes'
+    SELECT count(*) FROM public.chat_rate_events e
+     WHERE e.draft_id = NEW.draft_id AND e.sender_id = NEW.sender_id
   ) >= 30 THEN
     RAISE EXCEPTION 'You''re sending too fast.'
       USING ERRCODE = 'PT429', HINT = 'chat_rate_limited';
   END IF;
+
+  -- Rolls back with the insert if RLS or a CHECK rejects the row afterwards.
+  INSERT INTO public.chat_rate_events (draft_id, sender_id) VALUES (NEW.draft_id, NEW.sender_id);
 
   RETURN NEW;
 END
@@ -185,14 +220,15 @@ $realtime$;
 --   host without a team:           SELECT/INSERT [allowed]; delete anyone's message [allowed]
 --   joined spectator (team NULL):  SELECT/INSERT [denied]; topic chat:<uuid> [denied]
 --   public-draft viewer / anon:    SELECT/INSERT [denied]; topic chat:<uuid> [denied]
---   any member after completed:    SELECT [allowed]; INSERT [denied]
+--   any member after completed:    SELECT [allowed]; INSERT/DELETE [denied]
 --   2 sends < 2 s apart:           second fails, SQLSTATE PT429 (HTTP 429)
+--   send, delete it, send again:   second send fails, PT429
 
 INSERT INTO public._migrations (name, description, rollback_sql)
 SELECT
   '054_draft_chat_ready',
-  'Draft chat MVP: players + host only (read and write), read-only after completed, 280-char CHECK, rate-limit trigger, realtime chat:<uuid> SELECT policy, chat UPDATE removed.',
-  'DROP TRIGGER chat_messages_before_insert; DROP POLICY realtime_chat_select_p054, chat_messages_select_player_or_host; recreate chat_messages_select_visible (030), chat_messages_insert (046), chat_messages_update_self (025c); DROP CONSTRAINT chat_messages_length; DROP FUNCTION is_draft_chat_member, chat_messages_before_insert.'
+  'Draft chat MVP: players + host only (read and write), read-only (INSERT and DELETE) after completed, 280-char CHECK, rate-limit trigger with chat_rate_events ledger, realtime chat:<uuid> SELECT policy, chat UPDATE removed.',
+  'DROP TRIGGER chat_messages_before_insert; DROP POLICY realtime_chat_select_p054, chat_messages_select_player_or_host; recreate chat_messages_select_visible (030), chat_messages_insert (046), chat_messages_update_self and chat_messages_delete_self_or_host (025c); DROP CONSTRAINT chat_messages_length; DROP TABLE chat_rate_events; DROP FUNCTION is_draft_chat_member, chat_messages_before_insert.'
 WHERE NOT EXISTS (
   SELECT 1 FROM public._migrations WHERE name = '054_draft_chat_ready'
 );

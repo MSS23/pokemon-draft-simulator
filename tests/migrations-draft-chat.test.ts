@@ -113,6 +113,18 @@ async function seed(sender: string, ages: string[], draft = DRAFT) {
   await db.exec(`SET session_replication_role = DEFAULT`)
 }
 
+/** Seed past sends into the rate-limit ledger (what the trigger counts). */
+async function seedSends(sender: string, ages: string[], draft = DRAFT) {
+  for (const age of ages) {
+    await db.query(`INSERT INTO chat_rate_events (draft_id, sender_id, created_at) VALUES ($1, $2, now() - $3::interval)`,
+      [draft, sender, age])
+  }
+}
+
+const TERMINAL = [`status = 'completed'`, `status = 'cancelled'`, `status = 'deleted'`, `deleted_at = now()`]
+const setDraft = (change: string) =>
+  db.exec(`UPDATE drafts SET status = 'active', deleted_at = NULL WHERE id = '${DRAFT}'; UPDATE drafts SET ${change} WHERE id = '${DRAFT}'`)
+
 beforeEach(async () => {
   db = new PGlite()
   await db.exec(SCHEMA)
@@ -163,10 +175,10 @@ describe('054 draft chat: write access', () => {
     await expect(send(PLAYER, 'x'.repeat(280))).resolves.toBeTruthy()
   })
 
-  it('is read-only after the draft is completed, deleted or soft-deleted', async () => {
+  it('is read-only after the draft is completed, cancelled, deleted or soft-deleted', async () => {
     await seed('player', ['1 hour'])
-    for (const change of [`status = 'completed'`, `status = 'deleted'`, `deleted_at = now()`]) {
-      await db.exec(`UPDATE drafts SET status = 'active', deleted_at = NULL WHERE id = '${DRAFT}'; UPDATE drafts SET ${change} WHERE id = '${DRAFT}'`)
+    for (const change of TERMINAL) {
+      await setDraft(change)
       await expect(send(PLAYER)).rejects.toThrow(/row-level security/)
       await expect(send(HOST)).rejects.toThrow(/row-level security/)
     }
@@ -202,6 +214,23 @@ describe('054 draft chat: delete', () => {
   it('spectator cannot delete', async () => {
     expect(await del(SPECTATOR)).toBe(0)
   })
+
+  for (const change of TERMINAL) {
+    it(`nobody can delete once the room is read-only (${change})`, async () => {
+      await setDraft(change)
+      expect(await del(PLAYER)).toBe(0)
+      expect(await del(HOST)).toBe(0)
+      expect(await count(PLAYER)).toBe(1)
+    })
+  }
+
+  it('deletes work again in the lobby and while paused', async () => {
+    await setDraft(`status = 'paused'`)
+    expect(await del(PLAYER)).toBe(1)
+    await seed('player', ['1 hour'])
+    await setDraft(`status = 'setup'`)
+    expect(await del(HOST)).toBe(1)
+  })
 })
 
 describe('054 draft chat: rate limit', () => {
@@ -212,10 +241,40 @@ describe('054 draft chat: rate limit', () => {
   })
 
   it('caps 30 messages per 5 minutes', async () => {
-    await seed('player', Array.from({ length: 29 }, (_, i) => `${10 + i * 5} seconds`))
+    await seedSends('player', Array.from({ length: 29 }, (_, i) => `${10 + i * 5} seconds`))
     await expect(send(PLAYER)).resolves.toBeTruthy()
-    await db.exec(`SET session_replication_role = replica; UPDATE chat_messages SET created_at = now() - interval '3 seconds'; SET session_replication_role = DEFAULT`)
+    await db.exec(`UPDATE chat_rate_events SET created_at = created_at - interval '3 seconds'`)
     await expect(send(PLAYER)).rejects.toMatchObject({ code: 'PT429' })
+  })
+
+  it('sends older than 5 minutes no longer count', async () => {
+    await seedSends('player', Array.from({ length: 30 }, () => '6 minutes'))
+    await expect(send(PLAYER)).resolves.toBeTruthy()
+  })
+
+  it('send, delete, re-send: deleting does not free the 2-second slot', async () => {
+    await send(PLAYER, 'one')
+    expect((await as(PLAYER, (tx) => tx.query(`DELETE FROM chat_messages WHERE draft_id = $1`, [DRAFT]))).affectedRows).toBe(1)
+    expect(await count(PLAYER)).toBe(0)
+    await expect(send(PLAYER, 'two')).rejects.toMatchObject({ code: 'PT429' })
+  })
+
+  it('send, delete, re-send: deleting does not free the 30 / 5 min cap', async () => {
+    // 30 sends in the last 5 minutes, all since deleted: chat_messages is empty.
+    await seedSends('player', Array.from({ length: 30 }, (_, i) => `${3 + i * 5} seconds`))
+    expect(await count(PLAYER)).toBe(0)
+    await expect(send(PLAYER)).rejects.toMatchObject({ code: 'PT429' })
+  })
+
+  it('a rejected insert does not use up a slot', async () => {
+    await expect(send(PLAYER, '   ')).rejects.toThrow(/chat_messages_length/)
+    await expect(send(PLAYER, 'ok')).resolves.toBeTruthy()
+  })
+
+  it('clients cannot read or write the rate-limit ledger', async () => {
+    await expect(as(PLAYER, (tx) => tx.query(`SELECT 1 FROM chat_rate_events`))).rejects.toThrow(/permission denied/)
+    await expect(as(PLAYER, (tx) => tx.query(`DELETE FROM chat_rate_events`))).rejects.toThrow(/permission denied/)
+    await expect(as(ANON, (tx) => tx.query(`SELECT 1 FROM chat_rate_events`))).rejects.toThrow(/permission denied/)
   })
 
   it('ignores a client-supplied created_at (no backdating around the limit)', async () => {

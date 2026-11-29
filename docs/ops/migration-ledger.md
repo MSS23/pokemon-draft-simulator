@@ -51,10 +51,10 @@ until they are applied (staging first, prod only with Manraj's OK):
 
 - `20261129180000_draft_chat_ready` (`054`): draft chat. Players and the host
   only can read or write `chat_messages` (030's public-draft SELECT is dropped),
-  INSERT needs the draft to be setup / active / paused, 280-char CHECK
-  (`NOT VALID`), BEFORE INSERT trigger (trim, `created_at = now()`, name
-  snapshot, 1 / 2 s and 30 / 5 min per sender, SQLSTATE `PT429`), UPDATE
-  removed, `realtime_chat_select_p054` on topic `chat:<draft uuid>`. Needs
+  INSERT and DELETE need the draft to be setup / active / paused, 280-char
+  CHECK (`NOT VALID`), BEFORE INSERT trigger (trim, `created_at = now()`, name
+  snapshot, 1 / 2 s and 30 / 5 min per sender counted in the new
+  `chat_rate_events` ledger, SQLSTATE `PT429`), UPDATE removed, `realtime_chat_select_p054` on topic `chat:<draft uuid>`. Needs
   Manraj's OK; prod apply in the Friday 4 Dec batch. The chat UI is on behind
   `env.features.teamChat`, so ship the app deploy only after this is applied.
 
