@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { processDraftTick } from '@/lib/draft-tick'
+import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
 
 // Service-role sweep across active drafts. Node-only, never cached.
@@ -9,14 +10,12 @@ export const dynamic = 'force-dynamic'
 
 const log = createLogger('api/cron/draft-tick')
 
-// Never process an unbounded number of drafts in one invocation.
-const MAX_DRAFTS_PER_RUN = 200
-
 /**
  * Vercel Cron backstop that guarantees drafts make progress even when no client
  * is connected to drive the timer. Configured in vercel.json to run every
- * minute. Sweeps every active draft and advances any whose turn / auction has
- * timed out. Idempotent with the client-triggered /api/draft/[id]/tick route.
+ * five minutes. Sweeps a page of active drafts and advances any whose turn /
+ * auction has timed out. Idempotent with the client-triggered
+ * /api/draft/[id]/tick route.
  *
  * Auth: Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when
  * CRON_SECRET is set in the project env. We reject anything else so the
@@ -49,9 +48,7 @@ export async function GET(request: NextRequest) {
     }
 
     const total = totalActive ?? 0
-    const pageCount = Math.max(1, Math.ceil(total / MAX_DRAFTS_PER_RUN))
-    const page = Math.floor(Date.now() / 60_000) % pageCount
-    const rangeStart = page * MAX_DRAFTS_PER_RUN
+    const { page, pageCount, rangeStart } = selectDraftTickPage(Date.now(), total)
     const { data: activeDrafts, error } = await db
       .from('drafts')
       .select('id')
