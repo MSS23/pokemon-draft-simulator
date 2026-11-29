@@ -221,6 +221,22 @@ describe('useDraftChat', () => {
     await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['b', 'c']))
   })
 
+  it('a slow initial fetch cannot undo a newer reconnect fetch', async () => {
+    h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z')]
+    const releaseInitial = hold() // initial fetch snapshots [a] and stalls
+    const { result } = setup()
+    await waitFor(() => expect(h.state.subscribeCb).not.toBeNull())
+    // 'a' is deleted before the channel joins: no DELETE event ever arrives.
+    h.state.rows = []
+    h.state.gate = null // the reconnect fetch is not held
+    act(() => h.state.subscribeCb?.('SUBSCRIBED'))
+    await waitFor(() => expect(h.state.fromCalls).toBe(2))
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { releaseInitial(); await Promise.resolve() })
+    await new Promise(r => setTimeout(r, 20))
+    expect(result.current.messages).toEqual([])
+  })
+
   it('switching rooms while active clears the old room at once', async () => {
     h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z')]
     const { result, rerender } = setup()

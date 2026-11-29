@@ -94,15 +94,21 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
     let channel: RealtimeChannel | null = null
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
+    let requested = 0
+    let applied = 0
 
     // The fetch is the truth; only events received while it was in flight are
     // replayed on top. Rows missing from it (deleted while offline) are dropped.
+    // A result older than one already applied is stale (e.g. slow initial fetch
+    // landing after the reconnect fetch) and is discarded.
     const load = async () => {
+      const seq = ++requested
       const win: FetchWindow = { inserts: new Map(), deletes: new Set() }
       windowsRef.current.add(win)
       try {
         const rows = await fetchChatMessages(draftId)
-        if (cancelled) return
+        if (cancelled || seq < applied) return
+        applied = seq
         const ids = new Set(rows.map(r => r.id))
         setMessages([
           ...rows.filter(r => !win.deletes.has(r.id)),
