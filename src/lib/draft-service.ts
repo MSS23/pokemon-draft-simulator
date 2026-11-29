@@ -12,6 +12,7 @@
  *  - draft-history-service.ts   — History & results (getDraftHistory, getPublicDrafts)
  */
 import { supabase } from './supabase'
+import { deriveDisplayName, browserClerkNameSource } from '@/lib/display-name'
 import { DEFAULT_FORMAT, getFormatById } from '@/lib/formats'
 import { UserSessionService, type DraftParticipation } from '@/lib/user-session'
 import { generateRoomCode } from '@/lib/room-utils'
@@ -506,16 +507,16 @@ export class DraftService {
       .from('user_profiles'))
       .select('display_name')
       .eq('user_id', userId)
-      .single()
+      .maybeSingle()
 
     let displayName: string
 
-    // If no profile exists, auto-create one with a generic display name.
-    // (We can't pull display_name from supabase.auth.getUser() because the
-    // client uses Clerk's accessToken bridge which disables that API. The
-    // user can rename themselves later from /settings.)
+    // If no profile exists, auto-create one named from the Clerk user
+    // (username -> name -> email local-part). supabase.auth.getUser() is
+    // unavailable under the Clerk accessToken bridge. The user can rename
+    // themselves later from /settings.
     if (profileError || !userProfile) {
-      displayName = `Player-${userId.slice(0, 6)}`
+      displayName = deriveDisplayName(browserClerkNameSource())
 
       const { error: createError } = await supabase
         .from('user_profiles')
@@ -703,7 +704,7 @@ export class DraftService {
       .from('user_profiles'))
       .select('display_name')
       .eq('user_id', userId)
-      .single()
+      .maybeSingle()
 
     let displayName: string
 

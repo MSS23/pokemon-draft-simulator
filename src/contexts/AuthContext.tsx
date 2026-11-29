@@ -42,6 +42,10 @@ function mapClerkUser(clerkUser: NonNullable<ReturnType<typeof useUser>['user']>
         clerkUser.username ||
         undefined,
       avatar_url: clerkUser.imageUrl || undefined,
+      // Raw name parts for deriveDisplayName (src/lib/display-name.ts).
+      username: clerkUser.username || undefined,
+      first_name: clerkUser.firstName || undefined,
+      last_name: clerkUser.lastName || undefined,
     },
     app_metadata: {
       // Clerk identifies the primary auth strategy; map to a simple provider string

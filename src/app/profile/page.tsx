@@ -69,7 +69,7 @@ export default function ProfilePage() {
     if (!supabase) { setLoading(false); return }
 
     const [profileRes, teamsRes] = await Promise.all([
-      supabase.from('user_profiles').select('*').eq('user_id', userId).single(),
+      supabase.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
       supabase
         .from('teams')
         .select('id, drafts!inner(id, status)')

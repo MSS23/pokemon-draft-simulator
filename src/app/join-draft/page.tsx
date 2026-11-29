@@ -17,6 +17,7 @@ import { supabase } from "@/lib/supabase";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from "@/lib/logger";
 import { validateName } from "@/lib/profanity";
+import { deriveDisplayName, authUserNameSource } from "@/lib/display-name";
 
 const log = createLogger("JoinDraft");
 
@@ -178,22 +179,20 @@ function JoinDraftForm() {
           throw profileError;
         }
 
+        // No profile row yet: Clerk username -> name -> email local-part.
+        const fallbackName = deriveDisplayName(authUserNameSource(user));
         if (!profile) {
-          log.warn("No profile found, using email as display name");
-          // If no profile exists, use email username as display name
-          const displayName = user.email?.split("@")[0] || "User";
-          setUserDisplayName(displayName);
+          log.warn("No profile found, using Clerk name as display name");
+          setUserDisplayName(fallbackName);
         } else {
           log.debug("Profile loaded:", profile);
           const profileData = profile as { display_name: string };
-          setUserDisplayName(
-            profileData.display_name || user.email?.split("@")[0] || "User",
-          );
+          setUserDisplayName(profileData.display_name || fallbackName);
         }
       } catch (error) {
         log.error("Error loading profile:", error);
-        // Don't block the user - use email as fallback
-        const fallbackName = user.email?.split("@")[0] || "User";
+        // Don't block the user - use the Clerk name as fallback
+        const fallbackName = deriveDisplayName(authUserNameSource(user));
         setUserDisplayName(fallbackName);
         // Clear the error so user can still proceed
         setError("");
