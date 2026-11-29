@@ -159,7 +159,8 @@ export async function pauseDraft(draftId: string): Promise<void> {
   }
 
   // Freeze the clock: store what is left so resume continues from it (L3).
-  // Stored in settings jsonb, so no schema change.
+  // Stored in settings jsonb. Migration 053's trigger recomputes it from the
+  // database clock; this value is only shown until the row comes back.
   const settings = draftState.draft.settings || {}
   const timeLimit = Number(settings.timeLimit) || 0
   const pausedRemainingSeconds = timeLimit > 0 && draftState.draft.turn_started_at
@@ -205,7 +206,8 @@ export async function unpauseDraft(draftId: string): Promise<void> {
   }
 
   // Continue the clock from where pause froze it instead of restarting the
-  // turn (L3): back-date turn_started_at by the time already used.
+  // turn (L3). drafts_server_turn_clock (migration 053) overwrites this value
+  // with its own back-dated NOW(); without 053, 043 forces NOW() and the turn restarts.
   const { pausedRemainingSeconds, ...settings } = draftState.draft.settings || {}
   const timeLimit = Number(settings.timeLimit) || 0
   const nowMs = Date.now() + getServerClockOffsetMs()

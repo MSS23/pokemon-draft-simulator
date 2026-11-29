@@ -6,7 +6,9 @@ import path from 'node:path'
  * Static checks on the Batch 1 migrations (not applied anywhere yet). The live
  * policy behaviour is verified on staging per the comments in each file.
  */
-const read = (f: string) => readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', f), 'utf8')
+// Normalise CRLF: a Windows checkout (core.autocrlf) rewrites the SQL files.
+const read = (f: string) =>
+  readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', f), 'utf8').replace(/\r\n/g, '\n')
 
 describe('20261129120000_realtime_auction_live_insert (L2)', () => {
   const sql = read('20261129120000_realtime_auction_live_insert.sql')
@@ -18,6 +20,15 @@ describe('20261129120000_realtime_auction_live_insert (L2)', () => {
     expect(insertPolicy).toContain('p.user_id = (SELECT public.clerk_user_id())')
     expect(insertPolicy).not.toMatch(/\banon\b/)
     expect(insertPolicy).not.toMatch(/WITH CHECK \(\s*true\s*\)/)
+  })
+
+  it('limits auction-live INSERT to team owners and the host, not joined spectators', () => {
+    const branch = insertPolicy.slice(insertPolicy.indexOf("= 'auction-live')"), insertPolicy.indexOf("= 'ping')"))
+    expect(branch).toContain('p.team_id IS NOT NULL')
+    expect(branch).toContain('d.host_id = (SELECT public.clerk_user_id())')
+    // The broad participant branch (spectators included) must not list auction-live.
+    const broad = insertPolicy.match(/ARRAY\[([^\]]*)\]/)?.[1]
+    expect(broad).not.toContain('auction-live')
   })
 
   it('does not touch the spectator SELECT-only policy', () => {
