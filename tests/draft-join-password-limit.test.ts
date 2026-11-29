@@ -9,6 +9,7 @@ import { NextRequest } from 'next/server'
 let currentUser = 'user_a'
 vi.mock('@clerk/nextjs/server', () => ({
   auth: async () => ({ userId: currentUser }),
+  currentUser: async () => null,
 }))
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -35,6 +36,7 @@ vi.mock('@/lib/supabase-server', () => ({
         return builder
       }
       builder.maybeSingle = async () => ({ data: rows[table] ?? null, error: null })
+      builder.upsert = async () => ({ error: null })
       return builder
     },
     rpc: async () => ({ data: { success: true, teamId: 'team-1' }, error: null }),

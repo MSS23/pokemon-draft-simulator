@@ -1760,6 +1760,28 @@ export const supabase = (() => {
   return supabaseInstance
 })()
 
+/**
+ * Call before subscribing to a private Realtime channel.
+ *
+ * supabase-js calls `realtime.setAuth(token)` once at client creation. A token
+ * passed that way is "manual": realtime-js stops refreshing it, so after the
+ * short-lived Clerk JWT expires every rejoin goes out with a dead token (401 /
+ * CHANNEL_ERROR, badge stuck Offline). `setAuth()` with no argument switches
+ * back to the accessToken callback, which re-mints the Clerk template token now
+ * and on every heartbeat.
+ *
+ * `signedIn && !token` means the Clerk session exists but the mint failed: the
+ * private channel would join as anon and be refused, so callers should retry
+ * instead of subscribing.
+ */
+export async function prepareRealtimeAuth(): Promise<{ token: string | null; signedIn: boolean }> {
+  const token = await getClerkSupabaseToken()
+  const signedIn = typeof window !== 'undefined' &&
+    !!(window as unknown as { Clerk?: { session?: unknown } }).Clerk?.session
+  if (supabaseInstance) await supabaseInstance.realtime.setAuth()
+  return { token, signedIn }
+}
+
 // Helper to check if Supabase is configured
 export const isSupabaseConfigured = supabaseConfigured
 export const isSupabaseAvailable = () => supabaseConfigured

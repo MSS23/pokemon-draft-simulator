@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 
 /** F-05: a tournament lobby closing mid-join must not silently seat the player as a spectator. */
 
-vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'user_1' }) }))
+vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'user_1' }), currentUser: async () => null }))
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase-server', () => ({
         if (table === 'leagues') return { data: { id: 'league-1', status: leagueStatuses.shift() }, error: null }
         return { data: null, error: null }
       }
+      builder.upsert = async () => ({ error: null })
       return builder
     },
     rpc: async () => ({ data: { success: true, teamId: rpcSpectator ? null : 'team-1', asSpectator: rpcSpectator }, error: null }),

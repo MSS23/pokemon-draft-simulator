@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 /**
  * Lifecycle writes in src/lib/draft-lifecycle-service.ts: status preconditions,
@@ -200,3 +200,51 @@ describe('cache invalidation (C-05)', () => {
     expect(invalidateDraftStateCache).toHaveBeenCalledWith()
   })
 })
+
+describe('pause keeps the remaining clock (L3)', () => {
+  const NOW = Date.parse('2026-11-29T12:00:00.000Z')
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('pauseDraft stores the seconds left in settings.pausedRemainingSeconds', async () => {
+    // 120s limit, turn started 30s ago -> 90s left
+    getDraftState.mockResolvedValue(state('active', { turn_started_at: new Date(NOW - 30_000).toISOString() }))
+    await pauseDraft('ABC123')
+    const payload = calls[0].payload as { status: string; settings: Record<string, unknown> }
+    expect(payload.status).toBe('paused')
+    expect(payload.settings).toEqual({ timeLimit: 120, pausedRemainingSeconds: 90 })
+  })
+
+  it('pauseDraft on a non-active draft still throws', async () => {
+    getDraftState.mockResolvedValue(state('paused', { turn_started_at: new Date(NOW).toISOString() }))
+    resultFor = () => ({ data: [], error: null })
+    await expect(pauseDraft('ABC123')).rejects.toThrow('Only an active draft can be paused')
+  })
+
+  it('unpauseDraft back-dates turn_started_at so the clock continues, not restarts', async () => {
+    getDraftState.mockResolvedValue(state('paused', {
+      settings: { timeLimit: 120, pausedRemainingSeconds: 90 },
+      turn_started_at: new Date(NOW - 600_000).toISOString(),
+    }))
+    await unpauseDraft('ABC123')
+    const payload = calls[0].payload as { turn_started_at: string; settings: Record<string, unknown> }
+    // 30s of the 120s were used before the pause
+    expect(payload.turn_started_at).toBe(new Date(NOW - 30_000).toISOString())
+    expect(payload.turn_started_at).not.toBe(new Date(NOW).toISOString())
+    expect(payload.settings).toEqual({ timeLimit: 120 })
+  })
+
+  it('unpauseDraft without a stored remainder (old pauses) starts a fresh clock', async () => {
+    getDraftState.mockResolvedValue(state('paused'))
+    await unpauseDraft('ABC123')
+    const payload = calls[0].payload as { turn_started_at: string; settings?: unknown }
+    expect(payload.turn_started_at).toBe(new Date(NOW).toISOString())
+    expect(payload.settings).toBeUndefined()
+  })
+})
+

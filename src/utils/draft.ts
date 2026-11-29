@@ -137,3 +137,45 @@ export const getRoundInfo = (currentTurn: number, teamCount: number) => {
     totalPicks: currentTurn
   }
 }
+export type PokemonPickAction = 'draft' | 'nominate' | 'details'
+
+/**
+ * What a Pokémon card click (or the details modal's primary button) does in
+ * the draft room. Auction nominators select the card for AuctionNomination;
+ * everyone else who cannot act gets the read-only details view.
+ */
+export function resolvePokemonPickAction({
+  status,
+  isAuctionDraft,
+  isSpectator,
+  hasTeam,
+  isUserTurn,
+  canNominate,
+}: {
+  status?: string
+  isAuctionDraft: boolean
+  isSpectator: boolean
+  hasTeam: boolean
+  isUserTurn: boolean
+  canNominate: boolean
+}): PokemonPickAction {
+  if (status !== 'drafting' || isSpectator || !hasTeam) return 'details'
+  if (isAuctionDraft) return canNominate ? 'nominate' : 'details'
+  return isUserTurn ? 'draft' : 'details'
+}
+
+/**
+ * Host Undo button gate. undoLastPick() refuses unless settings.allowUndos is
+ * on, so showing the button without it only produced an error toast.
+ */
+export function canUndoLastPick(allowUndos: boolean | undefined, teams: Array<{ picks: unknown[] }>): boolean {
+  return !!allowUndos && teams.some(team => team.picks.length > 0)
+}
+
+/** Header badge text for the draft room's UI status. */
+export function draftStatusBadgeLabel(status?: string): string {
+  if (status === 'waiting') return 'Waiting'
+  if (status === 'drafting') return 'Live'
+  if (status === 'paused') return 'Paused'
+  return 'Done'
+}

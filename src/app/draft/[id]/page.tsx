@@ -55,6 +55,8 @@ import { NotificationPrompt } from '@/components/draft/NotificationPrompt'
 import { createLogger } from '@/lib/logger'
 import { useDraftStore } from '@/stores/draftStore'
 import { draftSounds } from '@/lib/draft-sounds'
+import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel } from '@/utils/draft'
+import type { Pokemon } from '@/types'
 
 const log = createLogger('DraftPage')
 
@@ -138,6 +140,9 @@ interface DraftUIState {
     customFormatId?: string
     scoringSystem?: 'budget' | 'tiered'
     tierConfig?: { tiers: import('@/types').TierDefinition[] }
+    allowUndos?: boolean
+    /** Clock left on the current turn when the host paused (settings.pausedRemainingSeconds). */
+    pausedRemainingSeconds?: number
   }
   timeRemaining: number
   draft: {
@@ -374,6 +379,10 @@ export default function DraftRoomPage() {
           customFormatId: dbState.draft.custom_format_id ?? undefined,
           scoringSystem,
           tierConfig: dbState.draft.settings?.tierConfig as { tiers: import('@/types').TierDefinition[] } | undefined,
+          allowUndos: dbState.draft.settings?.allowUndos === true,
+          pausedRemainingSeconds: typeof dbState.draft.settings?.pausedRemainingSeconds === 'number'
+            ? dbState.draft.settings.pausedRemainingSeconds
+            : undefined,
         }
       })(),
       timeRemaining: dbState.draft.settings?.timeLimit ?? 0,
@@ -408,6 +417,7 @@ export default function DraftRoomPage() {
     turnStartedAt: draftState?.draft?.turn_started_at,
     timeLimit: draftState?.draftSettings?.timeLimit || 0,
     isDrafting: draftState?.status === 'drafting',
+    pausedRemainingSeconds: draftState?.status === 'paused' ? draftState.draftSettings?.pausedRemainingSeconds : undefined,
     isUserTurn: isUserTurn || false,
     draftId: draftState?.draft?.id,
     currentTeamId: draftState?.currentTeam,
@@ -446,6 +456,21 @@ export default function DraftRoomPage() {
     selectedPokemon: actions.selectedPokemon,
     setSelectedPokemon: actions.setSelectedPokemon,
   })
+
+  // --- Card click / details-modal action (L1: auction nominators select) ---
+  const pickAction = resolvePokemonPickAction({
+    status: draftState?.status,
+    isAuctionDraft: !!isAuctionDraft,
+    isSpectator,
+    hasTeam: !!draftState?.userTeamId,
+    isUserTurn: !!isUserTurn,
+    canNominate: auction.canNominate,
+  })
+  const { setSelectedPokemon, setIsDetailsOpen } = actions
+  const handleSelectForNomination = useCallback((p: Pokemon) => {
+    setSelectedPokemon(p)
+    setIsDetailsOpen(false)
+  }, [setSelectedPokemon, setIsDetailsOpen])
 
   // --- Realtime (stays in page.tsx due to tight coupling with pickInFlightRef) ---
   const realtimeResult = useDraftRealtime(draftState?.draft?.id || null, userId, {
@@ -841,7 +866,7 @@ export default function DraftRoomPage() {
                 draftState?.status === 'drafting' && 'animate-pulse'
               )}
             >
-              {draftState?.status === 'waiting' ? 'Waiting' : draftState?.status === 'drafting' ? 'Live' : 'Done'}
+              {draftStatusBadgeLabel(draftState?.status)}
             </Badge>
             <DraftConnectionStatusBadge
               status={realtimeConnectionStatus}
@@ -1145,7 +1170,7 @@ export default function DraftRoomPage() {
               onPingCurrentPlayer={actions.handlePingCurrentPlayer}
               onViewResults={actions.handleViewResults}
               onRemoveTeam={draftState?.status === 'waiting' ? actions.handleRemoveTeam : undefined}
-              canUndo={draftState?.teams?.some(team => team.picks.length > 0) || false}
+              canUndo={canUndoLastPick(draftState?.draftSettings?.allowUndos, draftState?.teams || [])}
               notificationsEnabled={typeof Notification !== 'undefined' && Notification.permission === 'granted'}
               maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam || 6}
             />
@@ -1333,7 +1358,7 @@ export default function DraftRoomPage() {
           <EnhancedErrorBoundary>
             <PokemonGrid
               pokemon={legalPokemon}
-              onViewDetails={isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !isSpectator ? actions.handleInitiateDraft : actions.handleViewDetails}
+              onViewDetails={pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
               onQuickDraft={undefined}
               onAddToWishlist={actions.handleAddToWishlist}
               onRemoveFromWishlist={actions.handleRemoveFromWishlist}
@@ -1365,7 +1390,8 @@ export default function DraftRoomPage() {
           pokemon={actions.detailsPokemon}
           isOpen={actions.isDetailsOpen}
           onClose={() => actions.setIsDetailsOpen(false)}
-          onSelect={!draftState || isAuctionDraft || isSpectator || !draftState?.userTeamId ? undefined : (isUserTurn && draftState?.status === 'drafting' ? actions.handleInitiateDraft : undefined)}
+          onSelect={pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : undefined}
+          selectLabel={pickAction === 'nominate' ? 'Nominate' : undefined}
           isDrafted={actions.detailsPokemon && draftState ? allDraftedIds.includes(actions.detailsPokemon.id) : false}
           isAtPickLimit={userTeam ? userTeam.picks.length >= (draftState?.draftSettings?.pokemonPerTeam || 6) : false}
           currentPicks={userTeam?.picks.length || 0}

@@ -10,6 +10,8 @@ import { UserSessionService } from '@/lib/user-session'
 import type { DraftRow, TeamRow, ParticipantRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
+import { calculatePickTimeRemaining, resumedTurnStartedAt } from '@/lib/draft-timer'
+import { getServerClockOffsetMs } from '@/lib/server-clock'
 import type { DraftState } from './draft-service'
 
 const log = createLogger('DraftLifecycleService')
@@ -156,10 +158,24 @@ export async function pauseDraft(draftId: string): Promise<void> {
     throw new Error('Draft not found')
   }
 
+  // Freeze the clock: store what is left so resume continues from it (L3).
+  // Stored in settings jsonb. Migration 053's trigger recomputes it from the
+  // database clock; this value is only shown until the row comes back.
+  const settings = draftState.draft.settings || {}
+  const timeLimit = Number(settings.timeLimit) || 0
+  const pausedRemainingSeconds = timeLimit > 0 && draftState.draft.turn_started_at
+    ? calculatePickTimeRemaining({
+        turnStartedAt: draftState.draft.turn_started_at,
+        timeLimitSeconds: timeLimit,
+        serverClockOffsetMs: getServerClockOffsetMs(),
+      })
+    : undefined
+
   const { data: paused, error } = await (supabase
     .from('drafts'))
     .update({
       status: 'paused',
+      ...(pausedRemainingSeconds !== undefined && { settings: { ...settings, pausedRemainingSeconds } }),
       updated_at: new Date().toISOString()
     })
     .eq('id', draftState.draft.id)
@@ -189,11 +205,22 @@ export async function unpauseDraft(draftId: string): Promise<void> {
     throw new Error('Draft is not paused')
   }
 
+  // Continue the clock from where pause froze it instead of restarting the
+  // turn (L3). drafts_server_turn_clock (migration 053) overwrites this value
+  // with its own back-dated NOW(); without 053, 043 forces NOW() and the turn restarts.
+  const { pausedRemainingSeconds, ...settings } = draftState.draft.settings || {}
+  const timeLimit = Number(settings.timeLimit) || 0
+  const nowMs = Date.now() + getServerClockOffsetMs()
+  const turnStartedAt = typeof pausedRemainingSeconds === 'number' && timeLimit > 0
+    ? resumedTurnStartedAt({ nowMs, timeLimitSeconds: timeLimit, remainingSeconds: pausedRemainingSeconds })
+    : new Date(nowMs).toISOString()
+
   const { data: resumed, error } = await (supabase
     .from('drafts'))
     .update({
       status: 'active',
-      turn_started_at: new Date().toISOString(), // Reset turn timer when resuming
+      turn_started_at: turnStartedAt,
+      ...(pausedRemainingSeconds !== undefined && { settings }),
       updated_at: new Date().toISOString()
     })
     .eq('id', draftState.draft.id)
@@ -281,7 +308,7 @@ export async function deleteDraft(draftId: string, userId: string): Promise<void
     // private: true — gated by realtime.messages RLS (migration 029).
     // The host calling delete is by construction a participant of this draft,
     // so the policy allows the broadcast.
-    await broadcastOnDraftChannel(draftId, 'draft_deleted', {
+    await broadcastOnDraftChannel(draftState.draft.id, 'draft_deleted', {
       draftId,
       deletedBy: userId,
       deletedAt: new Date().toISOString(),

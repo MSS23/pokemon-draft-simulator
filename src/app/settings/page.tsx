@@ -20,6 +20,8 @@ import { useClerk } from '@clerk/nextjs'
 import { toast } from 'sonner'
 import { createLogger } from '@/lib/logger'
 import { COUNTRIES } from '@/lib/countries'
+import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
+import { profileSaveFields } from '@/lib/profile-save'
 import {
   isPushSupported,
   getPushPermissionStatus,
@@ -47,6 +49,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profileExists, setProfileExists] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [notifications, setNotifications] = useState({
@@ -107,8 +110,10 @@ export default function SettingsPage() {
       .from('user_profiles')
       .select('*')
       .eq('user_id', userId)
-      .single()
+      // No row is the normal first-run state for a new Clerk account (406 with .single()).
+      .maybeSingle()
 
+    setProfileExists(!!data && !error)
     if (data && !error) {
       setProfile(data as unknown as UserProfile)
       const prefs = (data as Record<string, unknown>).preferences as Record<string, unknown> | null
@@ -117,10 +122,11 @@ export default function SettingsPage() {
         if (prefs.privacy) setPrivacy(prev => ({ ...prev, ...(prefs.privacy as object) }))
       }
     } else {
+      const name = deriveDisplayName(authUserNameSource(user))
       setProfile({
         user_id: userId,
-        username: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
-        display_name: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
+        username: name,
+        display_name: name,
         avatar_url: null,
         favorite_pokemon: 'Pikachu',
         bio: null,
@@ -143,19 +149,17 @@ export default function SettingsPage() {
     if (!profile || !supabase) return
     setSaving(true)
     try {
-      // Upsert profile row
-      const { error: dbError } = await supabase.from('user_profiles').upsert({
-        user_id: profile.user_id,
-        username: profile.username,
-        display_name: profile.display_name,
-        avatar_url: profile.avatar_url,
-        favorite_pokemon: profile.favorite_pokemon,
-        bio: profile.bio,
-        twitter_profile: profile.twitter_profile,
-        twitch_channel: profile.twitch_channel,
-        nationality: profile.nationality || null,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id' }) // PK is id; without this the upsert INSERTs and hits user_profiles_user_id_key
+      const fields = profileSaveFields(profile)
+      // Not an upsert: PostgREST's ON CONFLICT DO UPDATE also SETs user_id,
+      // which authenticated may not UPDATE (42501). Update the existing row,
+      // or insert the first one; fall back to update if another tab inserted it.
+      let { error: dbError } = profileExists
+        ? await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id)
+        : await supabase.from('user_profiles').insert({ user_id: profile.user_id, ...fields })
+      if (!profileExists && dbError?.code === '23505' && /user_id/.test(`${dbError.message} ${dbError.details ?? ''}`)) {
+        ({ error: dbError } = await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id))
+      }
+      if (!dbError) setProfileExists(true)
       if (dbError) {
         if (dbError.code === '23505') { toast.error('That username is already taken'); return }
         throw dbError

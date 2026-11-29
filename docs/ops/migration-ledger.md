@@ -31,6 +31,24 @@ and rewrite RLS from older definitions.
   --dry-run` should report up to date. Steps 2-5 below are done; keep them
   for the next time the two sides drift.
 
+### Pending (2026-11-29, fix plan Batch 1, not applied anywhere)
+
+Three new files are in the repo but on no database yet, so the ledger is 76/79
+until they are applied (staging first, prod only with Manraj's OK):
+
+- `20261129120000_realtime_auction_live_insert` (`051`): adds `auction-live`
+  to `realtime_draft_insert_p029` for team owners and the host only (joined
+  spectators, `participants.team_id` NULL, stay SELECT-only).
+- `20261129120100_user_profiles_update_grants` (`052`): UPDATE grants on
+  `user_profiles` username, favorite_pokemon, twitter_profile, twitch_channel,
+  nationality.
+- `20261129120200_pause_resume_turn_clock` (`053`): replaces
+  `drafts_server_turn_clock` so pause stores `settings.pausedRemainingSeconds`
+  and resume back-dates `turn_started_at` in the database. Until it is
+  applied, resume still restarts the turn clock (043 forces NOW()).
+
+After an MCP apply, repair each ledger row to the file version as above.
+
 ## Rules
 
 - Do not add the `SUPABASE_ACCESS_TOKEN` / `PROD_*` secrets, or run the
