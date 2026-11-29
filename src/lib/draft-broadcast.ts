@@ -1,13 +1,20 @@
 import { supabase } from './supabase'
+import { createLogger } from '@/lib/logger'
+
+const log = createLogger('DraftBroadcast')
 
 /**
- * Send a broadcast on a draft's realtime topic.
+ * Send a broadcast on a draft's realtime topic (`draft:<draft uuid>`; the RLS
+ * policies cast that segment to uuid, so never pass the room code).
  *
- * `supabase.channel(topic)` returns the EXISTING channel when one with that
- * topic is already registered, so the old "create a throwaway channel, send,
- * removeChannel()" pattern tore down the page's live DraftRealtimeManager
- * subscription after every pick (host then missed all later events). Reuse the
- * live channel when present; only fall back to a one-shot channel otherwise.
+ * Only sends on the page's live channel once it has joined. Two old patterns
+ * are gone on purpose:
+ * - a throwaway `supabase.channel(topic)` returns the EXISTING live channel,
+ *   so removeChannel() afterwards tore down the page's subscription;
+ * - send() on an unjoined channel falls back to POST /realtime/v1/api/broadcast,
+ *   which 401s when that request carries no valid JWT.
+ * Broadcasts are only a refetch nudge: postgres_changes and the DB stay the
+ * source of truth, so skipping one is safe.
  */
 export async function broadcastOnDraftChannel(
   draftId: string,
@@ -15,17 +22,11 @@ export async function broadcastOnDraftChannel(
   payload: Record<string, unknown>
 ): Promise<void> {
   if (!supabase) return
-  const topic = `draft:${draftId}`
-  const live = supabase.getChannels().find((c) => c.topic === `realtime:${topic}`)
-  if (live) {
-    await live.send({ type: 'broadcast', event, payload })
+  const topic = `realtime:draft:${draftId}`
+  const live = supabase.getChannels().find((c) => c.topic === topic)
+  if (!live || (live.state as string) !== 'joined') {
+    log.info(`Skipping ${event} broadcast: draft channel not joined`)
     return
   }
-  // private: true — realtime.messages RLS gates this topic to participants.
-  const oneShot = supabase.channel(topic, { config: { private: true } })
-  try {
-    await oneShot.send({ type: 'broadcast', event, payload })
-  } finally {
-    supabase.removeChannel(oneShot)
-  }
+  await live.send({ type: 'broadcast', event, payload })
 }
