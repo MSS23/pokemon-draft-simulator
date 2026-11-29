@@ -68,6 +68,9 @@ const currentTeam = useDraftStore(state =>
 - Typed client with generated Database types
 - WebSocket subscriptions for multiplayer updates
 - Graceful degradation when Supabase not configured
+- **Private channels:** call `prepareRealtimeAuth()` (src/lib/supabase.ts) before `subscribe()`. It re-arms Realtime on the Clerk token callback (supabase-js's initial `setAuth(token)` pins a token that then expires) and reports `signedIn && !token` so the caller retries instead of joining as anon. `DraftRealtimeManager` and the `auction-live` channel in `useDraftAuction` do this and retry with bounded backoff.
+- **Broadcasts** (`broadcastOnDraftChannel`) only send on the live `draft:<uuid>` channel once it is joined; otherwise they are skipped (never a REST/one-shot send). They are refetch nudges, postgres_changes is the source of truth.
+- **Display names:** use `deriveDisplayName()` (src/lib/display-name.ts): Clerk username → first + last → email local-part → `Player`. Never build a name from the user id.
 
 **Writes go through RPCs, never table writes.** Clients have no INSERT/UPDATE grant on `picks` and no INSERT on `teams` or `pokemon_tiers`. Make a pick with `makePick()` in [src/lib/draft-picks-service.ts](src/lib/draft-picks-service.ts), which calls the `make_draft_pick` RPC (see "Server-authoritative draft engine" below and "Optimistic Updates Pattern").
 

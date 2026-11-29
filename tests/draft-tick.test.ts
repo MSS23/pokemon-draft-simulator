@@ -89,6 +89,13 @@ describe('processDraftTick', () => {
     expect(res.action).toBe('not_active')
   })
 
+  it('never auto-skips a paused draft even when its clock has run out (L3)', async () => {
+    dbConfig.tables.drafts = [{ data: { ...activeSnake(), status: 'paused', settings: { timeLimit: 60, pausedRemainingSeconds: 12 } } }]
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('not_active')
+    expect(dbConfig.rpcCalls).toEqual([])
+  })
+
   it('resolves an expired auction (auction format)', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ format: 'auction' }) }]
     dbConfig.tables.auctions = [{ data: { id: 'auc-1', status: 'active', auction_end: new Date(Date.now() - 5000).toISOString() } }]

@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { auth } from '@clerk/nextjs/server'
+import { auth, currentUser } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { validateName } from '@/lib/profanity'
+import { deriveDisplayName } from '@/lib/display-name'
 import { createLogger } from '@/lib/logger'
 import { isPasswordAttemptBlocked, recordPasswordFailure } from '@/lib/password-attempt-limit'
 
@@ -53,6 +54,23 @@ export async function GET(request: NextRequest) {
     status: draft.status === 'setup' ? 'waiting' : draft.status,
     hasPassword: !!draft.has_password,
   })
+}
+
+/** Clerk username -> name -> email local-part -> 'Player' (never an id slice). */
+async function clerkDisplayName(): Promise<string> {
+  try {
+    const u = await currentUser()
+    const name = deriveDisplayName(u && {
+      username: u.username,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      email: u.primaryEmailAddress?.emailAddress,
+    })
+    return validateName(name, { fieldLabel: 'Display name', maxLength: 50 }).ok ? name : 'Player'
+  } catch (err) {
+    log.warn('currentUser() failed; using generic display name', err)
+    return 'Player'
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -151,7 +169,7 @@ export async function POST(request: NextRequest) {
         leagueId,
         teamId: existingTeam.id,
         asSpectator: false,
-        displayName: body.displayName?.trim() || `Player-${userId.slice(0, 6)}`,
+        displayName: body.displayName?.trim() || await clerkDisplayName(),
         rejoined: true,
       })
     }
@@ -163,9 +181,19 @@ export async function POST(request: NextRequest) {
     .eq('user_id', userId)
     .maybeSingle()
 
-  const proposedDisplayName = profile?.display_name || body.displayName || `Player-${userId.slice(0, 6)}`
+  const proposedDisplayName = profile?.display_name || body.displayName || await clerkDisplayName()
   const displayCheck = validateName(proposedDisplayName, { fieldLabel: 'Display name', maxLength: 50 })
-  const displayName = displayCheck.ok ? proposedDisplayName.trim() : `Player-${userId.slice(0, 6)}`
+  const displayName = displayCheck.ok ? proposedDisplayName.trim() : await clerkDisplayName()
+
+  // New Clerk accounts have no user_profiles row (no user.created webhook yet)
+  // and a browser insert fails whenever the session falls back to anon.
+  // Create it here with the service role; a concurrent insert is a no-op.
+  if (!profile) {
+    const { error: profileError } = await db
+      .from('user_profiles')
+      .upsert({ user_id: userId, display_name: displayName }, { onConflict: 'user_id', ignoreDuplicates: true })
+    if (profileError) log.warn('Could not create user_profiles row on join', { error: profileError.message })
+  }
 
   const { data, error } = await db.rpc('join_draft_atomic', {
     p_draft_id: draft.id,

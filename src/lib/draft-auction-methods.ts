@@ -265,14 +265,16 @@ export async function getCurrentAuction(draftId: string): Promise<Auction | null
     .select('*')
     .eq('draft_id', draftState.draft.id)
     .eq('status', 'active')
-    .single()
+    // No active row is the normal nomination window, not an error: .single()
+    // turned every poll into a 406 / PGRST116 logged as an error.
+    .maybeSingle()
 
   if (error) {
     log.error('Error fetching current auction:', error)
     return null
   }
 
-  return auction
+  return auction ?? null
 }
 
 /**

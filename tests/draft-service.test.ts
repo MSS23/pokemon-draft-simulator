@@ -366,7 +366,7 @@ describe('DraftService', () => {
           return {
             select: vi.fn(() => ({
               eq: vi.fn(() => ({
-                single: vi.fn().mockResolvedValue({
+                maybeSingle: vi.fn().mockResolvedValue({
                   data: { display_name: 'Player Three' },
                   error: null,
                 }),
@@ -432,7 +432,7 @@ describe('DraftService', () => {
           return {
             select: vi.fn(() => ({
               eq: vi.fn(() => ({
-                single: vi.fn().mockResolvedValue({
+                maybeSingle: vi.fn().mockResolvedValue({
                   data: { display_name: 'Player Three' },
                   error: null,
                 }),

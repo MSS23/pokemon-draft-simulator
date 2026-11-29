@@ -138,6 +138,8 @@ export interface DraftSettings {
   pendingTimerChange?: number
   /** Allow undoing picks */
   allowUndos?: boolean
+  /** Seconds left on the current turn when the host paused; cleared on resume */
+  pausedRemainingSeconds?: number
   /** Require full roster before completion */
   requireFullRoster?: boolean
   /** Create league after draft completes */

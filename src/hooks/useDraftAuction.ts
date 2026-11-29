@@ -3,7 +3,7 @@ import { Pokemon } from '@/types'
 import { DraftService } from '@/lib/draft-service'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
-import { supabase } from '@/lib/supabase'
+import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
 import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
 import { syncServerClockOffset } from '@/lib/server-clock'
 
@@ -106,11 +106,32 @@ export function useDraftAuction({
     if (!isAuctionDraft || !roomCode || !supabase) return
     let cancelled = false
     let channel: ReturnType<typeof supabase.channel> | null = null
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    let attempts = 0
+
+    // Bounded backoff retry: re-arms Realtime auth (fresh Clerk token) each time.
+    const retry = () => {
+      if (cancelled || retryTimer || attempts >= 5) return
+      if (channel && supabase) supabase.removeChannel(channel)
+      channel = null
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        void subscribe()
+      }, Math.min(1000 * 2 ** attempts++, 15000))
+    }
 
     const subscribe = async () => {
       try {
         const draft = await DraftService.getDraftState(roomCode.toLowerCase())
         if (!draft || cancelled || !supabase) return
+
+        const { token, signedIn } = await prepareRealtimeAuth()
+        if (cancelled) return
+        if (signedIn && !token) {
+          log.warn('auction-live: no Realtime token yet, retrying')
+          retry()
+          return
+        }
 
         channel = supabase
           .channel(`auction-live:${draft.draft.id}`, { config: { private: true } })
@@ -134,8 +155,11 @@ export function useDraftAuction({
             }
           })
           .subscribe((status) => {
-            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            if (status === 'SUBSCRIBED') {
+              attempts = 0
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
               log.error('auction-live subscribe failed', status)
+              retry()
             }
           })
       } catch (error) {
@@ -146,6 +170,7 @@ export function useDraftAuction({
     subscribe()
     return () => {
       cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
       if (channel && supabase) supabase.removeChannel(channel)
     }
   }, [isAuctionDraft, roomCode])

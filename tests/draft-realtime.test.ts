@@ -8,6 +8,8 @@ const h = vi.hoisted(() => {
     subscribeCb: null as null | ((status: string) => void),
     draftRow: { data: { deleted_at: null as string | null } as unknown, error: null as unknown },
     channelCalls: 0,
+    auth: { token: 'jwt' as string | null, signedIn: true },
+    authCalls: 0,
   }
   const channel = {
     on: (type: string, filter: { event?: string }, cb: (payload: unknown) => void) => {
@@ -35,10 +37,14 @@ const h = vi.hoisted(() => {
       }),
     }),
   }
-  return { state, supabase }
+  const prepareRealtimeAuth = async () => {
+    state.authCalls++
+    return state.auth
+  }
+  return { state, supabase, prepareRealtimeAuth }
 })
 
-vi.mock('@/lib/supabase', () => ({ supabase: h.supabase }))
+vi.mock('@/lib/supabase', () => ({ supabase: h.supabase, prepareRealtimeAuth: h.prepareRealtimeAuth }))
 
 import { DraftRealtimeManager, type DraftEvent } from '@/lib/draft-realtime'
 
@@ -58,6 +64,8 @@ describe('DraftRealtimeManager', () => {
     h.state.broadcastHandlers.clear()
     h.state.subscribeCb = null
     h.state.channelCalls = 0
+    h.state.auth = { token: 'jwt', signedIn: true }
+    h.state.authCalls = 0
     h.state.draftRow = { data: { deleted_at: null }, error: null }
   })
   afterEach(() => {
@@ -112,5 +120,42 @@ describe('DraftRealtimeManager', () => {
     window.dispatchEvent(new Event('online'))
     await vi.advanceTimersByTimeAsync(0)
     expect(h.state.channelCalls).toBe(callsBefore + 1)
+  })
+
+  it('does not join a private channel while a signed-in user has no token, then joins once one is minted (L2)', async () => {
+    h.state.auth = { token: null, signedIn: true }
+    const { manager, statuses } = makeManager()
+    await manager.subscribe()
+    expect(h.state.channelCalls).toBe(0)
+    expect(statuses).toContain('reconnecting')
+
+    h.state.auth = { token: 'jwt', signedIn: true }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.state.channelCalls).toBe(1)
+    expect(h.state.authCalls).toBe(2)
+    h.state.subscribeCb?.('SUBSCRIBED')
+    expect(statuses[statuses.length - 1]).toBe('connected')
+    await manager.cleanup()
+  })
+
+  it('still subscribes for anon visitors (public-draft spectators) (L2)', async () => {
+    h.state.auth = { token: null, signedIn: false }
+    const { manager } = makeManager()
+    await manager.subscribe()
+    expect(h.state.channelCalls).toBe(1)
+    await manager.cleanup()
+  })
+
+  it('CHANNEL_ERROR schedules one bounded retry that re-arms auth (L2)', async () => {
+    const { manager, statuses } = makeManager()
+    await manager.subscribe()
+    const first = h.state.subscribeCb
+    first?.('CHANNEL_ERROR')
+    first?.('CLOSED') // same failure reported twice: still one retry
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.state.channelCalls).toBe(2)
+    expect(h.state.authCalls).toBe(2)
+    expect(statuses.filter(s => s === 'reconnecting')).toHaveLength(1)
+    await manager.cleanup()
   })
 })

@@ -52,19 +52,19 @@ interface DraftControlsProps {
   timeRemaining?: number
   onStartDraft: () => void
   onShuffleDraftOrder?: () => void
-  onPauseDraft: () => void
-  onResumeDraft: () => void
-  onEndDraft: () => void
-  onResetDraft?: () => void
+  onPauseDraft: () => void | Promise<void>
+  onResumeDraft: () => void | Promise<void>
+  onEndDraft: () => void | Promise<void>
+  onResetDraft?: () => void | Promise<void>
   onDeleteDraft?: () => void
   /** Omit for auction drafts — nomination turns advance server-side only. */
-  onAdvanceTurn?: () => void
+  onAdvanceTurn?: () => void | Promise<void>
   onSetTimer: (seconds: number) => void
   onEnableProxyPicking?: () => void
   onDisableProxyPicking?: () => void
   isProxyPickingEnabled?: boolean
   isShuffling?: boolean
-  onUndoLastPick?: () => void
+  onUndoLastPick?: () => void | Promise<void>
   onRequestNotificationPermission?: () => void
   onPingCurrentPlayer?: () => void
   onViewResults?: () => void
@@ -117,15 +117,29 @@ const DraftControls = memo(function DraftControls({
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('')
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
-  const handlePauseDraft = () => {
-    onPauseDraft()
-    notify.warning('Draft Paused', 'The draft has been paused by the host')
+  const [isActionPending, setIsActionPending] = useState(false)
+
+  // Await the host action and toast success only once it resolved. The
+  // action's own catch already toasted the server error, so a rejection here
+  // just suppresses the success toast. Also blocks double clicks in flight.
+  const runHostAction = async (action: () => void | Promise<void>, onSuccess: () => void) => {
+    if (isActionPending) return
+    setIsActionPending(true)
+    try {
+      await action()
+      onSuccess()
+    } catch {
+      // error toast shown by the action
+    } finally {
+      setIsActionPending(false)
+    }
   }
 
-  const handleResumeDraft = () => {
-    onResumeDraft()
-    notify.success('Draft Resumed', 'The draft has been resumed')
-  }
+  const handlePauseDraft = () => runHostAction(onPauseDraft, () =>
+    notify.warning('Draft Paused', 'The draft has been paused by the host'))
+
+  const handleResumeDraft = () => runHostAction(onResumeDraft, () =>
+    notify.success('Draft Resumed', 'The draft has been resumed'))
 
   const handleEndDraft = () => {
     const teamsNotFilled = teams.filter(t => t.picks.length < maxPokemonPerTeam)
@@ -144,8 +158,8 @@ const DraftControls = memo(function DraftControls({
       confirmLabel: 'End Draft',
       variant: 'destructive',
       onConfirm: () => {
-        onEndDraft()
-        notify.info('Draft Ended', 'The draft has been ended by the host')
+        void runHostAction(onEndDraft, () =>
+          notify.info('Draft Ended', 'The draft has been ended by the host'))
       },
     })
   }
@@ -157,8 +171,10 @@ const DraftControls = memo(function DraftControls({
       confirmLabel: 'Skip Turn',
       variant: 'default',
       onConfirm: () => {
-        onAdvanceTurn?.()
-        notify.warning('Turn Skipped', 'The current turn has been skipped')
+        if (onAdvanceTurn) {
+          void runHostAction(onAdvanceTurn, () =>
+            notify.warning('Turn Skipped', 'The current turn has been skipped'))
+        }
       },
     })
   }
@@ -176,18 +192,16 @@ const DraftControls = memo(function DraftControls({
       variant: 'default',
       onConfirm: () => {
         if (onUndoLastPick) {
-          onUndoLastPick()
-          notify.info('Pick Undone', 'The last pick has been undone')
+          void runHostAction(onUndoLastPick, () =>
+            notify.success('Pick Undone', 'The last pick has been undone'))
         }
       },
     })
   }
 
   const handleShuffleDraftOrder = () => {
-    if (onShuffleDraftOrder) {
-      onShuffleDraftOrder()
-      notify.success('Draft Order Shuffled', 'Team draft order has been randomized')
-    }
+    // useDraftActions toasts the shuffle result itself (success or error).
+    onShuffleDraftOrder?.()
   }
 
   const handleResetDraft = () => {
@@ -198,8 +212,8 @@ const DraftControls = memo(function DraftControls({
       variant: 'destructive',
       onConfirm: () => {
         if (onResetDraft) {
-          onResetDraft()
-          notify.warning('Draft Reset', 'All picks have been cleared.')
+          void runHostAction(onResetDraft, () =>
+            notify.warning('Draft Reset', 'All picks have been cleared.'))
         }
       },
     })
@@ -279,7 +293,7 @@ const DraftControls = memo(function DraftControls({
                     <span className="hidden sm:inline">Skip</span>
                   </Button>
                 )}
-                <Button onClick={handlePauseDraft} variant="outline" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
+                <Button onClick={handlePauseDraft} disabled={isActionPending} aria-label="Pause draft" variant="outline" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
                   <Pause className="h-3.5 w-3.5" />
                 </Button>
                 <Button onClick={handleEndDraft} variant="destructive" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
@@ -289,7 +303,7 @@ const DraftControls = memo(function DraftControls({
             )}
 
             {draftStatus === 'paused' && (
-              <Button onClick={handleResumeDraft} size="sm" className="h-9 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0">
+              <Button onClick={handleResumeDraft} disabled={isActionPending} size="sm" className="h-9 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0">
                 <Play className="h-3.5 w-3.5 mr-1" />
                 Resume
               </Button>

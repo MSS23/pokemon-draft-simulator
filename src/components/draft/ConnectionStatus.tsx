@@ -86,14 +86,17 @@ export const DraftConnectionStatusBadge = memo<DraftConnectionStatusProps>(
       )
     }
 
-    // disconnected
+    // disconnected: still offer a manual reconnect so Offline is never a dead end
     return (
       <Badge
         variant="outline"
         className={cn(
           'gap-1.5 bg-gray-500/10 text-gray-600 border-gray-500/30 dark:text-gray-400',
+          onReconnect && 'cursor-pointer',
           className
         )}
+        onClick={onReconnect}
+        title={onReconnect ? 'Click to reconnect' : undefined}
       >
         <WifiOff className="h-3 w-3" />
         {showLabel && 'Offline'}

@@ -20,6 +20,8 @@ interface UseDraftTimersParams {
   turnStartedAt?: string
   timeLimit: number
   isDrafting: boolean
+  /** While paused: the frozen clock to show instead of 00:00. */
+  pausedRemainingSeconds?: number
   isUserTurn: boolean
   draftId?: string
   currentTeamId?: string
@@ -30,6 +32,7 @@ export function useDraftTimers({
   turnStartedAt,
   timeLimit,
   isDrafting,
+  pausedRemainingSeconds,
   isUserTurn,
   draftId,
   roomCode,
@@ -42,7 +45,7 @@ export function useDraftTimers({
   // Pick timer countdown effect
   useEffect(() => {
     if (!isDrafting || !turnStartedAt || timeLimit <= 0) {
-      setPickTimeRemaining(0)
+      setPickTimeRemaining(!isDrafting && pausedRemainingSeconds !== undefined ? pausedRemainingSeconds : 0)
       return
     }
 
@@ -59,7 +62,7 @@ export function useDraftTimers({
     }, 1000)
 
     return () => clearInterval(interval)
-  }, [turnStartedAt, timeLimit, isDrafting, serverClockOffsetMs])
+  }, [turnStartedAt, timeLimit, isDrafting, pausedRemainingSeconds, serverClockOffsetMs])
 
   // Timer sound effects
   const lastSoundTimeRef = useRef<number | null>(null)

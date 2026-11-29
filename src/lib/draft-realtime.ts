@@ -11,7 +11,7 @@
  */
 
 import { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js'
-import { supabase } from './supabase'
+import { supabase, prepareRealtimeAuth } from './supabase'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('DraftRealtime')
@@ -79,6 +79,7 @@ export class DraftRealtimeManager {
   }
   private beforeUnloadHandler: (() => void) | null = null
   private failed = false
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private wakeHandler: (() => void) | null = null
 
   constructor(
@@ -102,6 +103,15 @@ export class DraftRealtimeManager {
     this.addWakeListeners()
 
     try {
+      // Re-arm Realtime auth before joining a private topic. A signed-in user
+      // whose Clerk token mint failed would join as anon and be refused, so
+      // retry with backoff (re-mints each attempt) instead of subscribing.
+      const { token, signedIn } = await prepareRealtimeAuth()
+      if (this.abortController.signal.aborted) return
+      if (signedIn && !token) {
+        throw new Error('Realtime auth token unavailable')
+      }
+
       // Create a single channel for all draft events.
       // private: true gates this topic via the realtime.messages RLS policies
       // added in migration 029_realtime_channel_privacy — only participants
@@ -218,8 +228,12 @@ export class DraftRealtimeManager {
       }
 
       // Subscribe to channel
-      this.channel.subscribe(async (status) => {
+      const channel = this.channel
+      channel.subscribe(async (status) => {
         if (this.abortController.signal.aborted) return
+        // reconnect() unsubscribes the old channel, which reports CLOSED after
+        // the new one is already connecting; ignore the stale channel.
+        if (this.channel !== channel) return
 
         log.info('Channel status:', status)
 
@@ -258,8 +272,11 @@ export class DraftRealtimeManager {
           this.callbacks.onConnectionChange({ status: 'disconnected' })
           this.scheduleReconnect()
         } else if (status === 'CLOSED') {
+          // Our own cleanup/reconnect never reaches here (aborted or detached
+          // above), so a CLOSED on the live channel is server-side: retry.
           this.isSubscribed = false
           this.callbacks.onConnectionChange({ status: 'disconnected' })
+          this.scheduleReconnect()
         }
       })
 
@@ -490,6 +507,9 @@ export class DraftRealtimeManager {
       return
     }
 
+    // CHANNEL_ERROR and CLOSED can both fire for one failure; retry once.
+    if (this.reconnectTimer) return
+
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       log.error('Max reconnection attempts reached')
       this.failed = true
@@ -515,7 +535,8 @@ export class DraftRealtimeManager {
       attempt: this.reconnectAttempts
     })
 
-    setTimeout(() => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
       if (!this.abortController.signal.aborted) {
         this.reconnect()
       }
@@ -528,15 +549,18 @@ export class DraftRealtimeManager {
   private async reconnect(): Promise<void> {
     log.info('Reconnecting...')
 
-    // Clean up existing channel
-    if (this.channel) {
+    // Clean up existing channel. Detach first so its CLOSED callback is
+    // ignored instead of flipping the badge to Offline mid-reconnect.
+    const old = this.channel
+    this.channel = null
+    this.isSubscribed = false
+    if (old) {
       try {
-        await this.channel.unsubscribe()
-        supabase.removeChannel(this.channel)
+        await old.unsubscribe()
+        supabase.removeChannel(old)
       } catch (err) {
         log.warn('Error during reconnect cleanup:', err)
       }
-      this.channel = null
     }
 
     // Subscribe again
@@ -572,6 +596,10 @@ export class DraftRealtimeManager {
 
     // Signal abort to stop all pending operations
     this.abortController.abort()
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
 
     // Clean up channel
     if (this.channel) {
