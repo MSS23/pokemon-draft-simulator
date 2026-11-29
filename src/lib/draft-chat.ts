@@ -98,8 +98,10 @@ export async function sendChatMessage(params: {
 }
 
 export async function deleteChatMessage(id: string): Promise<void> {
-  const { error } = await supabase.from('chat_messages').delete().eq('id', id)
+  const { data, error } = await supabase.from('chat_messages').delete().eq('id', id).select('id')
   if (error) throw new Error(`Failed to delete message: ${error.message}`)
+  // RLS hides a denied delete as 0 rows (e.g. the room became read-only).
+  if (!data?.length) throw new Error('Could not delete message.')
 }
 
 // ---------------------------------------------------------------------------

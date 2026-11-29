@@ -15,7 +15,7 @@ Terms as this codebase uses them.
 | Tiered draft | Snake draft where each tier has a per-team slot cap (`tierConfig.tiers[].slotsPerTeam`). |
 | Auction | Nominate a Pokémon, then live bidding until the timer ends; `resolve_auction` settles it. |
 | Spectator | A participant with no team (`participants.team_id` NULL), or a public-draft viewer with no participants row. Watches the draft; cannot pick and cannot see draft chat. |
-| Draft chat | One message room per draft (`chat_messages`), open to players (participants with a team) and the host only. Read-only once the draft is completed. |
+| Draft chat | One message room per draft (`chat_messages`), open to players (participants with a team) and the host only. Read-only (no sends, no deletes) once the draft is completed. |
 | Wishlist | A participant's private priority queue used for auto-pick when their turn times out. |
 | Draft tick | Server progression for absent players (`src/lib/draft-tick.ts`): auto-pick from the wishlist or skip the turn. Triggered by `POST /api/draft/[id]/tick` and the cron backstop. |
 | Guest | A user without a Clerk account, identified by the httpOnly `guest-<uuid>` cookie from `/api/guest/session`. |

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { DraftChatDock, DraftChatPanel, DraftChatToggle } from '@/components/draft/DraftChat'
 import { getChatAccess, isChatWritable, type ChatMessage } from '@/lib/draft-chat'
 import type { DraftChatState } from '@/hooks/useDraftChat'
@@ -86,6 +86,14 @@ describe('DraftChatPanel', () => {
     panel({ chat: hostChat, isHost: true, userId: 'host' })
     fireEvent.click(screen.getByRole('button', { name: 'Delete message from THEM' }))
     expect(hostChat.remove).toHaveBeenCalledWith('a')
+  })
+
+  it('read-only room shows no delete controls, even for the host', () => {
+    panel({ writable: false })
+    expect(screen.queryByRole('button', { name: /Delete message/ })).not.toBeInTheDocument()
+    cleanup()
+    panel({ writable: false, isHost: true, userId: 'host' })
+    expect(screen.queryByRole('button', { name: /Delete message/ })).not.toBeInTheDocument()
   })
 
   it('local mute hides that sender', () => {

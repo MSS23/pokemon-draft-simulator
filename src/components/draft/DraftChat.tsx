@@ -115,7 +115,7 @@ export function DraftChatPanel({ chat, access, userId, isHost, writable, nameByI
             message={m}
             name={nameById?.[m.sender_id] || m.sender_name}
             isOwn={m.sender_id === userId}
-            canDelete={m.sender_id === userId || isHost}
+            canDelete={writable && (m.sender_id === userId || isHost)}
             onDelete={remove}
             onMute={toggleMute}
           />

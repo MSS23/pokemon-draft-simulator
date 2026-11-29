@@ -21,6 +21,9 @@ const log = createLogger('DraftChat')
 const MAX_RETRIES = 6
 const ts = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
 
+/** Events seen while a history fetch is in flight, replayed on top of its result. */
+interface FetchWindow { inserts: Map<string, ChatMessage>; deletes: Set<string> }
+
 export interface UseDraftChatOptions {
   draftId: string | null | undefined
   userId: string | null | undefined
@@ -59,6 +62,21 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
   isOpenRef.current = isOpen
   const mutedRef = useRef(mutedSenders)
   mutedRef.current = mutedSenders
+  // Room/account the current state belongs to; late results for another room are dropped.
+  const roomKey = active ? `${draftId}:${userId}` : null
+  const roomRef = useRef(roomKey)
+  roomRef.current = roomKey
+  const windowsRef = useRef(new Set<FetchWindow>())
+
+  const applyInsert = useCallback((row: ChatMessage) => {
+    windowsRef.current.forEach(w => { if (!w.deletes.has(row.id)) w.inserts.set(row.id, row) })
+    setMessages(prev => (prev.some(m => m.id === row.id) ? prev : [...prev, row]))
+  }, [])
+
+  const applyDelete = useCallback((id: string) => {
+    windowsRef.current.forEach(w => { w.inserts.delete(id); w.deletes.add(id) })
+    setMessages(prev => prev.filter(m => m.id !== id))
+  }, [])
 
   useEffect(() => {
     if (!active || !draftId) return
@@ -67,35 +85,41 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
   }, [active, draftId])
 
   useEffect(() => {
-    if (!active || !draftId || !userId) {
-      setMessages([])
-      return
-    }
+    // New room or account (or chat turned off): never show the previous room's rows.
+    setMessages([])
+    setError(null)
+    windowsRef.current.clear()
+    if (!active || !draftId || !userId) return
     let cancelled = false
     let channel: RealtimeChannel | null = null
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
 
+    // The fetch is the truth; only events received while it was in flight are
+    // replayed on top. Rows missing from it (deleted while offline) are dropped.
     const load = async () => {
+      const win: FetchWindow = { inserts: new Map(), deletes: new Set() }
+      windowsRef.current.add(win)
       try {
         const rows = await fetchChatMessages(draftId)
         if (cancelled) return
-        // Keep rows that arrived live during the fetch.
-        setMessages(prev => {
-          const ids = new Set(rows.map(r => r.id))
-          return [...rows, ...prev.filter(m => !ids.has(m.id))]
-        })
+        const ids = new Set(rows.map(r => r.id))
+        setMessages([
+          ...rows.filter(r => !win.deletes.has(r.id)),
+          ...[...win.inserts.values()].filter(r => !ids.has(r.id)),
+        ])
       } catch (err) {
         log.warn('Chat fetch failed:', err)
         if (!cancelled) setError('Could not load chat.')
       } finally {
+        windowsRef.current.delete(win)
         if (!cancelled) setIsLoading(false)
       }
     }
 
     const onInsert = (row: ChatMessage) => {
       if (row.draft_id !== draftId) return
-      setMessages(prev => (prev.some(m => m.id === row.id) ? prev : [...prev, row]))
+      applyInsert(row)
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
       if ((!isOpenRef.current || hidden) && !mutedRef.current.includes(row.sender_id)) {
         notificationService.notifyNewChatMessage(row.sender_name, row.message, row.sender_id === userId)
@@ -136,7 +160,7 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
           { event: 'DELETE', schema: 'public', table: 'chat_messages' },
           (payload) => {
             const id = (payload.old as { id?: string } | null)?.id
-            if (id) setMessages(prev => prev.filter(m => m.id !== id))
+            if (id) applyDelete(id)
           })
         .subscribe((status) => {
           if (cancelled || channel !== ch) return
@@ -163,7 +187,7 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
         supabase.removeChannel(ch)
       }
     }
-  }, [active, draftId, userId])
+  }, [active, draftId, userId, applyInsert, applyDelete])
 
   const markRead = useCallback(() => {
     if (!draftId) return
@@ -199,11 +223,12 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
       setError(invalid)
       return false
     }
+    const key = roomRef.current
     setIsSending(true)
     setError(null)
     try {
       const row = await sendChatMessage({ draftId, senderId: userId, senderName, message: text })
-      setMessages(prev => (prev.some(m => m.id === row.id) ? prev : [...prev, row]))
+      if (roomRef.current === key) applyInsert(row)
       return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Message not sent. Try again.')
@@ -211,16 +236,17 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
     } finally {
       setIsSending(false)
     }
-  }, [active, draftId, userId, senderName])
+  }, [active, draftId, userId, senderName, applyInsert])
 
   const remove = useCallback(async (id: string) => {
+    const key = roomRef.current
     try {
       await deleteChatMessage(id)
-      setMessages(prev => prev.filter(m => m.id !== id))
+      if (roomRef.current === key) applyDelete(id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete message.')
+      if (roomRef.current === key) setError(err instanceof Error ? err.message : 'Could not delete message.')
     }
-  }, [])
+  }, [applyDelete])
 
   const toggleMute = useCallback((senderId: string) => {
     if (!draftId) return

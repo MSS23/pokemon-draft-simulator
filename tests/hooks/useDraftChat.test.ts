@@ -16,6 +16,8 @@ const h = vi.hoisted(() => {
     subscribeCb: null as null | ((s: string) => void),
     fromCalls: 0,
     authCalls: 0,
+    gate: null as null | Promise<void>,
+    deleteRows: null as null | unknown[],
   }
   const channel = {
     on: (_type: string, filter: { event: string; filter?: string }, cb: Handler) => {
@@ -32,13 +34,20 @@ const h = vi.hoisted(() => {
       state.fromCalls++
       return {
         select: () => ({
-          eq: () => ({ order: () => ({ limit: async () => ({ data: [...state.rows].reverse(), error: null }) }) }),
+          eq: () => ({ order: () => ({ limit: async () => {
+            const snapshot = [...state.rows].reverse() // server state when the request ran
+            if (state.gate) await state.gate
+            return { data: snapshot, error: null }
+          } }) }),
         }),
         insert: (row: unknown) => {
           state.inserts.push(row)
           return { select: () => ({ single: async () => state.insertResult }) }
         },
-        delete: () => ({ eq: async (_c: string, id: string) => { state.deletes.push(id); return { error: null } } }),
+        delete: () => ({ eq: (_c: string, id: string) => ({ select: async () => {
+          state.deletes.push(id)
+          return { data: state.deleteRows ?? [{ id }], error: null }
+        } }) }),
       }
     },
   }
@@ -55,8 +64,13 @@ vi.mock('@/lib/notification-service', () => ({ notificationService: { notifyNewC
 import { useDraftChat, type UseDraftChatOptions } from '@/hooks/useDraftChat'
 
 const DRAFT = 'd1'
-const row = (id: string, sender: string, at: string, message = 'hey'): Row =>
-  ({ id, draft_id: DRAFT, sender_id: sender, sender_name: sender.toUpperCase(), message, created_at: at })
+const row = (id: string, sender: string, at: string, message = 'hey', draft = DRAFT): Row =>
+  ({ id, draft_id: draft, sender_id: sender, sender_name: sender.toUpperCase(), message, created_at: at })
+const hold = () => {
+  let release = () => {}
+  h.state.gate = new Promise<void>(r => { release = r })
+  return () => { h.state.gate = null; release() }
+}
 
 const base: UseDraftChatOptions = { draftId: DRAFT, userId: 'me', senderName: 'Me', enabled: true, isOpen: false }
 const setup = (opts: Partial<UseDraftChatOptions> = {}) =>
@@ -66,6 +80,7 @@ beforeEach(() => {
   Object.assign(h.state, {
     rows: [], inserts: [], deletes: [], handlers: {}, channelTopics: [], channelOpts: [],
     subscribeCb: null, fromCalls: 0, authCalls: 0, insertResult: { data: null, error: null },
+    gate: null, deleteRows: null,
   })
   window.localStorage.clear()
 })
@@ -168,6 +183,63 @@ describe('useDraftChat', () => {
     await waitFor(() => expect(result.current.messages).toHaveLength(1))
     await act(async () => { await result.current.remove('a') })
     expect(h.state.deletes).toEqual(['a'])
+    expect(result.current.messages).toEqual([])
+  })
+
+  it('reports a delete the server refused (0 rows under RLS) and keeps the message', async () => {
+    h.state.rows = [row('a', 'me', '2026-11-29T10:00:00Z')]
+    h.state.deleteRows = []
+    const { result } = setup()
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    await act(async () => { await result.current.remove('a') })
+    expect(result.current.messages.map(m => m.id)).toEqual(['a'])
+    expect(result.current.error).toBe('Could not delete message.')
+  })
+
+  it('reconnect drops a message deleted while disconnected', async () => {
+    h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z'), row('b', 'them', '2026-11-29T10:01:00Z')]
+    const { result } = setup()
+    await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['a', 'b']))
+    // 'b' is deleted while offline: no DELETE event ever arrives.
+    h.state.rows = [h.state.rows[0]]
+    act(() => h.state.subscribeCb?.('CLOSED'))
+    act(() => h.state.subscribeCb?.('SUBSCRIBED'))
+    await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['a']))
+  })
+
+  it('replays live inserts and deletes received while the history fetch was in flight', async () => {
+    h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z'), row('b', 'them', '2026-11-29T10:01:00Z')]
+    const { result } = setup()
+    await waitFor(() => expect(result.current.messages).toHaveLength(2))
+    const release = hold()
+    act(() => h.state.subscribeCb?.('SUBSCRIBED')) // refetch starts; its snapshot still has a and b
+    act(() => {
+      h.state.handlers.DELETE({ old: { id: 'a' } })
+      h.state.handlers.INSERT({ new: row('c', 'them', '2026-11-29T10:02:00Z') })
+    })
+    await act(async () => { release(); await Promise.resolve() })
+    await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['b', 'c']))
+  })
+
+  it('switching rooms while active clears the old room at once', async () => {
+    h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z')]
+    const { result, rerender } = setup()
+    await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['a']))
+    h.state.rows = [row('z', 'them', '2026-11-29T11:00:00Z', 'other room', 'd2')]
+    const release = hold()
+    rerender({ ...base, draftId: 'd2' })
+    expect(result.current.messages).toEqual([])
+    await act(async () => { release(); await Promise.resolve() })
+    await waitFor(() => expect(result.current.messages.map(m => m.id)).toEqual(['z']))
+    expect(h.state.channelTopics).toEqual([`chat:${DRAFT}`, 'chat:d2'])
+  })
+
+  it('switching account clears messages', async () => {
+    h.state.rows = [row('a', 'them', '2026-11-29T10:00:00Z')]
+    const { result, rerender } = setup()
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    hold()
+    rerender({ ...base, userId: 'someone-else' })
     expect(result.current.messages).toEqual([])
   })
 })
