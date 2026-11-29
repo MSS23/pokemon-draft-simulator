@@ -82,6 +82,20 @@ describe('/api/cron/draft-tick', () => {
     }
   })
 
+  // Any page count, not just 5 and 10: one full cycle of pageCount runs visits
+  // each page exactly once, whatever wall-clock slot the cycle starts in.
+  it('visits each page exactly once per cycle for page counts 1-20', () => {
+    for (const startSlot of [0, 3, 7]) {
+      const start = Date.UTC(2026, 0, 1, 0, 0, 0) + startSlot * DRAFT_TICK_CRON_INTERVAL_MS
+      for (let pages = 1; pages <= 20; pages++) {
+        const visited = Array.from({ length: pages }, (_, i) =>
+          selectDraftTickPage(start + i * DRAFT_TICK_CRON_INTERVAL_MS, pages * MAX_DRAFTS_PER_RUN).page
+        )
+        expect([...visited].sort((a, b) => a - b)).toEqual(Array.from({ length: pages }, (_, i) => i))
+      }
+    }
+  })
+
   it('asks the database for the page selected for that five-minute slot', async () => {
     vi.stubEnv('CRON_SECRET', 's')
     const now = Date.UTC(2026, 0, 1, 0, 25, 0)
