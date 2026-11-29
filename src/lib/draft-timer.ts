@@ -50,3 +50,16 @@ export function estimateServerClockOffset(
   const localMidpoint = requestStartedAtMs + ((responseReceivedAtMs - requestStartedAtMs) / 2)
   return serverTimeMs - localMidpoint
 }
+
+/**
+ * turn_started_at that leaves `remainingSeconds` on a `timeLimitSeconds` clock
+ * at `nowMs`. Used on resume so the turn continues instead of restarting.
+ */
+export function resumedTurnStartedAt({
+  nowMs,
+  timeLimitSeconds,
+  remainingSeconds,
+}: { nowMs: number; timeLimitSeconds: number; remainingSeconds: number }): string {
+  const remaining = Math.min(Math.max(remainingSeconds, 0), timeLimitSeconds)
+  return new Date(nowMs - (timeLimitSeconds - remaining) * 1000).toISOString()
+}

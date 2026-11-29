@@ -21,6 +21,8 @@ interface PokemonDetailsModalProps {
   isOpen: boolean
   onClose: () => void
   onSelect?: (pokemon: Pokemon) => void
+  /** Verb on the primary button, e.g. 'Nominate' in an auction. Default 'Draft'. */
+  selectLabel?: string
   isDrafted?: boolean
   isDisabled?: boolean
   isAtPickLimit?: boolean
@@ -33,6 +35,7 @@ export default function PokemonDetailsModal({
   isOpen,
   onClose,
   onSelect,
+  selectLabel = 'Draft',
   isDrafted = false,
   isDisabled = false,
   isAtPickLimit = false,
@@ -242,7 +245,7 @@ export default function PokemonDetailsModal({
               <span className="truncate">
                 {isAtPickLimit
                   ? `Pick Limit (${currentPicks}/${maxPicks})`
-                  : `Draft ${pokemon.name}`
+                  : `${selectLabel} ${pokemon.name}`
                 }
               </span>
             </Button>

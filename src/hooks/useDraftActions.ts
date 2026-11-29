@@ -552,14 +552,29 @@ export function useDraftActions({
     }
   }, [draftState, roomCode, isStarting, setDraftState, transformDraftState, userId])
 
+  // Host controls re-read state after a write so the button/badge flip even if
+  // realtime is down, and rethrow so DraftControls only toasts success on success.
+  const refreshDraftState = useCallback(async () => {
+    try {
+      DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
+      const fresh = await DraftService.getDraftState(roomCode.toLowerCase())
+      if (fresh) setDraftState(transformDraftState(fresh, userId))
+    } catch (err) {
+      log.warn('Failed to refresh state after host action:', err)
+    }
+  }, [roomCode, setDraftState, transformDraftState, userId])
+
   const handlePauseDraft = useCallback(async () => {
     try {
       await DraftService.pauseDraft(roomCode.toLowerCase())
     } catch (err) {
       log.error('Error pausing draft:', err)
       notify.error('Failed to Pause', err instanceof Error ? err.message : 'Failed to pause draft')
+      throw err
+    } finally {
+      await refreshDraftState()
     }
-  }, [roomCode])
+  }, [roomCode, refreshDraftState])
 
   const handleResumeDraft = useCallback(async () => {
     try {
@@ -567,8 +582,11 @@ export function useDraftActions({
     } catch (err) {
       log.error('Error resuming draft:', err)
       notify.error('Failed to Resume', err instanceof Error ? err.message : 'Failed to resume draft')
+      throw err
+    } finally {
+      await refreshDraftState()
     }
-  }, [roomCode])
+  }, [roomCode, refreshDraftState])
 
   const handleEndDraft = useCallback(async () => {
     try {
@@ -576,17 +594,18 @@ export function useDraftActions({
     } catch (err) {
       log.error('Error ending draft:', err)
       notify.error('Failed to End Draft', err instanceof Error ? err.message : 'Failed to end draft')
+      throw err
     }
   }, [roomCode])
 
   const handleResetDraft = useCallback(async () => {
     try {
       await DraftService.resetDraft(roomCode.toLowerCase())
-      notify.success('Draft Reset', 'All picks have been cleared. Teams remain intact.')
       router.refresh()
     } catch (err) {
       log.error('Error resetting draft:', err)
       notify.error('Failed to Reset Draft', err instanceof Error ? err.message : 'Failed to reset draft')
+      throw err
     }
   }, [roomCode, router])
 
@@ -630,6 +649,7 @@ export function useDraftActions({
     } catch (err) {
       log.error('Error advancing turn:', err)
       notify.error('Failed to Advance Turn', err instanceof Error ? err.message : 'Failed to advance turn')
+      throw err
     }
   }, [roomCode])
 
@@ -667,12 +687,13 @@ export function useDraftActions({
 
     try {
       await DraftService.undoLastPick(roomCode.toLowerCase(), userId)
-      notify.success('Pick Undone', 'The last pick has been removed', { duration: 3000 })
     } catch (err) {
       log.error('Error undoing pick:', err)
       notify.error('Undo Failed', err instanceof Error ? err.message : 'Failed to undo pick', { duration: 5000 })
+      throw err
     }
-  }, [roomCode, draftState, userId])
+    await refreshDraftState()
+  }, [roomCode, draftState, userId, refreshDraftState])
 
   const lastPingTimeRef = useRef(0)
   const handlePingCurrentPlayer = useCallback(async () => {
