@@ -29,7 +29,8 @@ vi.mock('@/lib/supabase-server', () => ({
   }),
 }))
 
-import { DRAFT_TICK_CRON_INTERVAL_MS, GET, MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/app/api/cron/draft-tick/route'
+import { GET } from '@/app/api/cron/draft-tick/route'
+import { DRAFT_TICK_CRON_INTERVAL_MS, MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 
 const call = (authorization?: string) => GET(new NextRequest('http://localhost/api/cron/draft-tick', {
   headers: authorization ? { authorization } : {},
