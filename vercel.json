@@ -1,13 +1,17 @@
 {
   "git": {
     "deploymentEnabled": {
-      "main": true
+      "main": true,
+      "*": false,
+      "*/*": false,
+      "*/*/*": false,
+      "**": false
     }
   },
   "crons": [
     {
       "path": "/api/cron/draft-tick",
-      "schedule": "* * * * *"
+      "schedule": "*/5 * * * *"
     }
   ],
   "github": {
