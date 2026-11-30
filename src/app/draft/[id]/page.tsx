@@ -61,7 +61,7 @@ import { useDraftChat } from '@/hooks/useDraftChat'
 import { DraftChatDock, DraftChatPanel, DraftChatSection, DraftChatToggle } from '@/components/draft/DraftChat'
 import { useDraftStore } from '@/stores/draftStore'
 import { draftSounds } from '@/lib/draft-sounds'
-import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel } from '@/utils/draft'
+import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, snakeOrderForTurn } from '@/utils/draft'
 import type { Pokemon } from '@/types'
 
 const log = createLogger('DraftPage')
@@ -372,24 +372,12 @@ export default function DraftRoomPage() {
 
     const currentTurn = dbState.draft.current_turn || 1
     const totalTeams = teams.length
-    // Same key-fallback chain the server RPCs use (place_bid/resolve_auction)
-    const maxRounds = dbState.draft.settings?.maxPokemonPerTeam ?? dbState.draft.settings?.pokemonPerTeam ?? 10
 
     let currentTeamId = ''
-    if (totalTeams > 0 && currentTurn) {
-      const draftOrder: number[] = []
-      for (let round = 0; round < maxRounds; round++) {
-        if (round % 2 === 0) {
-          for (let i = 1; i <= totalTeams; i++) draftOrder.push(i)
-        } else {
-          for (let i = totalTeams; i >= 1; i--) draftOrder.push(i)
-        }
-      }
-      if (currentTurn <= draftOrder.length) {
-        const currentTeamOrder = draftOrder[currentTurn - 1]
-        const team = teams.find(t => t.draftOrder === currentTeamOrder)
-        currentTeamId = team?.id || ''
-      }
+    if (totalTeams > 0 && currentTurn && dbState.draft.status !== 'completed') {
+      // Modulo like get_current_team_id: turns can run past teams x picks.
+      const currentTeamOrder = snakeOrderForTurn(currentTurn, totalTeams)
+      currentTeamId = teams.find(t => t.draftOrder === currentTeamOrder)?.id || ''
     }
 
     const status: 'waiting' | 'drafting' | 'completed' | 'paused' =

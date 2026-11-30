@@ -4,8 +4,12 @@
  *
  * This is the ONLY place absent-user progression happens. It runs with the
  * service-role client and calls the service-role-only RPCs system_make_pick /
- * system_advance_turn / resolve_auction (see migration
- * 20260705120100_auction_resolve_and_system_rpcs.sql).
+ * system_autopick_cheapest / system_advance_turn / resolve_auction (see
+ * migrations 20260705120100_auction_resolve_and_system_rpcs.sql and
+ * 20261130220000_timeout_autopick_and_roster_completion.sql).
+ *
+ * Snake timeout order: wishlist pick, else the cheapest legal Pokemon, else
+ * (only when the team can legally pick nothing) skip the turn.
  *
  * Two callers:
  *   - /api/draft/[id]/tick     — a connected client posts here when its local
@@ -19,6 +23,8 @@
  */
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
+import { getServerSpeciesResolver } from '@/lib/server-format-pool'
+import { canonicalCustomPool } from '@/lib/custom-pool-keys'
 
 const log = createLogger('draftTick')
 
@@ -56,7 +62,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 
   const { data: draft, error: draftError } = await db
     .from('drafts')
-    .select('id, status, format, current_turn, current_round, turn_started_at, settings, deleted_at')
+    .select('id, status, format, current_turn, current_round, turn_started_at, settings, deleted_at, custom_format_id')
     .eq('id', draftId)
     .single()
 
@@ -123,6 +129,21 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   }
 
   // ---- Snake drafts: auto-pick from wishlist or skip on timeout ----
+  // Legacy custom drafts lack settings.customPoolKeys, so SQL counted every
+  // pricing key (even ones the dex cannot resolve) as pickable and the draft
+  // could never complete. Persist the resolvable pool once, before any pick.
+  let customPool: CustomPoolLoad | undefined
+  if (draft.custom_format_id && !Array.isArray((draft.settings as Record<string, unknown> | null)?.customPoolKeys)) {
+    customPool = await loadCustomPoolCandidates(db, draft.custom_format_id)
+    if (customPool.kind === 'ok') {
+      const { error: keysErr } = await db.rpc('system_set_custom_pool_keys', {
+        p_draft_id: draft.id,
+        p_keys: customPool.candidates.map((c) => c.key),
+      })
+      if (keysErr) logTickError('system_set_custom_pool_keys', draftId, keysErr.message)
+    }
+  }
+
   const timeLimit = Number(
     (draft.settings as Record<string, unknown> | null)?.timeLimit ?? 0
   )
@@ -168,11 +189,21 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   // A transient query/RPC failure must not cost the team its pick: leave the
   // turn for the next tick to retry. After the grace window, skip anyway so a
   // deterministic error cannot stall the draft forever.
-  if (autoPick.kind === 'error' && elapsedSec < timeLimit + AUTO_PICK_ERROR_GRACE_SEC) {
+  const withinGrace = elapsedSec < timeLimit + AUTO_PICK_ERROR_GRACE_SEC
+  if (autoPick.kind === 'error' && withinGrace) {
     return { draftId, action: 'none', detail: autoPick.message }
   }
 
-  // Nothing to auto-pick — skip the turn.
+  // No wishlist pick: take the cheapest legal Pokemon so the team keeps its slot.
+  const cheapest = await tryCheapestAutoPick(db, draft.id, draft.custom_format_id ?? null, expectedTurn, customPool)
+  if (cheapest.kind === 'picked') {
+    return { draftId, action: 'auto_picked', detail: cheapest.name }
+  }
+  if (cheapest.kind === 'error' && withinGrace) {
+    return { draftId, action: 'none', detail: cheapest.message }
+  }
+
+  // The team can legally pick nothing — skip the turn.
   const { error: skipErr } = await db.rpc('system_advance_turn', {
     p_draft_id: draft.id,
     p_expected_turn: expectedTurn,
@@ -268,4 +299,72 @@ async function tryWishlistAutoPick(
     if (pickResult?.error?.toLowerCase().includes('turn')) return { kind: 'empty' }
   }
   return { kind: 'empty' }
+}
+
+/**
+ * Timeout fallback: system_autopick_cheapest picks the cheapest legal,
+ * affordable, un-drafted Pokemon in SQL (same rules as make_draft_pick).
+ * Custom pools are keyed by name only, so their ids are resolved here from the
+ * canonical pool (canonicalCustomPool) and passed in.
+ */
+async function tryCheapestAutoPick(
+  db: ServiceDb,
+  draftId: string,
+  customFormatId: string | null,
+  expectedTurn: number,
+  preloaded?: CustomPoolLoad
+): Promise<AutoPickResult> {
+  let candidates: CustomPoolCandidate[] | null = null
+  if (customFormatId) {
+    const pool = preloaded ?? await loadCustomPoolCandidates(db, customFormatId)
+    if (pool.kind === 'error') return pool
+    candidates = pool.candidates
+  }
+
+  const { data, error } = await db.rpc('system_autopick_cheapest', {
+    p_draft_id: draftId,
+    p_expected_turn: expectedTurn,
+    p_candidates: candidates,
+  })
+  if (error) {
+    logTickError('system_autopick_cheapest', draftId, error.message)
+    return { kind: 'error', message: error.message }
+  }
+  const result = data as { success?: boolean; picked?: boolean; pokemonName?: string; error?: string } | null
+  if (result?.success && result.picked) return { kind: 'picked', name: result.pokemonName ?? 'Pokemon' }
+  if (result?.success === false) {
+    // Another tick already moved this turn: nothing to do here.
+    if (result.error?.toLowerCase().includes('turn')) return { kind: 'empty' }
+    logTickError('system_autopick_cheapest', draftId, result.error ?? 'unknown')
+    return { kind: 'error', message: result.error ?? 'Auto-pick failed' }
+  }
+  return { kind: 'empty' }
+}
+
+interface CustomPoolCandidate { key: string; id: string; name: string }
+type CustomPoolLoad = { kind: 'ok'; candidates: CustomPoolCandidate[] } | { kind: 'error'; message: string }
+
+async function loadCustomPoolCandidates(db: ServiceDb, customFormatId: string): Promise<CustomPoolLoad> {
+  const { data: format, error } = await db
+    .from('custom_formats')
+    .select('pokemon_pricing')
+    .eq('id', customFormatId)
+    .single()
+  if (error || !format) return { kind: 'error', message: error?.message ?? 'Custom format not found' }
+  try {
+    return { kind: 'ok', candidates: await resolveCustomPoolCandidates(format.pokemon_pricing ?? {}) }
+  } catch (err) {
+    return { kind: 'error', message: err instanceof Error ? err.message : 'Pokemon index unavailable' }
+  }
+}
+
+/**
+ * Canonical custom pool (custom-pool-keys.ts) as auto-pick candidates: only
+ * keys a pick can be made against, with the id/name the client submits.
+ * The same list is backfilled as settings.customPoolKeys.
+ * @internal exported for tests
+ */
+export async function resolveCustomPoolCandidates(pricing: Record<string, number>): Promise<CustomPoolCandidate[]> {
+  const catalogue = await getServerSpeciesResolver()
+  return canonicalCustomPool(pricing, (key) => catalogue.get(key)).map(({ key, id, name }) => ({ key, id, name }))
 }

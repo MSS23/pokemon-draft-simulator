@@ -20,6 +20,7 @@ interface IndexEntry {
 
 interface FormatManifest {
   pokemonIndexHash: string
+  pokemonFormsHash?: string
   formats: Array<{ id: string; hash: string }>
 }
 
@@ -43,19 +44,37 @@ async function loadCatalogue() {
   return { dataDir, manifest, index }
 }
 
-let speciesByName: Promise<Map<string, string>> | null = null
+export interface ServerCatalogueEntry {
+  /** Draft id: National Dex number, or PokeAPI id for forms */
+  id: string
+  /** Catalogue slug, e.g. "chi-yu", "charizard-mega-y" */
+  name: string
+}
+
+let speciesByName: Promise<Map<string, ServerCatalogueEntry>> | null = null
 
 /**
- * normalizePokemonName(name) and dex number -> species id, the same lookup the
- * draft page uses for custom pools (loadPokemonNameIndex in pokemon-api.ts).
- * Names missing here are dropped from a custom draft's pool.
+ * normalizePokemonName(name) and draft id -> catalogue entry (species, plus
+ * alternate forms when the manifest lists a forms file), the exact-name part
+ * of the draft page's custom pool lookup (loadPokemonNameIndex). Filter custom
+ * pools through canonicalCustomPool (custom-pool-keys.ts), never this map alone.
  */
-export function getServerSpeciesResolver(): Promise<Map<string, string>> {
-  speciesByName ??= loadCatalogue().then(({ index }) => {
-    const map = new Map<string, string>()
-    for (const entry of Object.values(index)) {
-      map.set(normalizePokemonName(entry.name), String(entry.nationalDex))
-      map.set(String(entry.nationalDex), String(entry.nationalDex))
+export function getServerSpeciesResolver(): Promise<Map<string, ServerCatalogueEntry>> {
+  speciesByName ??= loadCatalogue().then(async ({ dataDir, manifest, index }) => {
+    const map = new Map<string, ServerCatalogueEntry>()
+    const add = (name: string, id: string) => {
+      const entry = { id, name }
+      map.set(normalizePokemonName(name), entry)
+      map.set(id, entry)
+    }
+    for (const entry of Object.values(index)) add(entry.name, String(entry.nationalDex))
+    if (manifest.pokemonFormsHash) {
+      const forms = JSON.parse(await readFile(
+        join(dataDir, `pokemon_forms_${manifest.pokemonFormsHash}.json`),
+        'utf8',
+      )) as Array<{ name: string; pokeapiId: number }>
+      // Form slugs never equal species slugs in the shipped catalogue; keep species if one ever does.
+      for (const form of forms) if (!map.has(normalizePokemonName(form.name))) add(form.name, String(form.pokeapiId))
     }
     return map
   }).catch((error) => { speciesByName = null; throw error })

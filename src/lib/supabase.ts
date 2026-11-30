@@ -1654,6 +1654,32 @@ export type Database = {
           isComplete?: boolean
         }
       }
+      system_set_custom_pool_keys: {
+        Args: { p_draft_id: string; p_keys: string[] }
+        Returns: boolean
+      }
+      system_autopick_cheapest: {
+        Args: {
+          p_draft_id: string
+          p_expected_turn: number
+          /** Custom pools only: [{ key, id, name }] resolved via the dex index. */
+          p_candidates?: Array<{ key: string; id: string; name: string }> | null
+        }
+        Returns: {
+          success: boolean
+          error?: string
+          picked?: boolean
+          reason?: string
+          teamId?: string
+          pokemonId?: string
+          pokemonName?: string
+          cost?: number
+          pickId?: string
+          newTurn?: number
+          nextTurn?: number
+          isComplete?: boolean
+        }
+      }
       whoami: {
         Args: Record<string, never>
         Returns: string | null

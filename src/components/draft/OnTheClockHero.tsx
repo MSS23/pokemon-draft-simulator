@@ -15,6 +15,7 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/lib/team-colors'
+import { upcomingSnakeTurns } from '@/utils/draft'
 import { Clock, ChevronRight, Pause } from 'lucide-react'
 
 interface TeamShape {
@@ -43,18 +44,6 @@ function formatClock(s: number): string {
   return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
 }
 
-function computeSnakeOrder(totalTeams: number, maxRounds: number): number[] {
-  const order: number[] = []
-  for (let r = 0; r < maxRounds; r++) {
-    if (r % 2 === 0) {
-      for (let i = 1; i <= totalTeams; i++) order.push(i)
-    } else {
-      for (let i = totalTeams; i >= 1; i--) order.push(i)
-    }
-  }
-  return order
-}
-
 export function OnTheClockHero({
   teams,
   currentTeamId,
@@ -71,30 +60,23 @@ export function OnTheClockHero({
     [teams]
   )
 
-  const draftOrderArr = useMemo(
-    () => computeSnakeOrder(totalTeams, Math.max(maxRounds, 1)),
-    [totalTeams, maxRounds]
-  )
 
   const currentTeam = useMemo(
     () => teams.find(t => t.id === currentTeamId) ?? null,
     [teams, currentTeamId]
   )
 
-  const onDeck = useMemo(() => {
-    if (totalTeams === 0) return []
-    const out: { team: TeamShape; pick: number }[] = []
-    for (let i = 1; i <= 3; i++) {
-      const turn = currentTurn + i
-      if (turn > draftOrderArr.length) break
-      const order = draftOrderArr[turn - 1]
-      const t = sortedTeams.find(x => x.draftOrder === order)
-      if (t) out.push({ team: t, pick: turn })
-    }
-    return out
-  }, [currentTurn, draftOrderArr, sortedTeams, totalTeams])
+  // Skips teams whose rosters are full and stops once no picks remain.
+  const onDeck = useMemo(
+    () => draftStatus === 'completed'
+      ? []
+      : upcomingSnakeTurns(sortedTeams, currentTurn, currentTeamId, Math.max(maxRounds, 1), 3),
+    [currentTurn, currentTeamId, sortedTeams, maxRounds, draftStatus]
+  )
 
-  const totalPicks = draftOrderArr.length
+  // Real pick counts: skipped turns are not picks, and turns can pass teams x rounds.
+  const totalPicks = totalTeams * Math.max(maxRounds, 1)
+  const picksMade = teams.reduce((sum, t) => sum + t.picks.length, 0)
   const round = totalTeams > 0 ? Math.floor((currentTurn - 1) / totalTeams) + 1 : 1
   const pickInRound = totalTeams > 0 ? ((currentTurn - 1) % totalTeams) + 1 : 1
 
@@ -164,7 +146,7 @@ export function OnTheClockHero({
             <span className="text-white/30">/</span>
             <span>Pick {pickInRound} of {totalTeams}</span>
             <span className="text-white/30 hidden sm:inline">·</span>
-            <span className="hidden sm:inline">Overall {currentTurn} / {totalPicks}</span>
+            <span className="hidden sm:inline">Overall {Math.min(picksMade + 1, totalPicks)} / {totalPicks}</span>
           </div>
           <div className="text-white/50 hidden sm:block">
             {isUserTurn ? 'You are on the clock' : 'Live Broadcast'}

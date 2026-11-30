@@ -10,8 +10,12 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
 vi.mock('bcryptjs', () => ({ default: { hash: async () => 'hash' } }))
-const defaultResolver = async () => new Map(Array.from({ length: 60 }, (_, i) => [`mon${i + 1}`, String(i + 1)]))
-let resolverImpl: () => Promise<Map<string, string>> = defaultResolver
+// Like the real resolver: keyed by normalised name and by id.
+const defaultResolver = async () => new Map(Array.from({ length: 60 }, (_, i) => {
+  const entry = { id: String(i + 1), name: `mon${i + 1}` }
+  return [[entry.name, entry], [entry.id, entry]] as const
+}).flat())
+let resolverImpl: () => Promise<Map<string, { id: string; name: string }>> = defaultResolver
 
 // 60 species at 5 points: enough for 8 teams x 6 picks on a 100-point budget.
 vi.mock('@/lib/server-format-pool', () => {
@@ -153,6 +157,19 @@ describe('/api/draft/create body validation', () => {
     expect(settings.customPoolKeys).toHaveLength(48)
     expect(settings.customPoolKeys).toContain('Mon1')
     expect(settings.customPoolKeys).not.toContain('Urshifu')
+  })
+
+  it('does not count numeric keys or duplicates toward the pool (feasibility or customPoolKeys)', async () => {
+    const pricing: Record<string, number> = Object.fromEntries(Array.from({ length: 47 }, (_, i) => [`mon${i + 1}`, 1]))
+    pricing.Mon1 = 1 // duplicate of mon1 after normalising
+    pricing['48'] = 1 // dex id 48 resolves, but no pick name can match "48"
+    const res = await create({
+      ...pagePayload(),
+      settings: { ...pagePayload().settings, formatId: 'custom' },
+      customFormat: { name: 'Custom', description: 'x', pokemonPricing: pricing },
+    })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/^This pool has 47 Pokemon/)
   })
 
   it('does not set customPoolKeys for a built-in format', async () => {

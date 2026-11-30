@@ -84,6 +84,11 @@ vi.mock('@/utils/draft', () => ({
     return order
   }),
   getCurrentPick: vi.fn(),
+  snakeOrderForTurn: vi.fn((turn: number, teamCount: number) => {
+    const round = Math.floor((turn - 1) / teamCount)
+    const pos = (turn - 1) % teamCount
+    return round % 2 === 1 ? teamCount - pos : pos + 1
+  }),
 }))
 
 // Mock formats

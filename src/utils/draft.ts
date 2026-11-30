@@ -34,21 +34,60 @@ export const getCurrentPick = (draftOrder: number[], currentTurn: number): {
   return { round, pick, teamOrder }
 }
 
+/**
+ * Snake draft_order (1-based) on the clock for a 1-based turn. Unbounded by
+ * rounds: the server keeps an active draft going past teams x picks while a
+ * team that lost a turn can still pick (get_current_team_id is modulo too).
+ */
+export const snakeOrderForTurn = (turn: number, teamCount: number): number | null => {
+  if (!Number.isInteger(turn) || turn < 1 || teamCount < 1) return null
+  const round = Math.floor((turn - 1) / teamCount)
+  const pos = (turn - 1) % teamCount
+  return round % 2 === 1 ? teamCount - pos : pos + 1
+}
+
+/**
+ * Next snake turns that will actually be played: teams with no roster slot
+ * left are skipped (the server skips them too), and the list ends when every
+ * roster is full. The team on the clock is counted as making its pick now.
+ */
+export const upcomingSnakeTurns = <T extends { id: string; draftOrder: number; picks: unknown[] }>(
+  teams: T[],
+  currentTurn: number,
+  currentTeamId: string,
+  maxPicks: number,
+  count: number
+): Array<{ team: T; pick: number }> => {
+  const remaining = new Map(teams.map(t => [t.id, Math.max(0, maxPicks - t.picks.length)]))
+  if (remaining.has(currentTeamId)) remaining.set(currentTeamId, Math.max(0, remaining.get(currentTeamId)! - 1))
+  const out: Array<{ team: T; pick: number }> = []
+  // Any 2 x teams consecutive snake turns visit every team, so this bound is safe.
+  for (let turn = currentTurn + 1; out.length < count && turn <= currentTurn + 2 * teams.length * Math.max(count, 1); turn++) {
+    if (![...remaining.values()].some(n => n > 0)) break
+    const order = snakeOrderForTurn(turn, teams.length)
+    const team = teams.find(t => t.draftOrder === order)
+    if (!team || !remaining.get(team.id)) continue
+    remaining.set(team.id, remaining.get(team.id)! - 1)
+    out.push({ team, pick: turn })
+  }
+  return out
+}
+
 export const getNextTeamTurn = (
   draftOrder: number[],
   currentTurn: number
 ): number | null => {
-  if (currentTurn >= draftOrder.length) return null
-  return draftOrder[currentTurn]
+  return snakeOrderForTurn(currentTurn + 1, draftOrder.length ? Math.max(...draftOrder) : 0)
 }
 
 export const isDraftComplete = (
   draft: Draft,
   teams: Team[],
-  draftOrder: number[]
+  _draftOrder: number[]
 ): boolean => {
   if (draft.format === 'snake') {
-    return draft.currentTurn ? draft.currentTurn > draftOrder.length : false
+    // The server completes a snake draft when no team can pick, not by turn count.
+    return draft.status === 'completed'
   }
 
   if (draft.format === 'auction') {

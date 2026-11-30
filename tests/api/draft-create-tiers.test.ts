@@ -17,7 +17,7 @@ vi.mock('@/lib/server-format-pool', () => {
   const entries = Array.from({ length: 60 }, (_, i) => ({ id: String(i + 1), name: `mon${i + 1}`, cost: 5 }))
   return {
     getServerFormatPool: async () => ({ ids: entries.map((e) => e.id), entries }),
-    getServerSpeciesResolver: async () => new Map(entries.map((e) => [e.name, e.id])),
+    getServerSpeciesResolver: async () => new Map(entries.map((e) => [e.name, { id: e.id, name: e.name }])),
   }
 })
 

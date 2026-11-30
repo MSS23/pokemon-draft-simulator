@@ -6,10 +6,9 @@
  */
 import { supabase } from './supabase'
 import { broadcastOnDraftChannel } from './draft-broadcast'
-import { generateSnakeDraftOrder } from '@/utils/draft'
+import { snakeOrderForTurn } from '@/utils/draft'
 import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine as createNewFormatRulesEngine } from '@/domain/rules'
-import { Team as AppTeam } from '@/types'
 import { fetchPokemon } from '@/lib/pokemon-api'
 import type { DraftRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
@@ -419,15 +418,10 @@ export async function validateUserCanPick(draftId: string, userId: string): Prom
   }
 
   // Check if it's user's turn (snake draft logic)
-  const maxRounds = draftState.draft.settings?.maxPokemonPerTeam || 10
   const currentTurn = draftState.draft.current_turn || 1
 
-  const draftOrder = generateSnakeDraftOrder(draftState.teams as unknown as AppTeam[], maxRounds)
-  if (currentTurn > draftOrder.length) {
-    return { canPick: false, teamId: userTeamId, reason: 'Draft is complete' }
-  }
-
-  const currentTeamOrder = draftOrder[currentTurn - 1]
+  // Status was checked above; turns can run past teams x picks, so use modulo.
+  const currentTeamOrder = snakeOrderForTurn(currentTurn, draftState.teams.length)
   const currentTeam = draftState.teams.find(team => team.draft_order === currentTeamOrder)
 
   if (!currentTeam || currentTeam.id !== userTeamId) {
@@ -546,7 +540,10 @@ export async function advanceTurn(draftId: string): Promise<void> {
   const nextTurn = currentTurn + 1
   const nextRound = Math.floor((nextTurn - 1) / totalTeams) + 1
 
-  const isComplete = nextTurn > totalTeams * maxRounds
+  // Complete only when every roster is full, never by turn count.
+  const isComplete = draftState.teams.every(team =>
+    draftState.picks.filter(pick => pick.team_id === team.id).length >= maxRounds
+  )
 
   // Apply any pending timer changes when advancing turn
   const currentSettings = draftState.draft.settings || {}

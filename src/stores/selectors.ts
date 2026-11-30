@@ -13,6 +13,7 @@ import { Team, Participant, Pick, WishlistItem, Pokemon } from '@/types'
 
 // Import the store type (not the hook)
 import { useDraftStore } from './draftStore'
+import { snakeOrderForTurn } from '@/utils/draft'
 
 type DraftState = ReturnType<typeof useDraftStore.getState>
 
@@ -118,10 +119,8 @@ export const selectCurrentTeam = createMemoizedSelector((state: DraftState): Tea
 
   const currentTurn = state.draft.currentTurn
 
-  // Use pre-computed draft order (O(1) lookup!)
-  if (currentTurn > state.draftOrder.length) return null
-
-  const currentTeamOrder = state.draftOrder[currentTurn - 1]
+  // Modulo, not draftOrder[turn - 1]: turns can run past teams x picks.
+  const currentTeamOrder = snakeOrderForTurn(currentTurn, state.teamIds.length)
 
   // O(1) lookup instead of O(n) find
   return Object.values(state.teamsById).find(team => team.draftOrder === currentTeamOrder) || null

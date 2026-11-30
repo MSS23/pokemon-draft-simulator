@@ -45,6 +45,9 @@ export default function DraftProgress({
 }: DraftProgressProps) {
   const reducedMotion = useReducedMotion()
 
+  // Real pick count: skipped turns are not picks.
+  const picksMade = useMemo(() => teams.reduce((sum, t) => sum + t.picks.length, 0), [teams])
+
   const draftInfo = useMemo(() => {
     if (totalTeams === 0) {
       return {
@@ -52,7 +55,7 @@ export default function DraftProgress({
         currentPick: 1,
         pickInRound: 1,
         isReverseRound: false,
-        totalPicks: currentTurn,
+        totalPicks: picksMade,
         maxPossiblePicks: maxRounds * totalTeams,
         roundProgress: 0,
         overallProgress: 0
@@ -62,14 +65,14 @@ export default function DraftProgress({
     const currentRound = Math.floor((currentTurn - 1) / totalTeams) + 1
     const pickInRound = ((currentTurn - 1) % totalTeams) + 1
     const isReverseRound = currentRound % 2 === 0
-    const totalPicks = currentTurn
+    const totalPicks = picksMade
     const maxPossiblePicks = maxRounds * totalTeams
     const roundProgress = (pickInRound / totalTeams) * 100
     const overallProgress = Math.min((totalPicks / maxPossiblePicks) * 100, 100)
 
     return {
       currentRound,
-      currentPick: currentTurn,
+      currentPick: Math.min(picksMade + 1, maxPossiblePicks),
       pickInRound,
       isReverseRound,
       totalPicks,
@@ -77,7 +80,7 @@ export default function DraftProgress({
       roundProgress,
       overallProgress
     }
-  }, [currentTurn, totalTeams, maxRounds])
+  }, [currentTurn, totalTeams, maxRounds, picksMade])
 
   const getPickOrderVisualization = () => {
     if (totalTeams === 0) return []

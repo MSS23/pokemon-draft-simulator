@@ -23,13 +23,14 @@ vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => makeMockDb(dbConfig),
 }))
 
-import { processDraftTick, logTickError } from '@/lib/draft-tick'
+import { processDraftTick, logTickError, resolveCustomPoolCandidates } from '@/lib/draft-tick'
 
 interface MockResult { data?: unknown; count?: number; error?: { message: string } | null }
 interface MockDbConfig {
   tables: Record<string, MockResult[]>
   rpc: Record<string, MockResult>
   rpcCalls?: string[]
+  rpcArgs?: Record<string, unknown>
 }
 
 /**
@@ -59,8 +60,9 @@ function makeMockDb(config: MockDbConfig) {
         Promise.resolve(result).then(onF, onR)
       return builder
     },
-    rpc(name: string) {
+    rpc(name: string, args?: unknown) {
       config.rpcCalls?.push(name)
+      if (config.rpcArgs) config.rpcArgs[name] = args
       const r = config.rpc[name] ?? { data: null }
       return Promise.resolve(r)
     },
@@ -80,7 +82,7 @@ const activeSnake = (overrides: Record<string, unknown> = {}) => ({
 
 describe('processDraftTick', () => {
   beforeEach(() => {
-    dbConfig = { tables: {}, rpc: {}, rpcCalls: [] }
+    dbConfig = { tables: {}, rpc: {}, rpcCalls: [], rpcArgs: {} }
   })
 
   it('does nothing when the draft is not active', async () => {
@@ -264,6 +266,135 @@ describe('processDraftTick', () => {
     dbConfig.rpc.system_make_pick = { error: { message: 'function does not exist' } }
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('skipped')
+  })
+
+  it('auto-picks the cheapest legal mon when the wishlist is empty (no skip)', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Magikarp', newTurn: 4 } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Magikarp' })
+    expect(dbConfig.rpcArgs?.system_autopick_cheapest).toEqual({ p_draft_id: 'draft-1', p_expected_turn: 3, p_candidates: null })
+    expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
+  })
+
+  it('falls back to the cheapest pick when no wishlist mon is affordable', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 5 } }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [{ pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
+    dbConfig.tables.picks = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Sunkern' } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('auto_picked')
+    expect(res.detail).toBe('Sunkern')
+    expect(dbConfig.rpcCalls).not.toContain('system_make_pick')
+  })
+
+  it('skips only when the cheapest auto-pick finds nothing legal', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: false, reason: 'No legal pick available' } }
+    dbConfig.rpc.system_advance_turn = { data: { success: true, skipped: true, newTurn: 4 } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('skipped')
+    expect(dbConfig.rpcCalls).toEqual(['get_current_team_id', 'system_autopick_cheapest', 'system_advance_turn'])
+  })
+
+  it('does not skip when the cheapest auto-pick errors inside the grace window', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { error: { message: 'timeout' } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('none')
+    expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
+  })
+
+  it('does not skip when the cheapest auto-pick reports a non-turn failure inside the grace window', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: false, error: 'Custom pool auto-pick needs resolved candidates' } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('none')
+    expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
+  })
+
+  it('skips once the cheapest auto-pick error persists past the grace window', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date(Date.now() - 200_000).toISOString() }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { error: { message: 'function does not exist' } }
+    dbConfig.rpc.system_advance_turn = { data: { success: true, skipped: true, newTurn: 4 } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('skipped')
+  })
+
+  it('backfills settings.customPoolKeys once for a legacy custom draft, then reuses the pool', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ custom_format_id: 'cf-1', turn_started_at: new Date().toISOString() }) }]
+    dbConfig.tables.custom_formats = [{ data: { pokemon_pricing: { scizor: 5, notamon: 1 } } }]
+    dbConfig.rpc.system_set_custom_pool_keys = { data: true }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('not_expired') // backfill happens before the timer check
+    expect(dbConfig.rpcArgs?.system_set_custom_pool_keys).toEqual({ p_draft_id: 'draft-1', p_keys: ['scizor'] })
+  })
+
+  it('does not backfill when the draft already has customPoolKeys', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({
+      custom_format_id: 'cf-1',
+      turn_started_at: new Date().toISOString(),
+      settings: { timeLimit: 60, maxPokemonPerTeam: 6, customPoolKeys: ['scizor'] },
+    }) }]
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('not_expired')
+    expect(dbConfig.rpcCalls).toEqual([])
+  })
+
+  it('passes dex-resolved candidates for a custom pool draft', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ custom_format_id: 'cf-1' }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.tables.custom_formats = [{ data: { pokemon_pricing: { scizor: 5, 'Chi-Yu': 20, notamon: 1 } } }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Scizor' } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('auto_picked')
+    const args = dbConfig.rpcArgs?.system_autopick_cheapest as { p_candidates: unknown }
+    // jsonb key order: by length, then bytes ('C' < 's').
+    expect(args.p_candidates).toEqual([
+      { key: 'Chi-Yu', id: '1004', name: 'Chi-Yu' },
+      { key: 'scizor', id: '212', name: 'Scizor' },
+    ])
+  })
+
+  it('offers only canonical pool keys (no numeric ids, aliases, legacy keys or duplicates)', async () => {
+    const out = await resolveCustomPoolCandidates({
+      '25': 2, flabb: 1, 'Flabébé': 1, flabebe: 1, Pikachu: 3, pikachu: 4, 'Mr. Mime': 3, 'Nidoran♀': 2, unknownmon: 4,
+    })
+    expect(out).toEqual([
+      { key: 'Pikachu', id: '25', name: 'Pikachu' },
+      { key: 'flabebe', id: '669', name: 'Flabebe' },
+      { key: 'Mr. Mime', id: '122', name: 'Mr-Mime' },
+      { key: 'Nidoran♀', id: '29', name: 'Nidoran-F' },
+    ])
   })
 
   it('logs a repeated identical tick error at warn, a new one at error', () => {

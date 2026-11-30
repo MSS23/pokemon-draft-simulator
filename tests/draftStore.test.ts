@@ -317,16 +317,19 @@ describe('DraftStore', () => {
         expect(currentTeam?.draftOrder).toBe(2)
       })
 
-      it('should return null if turn exceeds draft length', () => {
+      it('keeps the snake order past teams x picks (server lets a short team make up a turn)', () => {
+        // 2 teams x 2 picks = 4 turns; turn 5 starts round 3 (forward) -> team 1, turn 6 -> team 2.
         useDraftStore.getState().setDraft(createMockDraft({
-          currentTurn: 999,
+          currentTurn: 5,
           settings: { maxPokemonPerTeam: 2, timePerPick: 60 }
         }))
+        expect(selectCurrentTeam(useDraftStore.getState())?.draftOrder).toBe(1)
 
-        const state = useDraftStore.getState()
-        const currentTeam = selectCurrentTeam(state)
-
-        expect(currentTeam).toBeNull()
+        useDraftStore.getState().setDraft(createMockDraft({
+          currentTurn: 6,
+          settings: { maxPokemonPerTeam: 2, timePerPick: 60 }
+        }))
+        expect(selectCurrentTeam(useDraftStore.getState())?.draftOrder).toBe(2)
       })
     })
 

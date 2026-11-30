@@ -16,9 +16,9 @@ import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
 import { generateRoomCode } from '@/lib/room-utils'
 import { DEFAULT_FORMAT } from '@/lib/formats'
-import { getServerFormatPool, getServerSpeciesResolver, type ServerFormatPool } from '@/lib/server-format-pool'
-import { checkDraftFeasibility, customPoolCosts } from '@/lib/draft-feasibility'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { getServerFormatPool, getServerSpeciesResolver, type ServerCatalogueEntry, type ServerFormatPool } from '@/lib/server-format-pool'
+import { checkDraftFeasibility } from '@/lib/draft-feasibility'
+import { canonicalCustomPool } from '@/lib/custom-pool-keys'
 import { containsProfanity, validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 import { validateTierConfig } from '@/lib/tier-utils'
@@ -139,12 +139,13 @@ export async function POST(request: NextRequest) {
   // server data: the format pack for built-ins, the stored pricing (matched
   // against the dex like the draft page does) for custom pools.
   let poolCosts: number[]
-  // Raw pricing keys the dex resolves: the canonical custom pool the SQL pick
-  // helpers use for legality and completion (unknown CSV names never count).
+  // Raw pricing keys a pick can be made against (canonicalCustomPool): the pool
+  // the SQL pick helpers use for legality and completion, and the feasibility
+  // count (aliases, numeric keys and duplicates never inflate it).
   let customPoolKeys: string[] | undefined
   if (body.customFormat) {
     // Fail closed: without the dex, unknown names would count as draftable.
-    let resolver: Map<string, string>
+    let resolver: Map<string, ServerCatalogueEntry>
     try {
       resolver = await getServerSpeciesResolver()
     } catch (error) {
@@ -154,9 +155,9 @@ export async function POST(request: NextRequest) {
         { status: 503 },
       )
     }
-    poolCosts = customPoolCosts(body.customFormat.pokemonPricing, (key) => resolver.get(key))
-    customPoolKeys = Object.keys(body.customFormat.pokemonPricing)
-      .filter((key) => resolver.has(normalizePokemonName(key)))
+    const pool = canonicalCustomPool(body.customFormat.pokemonPricing, (key) => resolver.get(key))
+    poolCosts = pool.map((entry) => entry.cost)
+    customPoolKeys = pool.map((entry) => entry.key)
   } else {
     poolCosts = (formatPool?.entries ?? []).map((e) => e.cost)
   }
