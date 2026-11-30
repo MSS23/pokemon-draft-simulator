@@ -32,6 +32,7 @@ import { useDraftRealtime } from '@/hooks/useDraftRealtime'
 import { DraftRealtimeContext } from './DraftRealtimeContext'
 import { TurnStateOverlay } from '@/components/draft/TurnStateOverlay'
 import { OnTheClockHero } from '@/components/draft/OnTheClockHero'
+import { PausedDraftBanner } from '@/components/draft/PausedDraftBanner'
 import { PickRevealOverlay } from '@/components/draft/PickRevealOverlay'
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import { DraftConnectionStatusBadge } from '@/components/draft/ConnectionStatus'
@@ -1072,6 +1073,16 @@ export default function DraftRoomPage() {
         {draftState?.status === 'drafting' && !isSpectator && draftState?.userTeamId && (
           <div className="mb-3">
             <NotificationPrompt />
+          </div>
+        )}
+
+        {/* Paused banner: prominent Resume for host/admin, notice for everyone else */}
+        {draftState?.status === 'paused' && (
+          <div className="mb-3">
+            <PausedDraftBanner
+              canResume={(isHost || isAdmin) && !isSpectator}
+              onResume={actions.handleResumeDraft}
+            />
           </div>
         )}
 

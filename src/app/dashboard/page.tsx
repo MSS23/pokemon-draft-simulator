@@ -28,6 +28,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
 import { motion } from 'framer-motion'
+import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
+import { selectPausedHostedDrafts, type PausableDraft } from '@/lib/paused-drafts'
 
 const log = createLogger('Dashboard')
 
@@ -156,6 +158,7 @@ export default function DashboardPage() {
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([])
   const [leagueStandings, setLeagueStandings] = useState<LeagueStanding[]>([])
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [pausedHosted, setPausedHosted] = useState<PausableDraft[]>([])
   const [deletingLeagueId, setDeletingLeagueId] = useState<string | null>(null)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'active' | 'completed' | 'all'>('active')
@@ -257,6 +260,17 @@ export default function DashboardPage() {
         const draftSummaries = buildDraftSummaries(teams, pickCounts, user.id)
         setDrafts(draftSummaries)
 
+        // Paused drafts this user hosts (in-app nudge). Separate query: a host may not own a team.
+        const { data: pausedRows, error: pausedError } = await supabase
+          .from('drafts')
+          .select('id, name, status, host_id, room_code, updated_at')
+          .eq('host_id', user.id)
+          .eq('status', 'paused')
+          .is('deleted_at', null)
+          .limit(50)
+        if (pausedError) log.error('Failed to load paused drafts:', pausedError)
+        setPausedHosted((pausedRows ?? []) as PausableDraft[])
+
         // Spectated drafts
         const participantDraftIds = new Set(draftSummaries.map(d => d.draft_id))
         const { data: spectatorRows } = await supabase
@@ -337,7 +351,8 @@ export default function DashboardPage() {
   }
 
   const displayName = user.user_metadata?.display_name || user.email?.split('@')[0] || 'Trainer'
-  const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup')
+  const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup' || d.status === 'paused')
+  const pausedNudge = selectPausedHostedDrafts(pausedHosted, user.id)
   const completedDrafts = drafts.filter(d => d.status === 'completed')
   const totalWins = leagueStandings.reduce((sum, s) => sum + s.wins, 0)
   const totalLosses = leagueStandings.reduce((sum, s) => sum + s.losses, 0)
@@ -434,6 +449,9 @@ export default function DashboardPage() {
             {fetchError}
           </div>
         )}
+
+        {/* ═══════════════════ Paused draft nudge ═══════════════════ */}
+        <PausedDraftsNudge drafts={pausedNudge.shown} hiddenCount={pausedNudge.hiddenCount} />
 
         {/* ═══════════════════ Stat Cards ═══════════════════ */}
         <div id="tour-stats" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
