@@ -1,0 +1,125 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+const posthogMock = vi.hoisted(() => ({
+  init: vi.fn(),
+  capture: vi.fn(),
+  identify: vi.fn(),
+  reset: vi.fn(),
+}))
+vi.mock('posthog-js', () => ({ default: posthogMock }))
+
+import {
+  analytics,
+  identifyUser,
+  initAnalytics,
+  resetUser,
+  sanitizeProps,
+  DEFAULT_POSTHOG_HOST,
+  __resetAnalyticsForTests,
+} from '@/lib/analytics'
+
+function setHostname(hostname: string) {
+  Object.defineProperty(window, 'location', {
+    value: { ...window.location, hostname },
+    writable: true,
+    configurable: true,
+  })
+}
+
+const originalLocation = window.location
+
+describe('analytics', () => {
+  beforeEach(() => {
+    __resetAnalyticsForTests()
+    vi.clearAllMocks()
+    window.localStorage.clear()
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test')
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', '')
+    setHostname('draftpokemon.com')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    Object.defineProperty(window, 'location', { value: originalLocation, writable: true, configurable: true })
+  })
+
+  it('is a no-op without a key', () => {
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', '')
+    analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
+    initAnalytics()
+    analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
+    identifyUser('user_1')
+    expect(posthogMock.init).not.toHaveBeenCalled()
+    expect(posthogMock.capture).not.toHaveBeenCalled()
+    expect(posthogMock.identify).not.toHaveBeenCalled()
+  })
+
+  it('does not init off the production domain', () => {
+    setHostname('localhost')
+    initAnalytics()
+    expect(posthogMock.init).not.toHaveBeenCalled()
+  })
+
+  it('inits on www with the EU host and history_change pageviews', () => {
+    setHostname('www.draftpokemon.com')
+    initAnalytics()
+    expect(posthogMock.init).toHaveBeenCalledTimes(1)
+    const [, config] = posthogMock.init.mock.calls[0]
+    expect(DEFAULT_POSTHOG_HOST).toBe('https://eu.i.posthog.com')
+    expect(config.api_host).toBe('https://eu.i.posthog.com')
+    expect(config.capture_pageview).toBe('history_change')
+  })
+
+  it('queues events and identify made before init, then flushes them in order', () => {
+    identifyUser('user_1')
+    analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
+    expect(posthogMock.capture).not.toHaveBeenCalled()
+
+    initAnalytics()
+    expect(posthogMock.identify).toHaveBeenCalledWith('user_1')
+    expect(posthogMock.capture).toHaveBeenCalledWith('draft_started', { draftId: 'abc123', participantCount: 4 })
+    expect(posthogMock.identify.mock.invocationCallOrder[0]).toBeLessThan(
+      posthogMock.capture.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('identifies with the user id only and resets on sign-out', () => {
+    initAnalytics()
+    identifyUser('user_1')
+    expect(posthogMock.identify).toHaveBeenCalledWith('user_1')
+    resetUser()
+    expect(posthogMock.reset).toHaveBeenCalled()
+  })
+
+  it('drops PII-looking keys from props', () => {
+    expect(
+      sanitizeProps({ draftId: 'a', email: 'x@y.z', teamName: 'Mine', userName: 'u', displayName: 'd', ip: '1.2.3.4', count: 2 }),
+    ).toEqual({ draftId: 'a', count: 2 })
+  })
+
+  it('fires first_pick once per draft per user, without the user id in props', () => {
+    initAnalytics()
+    const pick = { draftId: 'abc123', userId: 'user_1', pokemonId: '25', round: 1, cost: 10 }
+    analytics.firstPick(pick)
+    analytics.firstPick({ ...pick, pokemonId: '6', round: 2 })
+    analytics.firstPick({ ...pick, draftId: 'other1' })
+
+    const firstPicks = posthogMock.capture.mock.calls.filter(([e]) => e === 'first_pick')
+    expect(firstPicks).toHaveLength(2)
+    expect(firstPicks[0][1]).toEqual({ draftId: 'abc123', pokemonId: '25', round: 1, cost: 10 })
+  })
+
+  it('fires user_registered and draft_completed once', () => {
+    initAnalytics()
+    analytics.userRegistered({ userId: 'user_1', method: 'google' })
+    analytics.userRegistered({ userId: 'user_1', method: 'google' })
+    const done = { draftId: 'abc123', userId: 'user_1', totalPicks: 12, teamCount: 2, isHost: true }
+    analytics.draftCompleted(done)
+    analytics.draftCompleted(done)
+
+    const events = posthogMock.capture.mock.calls.map(([e]) => e)
+    expect(events.filter((e) => e === 'user_registered')).toHaveLength(1)
+    expect(events.filter((e) => e === 'draft_completed')).toHaveLength(1)
+    expect(posthogMock.capture).toHaveBeenCalledWith('user_registered', { method: 'google' })
+  })
+})

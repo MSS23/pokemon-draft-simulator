@@ -1,6 +1,8 @@
 import * as Sentry from '@sentry/nextjs'
 
-const isProduction = process.env.NEXT_PUBLIC_SITE_URL === 'https://draftpokemon.com'
+// No NEXT_PUBLIC_SENTRY_DSN = no-op.
+const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/$/, '')
+const isProduction = siteUrl === 'https://draftpokemon.com' || siteUrl === 'https://www.draftpokemon.com'
 
 // SEC: PII scrubber — strip cookies, auth headers, and secret-bearing fields
 // from request payloads before events leave the server. The server runtime can
@@ -62,7 +64,7 @@ const sentryTracesSampleRate = sentryEnvironment === 'production' ? 0.02 : 0.1
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  enabled: isProduction,
+  enabled: isProduction && !!process.env.NEXT_PUBLIC_SENTRY_DSN,
   tracesSampleRate: sentryTracesSampleRate,
   environment: sentryEnvironment,
   beforeSend: scrubEvent,

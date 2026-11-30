@@ -300,12 +300,14 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
 
   try {
     const teamCount = draftState.teams.length || 1
-    analytics.pickMade({
+    const pickProps = {
       draftId,
       pokemonId,
       round: Math.floor((currentTurn - 1) / teamCount) + 1,
       cost: pickCost,
-    })
+    }
+    analytics.pickMade(pickProps)
+    analytics.firstPick({ ...pickProps, userId })
   } catch { /* analytics failure is non-fatal */ }
 
   const newBudget = Number(result.newBudget ?? result.budgetRemaining ?? 0)

@@ -67,11 +67,11 @@ const nextConfig: NextConfig = {
       // 'unsafe-inline' on script-src is acceptable as a *fallback* because any
       // route that actually executes scripts goes through the middleware, which
       // replaces this header with a nonce-strict version.
-      "script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://clerk.draftpokemon.com https://challenges.cloudflare.com",
+      "script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://clerk.draftpokemon.com https://challenges.cloudflare.com https://eu-assets.i.posthog.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' https: data: blob:",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pokeapi.co https://raw.githubusercontent.com https://*.sentry.io https://*.ingest.sentry.io https://us.i.posthog.com https://vercel.live https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://clerk.draftpokemon.com https://api.clerk.com",
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pokeapi.co https://raw.githubusercontent.com https://*.sentry.io https://*.ingest.sentry.io https://eu.i.posthog.com https://eu-assets.i.posthog.com https://vercel.live https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://clerk.draftpokemon.com https://api.clerk.com",
       "frame-src 'self' https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://challenges.cloudflare.com",
       // Framing is governed by CSP alone; a SAMEORIGIN X-Frame-Options header
       // contradicted this. OBS Browser Source loads /spectate/*/broadcast as a
@@ -133,6 +133,10 @@ const sentryWebpackPluginOptions = {
 
   // Only enable in production or when SENTRY_DSN is set
   silent: !process.env.NEXT_PUBLIC_SENTRY_DSN,
+
+  // Source-map upload needs SENTRY_AUTH_TOKEN; without it, skip the upload so the build never fails.
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
 
   // For all available options, see:
   // https://github.com/getsentry/sentry-webpack-plugin#options

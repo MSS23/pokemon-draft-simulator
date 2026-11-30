@@ -2,47 +2,113 @@
  * Analytics Service — PostHog Integration
  *
  * Typed event tracking for key user actions.
- * Only initializes when NEXT_PUBLIC_POSTHOG_KEY is set.
+ * Only initializes when NEXT_PUBLIC_POSTHOG_KEY is set and the page is served
+ * from the production domain (draftpokemon.com / www.draftpokemon.com).
+ *
+ * PRIVACY: the distinct id is the Clerk user id and nothing else. Event props
+ * carry ids, counts and formats only — never emails, names, user-typed team
+ * names or IPs. `track()` drops any prop whose key looks like PII as a backstop.
  */
 
 import posthog from 'posthog-js'
 
-let initialized = false
+export const DEFAULT_POSTHOG_HOST = 'https://eu.i.posthog.com'
+const PRODUCTION_HOSTS = new Set(['draftpokemon.com', 'www.draftpokemon.com'])
+
+type State = 'pending' | 'ready' | 'disabled'
+let state: State = 'pending'
+
+// Calls made before initAnalytics() ran (child effects run before the provider's
+// effect) are queued and flushed on init, or discarded if analytics is disabled.
+const MAX_QUEUE = 100
+let queue: Array<() => void> = []
+
+function run(fn: () => void) {
+  if (state === 'disabled') return
+  if (state === 'ready') {
+    fn()
+    return
+  }
+  if (queue.length < MAX_QUEUE) queue.push(fn)
+}
 
 export function initAnalytics() {
-  if (initialized) return
+  if (state !== 'pending') return
   if (typeof window === 'undefined') return
 
-  // Only initialize on production domain — no noise from localhost or preview deploys
-  const hostname = window.location.hostname
-  if (hostname !== 'draftpokemon.com') return
-
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY
-  const host = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com'
+  const host = process.env.NEXT_PUBLIC_POSTHOG_HOST || DEFAULT_POSTHOG_HOST
 
-  if (!key) return
+  // Only on the production domain — no noise from localhost or preview deploys
+  if (!key || !PRODUCTION_HOSTS.has(window.location.hostname)) {
+    state = 'disabled'
+    queue = []
+    return
+  }
 
   posthog.init(key, {
     api_host: host,
     person_profiles: 'identified_only',
-    capture_pageview: true,
+    // App Router navigations are pushState; 'history_change' captures the
+    // initial load plus every client navigation exactly once.
+    capture_pageview: 'history_change',
     capture_pageleave: true,
     autocapture: false, // only track explicit events
     persistence: 'localStorage+cookie',
-    loaded: () => {
-      initialized = true
-    },
+    // IPs: posthog-js has no client switch; enable "Discard client IP data" in the PostHog project settings.
   })
+
+  // posthog.init is synchronous: capture/identify work right away (posthog
+  // buffers the network sends itself), so don't wait for the `loaded` callback.
+  state = 'ready'
+  const pending = queue
+  queue = []
+  for (const fn of pending) {
+    try { fn() } catch { /* analytics failure is non-fatal */ }
+  }
 }
 
-export function identifyUser(userId: string, properties?: Record<string, unknown>) {
-  if (!initialized) return
-  posthog.identify(userId, properties)
+/** Identify by Clerk user id only. Never pass email/name/username. */
+export function identifyUser(userId: string) {
+  if (!userId) return
+  run(() => posthog.identify(userId))
 }
 
 export function resetUser() {
-  if (!initialized) return
-  posthog.reset()
+  run(() => posthog.reset())
+}
+
+// ============================================================================
+// PII GUARD + ONCE-ONLY HELPER
+// ============================================================================
+
+const PII_KEY_PATTERN = /email|e_mail|name|phone|address|ip$|^ip|password|token/i
+// Keys that match the pattern but are safe ids/enums.
+const SAFE_KEYS = new Set(['pokemonName'])
+
+export function sanitizeProps(properties: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(properties)) {
+    if (PII_KEY_PATTERN.test(k) && !SAFE_KEYS.has(k)) continue
+    clean[k] = v
+  }
+  return clean
+}
+
+/**
+ * Returns true the first time `key` is seen on this browser, false after.
+ * shortcut: localStorage-scoped, so a new device can repeat a "once" event;
+ * move to a server-side flag if exact-once counts matter.
+ */
+export function claimOnce(key: string): boolean {
+  try {
+    const storageKey = `analytics:once:${key}`
+    if (window.localStorage.getItem(storageKey)) return false
+    window.localStorage.setItem(storageKey, '1')
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ============================================================================
@@ -54,17 +120,28 @@ export const analytics = {
   draftCreated: (props: { draftId: string; format: string; draftType: string; teamCount: number }) =>
     track('draft_created', props),
 
-  draftJoined: (props: { draftId: string; isHost: boolean; isGuest: boolean }) =>
-    track('draft_joined', props),
+  /** Once per draft per browser; a rejoin does not count again. */
+  draftJoined: (props: { draftId: string; isHost: boolean; isGuest: boolean; asSpectator: boolean }) => {
+    if (claimOnce(`draft_joined:${props.draftId}`)) track('draft_joined', props)
+  },
 
   draftStarted: (props: { draftId: string; participantCount: number }) =>
     track('draft_started', props),
 
-  draftCompleted: (props: { draftId: string; totalPicks: number; durationMinutes: number }) =>
-    track('draft_completed', props),
+  /** Once per draft per user. */
+  draftCompleted: (props: { draftId: string; userId: string; totalPicks: number; teamCount: number; isHost: boolean }) => {
+    const { userId, ...rest } = props
+    if (claimOnce(`draft_completed:${props.draftId}:${userId}`)) track('draft_completed', rest)
+  },
 
   pickMade: (props: { draftId: string; pokemonId: string; round: number; cost: number }) =>
     track('pick_made', props),
+
+  /** The user's first pick in a draft. Once per draft per user. */
+  firstPick: (props: { draftId: string; userId: string; pokemonId: string; round: number; cost: number }) => {
+    const { userId, ...rest } = props
+    if (claimOnce(`first_pick:${props.draftId}:${userId}`)) track('first_pick', rest)
+  },
 
   // Auction events
   bidPlaced: (props: { draftId: string; pokemonId: string; amount: number }) =>
@@ -88,8 +165,10 @@ export const analytics = {
     track('tournament_created', props),
 
   // Auth events
-  userRegistered: (props: { method: 'email' | 'google' | 'discord' }) =>
-    track('user_registered', props),
+  /** Once per Clerk account. */
+  userRegistered: (props: { userId: string; method: 'email' | 'google' | 'discord' | 'other' }) => {
+    if (claimOnce(`user_registered:${props.userId}`)) track('user_registered', { method: props.method })
+  },
 
   userLoggedIn: (props: { method: 'email' | 'google' | 'discord' }) =>
     track('user_logged_in', props),
@@ -106,6 +185,12 @@ export const analytics = {
 }
 
 function track(event: string, properties: Record<string, unknown>) {
-  if (!initialized) return
-  posthog.capture(event, properties)
+  const clean = sanitizeProps(properties)
+  run(() => posthog.capture(event, clean))
+}
+
+/** Test-only: reset module state between tests. */
+export function __resetAnalyticsForTests() {
+  state = 'pending'
+  queue = []
 }

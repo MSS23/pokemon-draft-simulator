@@ -9,6 +9,7 @@ import { useDraftStore } from '@/stores/draftStore'
 import { isPickSafe } from '@/utils/budget-feasibility'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import { createLogger } from '@/lib/logger'
+import { analytics } from '@/lib/analytics'
 
 const log = createLogger('useDraftActions')
 
@@ -167,7 +168,21 @@ export function useDraftActions({
     if (prevStatusRef.current === 'waiting' && currentStatus === 'drafting') {
       setShowOrderReveal(true)
     }
+    // Live transition only (not loading an already-finished draft); players and host, not spectators.
+    const prevStatus = prevStatusRef.current
+    if ((prevStatus === 'drafting' || prevStatus === 'paused') && currentStatus === 'completed' && userId && !isSpectator && draftState) {
+      try {
+        analytics.draftCompleted({
+          draftId: roomCode.toLowerCase(),
+          userId,
+          totalPicks: draftState.teams.reduce((sum, t) => sum + t.picks.length, 0),
+          teamCount: draftState.teams.length,
+          isHost: _isHost,
+        })
+      } catch { /* analytics failure is non-fatal */ }
+    }
     prevStatusRef.current = currentStatus || null
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on status change only
   }, [draftState?.status])
 
   // Stable ref for draftState to avoid callback recreation

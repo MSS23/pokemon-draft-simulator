@@ -43,6 +43,8 @@ function buildCSP(nonce: string): string {
     clerkFapiUrl,
     clerkDomain,
     'https://challenges.cloudflare.com',
+    // posthog-js loads its config and extension scripts from the assets host
+    'https://eu-assets.i.posthog.com',
   ].filter(Boolean).join(' ')
 
   const directives = [
@@ -62,7 +64,7 @@ function buildCSP(nonce: string): string {
       "https://pokeapi.co",
       "https://raw.githubusercontent.com",
       "https://*.sentry.io https://*.ingest.sentry.io",
-      "https://us.i.posthog.com",
+      "https://eu.i.posthog.com https://eu-assets.i.posthog.com",
       "https://vercel.live",
       "https://accounts.google.com",
       "https://discord.com",

@@ -76,6 +76,7 @@ import {
 import { DRAFT_TEMPLATE_PRESETS, type DraftTemplatePreset } from '@/lib/draft-template-presets'
 import { DraftTypeComparison } from '@/components/draft/DraftTypeComparison'
 import { FormatExplainer } from '@/components/draft/FormatExplainer'
+import { analytics } from '@/lib/analytics'
 
 const log = createLogger('CreateDraftPage')
 
@@ -453,6 +454,15 @@ export default function CreateDraftPage() {
         throw new Error(data.error || `Draft creation failed (HTTP ${res.status})`);
       }
       const { roomCode } = (await res.json()) as { roomCode: string };
+
+      try {
+        analytics.draftCreated({
+          draftId: roomCode.toLowerCase(),
+          format: customPricing ? "custom" : formData.formatId,
+          draftType: formData.draftType,
+          teamCount: parseInt(formData.maxTeams),
+        });
+      } catch { /* analytics failure is non-fatal */ }
 
       const { grantDraftAccess } = await import("@/lib/draft-access");
       grantDraftAccess(roomCode, true);

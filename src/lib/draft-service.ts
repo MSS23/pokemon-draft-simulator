@@ -487,6 +487,10 @@ export class DraftService {
       }
       if (!response.ok) throw new Error(result.error || 'Failed to join draft')
 
+      try {
+        analytics.draftJoined({ draftId, isHost: false, isGuest: userId.startsWith('guest-'), asSpectator: !!result.asSpectator })
+      } catch { /* analytics failure is non-fatal */ }
+
       UserSessionService.recordDraftParticipation({
         draftId,
         userId,
@@ -684,6 +688,9 @@ export class DraftService {
       })
       const result = await response.json().catch(() => ({})) as { error?: string; displayName?: string }
       if (!response.ok) throw new Error(result.error || 'Failed to join draft')
+      try {
+        analytics.draftJoined({ draftId, isHost: false, isGuest: userId.startsWith('guest-'), asSpectator: true })
+      } catch { /* analytics failure is non-fatal */ }
       UserSessionService.recordDraftParticipation({
         draftId,
         userId,

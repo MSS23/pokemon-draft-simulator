@@ -1,8 +1,11 @@
+// Browser Sentry init. Next 15.3+ loads src/instrumentation-client.ts on every page
+// by itself, so this runs whether or not next.config wraps withSentryConfig.
+// No NEXT_PUBLIC_SENTRY_DSN = no-op.
 import * as Sentry from '@sentry/nextjs'
 
 const isProduction =
   typeof window !== 'undefined' &&
-  window.location.hostname === 'draftpokemon.com'
+  (window.location.hostname === 'draftpokemon.com' || window.location.hostname === 'www.draftpokemon.com')
 
 // SEC: PII scrubber — strip cookies, auth headers, and obvious secret-bearing
 // fields from request payloads before events leave the browser. Defense in depth
@@ -63,7 +66,7 @@ const sentryTracesSampleRate = sentryEnvironment === 'production' ? 0.02 : 0.1
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  enabled: isProduction,
+  enabled: isProduction && !!process.env.NEXT_PUBLIC_SENTRY_DSN,
   tracesSampleRate: sentryTracesSampleRate,
   replaysSessionSampleRate: 0,
   replaysOnErrorSampleRate: 1.0,
@@ -79,3 +82,6 @@ Sentry.init({
   beforeSend: scrubEvent,
   beforeBreadcrumb: scrubBreadcrumb,
 })
+
+// App Router navigation spans
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart
