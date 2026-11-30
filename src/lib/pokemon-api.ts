@@ -4,6 +4,7 @@ import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
+import { normalizePokemonName } from '@/lib/csv-parser'
 
 const log = createLogger('PokemonApi')
 
@@ -739,6 +740,26 @@ export const validatePokemonInFormat = (pokemon: Pokemon, formatId: string): { i
   }
 }
 
+/**
+ * Dex index keyed by normalizePokemonName(name) and national dex number: the
+ * lookup custom-format names are matched against (also used by the CSV upload check).
+ */
+export const loadPokemonNameIndex = async (): Promise<Map<string, PokemonIndexEntry>> => {
+  const manifestResponse = await fetch('/data/format-manifest.json')
+  if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
+  const manifest = await manifestResponse.json() as { pokemonIndexHash: string }
+  const indexResponse = await fetch(`/data/pokemon_index_${manifest.pokemonIndexHash}.json`)
+  if (!indexResponse.ok) throw new Error('Pokemon catalogue unavailable')
+  const pokemonIndex = await indexResponse.json() as PokemonIndex
+
+  const indexByIdentifier = new Map<string, PokemonIndexEntry>()
+  for (const entry of Object.values(pokemonIndex)) {
+    indexByIdentifier.set(normalizePokemonName(entry.name), entry)
+    indexByIdentifier.set(String(entry.nationalDex), entry)
+  }
+  return indexByIdentifier
+}
+
 // Fetch Pokemon for custom formats from database
 export const fetchPokemonForCustomFormat = async (customFormatId: string): Promise<Pokemon[]> => {
   if (!supabase) {
@@ -759,27 +780,11 @@ export const fetchPokemonForCustomFormat = async (customFormatId: string): Promi
     }
 
     const pokemonPricing: Record<string, number> = customFormat.pokemon_pricing || {}
-
-    // Helper to normalize Pokemon names for matching
-    const normalizeName = (name: string) =>
-      name.toLowerCase().replace(/♀/g, 'f').replace(/♂/g, 'm').replace(/[^a-z0-9]+/g, '')
-
-    const manifestResponse = await fetch('/data/format-manifest.json')
-    if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
-    const manifest = await manifestResponse.json() as { pokemonIndexHash: string }
-    const indexResponse = await fetch(`/data/pokemon_index_${manifest.pokemonIndexHash}.json`)
-    if (!indexResponse.ok) throw new Error('Pokemon catalogue unavailable')
-    const pokemonIndex = await indexResponse.json() as PokemonIndex
-
-    const indexByIdentifier = new Map<string, PokemonIndexEntry>()
-    for (const entry of Object.values(pokemonIndex)) {
-      indexByIdentifier.set(normalizeName(entry.name), entry)
-      indexByIdentifier.set(String(entry.nationalDex), entry)
-    }
+    const indexByIdentifier = await loadPokemonNameIndex()
 
     const pokemonList: Pokemon[] = []
     for (const [pokemonName, cost] of Object.entries(pokemonPricing)) {
-      const entry = indexByIdentifier.get(normalizeName(pokemonName))
+      const entry = indexByIdentifier.get(normalizePokemonName(pokemonName))
       if (!entry) {
         log.warn(`Pokemon "${pokemonName}" from custom format was not found in the National Dex`)
         continue

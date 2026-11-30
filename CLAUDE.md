@@ -108,6 +108,8 @@ const currentTeam = useDraftStore(state =>
 
 **Default format: Pokémon Champions Regulation M-C** (`DEFAULT_FORMAT = 'vgc-reg-mc'` in [src/lib/formats.ts](src/lib/formats.ts); Champions allowlists in [src/data/champions-regulations.ts](src/data/champions-regulations.ts)). M-B, M-A, VGC A-I, Smogon tiers and custom CSV pricing are also supported.
 
+**Custom CSV pools** ([src/lib/csv-parser.ts](src/lib/csv-parser.ts), UI in `src/components/draft/CSVUpload.tsx`): the parser auto-detects `,` `;` or tab from the header row, honours Excel's `sep=` line, decodes UTF-8/UTF-16/Windows-1252 bytes, and matches headers case- and accent-insensitively. Saved keys come from `normalizePokemonName()` (accents stripped, `[a-z0-9]` only, so the SQL normaliser in `make_draft_pick` matches them). Use that one function everywhere names are matched; legacy keys from the old normaliser are mapped in its `LEGACY_KEYS`. After parsing, the upload checks names against the dex index (`loadPokemonNameIndex()` in pokemon-api.ts) and warns with row numbers about names that will be dropped. The dex index holds species only, so forms and Megas (e.g. "Urshifu", "Rotom-Wash") are not recognised.
+
 **VGC 2024 Regulation H** (legacy, still tested)
 - Bans ALL legendaries, mythicals, and paradox Pokémon — including Ogerpon, Loyal Three, Treasures of Ruin, Terapagos
 - Paldea/Kitakami/Blueberry dex only

@@ -11,9 +11,11 @@ import {
   downloadSampleCSV,
   fetchGoogleSheetCSV,
   isGoogleSheetsUrl,
+  findUnrecognisedPokemon,
   type ParsedCSVResult,
   type TierInfo,
 } from '@/lib/csv-parser'
+import { loadPokemonNameIndex } from '@/lib/pokemon-api'
 
 interface CSVUploadProps {
   onPricingParsed: (pricing: Record<string, number>, stats: ParsedCSVResult['stats'], extra?: { banned?: string[]; tiers?: TierInfo[] }) => void
@@ -31,7 +33,30 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
   const [sheetUrl, setSheetUrl] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const handleResult = (parseResult: ParsedCSVResult) => {
+  const handleResult = async (parsed: ParsedCSVResult) => {
+    let parseResult = parsed
+    // Names the dex does not know are dropped from the draft pool later, so say so now.
+    if (parseResult.success && parseResult.data) {
+      try {
+        const unknown = findUnrecognisedPokemon(parseResult, await loadPokemonNameIndex())
+        const describe = (u: { name: string; line: number }) => (u.line ? `"${u.name}" (row ${u.line})` : `"${u.name}"`)
+        if (unknown.length > 0 && unknown.length === Object.keys(parseResult.data).length) {
+          parseResult = {
+            success: false,
+            error: `None of the ${unknown.length} Pokémon names were recognised, e.g. ${unknown.slice(0, 5).map(describe).join(', ')}. ` +
+              'Use English names such as "Pikachu" or "Mr. Mime", or National Dex numbers.',
+          }
+        } else if (unknown.length > 0) {
+          const warnings = [
+            ...(parseResult.warnings ?? []),
+            ...unknown.map(u => `${describe(u)} is not a recognised Pokémon and will not be in the draft pool`),
+          ]
+          parseResult = { ...parseResult, warnings, error: `Parsed successfully with ${warnings.length} warnings` }
+        }
+      } catch {
+        // Catalogue unavailable: skip the name check rather than block the upload.
+      }
+    }
     setResult(parseResult)
     if (parseResult.success && parseResult.data && parseResult.stats) {
       onPricingParsed(parseResult.data, parseResult.stats, {
@@ -49,7 +74,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
     setSourceName(file.name)
 
     try {
-      handleResult(await processCustomPricingFile(file))
+      await handleResult(await processCustomPricingFile(file))
     } catch (error) {
       setResult({
         success: false,
@@ -72,7 +97,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
     setSourceName('Google Sheet')
 
     try {
-      handleResult(await fetchGoogleSheetCSV(sheetUrl))
+      await handleResult(await fetchGoogleSheetCSV(sheetUrl))
     } catch (error) {
       setResult({
         success: false,
@@ -156,7 +181,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".csv,text/csv"
+                    accept=".csv,.tsv,.txt,text/csv,text/plain"
                     onChange={handleFileSelect}
                     className="hidden"
                   />
@@ -283,7 +308,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
               <AlertCircle className="h-4 w-4" />
               <AlertDescription className="text-sm">
                 <div className="flex items-center justify-between">
-                  <span>{result.error}</span>
+                  <span className="whitespace-pre-line">{result.error}</span>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -303,7 +328,13 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
             <Alert className="bg-yellow-50 dark:bg-yellow-900/20 border-yellow-300 dark:border-yellow-700">
               <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />
               <AlertDescription className="text-xs text-yellow-800 dark:text-yellow-200">
-                {result.error}
+                <div className="font-medium">{result.error}</div>
+                {result.warnings && result.warnings.length > 0 && (
+                  <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                    {result.warnings.slice(0, 20).map(warning => <li key={warning}>{warning}</li>)}
+                    {result.warnings.length > 20 && <li>…and {result.warnings.length - 20} more</li>}
+                  </ul>
+                )}
               </AlertDescription>
             </Alert>
           )}

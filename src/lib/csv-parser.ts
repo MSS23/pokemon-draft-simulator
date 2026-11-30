@@ -31,6 +31,10 @@ export interface ParsedCSVResult {
   success: boolean
   data?: PokemonPricing
   error?: string
+  /** Per-row problems ("Row 4, column \"cost\": ...") for rows that were skipped */
+  warnings?: string[]
+  /** Original spelling and file row of each parsed Pokémon, keyed like `data` */
+  sources?: Record<string, { name: string; line: number }>
   /** Banned pokemon names (from "Banned" column in tiered format) */
   banned?: string[]
   /** Tier breakdown when parsed from tiered format */
@@ -43,28 +47,74 @@ export interface ParsedCSVResult {
   }
 }
 
+// Keys saved before accents were stripped: the old normaliser dropped "é", so
+// "Flabébé" was stored as "flabb". Map them so saved custom formats still match.
+const LEGACY_KEYS: Record<string, string> = { flabb: 'flabebe' }
+
 /**
  * Normalizes Pokemon names for consistent matching
- * - Converts to lowercase
+ * - Strips accents ("Flabébé" -> "flabebe") and converts to lowercase
  * - Removes spaces, hyphens, special characters
  * - Handles common variations (e.g., "Mr. Mime" -> "mrmime")
+ * Output is [a-z0-9] only, so the SQL normaliser in make_draft_pick leaves it unchanged.
  */
 export function normalizePokemonName(name: string): string {
-  return name
+  const key = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .trim()
     .replace(/♀/g, 'f')
     .replace(/♂/g, 'm')
     .replace(/[^a-z0-9]+/g, '')
+  return LEGACY_KEYS[key] ?? key
 }
 
-/** Small RFC-4180 parser: quoted commas, escaped quotes, CRLF and BOM. */
-function parseCSVRows(csvContent: string): string[][] {
-  const rows: string[][] = []
+interface CSVRow {
+  cells: string[]
+  /** 1-based line in the file where the row starts */
+  line: number
+}
+
+const DELIMITERS = [',', ';', '\t']
+
+/** Picks the delimiter used most often (outside quotes) on the header line. */
+function detectDelimiter(headerLine: string): string {
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 }
+  let quoted = false
+  for (const char of headerLine) {
+    if (char === '"') quoted = !quoted
+    else if (!quoted && char in counts) counts[char]++
+  }
+  return DELIMITERS.reduce((best, d) => (counts[d] > counts[best] ? d : best), ',')
+}
+
+/** Small RFC-4180 parser: quoted delimiters, escaped quotes, CRLF/CR, BOM and Excel's "sep=" line. */
+function parseCSVRows(csvContent: string): CSVRow[] {
+  let source = csvContent.replace(/^﻿/, '')
+  let lineNo = 1
+  let delimiter: string | null = null
+
+  const sepLine = source.match(/^"?sep=(.)"?[^\S\r\n]*(\r\n|\r|\n|$)/i)
+  if (sepLine) {
+    delimiter = sepLine[1]
+    source = source.slice(sepLine[0].length)
+    lineNo = 2
+  }
+  delimiter ??= detectDelimiter(source.split(/\r\n|\r|\n/, 1)[0])
+
+  const rows: CSVRow[] = []
   let row: string[] = []
   let cell = ''
   let quoted = false
-  const source = csvContent.replace(/^\uFEFF/, '')
+  let rowLine = lineNo
+
+  const endRow = () => {
+    row.push(cell.trim())
+    if (row.some(value => value.length > 0)) rows.push({ cells: row, line: rowLine })
+    row = []
+    cell = ''
+  }
 
   for (let i = 0; i < source.length; i++) {
     const char = source[i]
@@ -75,24 +125,40 @@ function parseCSVRows(csvContent: string): string[][] {
       } else {
         quoted = !quoted
       }
-    } else if (char === ',' && !quoted) {
+    } else if (char === delimiter && !quoted) {
       row.push(cell.trim())
       cell = ''
-    } else if ((char === '\n' || char === '\r') && !quoted) {
+    } else if (char === '\n' || char === '\r') {
       if (char === '\r' && source[i + 1] === '\n') i += 1
-      row.push(cell.trim())
-      if (row.some(value => value.length > 0)) rows.push(row)
-      row = []
-      cell = ''
+      lineNo += 1
+      if (quoted) {
+        cell += '\n'
+      } else {
+        endRow()
+        rowLine = lineNo
+      }
     } else {
       cell += char
     }
   }
 
-  row.push(cell.trim())
-  if (row.some(value => value.length > 0)) rows.push(row)
+  endRow()
   return rows
 }
+
+/** "Pokémon  Name" / "POKEMON_NAME" -> "pokemon name" */
+function normalizeHeader(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[_\s]+/g, ' ')
+    .trim()
+}
+
+const NAME_HEADERS = ['pokemon', 'name', 'pokemon name', 'species']
+const COST_HEADERS = ['cost', 'points', 'point', 'pts', 'price', 'value', 'tier points', 'point value']
+const TIER_HEADERS = ['tier', 'tier name', 'rank', 'grade']
 
 function normalizeTierName(value: string): string {
   return value.replace(/\s*tier\s*/gi, '').trim().toUpperCase()
@@ -139,12 +205,13 @@ function detectTieredFormat(headerParts: string[]): { tierColumns: { col: number
  * Parses a tiered column CSV (e.g. from a Google Sheets draft pool).
  * Each tier header column is followed by a pokemon name column at header_col + 1.
  */
-function parseTieredCSV(rows: string[][], tierColumns: { col: number; name: string; cost: number }[], bannedCol: number | null): ParsedCSVResult {
+function parseTieredCSV(rows: CSVRow[], tierColumns: { col: number; name: string; cost: number }[], bannedCol: number | null): ParsedCSVResult {
   const pricing: PokemonPricing = {}
   const banned: string[] = []
   const costs: number[] = []
   const tierCounts: Record<string, number> = {}
   const errors: string[] = []
+  const sources: Record<string, { name: string; line: number }> = {}
 
   // Initialize tier counts
   for (const tier of tierColumns) {
@@ -153,7 +220,7 @@ function parseTieredCSV(rows: string[][], tierColumns: { col: number; name: stri
 
   // Process data rows (skip header)
   for (let i = 1; i < rows.length; i++) {
-    const parts = rows[i]
+    const { cells: parts, line } = rows[i]
 
     // Extract pokemon from each tier column
     for (const tier of tierColumns) {
@@ -170,11 +237,12 @@ function parseTieredCSV(rows: string[][], tierColumns: { col: number; name: stri
       const normalizedName = normalizePokemonName(pokemonName)
 
       if (pricing[normalizedName] !== undefined) {
-        errors.push(`Row ${i + 1}: Duplicate "${pokemonName}" (already in pool)`)
+        errors.push(`Row ${line}, column ${nameCol + 1}: duplicate "${pokemonName}" (already on row ${sources[normalizedName].line})`)
         continue
       }
 
       pricing[normalizedName] = tier.cost
+      sources[normalizedName] = { name: pokemonName, line }
       costs.push(tier.cost)
       tierCounts[tier.name] = (tierCounts[tier.name] || 0) + 1
     }
@@ -218,9 +286,11 @@ function parseTieredCSV(rows: string[][], tierColumns: { col: number; name: stri
   return {
     success: true,
     data: pricing,
+    sources,
     banned: banned.length > 0 ? banned : undefined,
     tiers,
     stats,
+    warnings: errors.length > 0 ? errors : undefined,
     error: errors.length > 0 ? `Parsed successfully with ${errors.length} warnings` : undefined
   }
 }
@@ -234,7 +304,7 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
     const rows = parseCSVRows(csvContent)
     if (rows.length === 0) return { success: false, error: 'CSV file is empty' }
 
-    const headerParts = rows[0].map(header => header.trim())
+    const headerParts = rows[0].cells.map(header => header.trim())
 
     // Check if this is a tiered column format (e.g. "S Tier (60), A Tier (50), ...")
     const tieredFormat = detectTieredFormat(headerParts)
@@ -243,24 +313,26 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
       return parseTieredCSV(rows, tieredFormat.tierColumns, tieredFormat.bannedCol)
     }
 
-    const headerLower = headerParts.map(h => h.toLowerCase())
-    const pokemonColIndex = headerLower.findIndex(h =>
-      h === 'pokemon' || h === 'name' || h === 'pokemon_name'
-    )
-    const costColIndex = headerLower.findIndex(h =>
-      h === 'cost' || h === 'points' || h === 'price' || h === 'value' ||
-      h === 'tier points' || h === 'tier_points'
-    )
-    const tierColIndex = headerLower.findIndex(h =>
-      h === 'tier' || h === 'tier name' || h === 'tier_name' || h === 'rank' || h === 'grade'
-    )
+    const headerNorm = headerParts.map(normalizeHeader)
+    const pokemonColIndex = headerNorm.findIndex(h => NAME_HEADERS.includes(h))
+    const costColIndex = headerNorm.findIndex(h => COST_HEADERS.includes(h))
+    const tierColIndex = headerNorm.findIndex(h => TIER_HEADERS.includes(h))
 
     if (pokemonColIndex === -1 || (costColIndex === -1 && tierColIndex === -1)) {
+      const found = headerParts.filter(Boolean).map(h => `"${h}"`).join(', ') || '(nothing)'
+      const missing = pokemonColIndex === -1
+        ? 'a Pokémon column ("pokemon" or "name")'
+        : 'a cost column ("cost", "points", "price" or "value") or a "tier" column'
       return {
         success: false,
-        error: 'Invalid CSV header. Expected "pokemon,cost", "pokemon,tier", or columns such as "S Tier (60)".'
+        error: `Invalid CSV header on row ${rows[0].line}: found ${found}, but it needs ${missing}. ` +
+          'The first row should read "pokemon,cost" like the template. Tiered sheets use columns such as "S Tier (60)".'
       }
     }
+
+    const nameHeader = headerParts[pokemonColIndex]
+    const costHeader = headerParts[costColIndex >= 0 ? costColIndex : tierColIndex]
+    const sources: Record<string, { name: string; line: number }> = {}
 
     const pricing: PokemonPricing = {}
     const errors: string[] = []
@@ -273,11 +345,11 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
     const unknownTiers: string[] = []
 
     for (let i = 1; i < rows.length; i++) {
-      const parts = rows[i]
+      const { cells: parts, line } = rows[i]
 
       const pokemonName = parts[pokemonColIndex]
       if (!pokemonName) {
-        errors.push(`Line ${i + 1}: Missing Pokemon name`)
+        errors.push(`Row ${line}, column "${nameHeader}": missing Pokémon name`)
         continue
       }
 
@@ -289,7 +361,7 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
       if (Number.isNaN(cost)) {
         tierName = tierName || normalizeTierName(costValue)
         if (!tierName) {
-          errors.push(`Line ${i + 1}: Add a numeric cost or tier for ${pokemonName}`)
+          errors.push(`Row ${line}, column "${costHeader}": missing cost or tier (${pokemonName})`)
           continue
         }
         if (!(tierName in defaultTierCosts) && !unknownTiers.includes(tierName)) {
@@ -299,22 +371,23 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
       }
 
       if (cost < 0) {
-        errors.push(`Line ${i + 1}: Cost cannot be negative for ${pokemonName}`)
+        errors.push(`Row ${line}, column "${costHeader}": "${costValue}" is negative (${pokemonName})`)
         continue
       }
 
       if (cost > 5000) {
-        errors.push(`Line ${i + 1}: Cost seems too high (${cost}) for ${pokemonName}`)
+        errors.push(`Row ${line}, column "${costHeader}": "${costValue}" is above the 5000 maximum (${pokemonName})`)
         continue
       }
 
       const normalizedName = normalizePokemonName(pokemonName)
       if (pricing[normalizedName] !== undefined) {
-        errors.push(`Line ${i + 1}: Duplicate Pokemon "${pokemonName}" (already defined with cost ${pricing[normalizedName]})`)
+        errors.push(`Row ${line}, column "${nameHeader}": duplicate "${pokemonName}" (already on row ${sources[normalizedName].line})`)
         continue
       }
 
       pricing[normalizedName] = cost
+      sources[normalizedName] = { name: pokemonName, line }
       costs.push(cost)
       if (tierName) {
         tierCounts[tierName] = (tierCounts[tierName] || 0) + 1
@@ -347,8 +420,10 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
     return {
       success: true,
       data: pricing,
+      sources,
       tiers: tiers.length > 0 ? tiers : undefined,
       stats,
+      warnings: errors.length > 0 ? errors : undefined,
       error: errors.length > 0 ? `Parsed successfully with ${errors.length} warnings` : undefined
     }
   } catch (error) {
@@ -363,11 +438,19 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
  * Validates a CSV file before parsing
  */
 export function validateCSVFile(file: File): { valid: boolean; error?: string } {
-  // Check file type
-  if (!file.name.endsWith('.csv') && file.type !== 'text/csv') {
+  const name = file.name.toLowerCase()
+  // Windows reports .csv as application/vnd.ms-excel or "", so check the extension first.
+  if (/\.(xlsx|xlsm|xlsb|xls|ods|numbers)$/.test(name)) {
     return {
       valid: false,
-      error: 'Please upload a CSV file (.csv)'
+      error: 'That is a spreadsheet file, not a CSV. In Excel use File > Save As > "CSV UTF-8 (Comma delimited) (*.csv)"; in Google Sheets use File > Download > CSV. Then upload the .csv file.'
+    }
+  }
+  const textTypes = ['text/csv', 'application/csv', 'text/plain', 'text/tab-separated-values', 'text/comma-separated-values', 'application/vnd.ms-excel']
+  if (!/\.(csv|tsv|txt)$/.test(name) && !textTypes.includes(file.type)) {
+    return {
+      valid: false,
+      error: `"${file.name}" is not a CSV file. Please upload a .csv file.`
     }
   }
 
@@ -394,25 +477,36 @@ export function validateCSVFile(file: File): { valid: boolean; error?: string } 
 /**
  * Reads a File object and returns its text content
  */
-export function readCSVFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
+export async function readCSVFile(file: File): Promise<string> {
+  return decodeCSVBytes(new Uint8Array(await file.arrayBuffer()))
+}
 
-    reader.onload = (e) => {
-      const text = e.target?.result
-      if (typeof text === 'string') {
-        resolve(text)
-      } else {
-        reject(new Error('Failed to read file as text'))
-      }
-    }
+/**
+ * Decodes CSV bytes: UTF-16 LE/BE (Excel "Unicode Text"), UTF-8 with or without
+ * BOM, falling back to Windows-1252 for legacy Excel "CSV (Comma delimited)" saves.
+ */
+export function decodeCSVBytes(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}
 
-    reader.onerror = () => {
-      reject(new Error('Failed to read file'))
-    }
-
-    reader.readAsText(file)
-  })
+/**
+ * Lists parsed Pokémon whose names are not in the dex (keys made with
+ * normalizePokemonName), with the file row each came from.
+ */
+export function findUnrecognisedPokemon(
+  result: ParsedCSVResult,
+  knownKeys: { has(key: string): boolean }
+): { name: string; line: number }[] {
+  return Object.keys(result.data ?? {})
+    .filter(key => !knownKeys.has(key))
+    .map(key => result.sources?.[key] ?? { name: key, line: 0 })
+    .sort((a, b) => a.line - b.line)
 }
 
 /**
