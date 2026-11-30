@@ -16,10 +16,12 @@ import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
 import { generateRoomCode } from '@/lib/room-utils'
 import { DEFAULT_FORMAT } from '@/lib/formats'
-import { getServerFormatPool, type ServerFormatPool } from '@/lib/server-format-pool'
+import { getServerFormatPool, getServerSpeciesResolver, type ServerFormatPool } from '@/lib/server-format-pool'
+import { checkDraftFeasibility, customPoolCosts } from '@/lib/draft-feasibility'
+import { normalizePokemonName } from '@/lib/csv-parser'
 import { containsProfanity, validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
-import { getPokemonTier, validateTierConfig } from '@/lib/tier-utils'
+import { validateTierConfig } from '@/lib/tier-utils'
 import { createDraftRequestSchema, validateRequestBody } from '@/lib/schemas'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import type { Database } from '@/lib/supabase'
@@ -112,21 +114,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Every custom Pokemon needs an integer point value from 0 to 5000.' }, { status: 400 })
     }
 
-    if (tierValidation && tierConfig) {
-      const perTier = entries.reduce<Record<string, number>>((counts, [, cost]) => {
-        const tier = getPokemonTier(cost, tierConfig.tiers)
-        if (tier) counts[tier.name] = (counts[tier.name] || 0) + 1
-        return counts
-      }, {})
-      const shortTier = tierConfig.tiers.find(tier =>
-        tier.slotsPerTeam > 0 && (perTier[tier.name] || 0) < tier.slotsPerTeam * s.maxTeams
-      )
-      if (shortTier) {
-        return NextResponse.json({
-          error: `${shortTier.label} needs at least ${shortTier.slotsPerTeam * s.maxTeams} Pokemon for ${s.maxTeams} teams, but the CSV only supplies ${perTier[shortTier.name] || 0}.`,
-        }, { status: 400 })
-      }
-    }
   }
 
   let roomCode = generateRoomCode()
@@ -145,6 +132,48 @@ export async function POST(request: NextRequest) {
       log.error('Could not resolve authoritative format pool', error)
       return NextResponse.json({ error: 'The selected Pokemon format could not be loaded.' }, { status: 500 })
     }
+  }
+
+  // Block setups that can never finish (pool too small, budget below the
+  // cheapest full roster, tier caps unfillable). Pool and costs come from
+  // server data: the format pack for built-ins, the stored pricing (matched
+  // against the dex like the draft page does) for custom pools.
+  let poolCosts: number[]
+  // Raw pricing keys the dex resolves: the canonical custom pool the SQL pick
+  // helpers use for legality and completion (unknown CSV names never count).
+  let customPoolKeys: string[] | undefined
+  if (body.customFormat) {
+    // Fail closed: without the dex, unknown names would count as draftable.
+    let resolver: Map<string, string>
+    try {
+      resolver = await getServerSpeciesResolver()
+    } catch (error) {
+      log.error('Dex index unavailable; cannot verify custom pool', error)
+      return NextResponse.json(
+        { error: "Couldn't verify the custom Pokemon pool right now. Please try again." },
+        { status: 503 },
+      )
+    }
+    poolCosts = customPoolCosts(body.customFormat.pokemonPricing, (key) => resolver.get(key))
+    customPoolKeys = Object.keys(body.customFormat.pokemonPricing)
+      .filter((key) => resolver.has(normalizePokemonName(key)))
+  } else {
+    poolCosts = (formatPool?.entries ?? []).map((e) => e.cost)
+  }
+  const feasibility = checkDraftFeasibility({
+    draftType: s.draftType,
+    maxTeams: s.maxTeams,
+    rosterSize: pokemonPerTeam,
+    budgetPerTeam,
+    poolCosts,
+    tiers: tierConfig?.tiers,
+    customPool: !!body.customFormat,
+  })
+  if (!feasibility.ok) {
+    return NextResponse.json(
+      { error: feasibility.issues.map((i) => i.message).join(' ') },
+      { status: 400 },
+    )
   }
 
   // 5. Optional: insert custom_formats row first (FK target for drafts)
@@ -189,6 +218,7 @@ export async function POST(request: NextRequest) {
       maxPokemonPerTeam: pokemonPerTeam,
       formatId,
       allowedPokemonIds,
+      customPoolKeys,
       draftType: s.draftType,
       scoringSystem,
       tierConfig: tierConfig ?? undefined,

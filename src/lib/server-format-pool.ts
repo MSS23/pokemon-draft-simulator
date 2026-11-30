@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { getFormatById } from '@/lib/formats'
+import { normalizePokemonName } from '@/lib/csv-parser'
 import type { Pokemon } from '@/types'
 
 interface IndexEntry {
@@ -31,6 +32,35 @@ export interface ServerFormatPool {
 }
 
 const poolCache = new Map<string, ServerFormatPool>()
+
+async function loadCatalogue() {
+  const dataDir = join(process.cwd(), 'public', 'data')
+  const manifest = JSON.parse(await readFile(join(dataDir, 'format-manifest.json'), 'utf8')) as FormatManifest
+  const index = JSON.parse(await readFile(
+    join(dataDir, `pokemon_index_${manifest.pokemonIndexHash}.json`),
+    'utf8',
+  )) as Record<string, IndexEntry>
+  return { dataDir, manifest, index }
+}
+
+let speciesByName: Promise<Map<string, string>> | null = null
+
+/**
+ * normalizePokemonName(name) and dex number -> species id, the same lookup the
+ * draft page uses for custom pools (loadPokemonNameIndex in pokemon-api.ts).
+ * Names missing here are dropped from a custom draft's pool.
+ */
+export function getServerSpeciesResolver(): Promise<Map<string, string>> {
+  speciesByName ??= loadCatalogue().then(({ index }) => {
+    const map = new Map<string, string>()
+    for (const entry of Object.values(index)) {
+      map.set(normalizePokemonName(entry.name), String(entry.nationalDex))
+      map.set(String(entry.nationalDex), String(entry.nationalDex))
+    }
+    return map
+  }).catch((error) => { speciesByName = null; throw error })
+  return speciesByName
+}
 
 function toPokemon(entry: IndexEntry): Pokemon {
   return {
@@ -69,12 +99,7 @@ export async function getServerFormatPool(formatId: string): Promise<ServerForma
   const format = getFormatById(formatId)
   if (!format) throw new Error(`Unknown Pokemon format: ${formatId}`)
 
-  const dataDir = join(process.cwd(), 'public', 'data')
-  const manifest = JSON.parse(await readFile(join(dataDir, 'format-manifest.json'), 'utf8')) as FormatManifest
-  const index = JSON.parse(await readFile(
-    join(dataDir, `pokemon_index_${manifest.pokemonIndexHash}.json`),
-    'utf8',
-  )) as Record<string, IndexEntry>
+  const { dataDir, manifest, index } = await loadCatalogue()
   const engine = createFormatRulesEngine(formatId)
 
   let pool: ServerFormatPool

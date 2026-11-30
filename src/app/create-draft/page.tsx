@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +77,8 @@ import { DRAFT_TEMPLATE_PRESETS, type DraftTemplatePreset } from '@/lib/draft-te
 import { DraftTypeComparison } from '@/components/draft/DraftTypeComparison'
 import { FormatExplainer } from '@/components/draft/FormatExplainer'
 import { analytics } from '@/lib/analytics'
+import { fetchPokemonForFormat, loadPokemonNameIndex } from '@/lib/pokemon-api'
+import { checkDraftFeasibility, customPoolCosts } from '@/lib/draft-feasibility'
 
 const log = createLogger('CreateDraftPage')
 
@@ -161,6 +163,44 @@ export default function CreateDraftPage() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const tierRosterSize = getTierRosterSize(tierConfig);
+  // Pool data for the live feasibility check (same module the server runs).
+  const [formatPoolCosts, setFormatPoolCosts] = useState<{ formatId: string; costs: number[] } | null>(null);
+  const [speciesIndex, setSpeciesIndex] = useState<Map<string, string> | null>(null);
+  const usingCustomPool = !!customPricing;
+
+  useEffect(() => {
+    if (usingCustomPool) return;
+    const formatId = formData.formatId;
+    let cancelled = false;
+    fetchPokemonForFormat(formatId)
+      .then((list) => { if (!cancelled) setFormatPoolCosts({ formatId, costs: list.map((p) => p.cost) }); })
+      .catch((error) => log.warn('Could not load format pool for the feasibility check', error));
+    return () => { cancelled = true; };
+  }, [formData.formatId, usingCustomPool]);
+
+  useEffect(() => {
+    if (!usingCustomPool || speciesIndex) return;
+    loadPokemonNameIndex()
+      .then((index) => setSpeciesIndex(new Map([...index].map(([key, entry]) => [key, String(entry.nationalDex)]))))
+      .catch((error) => log.warn('Could not load the dex index for the feasibility check', error));
+  }, [usingCustomPool, speciesIndex]);
+
+  const feasibility = useMemo(() => {
+    const poolCosts = customPricing
+      ? customPoolCosts(customPricing, speciesIndex ? (key) => speciesIndex.get(key) : undefined)
+      : formatPoolCosts?.formatId === formData.formatId ? formatPoolCosts.costs : null;
+    if (!poolCosts || !formData.draftType) return null;
+    return checkDraftFeasibility({
+      draftType: formData.draftType as "tiered" | "points" | "auction",
+      maxTeams: parseInt(formData.maxTeams),
+      rosterSize: formData.draftType === 'tiered' ? tierRosterSize : parseInt(formData.pokemonPerTeam),
+      budgetPerTeam: parseInt(formData.budgetPerTeam),
+      poolCosts,
+      tiers: tierConfig,
+      customPool: !!customPricing,
+    });
+  }, [customPricing, speciesIndex, formatPoolCosts, formData.formatId, formData.draftType, formData.maxTeams, formData.pokemonPerTeam, formData.budgetPerTeam, tierRosterSize, tierConfig]);
+  const isInfeasible = feasibility?.ok === false;
 
   // Pre-fill user data when authenticated
   useEffect(() => {
@@ -330,7 +370,7 @@ export default function CreateDraftPage() {
     switch (stepIndex) {
       case 0: return formData.draftType !== '';
       case 1: return formData.userName.trim() !== '' && formData.teamName.trim() !== '';
-      case 2: return !formData.useCustomFormat || !!customPricing;
+      case 2: return (!formData.useCustomFormat || !!customPricing) && !isInfeasible;
       case 3: return true;
       default: return false;
     }
@@ -395,6 +435,10 @@ export default function CreateDraftPage() {
     const budget = parseInt(formData.budgetPerTeam);
     if (!Number.isFinite(budget) || budget < 10 || budget > 5000) {
       notify.warning("Invalid Budget", "Budget per team must be between 10 and 5000 points");
+      return;
+    }
+    if (feasibility && !feasibility.ok) {
+      notify.warning("This draft could never finish", feasibility.issues[0].message);
       return;
     }
     const weeks = parseInt(formData.leagueWeeks);
@@ -480,6 +524,22 @@ export default function CreateDraftPage() {
       setIsCreating(false);
     }
   };
+
+  const renderFeasibilityNotice = () => (feasibility ? (
+    <>
+      {!feasibility.ok && (
+        <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 text-sm text-red-800 dark:text-red-200 space-y-1">
+          <p className="font-medium">This draft could never finish</p>
+          {feasibility.issues.map((issue) => <p key={issue.message} className="text-xs">{issue.message}</p>)}
+        </div>
+      )}
+      {feasibility.warnings.length > 0 && (
+        <div role="status" className="p-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 text-sm text-amber-800 dark:text-amber-200 space-y-1">
+          {feasibility.warnings.map((warning) => <p key={warning.message} className="text-xs">{warning.message}</p>)}
+        </div>
+      )}
+    </>
+  ) : null);
 
   // ─── Auth gates ─────────────────────────────────────────────────────
   if (authLoading) {
@@ -758,6 +818,7 @@ export default function CreateDraftPage() {
           </div>
         </div>
       </div>
+      {renderFeasibilityNotice()}
     </div>
   );
 
@@ -1002,6 +1063,8 @@ export default function CreateDraftPage() {
         </div>
       </div>
 
+      {renderFeasibilityNotice()}
+
       {/* Export format — subtle link */}
       {selectedFormat && !customPricing && (
         <button
@@ -1167,6 +1230,7 @@ export default function CreateDraftPage() {
 
     return (
       <div className="space-y-6">
+        {renderFeasibilityNotice()}
         {/* Summary card */}
         <div className="p-5 bg-primary/5 rounded-xl border border-primary/10 space-y-4">
           <h3 className="font-semibold text-lg text-foreground">Draft Summary</h3>
@@ -1563,7 +1627,7 @@ export default function CreateDraftPage() {
               ) : (
                 <Button
                   onClick={handleCreateDraft}
-                  disabled={!formData.userName.trim() || !formData.teamName.trim() || isCreating}
+                  disabled={!formData.userName.trim() || !formData.teamName.trim() || isCreating || isInfeasible}
                   className="flex-1"
                 >
                   {isCreating ? "Creating..." : "Create Draft Room"}

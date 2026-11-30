@@ -10,9 +10,17 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
 vi.mock('bcryptjs', () => ({ default: { hash: async () => 'hash' } }))
-vi.mock('@/lib/server-format-pool', () => ({
-  getServerFormatPool: async () => ({ ids: ['25'], entries: [{ id: '25', name: 'pikachu', cost: 5 }] }),
-}))
+const defaultResolver = async () => new Map(Array.from({ length: 60 }, (_, i) => [`mon${i + 1}`, String(i + 1)]))
+let resolverImpl: () => Promise<Map<string, string>> = defaultResolver
+
+// 60 species at 5 points: enough for 8 teams x 6 picks on a 100-point budget.
+vi.mock('@/lib/server-format-pool', () => {
+  const entries = Array.from({ length: 60 }, (_, i) => ({ id: String(i + 1), name: `mon${i + 1}`, cost: 5 }))
+  return {
+    getServerFormatPool: async () => ({ ids: entries.map((e) => e.id), entries }),
+    getServerSpeciesResolver: () => resolverImpl(),
+  }
+})
 
 const inserts: Record<string, unknown[]> = {}
 vi.mock('@/lib/supabase-server', () => ({
@@ -95,5 +103,91 @@ describe('/api/draft/create body validation', () => {
 
   it('rejects more than 10 tags', async () => {
     expect((await create({ ...pagePayload(), tags: Array.from({ length: 11 }, (_, i) => `t${i}`) })).status).toBe(400)
+  })
+
+  it('rejects a built-in pool smaller than teams x picks', async () => {
+    const body = pagePayload()
+    body.settings.maxTeams = 11 // 11 x 6 = 66 > 60
+    const res = await create(body)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe(
+      'This pool has 60 Pokemon, but 11 teams x 6 picks needs 66+. Add Pokemon to the pool, or lower the number of teams or picks per team.',
+    )
+  })
+
+  it('rejects a custom pool whose cheapest roster exceeds the budget (prod case)', async () => {
+    const pricing = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`mon${i + 1}`, 15]))
+    const body = {
+      ...pagePayload(),
+      settings: { ...pagePayload().settings, maxTeams: 4, pokemonPerTeam: 11, formatId: 'custom' },
+      customFormat: { name: 'Custom', description: 'x', pokemonPricing: pricing },
+    }
+    const res = await create(body)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('Each team needs at least 165 points to draft 11 Pokemon')
+  })
+
+  it('drops custom names missing from the dex before counting the pool', async () => {
+    const pricing: Record<string, number> = Object.fromEntries(Array.from({ length: 47 }, (_, i) => [`mon${i + 1}`, 1]))
+    pricing.Urshifu = 1 // not in the dex index: 47 recognised < 8 x 6
+    const body = {
+      ...pagePayload(),
+      settings: { ...pagePayload().settings, formatId: 'custom' },
+      customFormat: { name: 'Custom', description: 'x', pokemonPricing: pricing },
+    }
+    const res = await create(body)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/^This pool has 47 Pokemon, but 8 teams x 6 picks needs 48\+/)
+  })
+
+  it('stores only dex-resolvable custom keys as settings.customPoolKeys', async () => {
+    const pricing: Record<string, number> = Object.fromEntries(Array.from({ length: 48 }, (_, i) => [`Mon${i + 1}`, 1]))
+    pricing.Urshifu = 1 // unknown to the dex: kept in pricing, left out of the pool
+    const res = await create({
+      ...pagePayload(),
+      settings: { ...pagePayload().settings, formatId: 'custom' },
+      customFormat: { name: 'Custom', description: 'x', pokemonPricing: pricing },
+    })
+    expect(res.status).toBe(200)
+    const settings = (inserts.drafts!.at(-1) as { settings: { customPoolKeys?: string[] } }).settings
+    expect(settings.customPoolKeys).toHaveLength(48)
+    expect(settings.customPoolKeys).toContain('Mon1')
+    expect(settings.customPoolKeys).not.toContain('Urshifu')
+  })
+
+  it('does not set customPoolKeys for a built-in format', async () => {
+    expect((await create(pagePayload())).status).toBe(200)
+    const settings = (inserts.drafts!.at(-1) as { settings: Record<string, unknown> }).settings
+    expect(settings.customPoolKeys).toBeUndefined()
+  })
+
+  it('does not block a tiered built-in draft whose default tiers are partly empty', async () => {
+    const { DEFAULT_TIER_CONFIG } = await import('@/lib/tier-utils')
+    const body = {
+      ...pagePayload(),
+      settings: { ...pagePayload().settings, draftType: 'tiered', scoringSystem: 'tiered', tierConfig: { tiers: DEFAULT_TIER_CONFIG } },
+    }
+    // Every mock Pokemon costs 5 (C Tier), so S/A/B/D/E are empty: warning only.
+    expect((await create(body)).status).toBe(200)
+  })
+
+  it('fails closed (503, nothing inserted) when the dex cannot be loaded for a custom pool', async () => {
+    resolverImpl = async () => { throw new Error('catalogue missing') }
+    try {
+      const before = inserts.custom_formats?.length ?? 0
+      const draftsBefore = inserts.drafts?.length ?? 0
+      const pricing = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`mon${i + 1}`, 1]))
+      const res = await create({
+        ...pagePayload(),
+        settings: { ...pagePayload().settings, formatId: 'custom' },
+        customFormat: { name: 'Custom', description: 'x', pokemonPricing: pricing },
+      })
+      expect(res.status).toBe(503)
+      expect((await res.json()).error).toBe("Couldn't verify the custom Pokemon pool right now. Please try again.")
+      expect(inserts.custom_formats?.length ?? 0).toBe(before)
+      expect(inserts.drafts?.length ?? 0).toBe(draftsBefore)
+    } finally {
+      resolverImpl = defaultResolver
+    }
   })
 })
