@@ -33,7 +33,7 @@ export const env = {
     spectatorMode: true,
     auctionDraft: true,
     wishlistAutopick: true,
-    teamChat: false, // Future feature
+    teamChat: true, // In-draft chat (054); gates the chat UI on /draft/[id]
     analytics: !!process.env.NEXT_PUBLIC_POSTHOG_KEY,
     pushNotifications: !!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
   },

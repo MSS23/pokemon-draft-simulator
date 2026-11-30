@@ -70,6 +70,7 @@ const currentTeam = useDraftStore(state =>
 - Graceful degradation when Supabase not configured
 - **Private channels:** call `prepareRealtimeAuth()` (src/lib/supabase.ts) before `subscribe()`. It re-arms Realtime on the Clerk token callback (supabase-js's initial `setAuth(token)` pins a token that then expires) and reports `signedIn && !token` so the caller retries instead of joining as anon. `DraftRealtimeManager` and the `auction-live` channel in `useDraftAuction` do this and retry with bounded backoff.
 - **Broadcasts** (`broadcastOnDraftChannel`) only send on the live `draft:<uuid>` channel once it is joined; otherwise they are skipped (never a REST/one-shot send). They are refetch nudges, postgres_changes is the source of truth.
+- **Draft chat** uses its own private topic `chat:<draft uuid>` (`useDraftChat` in src/hooks/useDraftChat.ts), never the `draft:` channel: public-draft viewers may join `draft:`, and chat is players + host only. See "Draft chat" below.
 - **Display names:** use `deriveDisplayName()` (src/lib/display-name.ts): Clerk username → first + last → email local-part → `Player`. Never build a name from the user id.
 
 **Writes go through RPCs, never table writes.** Clients have no INSERT/UPDATE grant on `picks` and no INSERT on `teams` or `pokemon_tiers`. Make a pick with `makePick()` in [src/lib/draft-picks-service.ts](src/lib/draft-picks-service.ts), which calls the `make_draft_pick` RPC (see "Server-authoritative draft engine" below and "Optimistic Updates Pattern").
@@ -125,6 +126,7 @@ const currentTeam = useDraftStore(state =>
 - `wishlist_items` - Auto-pick wishlist system
 - `spectator_events` - Spectator activity tracking
 - `user_profiles` - User display names and preferences
+- `chat_messages` - Draft chat (players + host only, see "Draft chat")
 
 **Database Types**: All tables typed in [src/lib/supabase.ts](src/lib/supabase.ts) as `Database['public']['Tables']`
 
@@ -185,6 +187,16 @@ Do NOT drive picks/auctions/turn-timeouts purely client-side. The engine is serv
 - **Interactive pick**: `make_draft_pick` RPC — requires `clerk_user_id() = p_user_id`, enforces global `UNIQUE (draft_id, pokemon_id)`. Not granted to `anon`.
 - **Auction resolution**: `resolve_auction` RPC — idempotent + expiry-guarded, safe for every client to call at timer=0.
 - **Absent-user progression** (auto-pick from wishlist / turn skip): the `system_make_pick` / `system_advance_turn` RPCs, **service-role only**, invoked by `src/lib/draft-tick.ts` via `POST /api/draft/[id]/tick` (client-triggered) and `GET /api/cron/draft-tick` (Vercel Cron backstop, every five minutes, guarded by `CRON_SECRET`).
+
+### Draft chat
+
+One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Migration `20261129180000_draft_chat_ready.sql` (054) holds every rule; the client only mirrors them:
+- **Who:** players (`participants.team_id` set) and the host (`drafts.host_id`) read and write; spectators, public-draft viewers and anon see nothing (`public.is_draft_chat_member()`, also used by the `chat:` Realtime SELECT policy). Guests see "Sign in to chat."
+- **When:** writable (send and delete) while the draft is `setup` / `active` / `paused`; read-only (history only, no deletes, no delete buttons) once completed, cancelled or deleted.
+- **Limits:** 1-280 chars after trimming, `message_type = 'text'`, 1 message / 2 s and 30 / 5 min per sender (trigger, SQLSTATE `PT429` = HTTP 429, shown as "You're sending too fast."). Sends are counted in the client-inaccessible `chat_rate_events` ledger, so deleting a message does not free a slot. Delete: sender or host. No edits.
+- **Client state:** `useDraftChat` clears messages on any room or account change. Each history fetch replaces the list; only INSERT/DELETE events received while that fetch was in flight are replayed on top, so a delete missed while offline disappears on reconnect. Fetches are sequenced: a response older than one already applied (a slow initial fetch landing after the reconnect fetch) is discarded.
+- **UI:** `src/components/draft/DraftChat.tsx`. Lobby and completed: inline panel below the lobby card / results. Drafting / paused: header toggle (`data-chat-toggle`, unread badge) opening a bottom sheet on mobile and a bottom-right drawer on desktop. `lastReadAt` and local mute live in `localStorage` (src/lib/draft-chat.ts).
+- Do not revive the legacy chat RPCs (`send_chat_message`, `add_message_reaction`, `remove_message_reaction`, `get_chat_messages`).
 
 ### Custom Hooks
 

@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ArrowLeft, Home, Trophy, ChevronRight, Shield, Swords, ClipboardCopy } from 'lucide-react'
+import { ArrowLeft, Home, Trophy, ChevronRight, Shield, Swords, ClipboardCopy, MessageSquare } from 'lucide-react'
+import { isFeatureEnabled } from '@/lib/env'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
@@ -210,6 +211,17 @@ export default function DraftResultsPage() {
           <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-300">
             Draft Completed
           </Badge>
+          {isFeatureEnabled('teamChat') && (
+            <div className="mt-3">
+              {/* The chat panel itself shows only for players and the host. */}
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/draft/${roomCode}?chat=open`}>
+                  <MessageSquare className="mr-2 h-4 w-4" />
+                  Draft chat
+                </Link>
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Post-Draft: League or Tournament */}

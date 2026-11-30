@@ -420,6 +420,48 @@ export type Database = {
         }
         Relationships: []
       }
+      chat_messages: {
+        Row: {
+          id: string
+          draft_id: string
+          sender_id: string
+          sender_name: string
+          message: string
+          message_type: string | null
+          reactions: Record<string, unknown> | null
+          mentions: string[] | null
+          is_pinned: boolean | null
+          created_at: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          id?: string
+          draft_id: string
+          sender_id: string
+          sender_name: string
+          message: string
+          message_type?: string | null
+          reactions?: Record<string, unknown> | null
+          mentions?: string[] | null
+          is_pinned?: boolean | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: string
+          draft_id?: string
+          sender_id?: string
+          sender_name?: string
+          message?: string
+          message_type?: string | null
+          reactions?: Record<string, unknown> | null
+          mentions?: string[] | null
+          is_pinned?: boolean | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       custom_formats: {
         Row: {
           id: string
