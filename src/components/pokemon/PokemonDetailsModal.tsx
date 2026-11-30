@@ -13,7 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { getStatColor, getBestPokemonImageUrl, getPokemonAnimatedBackupUrl, getPokemonSpriteUrl } from '@/utils/pokemon'
+import { getStatColor, getPokemonImageChain } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 
 interface PokemonDetailsModalProps {
@@ -56,15 +56,12 @@ export default function PokemonDetailsModal({
 
   if (!pokemon) return null
 
-  // Showdown animated → PokeAPI animated → static PNG (always exists)
-  const getImageUrl = () => {
-    if (fallbackAttempt === 0) return getBestPokemonImageUrl(pokemon.id, pokemon.name)
-    if (fallbackAttempt === 1) return getPokemonAnimatedBackupUrl(pokemon.id)
-    return getPokemonSpriteUrl(pokemon.id)
-  }
+  // Showdown gif → PokeAPI gif → official artwork → static PNG → base species (forms)
+  const imageChain = getPokemonImageChain(pokemon.id, pokemon.name)
+  const getImageUrl = () => imageChain[Math.min(fallbackAttempt, imageChain.length - 1)]
 
   const handleImageError = () => {
-    if (fallbackAttempt < 2) {
+    if (fallbackAttempt < imageChain.length - 1) {
       setFallbackAttempt(prev => prev + 1)
       setImageError(false)
     } else {

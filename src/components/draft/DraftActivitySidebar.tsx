@@ -7,7 +7,7 @@ import { X, History } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Pokemon } from '@/types'
 import { TEAM_COLORS } from '@/utils/team-colors'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 
 interface DraftActivityItem {
   id: string
@@ -225,13 +225,7 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
                                     alt={pokemonData.name}
                                     className="w-9 h-9"
                                     loading="lazy"
-                                    onError={(e) => {
-                                      const target = e.target as HTMLImageElement
-                                      if (!target.dataset.fallback) {
-                                        target.dataset.fallback = '1'
-                                        target.src = getPokemonAnimatedBackupUrl(pokemonData.id)
-                                      }
-                                    }}
+                                    onError={(e) => { advancePokemonImage(e.currentTarget, pokemonData.id, pokemonData.name) }}
                                   />
                                 </div>
                               )}

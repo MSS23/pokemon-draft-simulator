@@ -5,6 +5,15 @@ import { createFormatRulesEngine } from '@/domain/rules'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { normalizePokemonName } from '@/lib/csv-parser'
+import {
+  buildPokemonNameIndex,
+  canonicalPokemonKey,
+  isFormEntry,
+  pokemonEntryId,
+  resolvePokemonName,
+  type PokemonCatalogueEntry,
+  type PokemonFormEntry,
+} from '@/lib/pokemon-aliases'
 
 const log = createLogger('PokemonApi')
 
@@ -527,12 +536,27 @@ export interface PokemonIndexEntry {
 
 type PokemonIndex = Record<string, PokemonIndexEntry>
 
+const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other'
+
+/** Showdown gif when PokeAPI has one, else official artwork for the form, else the base species gif. */
+function catalogueSprite(entry: PokemonCatalogueEntry): string {
+  if (!isFormEntry(entry)) return `${SPRITE_BASE}/showdown/${entry.nationalDex}.gif`
+  if (entry.sprites.showdown) return `${SPRITE_BASE}/showdown/${entry.pokeapiId}.gif`
+  if (entry.sprites.artwork) return `${SPRITE_BASE}/official-artwork/${entry.pokeapiId}.png`
+  return `${SPRITE_BASE}/showdown/${entry.nationalDex}.gif`
+}
+
+/**
+ * Pokemon from a species or form catalogue entry. Species: id = National Dex
+ * number. Forms: id = PokeAPI id (e.g. "10035"), name = title-cased form slug
+ * ("Charizard-Mega-Y"), generation from the base species.
+ */
 export function pokemonFromIndex(
-  pokemonData: PokemonIndexEntry,
+  pokemonData: PokemonCatalogueEntry,
   cost: number,
 ): Pokemon {
   return {
-    id: pokemonData.nationalDex.toString(),
+    id: pokemonEntryId(pokemonData),
     name: pokemonData.name
       .split('-')
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -549,7 +573,7 @@ export function pokemonFromIndex(
         .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
         .join(' '),
     ),
-    sprite: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${pokemonData.nationalDex}.gif`,
+    sprite: catalogueSprite(pokemonData),
     cost,
     isLegal: true,
     isLegendary: pokemonData.flags.isLegendary,
@@ -741,10 +765,29 @@ export const validatePokemonInFormat = (pokemon: Pokemon, formatId: string): { i
 }
 
 /**
- * Dex index keyed by normalizePokemonName(name) and national dex number: the
- * lookup custom-format names are matched against (also used by the CSV upload check).
+ * Alternate forms (Megas, regional forms, Rotom appliances...) from
+ * pokemon_forms_<hash>.json. Empty when the manifest has no forms file.
  */
-export const loadPokemonNameIndex = async (): Promise<Map<string, PokemonIndexEntry>> => {
+export const loadPokemonForms = async (): Promise<PokemonFormEntry[]> => {
+  const manifestResponse = await fetch('/data/format-manifest.json')
+  if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
+  const manifest = await manifestResponse.json() as { pokemonFormsHash?: string }
+  if (!manifest.pokemonFormsHash) return []
+  const formsResponse = await fetch(`/data/pokemon_forms_${manifest.pokemonFormsHash}.json`)
+  if (!formsResponse.ok) throw new Error('Pokemon forms catalogue unavailable')
+  return await formsResponse.json() as PokemonFormEntry[]
+}
+
+/** Form Pokemon keyed by id (PokeAPI id), for rosters that hold drafted form ids. */
+export const loadPokemonFormsById = async (): Promise<Map<string, Pokemon>> =>
+  new Map((await loadPokemonForms()).map((entry) => [pokemonEntryId(entry), pokemonFromIndex(entry, 0)]))
+
+/**
+ * Species + forms index keyed by normalizePokemonName(name), aliases and id:
+ * the lookup custom-format names are matched against (also used by the CSV
+ * upload check). Resolve typed names with resolvePokemonName (pokemon-aliases).
+ */
+export const loadPokemonNameIndex = async (): Promise<Map<string, PokemonCatalogueEntry>> => {
   const manifestResponse = await fetch('/data/format-manifest.json')
   if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
   const manifest = await manifestResponse.json() as { pokemonIndexHash: string }
@@ -752,12 +795,13 @@ export const loadPokemonNameIndex = async (): Promise<Map<string, PokemonIndexEn
   if (!indexResponse.ok) throw new Error('Pokemon catalogue unavailable')
   const pokemonIndex = await indexResponse.json() as PokemonIndex
 
-  const indexByIdentifier = new Map<string, PokemonIndexEntry>()
-  for (const entry of Object.values(pokemonIndex)) {
-    indexByIdentifier.set(normalizePokemonName(entry.name), entry)
-    indexByIdentifier.set(String(entry.nationalDex), entry)
+  let forms: PokemonFormEntry[] = []
+  try {
+    forms = await loadPokemonForms()
+  } catch (error) {
+    log.warn('Pokemon forms catalogue unavailable; forms will not resolve', error)
   }
-  return indexByIdentifier
+  return buildPokemonNameIndex(Object.values(pokemonIndex), forms)
 }
 
 // Fetch Pokemon for custom formats from database
@@ -782,17 +826,34 @@ export const fetchPokemonForCustomFormat = async (customFormatId: string): Promi
     const pokemonPricing: Record<string, number> = customFormat.pokemon_pricing || {}
     const indexByIdentifier = await loadPokemonNameIndex()
 
-    const pokemonList: Pokemon[] = []
+    const resolved = new Map<string, { entry: PokemonCatalogueEntry; key: string; cost: number }>()
     for (const [pokemonName, cost] of Object.entries(pokemonPricing)) {
-      const entry = indexByIdentifier.get(normalizePokemonName(pokemonName))
+      const entry = resolvePokemonName(pokemonName, indexByIdentifier)
       if (!entry) {
         log.warn(`Pokemon "${pokemonName}" from custom format was not found in the National Dex`)
         continue
       }
-      pokemonList.push(pokemonFromIndex(entry, cost))
+      // The server prices a pick by matching its name to this key; an alias-only
+      // key (saved before forms existed) could never be picked, so leave it out.
+      const key = normalizePokemonName(pokemonName)
+      if (canonicalPokemonKey(entry) !== key && !/^\d+$/.test(key)) {
+        log.warn(`Pokemon "${pokemonName}" matches ${entry.name} only by alias; re-import the pool to draft it`)
+        continue
+      }
+      const id = pokemonEntryId(entry)
+      const duplicate = resolved.get(id)
+      if (duplicate) {
+        log.warn(`Pokemon "${pokemonName}" is the same entry as "${duplicate.key}" (${entry.name}); skipped`)
+        continue
+      }
+      resolved.set(id, { entry, key: pokemonName, cost })
     }
 
-    return pokemonList.sort((a, b) => parseInt(a.id) - parseInt(b.id))
+    // Base species first, each form right after its species (never parse a form id as a dex number).
+    return [...resolved.values()]
+      .sort((a, b) => a.entry.nationalDex - b.entry.nationalDex
+        || (isFormEntry(a.entry) ? a.entry.pokeapiId : 0) - (isFormEntry(b.entry) ? b.entry.pokeapiId : 0))
+      .map(({ entry, cost }) => pokemonFromIndex(entry, cost))
   } catch (error) {
     log.error('Error fetching Pokemon for custom format:', error)
     throw error

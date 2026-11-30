@@ -12,10 +12,12 @@ import {
   fetchGoogleSheetCSV,
   isGoogleSheetsUrl,
   findUnrecognisedPokemon,
+  canonicalizePricingKeys,
   type ParsedCSVResult,
   type TierInfo,
 } from '@/lib/csv-parser'
 import { loadPokemonNameIndex } from '@/lib/pokemon-api'
+import { canonicalPokemonKey, resolvePokemonName } from '@/lib/pokemon-aliases'
 
 interface CSVUploadProps {
   onPricingParsed: (pricing: Record<string, number>, stats: ParsedCSVResult['stats'], extra?: { banned?: string[]; tiers?: TierInfo[] }) => void
@@ -38,9 +40,15 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
     // Names the dex does not know are dropped from the draft pool later, so say so now.
     if (parseResult.success && parseResult.data) {
       try {
-        const unknown = findUnrecognisedPokemon(parseResult, await loadPokemonNameIndex())
+        const index = await loadPokemonNameIndex()
+        // Forms and aliases ("Mega Charizard Y", "Basculegion-F") get the key the server prices picks by.
+        parseResult = canonicalizePricingKeys(parseResult, (name) => {
+          const entry = resolvePokemonName(name, index)
+          return entry && canonicalPokemonKey(entry)
+        })
+        const unknown = findUnrecognisedPokemon(parseResult, index)
         const describe = (u: { name: string; line: number }) => (u.line ? `"${u.name}" (row ${u.line})` : `"${u.name}"`)
-        if (unknown.length > 0 && unknown.length === Object.keys(parseResult.data).length) {
+        if (unknown.length > 0 && unknown.length === Object.keys(parseResult.data ?? {}).length) {
           parseResult = {
             success: false,
             error: `None of the ${unknown.length} Pokémon names were recognised, e.g. ${unknown.slice(0, 5).map(describe).join(', ')}. ` +
@@ -343,8 +351,8 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
           {!result?.success && (
             <p className="text-xs text-muted-foreground">
               {inputMode === 'url'
-                ? 'Sheet must be shared publicly. Supports tiered columns like "S Tier (60)" or simple "pokemon,cost" format.'
-                : 'Supports tiered columns like "S Tier (60), A Tier (50), ..." or simple "pokemon,cost" format.'}
+                ? 'Sheet must be shared publicly. Supports tiered columns like "S Tier (60)" or "£2,000", or simple "pokemon,cost" format.'
+                : 'Supports tiered columns like "S Tier (60), A Tier (50), ..." or "£2,000", or simple "pokemon,cost" format. Megas and forms: "Mega Charizard Y", "Rotom-Wash".'}
             </p>
           )}
         </div>

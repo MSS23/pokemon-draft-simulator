@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { Pokemon } from '@/types'
 import { getTeamColor } from '@/lib/team-colors'
-import { getOfficialArtworkUrl, getPokemonSpriteUrl } from '@/utils/pokemon'
+import { getOfficialArtworkUrl, advancePokemonImage } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 
 interface TeamShape {
@@ -129,7 +129,6 @@ export function PickRevealOverlay({ teams, pokemon, enabled }: PickRevealOverlay
 
   const color = getTeamColor({ id: event.teamId, draftOrder: event.teamDraftOrder })
   const artwork = getOfficialArtworkUrl(event.pokemonId)
-  const fallback = getPokemonSpriteUrl(event.pokemonId)
 
   return (
     <>
@@ -185,8 +184,9 @@ export function PickRevealOverlay({ teams, pokemon, enabled }: PickRevealOverlay
             unoptimized
             className="h-44 w-44 sm:h-72 sm:w-72 object-contain drop-shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
             onError={(e) => {
-              const img = e.currentTarget as HTMLImageElement
-              if (img.src !== fallback) img.src = fallback
+              // pokemonName is "#<id>" when the Pokémon is not in the loaded pool
+              const name = event.pokemonName.startsWith('#') ? undefined : event.pokemonName
+              advancePokemonImage(e.currentTarget, event.pokemonId, name)
             }}
             priority
           />

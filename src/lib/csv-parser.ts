@@ -12,6 +12,9 @@
  *    ,S Tier (60),,,,A Tier (50),,,,B Tier (40),,,,Banned,
  *    ,,Dragonite,,,,Arcanine,,,,Alcremie,,,,Mewtwo
  *    Each tier header contains the cost in parentheses.
+ *    Price headers also work: "£2,000", "$1,500", "€900", "2000", "2,000 pts",
+ *    "1500 points" (cost = the number). Currency sheets priced in hundreds
+ *    (e.g. £10,000 budget, £100-£2,000 picks) are divided by 100.
  *    Pokemon under "Banned" column are excluded (cost 0).
  */
 import { createLogger } from '@/lib/logger'
@@ -166,16 +169,21 @@ function normalizeTierName(value: string): string {
 
 function isMarker(value: string): boolean {
   const normalized = value.trim().toLowerCase()
-  return ['x', '✓', '✗', '✔', 'âœ“', 'âœ—'].includes(normalized)
+  // Google Sheets exports checkbox columns as TRUE/FALSE
+  return ['x', '✓', '✗', '✔', 'âœ“', 'âœ—', 'true', 'false'].includes(normalized)
 }
 
 /**
  * Detects if a CSV header row uses the tiered column format.
  * Looks for headers matching patterns like "S Tier (60)", "A Tier (50)", "Banned", etc.
  */
-function detectTieredFormat(headerParts: string[]): { tierColumns: { col: number; name: string; cost: number }[]; bannedCol: number | null } | null {
+interface TierColumn { col: number; name: string; cost: number; price: boolean }
+
+function detectTieredFormat(headerParts: string[]): { tierColumns: TierColumn[]; bannedCol: number | null } | null {
   const tierPattern = /^([A-Z]\+?)\s*Tier\s*\((\d+)\)$/i
-  const tierColumns: { col: number; name: string; cost: number }[] = []
+  // "£2,000", "$1,500", "€900", "2000", "2,000 pts", "1500 points"
+  const pricePattern = /^[£$€]?\s*(\d{1,3}(?:,\d{3})+|\d+)\s*(?:pts?|points?)?$/i
+  const tierColumns: TierColumn[] = []
   let bannedCol: number | null = null
 
   for (let i = 0; i < headerParts.length; i++) {
@@ -183,12 +191,17 @@ function detectTieredFormat(headerParts: string[]): { tierColumns: { col: number
     if (!cell) continue
 
     const tierMatch = cell.match(tierPattern)
+    const priceMatch = tierMatch ? null : cell.match(pricePattern)
     if (tierMatch) {
       tierColumns.push({
         col: i,
         name: tierMatch[1].toUpperCase(),
-        cost: parseInt(tierMatch[2])
+        cost: parseInt(tierMatch[2]),
+        price: false,
       })
+    } else if (priceMatch) {
+      const cost = parseInt(priceMatch[1].replace(/,/g, ''), 10)
+      tierColumns.push({ col: i, name: String(cost), cost, price: true })
     } else if (cell.toLowerCase() === 'banned') {
       bannedCol = i
     }
@@ -202,16 +215,57 @@ function detectTieredFormat(headerParts: string[]): { tierColumns: { col: number
 }
 
 /**
+ * Price-header sheets priced in hundreds (every cost divisible by 100, max > 100)
+ * are scaled to the app's budget range: £2,000 -> 20 with a £10,000 budget -> 100.
+ */
+function scalePriceColumns(tierColumns: TierColumn[]): { tierColumns: TierColumn[]; warning?: string } {
+  if (!tierColumns.some(t => t.price)) return { tierColumns }
+  const costs = tierColumns.map(t => t.cost)
+  if (Math.max(...costs) <= 100 || costs.some(c => c % 100 !== 0)) return { tierColumns }
+  return {
+    tierColumns: tierColumns.map(t => {
+      const cost = t.cost / 100
+      return { ...t, cost, name: t.price ? String(cost) : t.name }
+    }),
+    warning: `Column prices were divided by 100 (e.g. ${Math.max(...costs).toLocaleString('en-GB')} -> ${Math.max(...costs) / 100}). ` +
+      'Divide your budget by 100 too (e.g. 10,000 -> 100).',
+  }
+}
+
+/**
  * Parses a tiered column CSV (e.g. from a Google Sheets draft pool).
  * Each tier header column is followed by a pokemon name column at header_col + 1.
  */
-function parseTieredCSV(rows: CSVRow[], tierColumns: { col: number; name: string; cost: number }[], bannedCol: number | null): ParsedCSVResult {
+function parseTieredCSV(rows: CSVRow[], detectedColumns: TierColumn[], bannedCol: number | null): ParsedCSVResult {
   const pricing: PokemonPricing = {}
   const banned: string[] = []
   const costs: number[] = []
   const tierCounts: Record<string, number> = {}
   const errors: string[] = []
   const sources: Record<string, { name: string; line: number }> = {}
+  const { tierColumns, warning: scaleWarning } = scalePriceColumns(detectedColumns)
+  // Each header owns the columns up to the next header. Its names sit in the
+  // owned column with the most name cells (checkbox markers don't count), so
+  // "S Tier (60),," checkbox layouts, names right under the header and spacer
+  // or trailing empty columns all work. Ties go to the leftmost column.
+  const headerCols = [...tierColumns.map(t => t.col), ...(bannedCol === null ? [] : [bannedCol])].sort((a, b) => a - b)
+  const width = Math.max(...rows.map(r => r.cells.length))
+  const nameColumn = (col: number) => {
+    const end = headerCols.find(c => c > col) ?? width
+    let best = col
+    let bestCount = -1
+    for (let c = col; c < end; c++) {
+      const count = rows.slice(1).filter(r => {
+        const value = r.cells[c]?.trim()
+        return value && !isMarker(value)
+      }).length
+      if (count > bestCount) {
+        best = c
+        bestCount = count
+      }
+    }
+    return best
+  }
 
   // Initialize tier counts
   for (const tier of tierColumns) {
@@ -224,8 +278,7 @@ function parseTieredCSV(rows: CSVRow[], tierColumns: { col: number; name: string
 
     // Extract pokemon from each tier column
     for (const tier of tierColumns) {
-      // Pokemon name is at header_col + 1 (header col has the checkmark/marker)
-      const nameCol = tier.col + 1
+      const nameCol = nameColumn(tier.col)
       if (nameCol >= parts.length) continue
 
       const pokemonName = parts[nameCol]?.trim()
@@ -249,7 +302,7 @@ function parseTieredCSV(rows: CSVRow[], tierColumns: { col: number; name: string
 
     // Extract banned pokemon
     if (bannedCol !== null) {
-      const bannedNameCol = bannedCol + 1
+      const bannedNameCol = nameColumn(bannedCol)
       if (bannedNameCol < parts.length) {
         const pokemonName = parts[bannedNameCol]?.trim()
         if (pokemonName && !isMarker(pokemonName)) {
@@ -266,9 +319,10 @@ function parseTieredCSV(rows: CSVRow[], tierColumns: { col: number; name: string
     }
   }
 
-  const tiers: TierInfo[] = tierColumns
+  const tiers: TierInfo[] = [...new Map(tierColumns.map(t => [t.name, t])).values()]
     .sort((a, b) => b.cost - a.cost)
     .map(t => ({ name: `${t.name} Tier`, cost: t.cost, count: tierCounts[t.name] || 0 }))
+  if (scaleWarning) errors.unshift(scaleWarning)
 
   const stats = {
     totalPokemon: Object.keys(pricing).length,
@@ -507,6 +561,53 @@ export function findUnrecognisedPokemon(
     .filter(key => !knownKeys.has(key))
     .map(key => result.sources?.[key] ?? { name: key, line: 0 })
     .sort((a, b) => a.line - b.line)
+}
+
+/**
+ * Rewrites each pricing key to the canonical key of the Pokémon its typed name
+ * resolves to ("Mega Charizard Y" -> "charizardmegay"), so the server's name
+ * match prices the pick. `sources` keeps the user's spelling. Names that do not
+ * resolve keep their key (reported later as unrecognised). Two typed names
+ * resolving to the same Pokémon keep the first and add a duplicate warning.
+ */
+export function canonicalizePricingKeys(
+  result: ParsedCSVResult,
+  resolveKey: (typedName: string) => string | undefined,
+): ParsedCSVResult {
+  if (!result.success || !result.data) return result
+  const data: PokemonPricing = {}
+  const sources: Record<string, { name: string; line: number }> = {}
+  const duplicates: string[] = []
+
+  for (const [key, cost] of Object.entries(result.data)) {
+    const source = result.sources?.[key] ?? { name: key, line: 0 }
+    const canonical = resolveKey(source.name) ?? key
+    const first = sources[canonical]
+    if (first) {
+      const where = (s: { name: string; line: number }) => (s.line ? `"${s.name}" (row ${s.line})` : `"${s.name}"`)
+      duplicates.push(`${where(source)} is the same Pokémon as ${where(first)}; only the first is kept`)
+      continue
+    }
+    data[canonical] = cost
+    sources[canonical] = source
+  }
+
+  if (duplicates.length === 0) return { ...result, data, sources }
+  const costs = Object.values(data)
+  const warnings = [...(result.warnings ?? []), ...duplicates]
+  return {
+    ...result,
+    data,
+    sources,
+    warnings,
+    error: `Parsed successfully with ${warnings.length} warnings`,
+    stats: {
+      totalPokemon: costs.length,
+      minCost: Math.min(...costs),
+      maxCost: Math.max(...costs),
+      avgCost: Math.round(costs.reduce((a, b) => a + b, 0) / costs.length),
+    },
+  }
 }
 
 /**

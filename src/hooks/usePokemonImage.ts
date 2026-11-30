@@ -3,12 +3,8 @@
  * Centralizes image loading, error handling, and fallback logic
  */
 
-import { useState, useCallback, useEffect } from 'react'
-import {
-  getBestPokemonImageUrl,
-  getPokemonAnimatedBackupUrl,
-  getPokemonSpriteUrl,
-} from '@/utils/pokemon'
+import { useState, useCallback, useEffect, useMemo } from 'react'
+import { getPokemonImageChain, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
 export interface PokemonImageConfig {
   pokemonId: string
@@ -50,30 +46,29 @@ export function usePokemonImage({
     setIsLoading(true)
   }, [pokemonId, pokemonName])
 
-  // Showdown animated → PokeAPI showdown animated → static PNG (always exists)
-  const getImageUrl = useCallback(() => {
-    if (fallbackAttempt === 0) {
-      return getBestPokemonImageUrl(pokemonId, pokemonName)
-    }
-    if (fallbackAttempt === 1) {
-      return getPokemonAnimatedBackupUrl(pokemonId)
-    }
-    return getPokemonSpriteUrl(pokemonId)
-  }, [pokemonId, pokemonName, fallbackAttempt])
+  // Showdown gif → PokeAPI gif → official artwork → static PNG → base species (forms)
+  const chain = useMemo(() => getPokemonImageChain(pokemonId, pokemonName), [pokemonId, pokemonName])
+  const getImageUrl = useCallback(
+    // Exhausted chain: local placeholder for callers that still render the img
+    () => (imageError ? POKEMON_PLACEHOLDER_SRC : chain[Math.min(fallbackAttempt, chain.length - 1)] ?? POKEMON_PLACEHOLDER_SRC),
+    [chain, fallbackAttempt, imageError],
+  )
 
   const handleImageError = useCallback(() => {
-    if (fallbackAttempt < 2) {
+    if (fallbackAttempt < chain.length - 1) {
       setFallbackAttempt(prev => prev + 1)
       setImageError(false)
     } else {
       setImageError(true)
       setIsLoading(false)
     }
-  }, [fallbackAttempt])
+  }, [fallbackAttempt, chain.length])
 
+  // Never clears imageError: once the chain is exhausted the placeholder is shown,
+  // and its own load must not bring back the failed remote URL (error/load loop).
+  // Only a new Pokémon, toggleImageMode or resetImage restarts the chain.
   const handleImageLoad = useCallback(() => {
     setIsLoading(false)
-    setImageError(false)
   }, [])
 
   const toggleImageMode = useCallback(() => {

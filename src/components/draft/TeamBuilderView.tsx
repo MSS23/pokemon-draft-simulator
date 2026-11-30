@@ -16,6 +16,7 @@ import {
   PokemonTypeName,
   TypeCoverage
 } from '@/utils/type-effectiveness'
+import { advancePokemonImage, getPokemonImageChain } from '@/utils/pokemon'
 
 interface TeamBuilderViewProps {
   teamPokemon: Pokemon[]
@@ -238,9 +239,10 @@ export default function TeamBuilderView({
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${pokemon.id}.gif`}
+                      src={pokemon.sprite || getPokemonImageChain(pokemon.id, pokemon.name)[0]}
                       alt={pokemon.name}
                       className="w-16 h-16 mx-auto"
+                      onError={(e) => { advancePokemonImage(e.currentTarget, pokemon.id, pokemon.name) }}
                     />
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate mt-1">
                       {pokemon.name}

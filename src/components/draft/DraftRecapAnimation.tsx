@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, formatPokemonName, advancePokemonImage } from '@/utils/pokemon'
 import { TEAM_COLORS, buildTeamColorMap } from '@/utils/team-colors'
 
 interface RecapPick {
@@ -142,13 +142,7 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
               src={getPokemonAnimatedUrl(currentPick.pokemon_id, currentPick.pokemon_name)}
               alt={currentPick.pokemon_name}
               className="w-40 h-40 sm:w-56 sm:h-56 mx-auto drop-shadow-[0_0_40px_rgba(255,255,255,0.15)]"
-              onError={(e) => {
-                const target = e.target as HTMLImageElement
-                if (!target.dataset.fallback) {
-                  target.dataset.fallback = '1'
-                  target.src = getPokemonAnimatedBackupUrl(currentPick.pokemon_id)
-                }
-              }}
+              onError={(e) => { advancePokemonImage(e.currentTarget, currentPick.pokemon_id, currentPick.pokemon_name) }}
             />
           </div>
 
@@ -208,13 +202,7 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
                         src={getPokemonAnimatedUrl(p.pokemon_id, p.pokemon_name)}
                         alt={p.pokemon_name}
                         className="w-8 h-8"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement
-                          if (!target.dataset.fallback) {
-                            target.dataset.fallback = '1'
-                            target.src = getPokemonAnimatedBackupUrl(p.pokemon_id)
-                          }
-                        }}
+                        onError={(e) => { advancePokemonImage(e.currentTarget, p.pokemon_id, p.pokemon_name) }}
                       />
                     ))}
                   </div>

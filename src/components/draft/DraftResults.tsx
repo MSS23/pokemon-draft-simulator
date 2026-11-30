@@ -18,7 +18,7 @@ import {
   ChevronUp
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, formatPokemonName, advancePokemonImage } from '@/utils/pokemon'
 import { TEAM_COLORS, buildTeamColorMap } from '@/utils/team-colors'
 import { PokeballIcon } from '@/components/ui/pokeball-icon'
 import { ShareableRecapCard } from './ShareableRecapCard'
@@ -82,13 +82,7 @@ function PokemonSprite({ pokemonId, pokemonName, size = 'md' }: {
         alt={pokemonName}
         className={cn('pixelated', sizeClasses[size])}
         loading="lazy"
-        onError={(e) => {
-          const target = e.target as HTMLImageElement
-          if (!target.dataset.fallback) {
-            target.dataset.fallback = '1'
-            target.src = getPokemonAnimatedBackupUrl(pokemonId)
-          }
-        }}
+        onError={(e) => { advancePokemonImage(e.currentTarget, pokemonId, pokemonName) }}
       />
     </div>
   )

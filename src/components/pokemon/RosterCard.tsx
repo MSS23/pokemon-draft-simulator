@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, getOfficialArtworkUrl } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 
 /**
  * Physical trading-card style Pokemon card for league rosters.
@@ -148,18 +148,7 @@ function RosterCardInner({
             alt={displayName}
             className="w-[76px] h-[76px] drop-shadow-[0_4px_12px_rgba(0,0,0,0.2)] transition-transform duration-300 group-hover:scale-110"
             loading="lazy"
-            onError={(e) => {
-              const target = e.target as HTMLImageElement
-              if (!target.dataset.fb2) {
-                if (!target.dataset.fb1) {
-                  target.dataset.fb1 = '1'
-                  target.src = getPokemonAnimatedBackupUrl(pokemonId)
-                } else {
-                  target.dataset.fb2 = '1'
-                  target.src = getOfficialArtworkUrl(pokemonId)
-                }
-              }
-            }}
+            onError={(e) => { advancePokemonImage(e.currentTarget, pokemonId, pokemonName) }}
           />
         </div>
 

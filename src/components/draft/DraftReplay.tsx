@@ -9,7 +9,7 @@ import {
   FastForward
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { TEAM_COLORS, buildTeamColorMap } from '@/utils/team-colors'
 
 interface ReplayPick {
@@ -133,14 +133,9 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
   const speedLabel = speed === 1500 ? '1x' : speed === 800 ? '2x' : '3x'
 
   const handleImageError = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
-    const target = e.target as HTMLImageElement
-    if (!target.dataset.fallback) {
-      target.dataset.fallback = '1'
-      const pokemonId = target.dataset.pokemonId
-      if (pokemonId) {
-        target.src = getPokemonAnimatedBackupUrl(pokemonId)
-      }
-    }
+    const target = e.currentTarget
+    // alt holds the pick's pokemon_name
+    if (target.dataset.pokemonId) advancePokemonImage(target, target.dataset.pokemonId, target.alt)
   }, [])
 
   return (

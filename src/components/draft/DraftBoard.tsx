@@ -15,7 +15,7 @@ import { useMemo } from 'react'
 import Image from 'next/image'
 import { Pokemon } from '@/types'
 import { getTeamColor } from '@/lib/team-colors'
-import { getPokemonSpriteUrl } from '@/utils/pokemon'
+import { getPokemonSpriteUrl, advancePokemonImage } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 
 interface TeamShape {
@@ -188,6 +188,7 @@ export function DraftBoard({
                               height={32}
                               unoptimized
                               className="h-7 w-7 object-contain shrink-0"
+                              onError={(e) => { advancePokemonImage(e.currentTarget, cell.pokemonId!, p?.name) }}
                             />
                             <div className="min-w-0 leading-tight">
                               <div className="font-mono text-[9px] text-muted-foreground">

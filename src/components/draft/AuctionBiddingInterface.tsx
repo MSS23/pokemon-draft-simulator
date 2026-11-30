@@ -24,7 +24,7 @@ import {
   REDUCED_MOTION_VARIANTS,
   getTimerColor,
 } from '@/lib/draft-animations'
-import { getBestPokemonImageUrl } from '@/utils/pokemon'
+import { getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
 
 interface AuctionBiddingInterfaceProps {
@@ -495,6 +495,7 @@ export default function AuctionBiddingInterface({
                     alt={pokemon.name}
                     className="w-24 h-24 md:w-32 md:h-32 object-contain"
                     loading="eager"
+                    onError={(e) => { advancePokemonImage(e.currentTarget, pokemon.id, pokemon.name) }}
                   />
                 </div>
               </motion.div>

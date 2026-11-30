@@ -59,7 +59,7 @@ export const getStatColor = (stat: number): string => {
 // species itself — Showdown collapses these entirely (ho-oh → hooh,
 // great-tusk → greattusk), unlike forme hyphens (urshifu-rapid-strike →
 // urshifu-rapidstrike, which keeps ONE dash between species and forme).
-const HYPHENATED_SPECIES = [
+export const HYPHENATED_SPECIES = [
   'nidoran-f', 'nidoran-m', 'mr-mime', 'mime-jr', 'mr-rime', 'ho-oh',
   'porygon-z', 'type-null', 'jangmo-o', 'hakamo-o', 'kommo-o',
   'tapu-koko', 'tapu-lele', 'tapu-bulu', 'tapu-fini',
@@ -133,6 +133,56 @@ export const getBestPokemonImageUrl = (pokemonId: string, pokemonName?: string, 
     return getOfficialArtworkUrl(pokemonId)
   }
   return getPokemonAnimatedUrl(pokemonId, pokemonName)
+}
+
+/**
+ * Every image URL worth trying for a Pokémon, best first. Works for species
+ * (id = dex number) and forms (id = PokeAPI id > 10000, name "Charizard-Mega-Y"):
+ * Showdown gif by name -> PokeAPI showdown gif -> official artwork -> static
+ * sprite -> base species Showdown gif -> Showdown dex png. Some Champions Megas
+ * have no gif at all, so artwork and the base species keep them from breaking.
+ */
+export const getPokemonImageChain = (pokemonId: string, pokemonName?: string): string[] => {
+  const chain: string[] = []
+  const hasId = /^\d+$/.test(pokemonId) && Number(pokemonId) > 0
+  const showdownName = pokemonName ? toShowdownName(pokemonName) : ''
+  if (showdownName) chain.push(`https://play.pokemonshowdown.com/sprites/ani/${showdownName}.gif`)
+  if (hasId) {
+    chain.push(getPokemonAnimatedBackupUrl(pokemonId), getOfficialArtworkUrl(pokemonId), getPokemonSpriteUrl(pokemonId))
+  }
+  if (showdownName.includes('-')) {
+    chain.push(`https://play.pokemonshowdown.com/sprites/ani/${showdownName.split('-')[0]}.gif`)
+  }
+  if (showdownName) chain.push(`https://play.pokemonshowdown.com/sprites/dex/${showdownName}.png`)
+  return [...new Set(chain)]
+}
+
+/** Local neutral Poké Ball shown when every remote image has failed (no network needed). */
+export const POKEMON_PLACEHOLDER_SRC = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+  '<circle cx="32" cy="32" r="28" fill="#e5e7eb" stroke="#9ca3af" stroke-width="4"/>' +
+  '<path d="M4 32h56" stroke="#9ca3af" stroke-width="4"/>' +
+  '<circle cx="32" cy="32" r="9" fill="#f9fafb" stroke="#9ca3af" stroke-width="4"/></svg>',
+)
+
+/**
+ * <img onError> helper: moves the image to the next URL in its fallback chain,
+ * then to POKEMON_PLACEHOLDER_SRC once every URL has failed (returns false then).
+ */
+export const advancePokemonImage = (img: HTMLImageElement, pokemonId: string, pokemonName?: string): boolean => {
+  const chain = getPokemonImageChain(pokemonId, pokemonName)
+  const target = `${pokemonId}|${pokemonName ?? ''}`
+  // React may reuse the element for another Pokémon; restart the chain then.
+  const step = img.dataset.fallbackFor === target ? Number(img.dataset.fallbackStep) : chain.indexOf(img.src)
+  const next = step + 1
+  img.dataset.fallbackFor = target
+  img.dataset.fallbackStep = String(next)
+  if (next >= chain.length) {
+    if (img.src !== POKEMON_PLACEHOLDER_SRC) img.src = POKEMON_PLACEHOLDER_SRC
+    return false
+  }
+  img.src = chain[next]
+  return true
 }
 
 // Utility to check if image URL is valid

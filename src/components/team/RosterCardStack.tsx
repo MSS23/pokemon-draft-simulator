@@ -3,7 +3,7 @@
 import { useState, useCallback, memo, useRef } from 'react'
 import { Pokemon } from '@/types'
 import { cn } from '@/lib/utils'
-import { getTypeColor, getOfficialArtworkUrl, getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/pokemon'
+import { getTypeColor, getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 /**
@@ -179,18 +179,7 @@ const RosterCardStack = memo(function RosterCardStack({ pokemon, className }: Ro
                     alt={mon.name}
                     className="w-[90px] h-[90px] sm:w-[110px] sm:h-[110px] object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.12)]"
                     loading="lazy"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement
-                      if (!target.dataset.fb2) {
-                        if (!target.dataset.fb1) {
-                          target.dataset.fb1 = '1'
-                          target.src = getPokemonAnimatedBackupUrl(mon.id)
-                        } else {
-                          target.dataset.fb2 = '1'
-                          target.src = getOfficialArtworkUrl(mon.id)
-                        }
-                      }
-                    }}
+                    onError={(e) => { advancePokemonImage(e.currentTarget, mon.id, mon.name) }}
                   />
                 </div>
 

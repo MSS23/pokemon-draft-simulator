@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, getPokemonSpriteUrl, toShowdownName } from '@/utils/pokemon'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getPokemonImageChain, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
 interface PokemonSpriteProps {
   pokemonId: string
@@ -11,10 +11,9 @@ interface PokemonSpriteProps {
 }
 
 /**
- * Reusable Pokemon sprite component with animated GIF fallback chain:
- * 1. Showdown animated GIF
- * 2. PokeAPI animated GIF backup
- * 3. Static PNG sprite
+ * Reusable Pokemon sprite component with the getPokemonImageChain fallbacks:
+ * Showdown GIF, PokeAPI GIF, official artwork, static PNG, base species (forms),
+ * Showdown dex PNG, then a local placeholder.
  */
 export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true }: PokemonSpriteProps) {
   const [fallbackLevel, setFallbackLevel] = useState(0)
@@ -25,18 +24,15 @@ export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 obj
     setFallbackLevel(0)
   }, [pokemonId, pokemonName])
 
-  // Teamsheet entries have no real dex id (callers pass "0") — the id-keyed
-  // fallback rungs would 404, so use name-keyed Showdown dex sprites instead.
-  const hasRealId = Number.parseInt(pokemonId, 10) > 0
-  const src = fallbackLevel === 0
-    ? getPokemonAnimatedUrl(pokemonId, pokemonName)
-    : hasRealId
-      ? (fallbackLevel === 1 ? getPokemonAnimatedBackupUrl(pokemonId) : getPokemonSpriteUrl(pokemonId))
-      : `https://play.pokemonshowdown.com/sprites/dex/${toShowdownName(pokemonName)}.png`
+  // Teamsheet entries have no real dex id (callers pass "0"): the chain then
+  // skips the id-keyed rungs and uses name-keyed Showdown sprites only.
+  const chain = useMemo(() => getPokemonImageChain(pokemonId, pokemonName), [pokemonId, pokemonName])
+  // Past the end of the chain: local placeholder, never a broken image.
+  const src = chain[fallbackLevel] ?? POKEMON_PLACEHOLDER_SRC
 
   const handleError = useCallback(() => {
-    setFallbackLevel(prev => Math.min(prev + 1, 2))
-  }, [])
+    setFallbackLevel(prev => Math.min(prev + 1, chain.length))
+  }, [chain.length])
 
   return (
     // eslint-disable-next-line @next/next/no-img-element

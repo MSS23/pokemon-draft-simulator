@@ -204,3 +204,26 @@ describe('decodeCSVBytes', () => {
     expect(result.data).toEqual({ pikachu: 10 })
   })
 })
+
+describe('tiered sheets: name column detection', () => {
+  it('reads names under price headers with spacer columns between tiers', () => {
+    const result = parseCustomPricingCSV('2000,,1000\nCharizard,,Pikachu\nGarchomp,,Sunkern')
+    expect(result.data).toEqual({ charizard: 20, garchomp: 20, pikachu: 10, sunkern: 10 })
+  })
+
+  it('ignores trailing empty columns', () => {
+    const result = parseCustomPricingCSV('S Tier (60),A Tier (50),,,\nDragonite,Arcanine,,,\nGarchomp,,,,')
+    expect(result.data).toEqual({ dragonite: 60, garchomp: 60, arcanine: 50 })
+  })
+
+  it('keeps the checkbox layout: marker column under the header, names to its right', () => {
+    const csv = [
+      ',S Tier (60),,,A Tier (50),,,Banned,',
+      ',TRUE,Dragonite,,FALSE,Arcanine,,x,Mewtwo',
+      ',✓,Garchomp,,,Alcremie,,,',
+    ].join('\n')
+    const result = parseCustomPricingCSV(csv)
+    expect(result.data).toEqual({ dragonite: 60, garchomp: 60, arcanine: 50, alcremie: 50 })
+    expect(result.banned).toEqual(['Mewtwo'])
+  })
+})

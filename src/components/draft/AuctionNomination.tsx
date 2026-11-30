@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 const log = createLogger('AuctionNomination')
 import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getBestPokemonImageUrl } from '@/utils/pokemon'
+import { getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
 import { draftSounds } from '@/lib/draft-sounds'
 import {
   fadeInUpVariants,
@@ -204,6 +204,7 @@ export default function AuctionNomination({
                     alt={selectedPokemon.name}
                     className="w-16 h-16 object-contain"
                     loading="eager"
+                    onError={(e) => { advancePokemonImage(e.currentTarget, selectedPokemon.id, selectedPokemon.name) }}
                   />
                 </div>
                 <div className="flex-1 min-w-0">

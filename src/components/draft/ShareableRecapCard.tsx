@@ -1,7 +1,7 @@
 'use client'
 
 import { memo } from 'react'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, formatPokemonName, advancePokemonImage } from '@/utils/pokemon'
 
 interface ShareableRecapCardProps {
   teamName: string
@@ -57,13 +57,7 @@ export const ShareableRecapCard = memo<ShareableRecapCardProps>(({
                 alt={mon.name}
                 className="w-14 h-14 drop-shadow-lg"
                 loading="lazy"
-                onError={(e) => {
-                  const target = e.target as HTMLImageElement
-                  if (!target.dataset.fallback) {
-                    target.dataset.fallback = '1'
-                    target.src = getPokemonAnimatedBackupUrl(mon.id)
-                  }
-                }}
+                onError={(e) => { advancePokemonImage(e.currentTarget, mon.id, mon.name) }}
               />
               <span className="text-foreground text-[11px] font-semibold text-center truncate w-full">
                 {formatPokemonName(mon.name)}

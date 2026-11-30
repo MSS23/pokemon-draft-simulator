@@ -6,12 +6,14 @@ import { Badge } from '@/components/ui/badge'
 import { Crown, User, Layers, Grid2x2 } from 'lucide-react'
 import { Pokemon, TierDefinition } from '@/types'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, getTypeColor } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, getTypeColor, advancePokemonImage } from '@/utils/pokemon'
 import { PokeballIcon } from '@/components/ui/pokeball-icon'
 import { getTeamColor } from '@/utils/team-colors'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import RosterCardStack from './RosterCardStack'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
+import { useQuery } from '@tanstack/react-query'
+import { loadPokemonFormsById } from '@/lib/pokemon-api'
 
 interface TeamRosterProps {
   team: {
@@ -42,6 +44,12 @@ const TeamRoster = memo(function TeamRoster({
   tierConfig,
 }: TeamRosterProps) {
   const { data: pokemonById } = usePokemonIndexById()
+  // Megas and other forms are drafted under their PokeAPI id, which the species index lacks.
+  const { data: formsById } = useQuery({
+    queryKey: ['pokemon', 'forms-by-id'],
+    queryFn: loadPokemonFormsById,
+    staleTime: Infinity,
+  })
   const teamColor = getTeamColor(team.draftOrder - 1)
   const isTiered = scoringSystem === 'tiered' && tierConfig?.tiers?.length
   const [viewMode, setViewMode] = useState<'grid' | 'cards'>('grid')
@@ -51,12 +59,12 @@ const TeamRoster = memo(function TeamRoster({
     if (!pokemonById || !team.picks.length) return []
     return team.picks
       .map((pickId, i) => {
-        const p = pokemonById.get(pickId)
+        const p = pokemonById.get(pickId) ?? formsById?.get(pickId)
         // The index carries no format cost; show what the team actually paid.
         return p && { ...p, cost: team.pickCosts?.[i] ?? 0 }
       })
       .filter((p): p is Pokemon => !!p)
-  }, [pokemonById, team.picks, team.pickCosts])
+  }, [pokemonById, formsById, team.picks, team.pickCosts])
 
   return (
     <Card className={cn(
@@ -167,13 +175,7 @@ const TeamRoster = memo(function TeamRoster({
                     alt={pokemon.name}
                     className="w-10 h-10 sm:w-11 sm:h-11 drop-shadow-sm"
                     loading="lazy"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement
-                      if (!target.dataset.fallback) {
-                        target.dataset.fallback = '1'
-                        target.src = getPokemonAnimatedBackupUrl(pokemon.id)
-                      }
-                    }}
+                    onError={(e) => { advancePokemonImage(e.currentTarget, pokemon.id, pokemon.name) }}
                   />
                   {/* Type dots */}
                   <div className="flex items-center gap-0.5 mt-0.5">
