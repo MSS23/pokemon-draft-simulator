@@ -19,7 +19,8 @@ type State = 'pending' | 'ready' | 'disabled'
 let state: State = 'pending'
 
 // Calls made before initAnalytics() ran (child effects run before the provider's
-// effect) are queued and flushed on init, or discarded if analytics is disabled.
+// effect, and init waits for Clerk to load) are queued and flushed on init, or
+// discarded if analytics is disabled.
 const MAX_QUEUE = 100
 let queue: Array<() => void> = []
 
@@ -32,7 +33,12 @@ function run(fn: () => void) {
   if (queue.length < MAX_QUEUE) queue.push(fn)
 }
 
-export function initAnalytics() {
+/**
+ * Call once Clerk has loaded, with the Clerk user id (null = signed out).
+ * The persisted PostHog identity is reconciled before the initial pageview and
+ * before queued events flush, so nothing goes out under an expired session's id.
+ */
+export function initAnalytics(userId: string | null) {
   if (state !== 'pending') return
   if (typeof window === 'undefined') return
 
@@ -46,7 +52,16 @@ export function initAnalytics() {
     return
   }
 
+  let reconciled = false
+  const reconcileOnce = () => {
+    if (reconciled) return
+    reconciled = true
+    try { reconcileIdentity(userId) } catch { /* analytics failure is non-fatal */ }
+  }
+
   posthog.init(key, {
+    // posthog-js runs `loaded` before capturing the initial pageview.
+    loaded: reconcileOnce,
     api_host: host,
     person_profiles: 'identified_only',
     // App Router navigations are pushState; 'history_change' captures the
@@ -60,6 +75,7 @@ export function initAnalytics() {
 
   // posthog.init is synchronous: capture/identify work right away (posthog
   // buffers the network sends itself), so don't wait for the `loaded` callback.
+  reconcileOnce() // in case `loaded` has not run yet; must precede the queue flush
   state = 'ready'
   const pending = queue
   queue = []
@@ -76,6 +92,23 @@ export function identifyUser(userId: string) {
 
 export function resetUser() {
   run(() => posthog.reset())
+}
+
+/**
+ * Reconcile PostHog's persisted identity with the current Clerk user (or null
+ * when signed out). PostHog keeps the last identified id in storage, so a
+ * session that expired while the site was closed would otherwise attribute
+ * guest activity to the old account.
+ */
+export function syncIdentity(userId: string | null) {
+  run(() => reconcileIdentity(userId))
+}
+
+function reconcileIdentity(userId: string | null) {
+  const identified = posthog.get_property('$user_state') === 'identified'
+  const current = posthog.get_distinct_id()
+  if (identified && current !== userId) posthog.reset()
+  if (userId && (!identified || current !== userId)) posthog.identify(userId)
 }
 
 // ============================================================================

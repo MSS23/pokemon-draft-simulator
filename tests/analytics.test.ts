@@ -5,6 +5,8 @@ const posthogMock = vi.hoisted(() => ({
   capture: vi.fn(),
   identify: vi.fn(),
   reset: vi.fn(),
+  get_property: vi.fn(),
+  get_distinct_id: vi.fn(),
 }))
 vi.mock('posthog-js', () => ({ default: posthogMock }))
 
@@ -32,6 +34,9 @@ describe('analytics', () => {
   beforeEach(() => {
     __resetAnalyticsForTests()
     vi.clearAllMocks()
+    // Default: fresh anonymous PostHog state.
+    posthogMock.get_property.mockReturnValue('anonymous')
+    posthogMock.get_distinct_id.mockReturnValue('anon-device-id')
     window.localStorage.clear()
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test')
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_HOST', '')
@@ -46,7 +51,7 @@ describe('analytics', () => {
   it('is a no-op without a key', () => {
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', '')
     analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
-    initAnalytics()
+    initAnalytics(null)
     analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
     identifyUser('user_1')
     expect(posthogMock.init).not.toHaveBeenCalled()
@@ -56,13 +61,13 @@ describe('analytics', () => {
 
   it('does not init off the production domain', () => {
     setHostname('localhost')
-    initAnalytics()
+    initAnalytics(null)
     expect(posthogMock.init).not.toHaveBeenCalled()
   })
 
   it('inits on www with the EU host and history_change pageviews', () => {
     setHostname('www.draftpokemon.com')
-    initAnalytics()
+    initAnalytics(null)
     expect(posthogMock.init).toHaveBeenCalledTimes(1)
     const [, config] = posthogMock.init.mock.calls[0]
     expect(DEFAULT_POSTHOG_HOST).toBe('https://eu.i.posthog.com')
@@ -75,7 +80,7 @@ describe('analytics', () => {
     analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
     expect(posthogMock.capture).not.toHaveBeenCalled()
 
-    initAnalytics()
+    initAnalytics(null)
     expect(posthogMock.identify).toHaveBeenCalledWith('user_1')
     expect(posthogMock.capture).toHaveBeenCalledWith('draft_started', { draftId: 'abc123', participantCount: 4 })
     expect(posthogMock.identify.mock.invocationCallOrder[0]).toBeLessThan(
@@ -83,8 +88,48 @@ describe('analytics', () => {
     )
   })
 
+  it('signed out with a persisted identified id: resets before flushing queued events', () => {
+    posthogMock.get_property.mockReturnValue('identified')
+    posthogMock.get_distinct_id.mockReturnValue('user_old')
+    analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
+
+    initAnalytics(null)
+    expect(posthogMock.reset).toHaveBeenCalledTimes(1)
+    expect(posthogMock.identify).not.toHaveBeenCalled()
+    expect(posthogMock.reset.mock.invocationCallOrder[0]).toBeLessThan(
+      posthogMock.capture.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('signed in as a different user than persisted: resets then identifies, once, in the loaded callback', () => {
+    posthogMock.get_property.mockReturnValue('identified')
+    posthogMock.get_distinct_id.mockReturnValue('user_old')
+    // Like posthog-js: `loaded` runs inside init, before the initial pageview.
+    posthogMock.init.mockImplementationOnce((_key: string, config: { loaded: () => void }) => config.loaded())
+    analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
+
+    initAnalytics('user_new')
+    expect(posthogMock.reset).toHaveBeenCalledTimes(1)
+    expect(posthogMock.identify).toHaveBeenCalledTimes(1)
+    expect(posthogMock.identify).toHaveBeenCalledWith('user_new')
+    expect(posthogMock.reset.mock.invocationCallOrder[0]).toBeLessThan(
+      posthogMock.identify.mock.invocationCallOrder[0],
+    )
+    expect(posthogMock.identify.mock.invocationCallOrder[0]).toBeLessThan(
+      posthogMock.capture.mock.invocationCallOrder[0],
+    )
+  })
+
+  it('already identified as the same user: no reset, no re-identify', () => {
+    posthogMock.get_property.mockReturnValue('identified')
+    posthogMock.get_distinct_id.mockReturnValue('user_1')
+    initAnalytics('user_1')
+    expect(posthogMock.reset).not.toHaveBeenCalled()
+    expect(posthogMock.identify).not.toHaveBeenCalled()
+  })
+
   it('identifies with the user id only and resets on sign-out', () => {
-    initAnalytics()
+    initAnalytics(null)
     identifyUser('user_1')
     expect(posthogMock.identify).toHaveBeenCalledWith('user_1')
     resetUser()
@@ -98,7 +143,7 @@ describe('analytics', () => {
   })
 
   it('fires first_pick once per draft per user, without the user id in props', () => {
-    initAnalytics()
+    initAnalytics(null)
     const pick = { draftId: 'abc123', userId: 'user_1', pokemonId: '25', round: 1, cost: 10 }
     analytics.firstPick(pick)
     analytics.firstPick({ ...pick, pokemonId: '6', round: 2 })
@@ -110,7 +155,7 @@ describe('analytics', () => {
   })
 
   it('fires user_registered and draft_completed once', () => {
-    initAnalytics()
+    initAnalytics(null)
     analytics.userRegistered({ userId: 'user_1', method: 'google' })
     analytics.userRegistered({ userId: 'user_1', method: 'google' })
     const done = { draftId: 'abc123', userId: 'user_1', totalPicks: 12, teamCount: 2, isHost: true }
