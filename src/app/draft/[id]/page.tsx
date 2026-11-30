@@ -53,6 +53,11 @@ import SoundToggle from '@/components/draft/SoundToggle'
 import { DraftTour } from '@/components/draft/DraftTour'
 import { NotificationPrompt } from '@/components/draft/NotificationPrompt'
 import { createLogger } from '@/lib/logger'
+import { isFeatureEnabled } from '@/lib/env'
+import { getChatAccess, isChatWritable } from '@/lib/draft-chat'
+import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
+import { useDraftChat } from '@/hooks/useDraftChat'
+import { DraftChatDock, DraftChatPanel, DraftChatSection, DraftChatToggle } from '@/components/draft/DraftChat'
 import { useDraftStore } from '@/stores/draftStore'
 import { draftSounds } from '@/lib/draft-sounds'
 import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel } from '@/utils/draft'
@@ -150,6 +155,7 @@ interface DraftUIState {
     custom_format_id?: string
     turn_started_at?: string
     status: string
+    host_id?: string | null
   }
 }
 
@@ -191,6 +197,55 @@ export default function DraftRoomPage() {
     isSpectatorParam,
     participants: draftState?.participants,
   })
+
+  // --- Draft chat: players + host only, read-only after the draft ends (054) ---
+  const chatFeature = isFeatureEnabled('teamChat')
+  const chatAccess = getChatAccess({
+    signedInUserId: authUser?.id,
+    hostId: draftState?.draft.host_id,
+    participants: draftState?.participants,
+  })
+  const chatInline = draftState?.status === 'waiting' || draftState?.status === 'completed'
+  const [isChatOpen, setIsChatOpen] = useState(() => searchParams.get('chat') === 'open')
+  const toggleChat = useCallback(() => setIsChatOpen(open => !open), [])
+  const closeChat = useCallback(() => setIsChatOpen(false), [])
+  const chatSenderName = useMemo(
+    () => draftState?.participants.find(p => p.userId === authUser?.id)?.display_name || deriveDisplayName(authUserNameSource(authUser)),
+    [draftState?.participants, authUser]
+  )
+  const chatNameById = useMemo(() => Object.fromEntries(
+    (draftState?.participants ?? []).filter(p => p.userId && p.display_name).map(p => [p.userId as string, p.display_name])
+  ), [draftState?.participants])
+  const chat = useDraftChat({
+    draftId: draftState?.draft.id,
+    userId: authUser?.id,
+    senderName: chatSenderName,
+    enabled: chatFeature && chatAccess === 'member',
+    isOpen: chatInline || isChatOpen,
+  })
+  // Results page links back with ?chat=open; inline rooms scroll to the panel.
+  useEffect(() => {
+    if (chatInline && chatAccess === 'member' && searchParams.get('chat') === 'open') {
+      document.getElementById('draft-chat')?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [chatInline, chatAccess, searchParams])
+  // Spectators see no chat; guests get a sign-in prompt (not in ?spectator mode).
+  const showChat = chatFeature && (chatAccess === 'member' || (chatAccess === 'guest' && !isSpectatorParam))
+  const chatPanel = showChat ? (
+    <DraftChatPanel
+      chat={chat}
+      access={chatAccess}
+      userId={authUser?.id}
+      isHost={!!authUser?.id && draftState?.draft.host_id === authUser.id}
+      writable={isChatWritable(draftState?.status)}
+      nameById={chatNameById}
+      onSignIn={() => setShowJoinAuthModal(true)}
+      className="flex-1"
+    />
+  ) : null
+  const inlineChat = chatPanel && (chatAccess === 'member'
+    ? <DraftChatSection>{chatPanel}</DraftChatSection>
+    : <div className="mb-4">{chatPanel}</div>)
 
   // --- Derived state ---
   const userTeam = useMemo(() => {
@@ -390,7 +445,8 @@ export default function DraftRoomPage() {
         id: dbState.draft.id,
         custom_format_id: dbState.draft.custom_format_id ?? undefined,
         turn_started_at: dbState.draft.turn_started_at ?? undefined,
-        status: dbState.draft.status
+        status: dbState.draft.status,
+        host_id: dbState.draft.host_id ?? null,
       }
     }
 
@@ -841,7 +897,9 @@ export default function DraftRoomPage() {
               notify.success('Exported!', 'Draft results have been downloaded as JSON')
             }}
           />
+          <div className="mt-6">{inlineChat}</div>
         </div>
+        <AuthModal isOpen={showJoinAuthModal} onClose={() => setShowJoinAuthModal(false)} />
       </div>
     )
   }
@@ -896,6 +954,9 @@ export default function DraftRoomPage() {
                   </span>
                 )}
               </Button>
+            )}
+            {chatPanel && chatAccess === 'member' && (draftState?.status === 'drafting' || draftState?.status === 'paused') && (
+              <DraftChatToggle unreadCount={chat.unreadCount} isOpen={isChatOpen} onToggle={toggleChat} />
             )}
             {draftState && (draftState.status as string) === 'completed' && (
               <Button
@@ -1004,6 +1065,8 @@ export default function DraftRoomPage() {
             )}
           </div>
         )}
+
+        {draftState?.status === 'waiting' && inlineChat}
 
         {/* Notification permission prompt */}
         {draftState?.status === 'drafting' && !isSpectator && draftState?.userTeamId && (
@@ -1412,6 +1475,11 @@ export default function DraftRoomPage() {
           draftedCount={userTeam?.picks.length || 0}
           maxDrafts={draftState?.draftSettings?.pokemonPerTeam || 6}
         />
+
+        {/* Draft chat drawer (desktop) / bottom sheet (mobile) */}
+        {chatPanel && chatAccess === 'member' && (draftState?.status === 'drafting' || draftState?.status === 'paused') && (
+          <DraftChatDock isOpen={isChatOpen} onClose={closeChat}>{chatPanel}</DraftChatDock>
+        )}
 
         {/* Draft Activity Sidebar */}
         {draftState && (

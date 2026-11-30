@@ -10,6 +10,8 @@ const h = vi.hoisted(() => {
     channelCalls: 0,
     auth: { token: 'jwt' as string | null, signedIn: true },
     authCalls: 0,
+    channels: [] as Array<{ topic: string; unsubscribe: () => Promise<string> }>,
+    removed: [] as string[],
   }
   const channel = {
     on: (type: string, filter: { event?: string }, cb: (payload: unknown) => void) => {
@@ -29,8 +31,8 @@ const h = vi.hoisted(() => {
       state.channelCalls++
       return channel
     },
-    getChannels: () => [],
-    removeChannel: async () => 'ok',
+    getChannels: () => state.channels,
+    removeChannel: async (ch: { topic?: string }) => { if (ch?.topic) state.removed.push(ch.topic); return 'ok' },
     from: () => ({
       select: () => ({
         eq: () => ({ maybeSingle: async () => state.draftRow }),
@@ -66,6 +68,8 @@ describe('DraftRealtimeManager', () => {
     h.state.channelCalls = 0
     h.state.auth = { token: 'jwt', signedIn: true }
     h.state.authCalls = 0
+    h.state.channels = []
+    h.state.removed = []
     h.state.draftRow = { data: { deleted_at: null }, error: null }
   })
   afterEach(() => {
@@ -157,5 +161,14 @@ describe('DraftRealtimeManager', () => {
     expect(h.state.authCalls).toBe(2)
     expect(statuses.filter(s => s === 'reconnecting')).toHaveLength(1)
     await manager.cleanup()
+  })
+
+  it('RATE-05 counts chat: channels and removes stale ones, keeping this draft one', async () => {
+    const id = '11111111-1111-1111-1111-111111111111'
+    const mk = (topic: string) => ({ topic: `realtime:${topic}`, unsubscribe: async () => 'ok' })
+    h.state.channels = [mk(`draft:${id}`), mk(`chat:${id}`), mk('chat:other'), mk('draft:other'), mk('wishlist_other')]
+    const { manager } = makeManager()
+    await manager.subscribe()
+    expect(h.state.removed.sort()).toEqual(['realtime:chat:other', 'realtime:draft:other', 'realtime:wishlist_other'])
   })
 })

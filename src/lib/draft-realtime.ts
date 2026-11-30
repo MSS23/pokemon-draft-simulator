@@ -205,15 +205,18 @@ export class DraftRealtimeManager {
       // Supabase free tier supports 200 concurrent connections; enforce a per-page limit.
       if (typeof window !== 'undefined') {
         const activeChannels = supabase.getChannels()
+        // supabase-js stores topics as 'realtime:<name>'.
+        const name = (ch: { topic: string }) => ch.topic.replace(/^realtime:/, '')
         const draftChannels = activeChannels.filter(ch =>
-          ch.topic.startsWith('draft:') || ch.topic.startsWith('wishlist_')
+          name(ch).startsWith('draft:') || name(ch).startsWith('wishlist_') || name(ch).startsWith('chat:')
         )
         if (draftChannels.length >= 5) {
           // Clean up stale channels (not the one we just created) before subscribing
           log.warn(`[RATE-05] Channel count ${draftChannels.length} exceeds threshold. Cleaning up stale channels before subscribing.`)
           const staleChannels = draftChannels.filter(ch =>
-            ch.topic !== `draft:${this.draftId}` &&
-            ch.topic !== `wishlist_${this.draftId}`
+            name(ch) !== `draft:${this.draftId}` &&
+            name(ch) !== `wishlist_${this.draftId}` &&
+            name(ch) !== `chat:${this.draftId}`
           )
           for (const stale of staleChannels) {
             try {
