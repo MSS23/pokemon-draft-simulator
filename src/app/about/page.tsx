@@ -11,7 +11,7 @@ import Link from 'next/link'
 const FEATURES = [
   { icon: Zap, title: 'Real-time Drafting', desc: 'WebSocket-powered live picks. Every participant sees changes instantly.' },
   { icon: Shield, title: 'Community-Driven Formats', desc: 'VGC, Smogon, National Dex, and custom rulesets — the community decides which formats to play.' },
-  { icon: Users, title: 'No Signup Required', desc: 'Guest access for quick drafts. Create an account when you\'re ready.' },
+  { icon: Users, title: 'Free Account, Quick Setup', desc: 'Sign up in seconds to create or join drafts. Anyone can spectate without an account.' },
   { icon: Trophy, title: 'Full League System', desc: 'Standings, weekly fixtures, trades, playoffs, and KO tracking — everything champions need.' },
 ]
 

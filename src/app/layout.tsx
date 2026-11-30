@@ -37,7 +37,7 @@ export const metadata: Metadata = {
     default: "Pokémon Champions Draft League — The #1 Draft Platform for Competitive Pokemon",
     template: "%s | Pokémon Champions Draft League",
   },
-  description: "The go-to draft platform for Pokémon Champions. Run snake drafts, auctions, and full league seasons with real-time picks, budget tracking, and community-driven formats. Free, no signup required.",
+  description: "The go-to draft platform for Pokémon Champions. Run snake drafts, auctions, and full league seasons with real-time picks, budget tracking, and community-driven formats. Free account, sign up in seconds.",
   applicationName: "Pokémon Champions Draft League",
   keywords: [
     "Pokemon Champions", "Pokemon draft league", "Pokemon draft", "competitive Pokemon",
@@ -60,7 +60,7 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "Pokémon Champions Draft League",
     title: "Pokémon Champions Draft League — Draft Like a Champion",
-    description: "The free drafting platform built for Pokémon Champions. Snake drafts, auctions, full league seasons with standings, trades, and playoffs. No spreadsheets, no signup required.",
+    description: "The free drafting platform built for Pokémon Champions. Snake drafts, auctions, full league seasons with standings, trades, and playoffs. No spreadsheets, free to use.",
     images: [{ url: "https://draftpokemon.com/og-image", width: 1200, height: 630, alt: "Pokémon Champions Draft League — Real-time competitive drafting" }],
     locale: "en_US",
   },
@@ -123,6 +123,9 @@ export default async function RootLayout({
                           <span>v0.1.1</span>
                           <span>&copy; {new Date().getFullYear()} Pokémon Champions Draft League</span>
                         </div>
+                        <p className="mt-2 text-[11px] text-muted-foreground">
+                          DraftPokemon is a fan-made tool, not affiliated with Nintendo, Game Freak or The Pokémon Company.
+                        </p>
                       </footer>
                     </QueryProvider>
                   </AuthProvider>

@@ -20,8 +20,8 @@ export default function TermsPage() {
 
         <h2>3. User Accounts</h2>
         <ul>
-          <li>You may use the Service as a guest (no account required) or with an email-based account.</li>
-          <li>Guest sessions use a locally-generated ID stored in your browser.</li>
+          <li>Guests may browse the Service and spectate drafts without an account. An account is required to create or join drafts.</li>
+          <li>Guest sessions use a randomly generated ID stored in a browser cookie.</li>
           <li>You are responsible for keeping your login credentials secure.</li>
           <li>You must not create accounts for the purpose of abusing or disrupting the Service.</li>
         </ul>
