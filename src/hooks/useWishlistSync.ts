@@ -242,12 +242,21 @@ export function useWishlistSync({
   const addToWishlist = async (pokemon: import('@/types').Pokemon) => {
     if (!participantId) return null
 
+    // De-dupe by entry id: forms have their own ids, so Charizard and
+    // Mega Charizard Y are separate entries but each is queued once.
+    const existing = selectUserWishlist(participantId)(useDraftStore.getState())
+      .find(item => item.pokemonId === pokemon.id)
+    if (existing) return existing
+
     try {
       const result = await WishlistService.addToWishlist(
         draftId,
         participantId,
         pokemon
       )
+      if (result && !useDraftStore.getState().wishlistItemsById[result.id]) {
+        useDraftStore.getState().addWishlistItem(result)
+      }
       return result
     } catch (error) {
       log.error('Error adding to wishlist:', error)
@@ -255,34 +264,51 @@ export function useWishlistSync({
     }
   }
 
-  const removeFromWishlist = async (pokemonId: string) => {
+  // Optimistic: drop the rows now, put them back if the delete fails.
+  const removeManyFromWishlist = async (pokemonIds: string[]) => {
     if (!participantId) return false
+    if (pokemonIds.length === 0) return true
+
+    const store = useDraftStore.getState()
+    const removed = selectUserWishlist(participantId)(store)
+      .filter(item => pokemonIds.includes(item.pokemonId))
+    removed.forEach(item => store.removeWishlistItem(item.id))
 
     try {
-      const result = await WishlistService.removeFromWishlist(
-        draftId,
-        participantId,
-        pokemonId
-      )
-      return result
+      const ok = pokemonIds.length === 1
+        ? await WishlistService.removeFromWishlist(draftId, participantId, pokemonIds[0])
+        : await WishlistService.removeManyFromWishlist(draftId, participantId, pokemonIds)
+      if (!ok) throw new Error('Wishlist delete failed')
+      return true
     } catch (error) {
       log.error('Error removing from wishlist:', error)
+      removed.forEach(item => {
+        const store = useDraftStore.getState()
+        if (!store.wishlistItemsById[item.id]) store.addWishlistItem(item)
+      })
       return false
     }
   }
 
+  const removeFromWishlist = (pokemonId: string) => removeManyFromWishlist([pokemonId])
+
+  // Optimistic: apply the new order now, restore the previous one if the save fails.
   const reorderWishlist = async (reorderedItems: WishlistItem[]) => {
     if (!participantId) return false
 
+    const previous = selectUserWishlist(participantId)(useDraftStore.getState())
+    const ordered = reorderedItems.map((item, index) => ({ ...item, priority: index + 1 }))
+    useDraftStore.getState().reorderWishlist(participantId, ordered)
+
     try {
-      const result = await WishlistService.updateWishlistOrder(
-        draftId,
-        participantId,
-        reorderedItems
-      )
-      return result
+      const ok = await WishlistService.updateWishlistOrder(draftId, participantId, ordered)
+      if (!ok) throw new Error('Wishlist order save failed')
+      return true
     } catch (error) {
       log.error('Error reordering wishlist:', error)
+      // Restore only the rows still present (a realtime refetch may have run).
+      const store = useDraftStore.getState()
+      store.reorderWishlist(participantId, previous.filter(item => store.wishlistItemsById[item.id]))
       return false
     }
   }
@@ -325,6 +351,7 @@ export function useWishlistSync({
     isInWishlist,
     addToWishlist,
     removeFromWishlist,
+    removeManyFromWishlist,
     reorderWishlist,
     getNextAutoPickPokemon,
     isConnected: channelRef.current?.state === 'joined'

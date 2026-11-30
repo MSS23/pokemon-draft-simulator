@@ -5,6 +5,19 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('WishlistService')
 
+const mapRow = (row: WishlistItemRow): WishlistItem => ({
+  id: row.id,
+  draftId: row.draft_id,
+  participantId: row.participant_id,
+  pokemonId: row.pokemon_id,
+  pokemonName: row.pokemon_name,
+  priority: row.priority,
+  isAvailable: row.is_available,
+  cost: row.cost,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at
+})
+
 export class WishlistService {
   /**
    * Helper method to resolve draft ID from room code if needed
@@ -54,18 +67,21 @@ export class WishlistService {
       // Resolve draft ID from room code if needed
       const actualDraftId = await this.resolveDraftId(draftId)
 
-      // Get current max priority for this participant
+      // One read gives both the de-dupe check and the next priority. Entry ids
+      // are form-aware (Mega Charizard Y = PokeAPI id > 10000, Charizard = 6),
+      // so a species and its forms can all be queued, each only once.
       const { data: existingItems } = await supabase
         .from('wishlist_items')
-        .select('priority')
+        .select('id, draft_id, participant_id, pokemon_id, pokemon_name, priority, is_available, cost, created_at, updated_at')
         .eq('draft_id', actualDraftId)
         .eq('participant_id', participantId)
         .order('priority', { ascending: false })
-        .limit(1)
 
-      const nextPriority = existingItems && existingItems.length > 0
-        ? existingItems[0].priority + 1
-        : 1
+      const existing = (existingItems ?? []) as WishlistItemRow[]
+      const duplicate = existing.find(row => row.pokemon_id === pokemon.id)
+      if (duplicate) return mapRow(duplicate)
+
+      const nextPriority = existing.length > 0 ? (existing[0].priority ?? 0) + 1 : 1
 
       const newItem = {
         draft_id: actualDraftId,
@@ -88,18 +104,7 @@ export class WishlistService {
         return null
       }
 
-      return {
-        id: data.id,
-        draftId: data.draft_id,
-        participantId: data.participant_id,
-        pokemonId: data.pokemon_id,
-        pokemonName: data.pokemon_name,
-        priority: data.priority,
-        isAvailable: data.is_available,
-        cost: data.cost,
-        createdAt: data.created_at,
-        updatedAt: data.updated_at
-      }
+      return mapRow(data)
     } catch (error) {
       log.error('Error adding to wishlist:', error)
       return null
@@ -135,12 +140,46 @@ export class WishlistService {
         return false
       }
 
-      // Reorder remaining items to close gaps
-      await this.reorderWishlist(actualDraftId, participantId)
-
+      // No gap-closing renumber: only relative order matters, and an upsert of
+      // the remaining rows could re-insert a row a concurrent delete removed.
       return true
     } catch (error) {
       log.error('Error removing from wishlist:', error)
+      return false
+    }
+  }
+
+  /**
+   * Remove several entries in one delete (e.g. "Clear drafted"), so parallel
+   * single deletes cannot race each other.
+   */
+  static async removeManyFromWishlist(
+    draftId: string,
+    participantId: string,
+    pokemonIds: string[]
+  ): Promise<boolean> {
+    if (!supabase) {
+      log.warn('Supabase not configured')
+      return false
+    }
+    if (pokemonIds.length === 0) return true
+
+    try {
+      const actualDraftId = await this.resolveDraftId(draftId)
+      const { error } = await supabase
+        .from('wishlist_items')
+        .delete()
+        .eq('draft_id', actualDraftId)
+        .eq('participant_id', participantId)
+        .in('pokemon_id', pokemonIds)
+
+      if (error) {
+        log.error('Error removing wishlist items:', error)
+        return false
+      }
+      return true
+    } catch (error) {
+      log.error('Error removing wishlist items:', error)
       return false
     }
   }
@@ -163,6 +202,8 @@ export class WishlistService {
       const actualDraftId = await this.resolveDraftId(draftId)
 
       // Update each item with its new priority (upsert requires all non-optional fields)
+      // Optimistic rows (id "optimistic-…") are not in the table yet; their
+      // priority is set when the insert lands. Gaps are fine: only order matters.
       const updates = reorderedItems.map((item, index) => ({
         id: item.id,
         draft_id: actualDraftId,
@@ -172,7 +213,9 @@ export class WishlistService {
         cost: item.cost,
         priority: index + 1,
         updated_at: new Date().toISOString()
-      }))
+      })).filter(row => !row.id.startsWith('optimistic-'))
+
+      if (updates.length === 0) return true
 
       const { error } = await supabase
         .from('wishlist_items')
@@ -396,48 +439,6 @@ export class WishlistService {
     } catch (error) {
       log.error('Error getting all wishlist items:', error)
       return []
-    }
-  }
-
-  /**
-   * Helper to reorder wishlist items after removal
-   */
-  private static async reorderWishlist(
-    draftId: string,
-    participantId: string
-  ): Promise<void> {
-    if (!supabase) return
-
-    try {
-      // Resolve draft ID from room code if needed
-      const actualDraftId = await this.resolveDraftId(draftId)
-
-      const { data, error } = await supabase
-        .from('wishlist_items')
-        .select('id, draft_id, participant_id, pokemon_id, pokemon_name, priority, is_available, cost, created_at, updated_at')
-        .eq('draft_id', actualDraftId)
-        .eq('participant_id', participantId)
-        .order('priority', { ascending: true })
-
-      if (error || !data) return
-
-      // Update priorities to be sequential (upsert requires all non-optional fields)
-      const updates = data.map((item: WishlistItemRow, index: number) => ({
-        id: item.id,
-        draft_id: item.draft_id,
-        participant_id: item.participant_id,
-        pokemon_id: item.pokemon_id,
-        pokemon_name: item.pokemon_name,
-        cost: item.cost,
-        priority: index + 1,
-        updated_at: new Date().toISOString()
-      }))
-
-      await supabase
-        .from('wishlist_items')
-        .upsert(updates, { onConflict: 'id' })
-    } catch (error) {
-      log.error('Error reordering wishlist:', error)
     }
   }
 }

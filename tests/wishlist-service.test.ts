@@ -65,7 +65,7 @@ describe('WishlistService', () => {
         data: [{ priority: 3 }],
         error: null,
       })
-      const mockPriorityOrder = vi.fn().mockReturnValue({ limit: mockPriorityLimit })
+      const mockPriorityOrder = mockPriorityLimit
       const mockPriorityEq2 = vi.fn().mockReturnValue({ order: mockPriorityOrder })
       const mockPriorityEq1 = vi.fn().mockReturnValue({ eq: mockPriorityEq2 })
       const mockPrioritySelect = vi.fn().mockReturnValue({ eq: mockPriorityEq1 })
@@ -115,7 +115,7 @@ describe('WishlistService', () => {
         data: [],
         error: null,
       })
-      const mockPriorityOrder = vi.fn().mockReturnValue({ limit: mockPriorityLimit })
+      const mockPriorityOrder = mockPriorityLimit
       const mockPriorityEq2 = vi.fn().mockReturnValue({ order: mockPriorityOrder })
       const mockPriorityEq1 = vi.fn().mockReturnValue({ eq: mockPriorityEq2 })
       const mockPrioritySelect = vi.fn().mockReturnValue({ eq: mockPriorityEq1 })
@@ -159,7 +159,7 @@ describe('WishlistService', () => {
     it('should return null when insert fails', async () => {
       // Priority fetch
       const mockPriorityLimit = vi.fn().mockResolvedValue({ data: [], error: null })
-      const mockPriorityOrder = vi.fn().mockReturnValue({ limit: mockPriorityLimit })
+      const mockPriorityOrder = mockPriorityLimit
       const mockPriorityEq2 = vi.fn().mockReturnValue({ order: mockPriorityOrder })
       const mockPriorityEq1 = vi.fn().mockReturnValue({ eq: mockPriorityEq2 })
       const mockPrioritySelect = vi.fn().mockReturnValue({ eq: mockPriorityEq1 })
@@ -201,7 +201,7 @@ describe('WishlistService', () => {
 
       // Second: priority fetch
       const mockPriorityLimit = vi.fn().mockResolvedValue({ data: [], error: null })
-      const mockPriorityOrder = vi.fn().mockReturnValue({ limit: mockPriorityLimit })
+      const mockPriorityOrder = mockPriorityLimit
       const mockPriorityEq2 = vi.fn().mockReturnValue({ order: mockPriorityOrder })
       const mockPriorityEq1 = vi.fn().mockReturnValue({ eq: mockPriorityEq2 })
       const mockPrioritySelect = vi.fn().mockReturnValue({ eq: mockPriorityEq1 })
@@ -642,5 +642,78 @@ describe('WishlistService', () => {
       )
       expect(result).toBe('subscription')
     })
+  })
+})
+
+describe('WishlistService queue (forms + ordering)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const existingRow = {
+    id: 'wl-mega', draft_id: 'draft-uuid-1', participant_id: 'p-1',
+    pokemon_id: '10035', pokemon_name: 'charizard-mega-y', priority: 2,
+    is_available: true, cost: 20, created_at: '', updated_at: '',
+  }
+
+  const mockExisting = (rows: unknown[]) => {
+    const order = vi.fn().mockResolvedValue({ data: rows, error: null })
+    const eq2 = vi.fn().mockReturnValue({ order })
+    const eq1 = vi.fn().mockReturnValue({ eq: eq2 })
+    return { select: vi.fn().mockReturnValue({ eq: eq1 }) }
+  }
+
+  it('returns the existing row instead of inserting a duplicate form entry', async () => {
+    const insert = vi.fn()
+    mockSupabase.from.mockReturnValueOnce(mockExisting([existingRow])).mockReturnValue({ insert })
+
+    const result = await WishlistService.addToWishlist(
+      'draft-uuid-1', 'p-1', { id: '10035', name: 'charizard-mega-y', cost: 20 } as never
+    )
+
+    expect(result?.id).toBe('wl-mega')
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('inserts the base species even when its Mega is queued', async () => {
+    const single = vi.fn().mockResolvedValue({
+      data: { ...existingRow, id: 'wl-base', pokemon_id: '6', pokemon_name: 'charizard', priority: 3 },
+      error: null,
+    })
+    const insert = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single }) })
+    mockSupabase.from.mockReturnValueOnce(mockExisting([existingRow])).mockReturnValue({ insert })
+
+    const result = await WishlistService.addToWishlist(
+      'draft-uuid-1', 'p-1', { id: '6', name: 'charizard', cost: 18 } as never
+    )
+
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ pokemon_id: '6', priority: 3 }))
+    expect(result?.pokemonId).toBe('6')
+  })
+
+  it('skips optimistic rows when saving the order', async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null })
+    mockSupabase.from.mockReturnValue({ upsert })
+    const base = { draftId: 'draft-uuid-1', participantId: 'p-1', cost: 1, isAvailable: true, createdAt: '', updatedAt: '' }
+
+    const ok = await WishlistService.updateWishlistOrder('draft-uuid-1', 'p-1', [
+      { ...base, id: 'optimistic-1', pokemonId: '1', pokemonName: 'bulbasaur', priority: 1 },
+      { ...base, id: 'wl-2', pokemonId: '4', pokemonName: 'charmander', priority: 2 },
+    ] as never)
+
+    expect(ok).toBe(true)
+    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ id: 'wl-2', priority: 2 })], { onConflict: 'id' })
+  })
+
+  it('removes several entries in one delete', async () => {
+    const inFn = vi.fn().mockResolvedValue({ error: null })
+    const eq2 = vi.fn().mockReturnValue({ in: inFn })
+    const eq1 = vi.fn().mockReturnValue({ eq: eq2 })
+    mockSupabase.from.mockReturnValue({ delete: vi.fn().mockReturnValue({ eq: eq1 }) })
+
+    const ok = await WishlistService.removeManyFromWishlist('draft-uuid-1', 'p-1', ['6', '10035'])
+
+    expect(ok).toBe(true)
+    expect(inFn).toHaveBeenCalledWith('pokemon_id', ['6', '10035'])
   })
 })
