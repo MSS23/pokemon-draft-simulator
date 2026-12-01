@@ -208,3 +208,78 @@ describe('/api/draft/create body validation', () => {
     }
   })
 })
+
+describe('/api/draft/create league rules (clock, skip, price caps)', () => {
+  const league = () => {
+    const body = pagePayload() as ReturnType<typeof pagePayload> & { settings: Record<string, unknown> }
+    body.settings = {
+      ...body.settings,
+      timeLimit: 14400,
+      quietHours: { start: '00:00', end: '08:00', timeZone: 'Europe/London' },
+      timeoutAction: 'wishlist_then_skip',
+      skipPenaltySeconds: 7200,
+      priceCaps: [{ minCost: 5, maxCost: 5, maxCount: 6 }],
+    }
+    return body
+  }
+  const lastSettings = () => (inserts.drafts!.at(-1) as { settings: Record<string, unknown> }).settings
+
+  it('accepts 24 h timers and stores the league settings', async () => {
+    expect((await create(league())).status).toBe(200)
+    expect(lastSettings()).toMatchObject({
+      timeLimit: 14400,
+      quietHours: { start: '00:00', end: '08:00', timeZone: 'Europe/London' },
+      timeoutAction: 'wishlist_then_skip',
+      skipPenaltySeconds: 7200,
+      priceCaps: [{ minCost: 5, maxCost: 5, maxCount: 6 }],
+    })
+  })
+
+  it('stores none of them by default (current behaviour)', async () => {
+    expect((await create(pagePayload())).status).toBe(200)
+    const s = lastSettings()
+    expect(s.quietHours).toBeUndefined()
+    expect(s.timeoutAction).toBeUndefined()
+    expect(s.skipPenaltySeconds).toBeUndefined()
+    expect(s.priceCaps).toBeUndefined()
+  })
+
+  it('rejects timers over 24 h, bad zones, empty windows and inverted price caps', async () => {
+    const tooLong = league(); tooLong.settings.timeLimit = 86401
+    expect((await create(tooLong)).status).toBe(400)
+    const badZone = league(); badZone.settings.quietHours = { start: '00:00', end: '08:00', timeZone: 'Nowhere/Land' }
+    expect((await create(badZone)).status).toBe(400)
+    const emptyWindow = league(); emptyWindow.settings.quietHours = { start: '08:00', end: '08:00', timeZone: 'UTC' }
+    expect((await create(emptyWindow)).status).toBe(400)
+    const inverted = league(); inverted.settings.priceCaps = [{ minCost: 10, maxCost: 5, maxCount: 1 }]
+    expect((await create(inverted)).status).toBe(400)
+  })
+
+  it('blocks price caps that leave a roster unfillable', async () => {
+    // Every mon costs 5; at most 2 at 5 pts means 6 picks can never be made.
+    const body = league(); body.settings.priceCaps = [{ minCost: 5, maxCost: 5, maxCount: 2 }]
+    const res = await create(body)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/price caps a team can only draft 2 of its 6/)
+  })
+
+  it('rejects price caps on an auction draft with a clear 400', async () => {
+    const auction = league(); auction.settings.draftType = 'auction'
+    const res = await create(auction)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/Price caps apply to snake/)
+  })
+
+  it('ignores skip rules for auctions, and clock rules without a timer', async () => {
+    const auction = league(); auction.settings.draftType = 'auction'; delete auction.settings.priceCaps
+    expect((await create(auction)).status).toBe(200)
+    expect(lastSettings()).toMatchObject({ quietHours: { start: '00:00' } })
+    expect(lastSettings().timeoutAction).toBeUndefined()
+    expect(lastSettings().priceCaps).toBeUndefined()
+
+    const untimed = league(); untimed.settings.timeLimit = 0
+    expect((await create(untimed)).status).toBe(200)
+    expect(lastSettings().skipPenaltySeconds).toBeUndefined()
+    expect(lastSettings().quietHours).toBeUndefined()
+  })
+})

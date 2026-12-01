@@ -18,6 +18,7 @@ import { usePokemonImage } from '@/hooks/usePokemonImage'
 import { draftSounds } from '@/lib/draft-sounds'
 import { pickConfirmVariants, useReducedMotion, REDUCED_MOTION_VARIANTS } from '@/lib/draft-animations'
 import { getTypeTextColor } from '@/utils/pokemon'
+import { priceCapError, type PriceCap } from '@/lib/draft-feasibility'
 
 interface DraftConfirmationModalProps {
   pokemon: Pokemon | null
@@ -28,6 +29,10 @@ interface DraftConfirmationModalProps {
   draftedCount?: number
   maxDrafts?: number
   isLoading?: boolean
+  /** settings.priceCaps: the server rejects a pick over a cap, so block it here too. */
+  priceCaps?: PriceCap[]
+  /** Costs already on the roster (for the price-cap count). */
+  rosterCosts?: number[]
 }
 
 export default function DraftConfirmationModal({
@@ -39,6 +44,8 @@ export default function DraftConfirmationModal({
   draftedCount = 0,
   maxDrafts = 6,
   isLoading = false,
+  priceCaps,
+  rosterCosts,
 }: DraftConfirmationModalProps) {
   const reducedMotion = useReducedMotion()
   const [showFlash, setShowFlash] = useState(false)
@@ -71,10 +78,12 @@ export default function DraftConfirmationModal({
   const isExpensive = pokemon.cost > 15
   const isOverBudget = remainingBudget < 0
   const wouldExhaustBudget = remainingBudget < 5 && remainingSlots > 0
+  const capError = priceCapError(pokemon.cost, rosterCosts ?? [], priceCaps)
+  const blocked = isOverBudget || !!capError
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md w-[calc(100%-1rem)] sm:w-[95vw] max-h-[90dvh] overflow-y-auto p-0 border-0 shadow-2xl sm:rounded-2xl">
+      <DialogContent className="max-w-md w-full sm:w-[95vw] max-h-[90dvh] overflow-y-auto p-0 border-0 shadow-2xl rounded-b-none rounded-t-2xl sm:rounded-2xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
         <motion.div
           variants={reducedMotion ? REDUCED_MOTION_VARIANTS : pickConfirmVariants}
           initial="initial"
@@ -209,6 +218,13 @@ export default function DraftConfirmationModal({
                     </span>
                   </div>
 
+                  {capError && (
+                    <div role="alert" className="flex items-start gap-2 p-3 rounded-lg border bg-red-50 border-red-200 dark:bg-red-900/20 dark:border-red-800">
+                      <AlertTriangle className="h-4 w-4 mt-0.5 text-red-600 dark:text-red-400" />
+                      <p className="text-sm text-red-700 dark:text-red-300 font-medium">{capError}</p>
+                    </div>
+                  )}
+
                   {/* Warnings */}
                   {(isOverBudget || wouldExhaustBudget) && (
                     <div className={cn(
@@ -274,10 +290,10 @@ export default function DraftConfirmationModal({
           </Button>
           <Button
             onClick={() => handleConfirmWithSound(pokemon)}
-            disabled={isOverBudget || isLoading || showFlash}
+            disabled={blocked || isLoading || showFlash}
             className={cn(
               "flex-1 h-12 sm:h-11 md:h-12 text-sm sm:text-base font-bold shadow-lg transition-all duration-200",
-              isOverBudget || isLoading
+              blocked || isLoading
                 ? "bg-slate-400 hover:bg-slate-400 cursor-not-allowed opacity-60"
                 : "brand-gradient-bg text-white hover:brightness-110 hover:shadow-xl hover:scale-[1.02]"
             )}
@@ -287,7 +303,7 @@ export default function DraftConfirmationModal({
             ) : (
               <Crown className="h-4 w-4 sm:h-5 sm:w-5 mr-1 sm:mr-2" />
             )}
-            <span className="truncate">{isLoading ? "Drafting..." : isOverBudget ? "Over Budget" : `Draft ${pokemon.name}`}</span>
+            <span className="truncate">{isLoading ? "Drafting..." : isOverBudget ? "Over Budget" : capError ? "Price cap reached" : `Draft ${pokemon.name}`}</span>
           </Button>
         </div>
         </motion.div>

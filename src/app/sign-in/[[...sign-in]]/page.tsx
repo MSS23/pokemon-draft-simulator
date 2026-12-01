@@ -1,12 +1,22 @@
 import { SignIn } from '@clerk/nextjs'
 import Link from 'next/link'
+import { sanitizeRedirect } from '@/lib/safe-redirect'
 
 export const metadata = {
   title: 'Sign in',
   description: 'Sign in to host drafts, join leagues, and run tournaments.',
 }
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  // Invite links send people here with ?redirect_url=/join-draft?code=XXXX; only
+  // same-origin paths are honoured, and the value is carried to sign-up too.
+  const raw = (await searchParams).redirect_url
+  const redirect = raw ? sanitizeRedirect(raw, '/dashboard') : null
+  const query = redirect ? `?redirect_url=${encodeURIComponent(redirect)}` : ''
   return (
     <div className="min-h-[calc(100vh-3rem)] flex flex-col items-center justify-center px-4 py-10 bg-gradient-to-b from-slate-50 via-white to-slate-50 dark:from-[#0d1014] dark:via-[#11151a] dark:to-[#0d1014]">
       <div className="w-full max-w-md flex flex-col items-center gap-6">
@@ -24,7 +34,8 @@ export default function SignInPage() {
               between light and dark configs based on the html `dark` class. */}
           <SignIn
             fallbackRedirectUrl="/dashboard"
-            signUpUrl="/sign-up"
+            forceRedirectUrl={redirect ?? undefined}
+            signUpUrl={`/sign-up${query}`}
             appearance={{
               elements: {
                 rootBox: 'w-full',

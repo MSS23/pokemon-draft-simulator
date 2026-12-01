@@ -6,8 +6,11 @@
  * Visual hierarchy:
  *  - Eyebrow: ROUND N · PICK M / TOTAL
  *  - Marquee: team-color-flooded panel with team name + "ON THE CLOCK"
- *  - Big numeric clock (MM:SS) in tabular-nums, color-shifted by urgency
- *  - On-deck strip: next 3 teams in pick order
+ *  - Big numeric clock (m:ss, h:mm:ss for long timers), color-shifted by urgency
+ *    (last 10 minutes of a long timer, last 30 s of a short one)
+ *  - State badges: paused by host, night pause, penalty timer, make-up round
+ *  - "Next up: A, then B" + on-deck strip (make-up queue aware)
+ *  - `compact`: one-row sticky bar for phones
  *
  * Pure presentational; receives all timing from props (server-derived).
  */
@@ -16,7 +19,9 @@ import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/lib/team-colors'
 import { upcomingSnakeTurns } from '@/utils/draft'
-import { Clock, ChevronRight, Pause } from 'lucide-react'
+import { formatClock } from '@/lib/draft-clock'
+import { clockUrgency, formatLimit, formatQuietResume, turnSlotLabel } from '@/components/draft/room/room-logic'
+import { Clock, ChevronRight, Pause, Moon, AlertTriangle, RotateCcw } from 'lucide-react'
 
 interface TeamShape {
   id: string
@@ -35,13 +40,27 @@ interface OnTheClockHeroProps {
   timeRemaining: number
   timeLimit: number
   draftStatus: 'waiting' | 'drafting' | 'completed' | 'paused'
+  /** wishlist_then_skip drafts: owed-pick queue (fetchMakeupQueue). */
+  makeupQueue?: string[] | null
+  /** Night pause holds the clock (useDraftTimers). */
+  isQuietPaused?: boolean
+  quietResumesAt?: string | null
+  /** settings.quietHours.timeZone, for "resumes 08:00 London". */
+  quietTimeZone?: string | null
+  /** Team on the clock is on the shorter skip-penalty limit. */
+  isPenaltyTurn?: boolean
+  /** Limit for this turn (penalty or normal); defaults to timeLimit. */
+  turnLimitSec?: number
+  /** One-row sticky bar (phones). */
+  compact?: boolean
+  className?: string
 }
 
-function formatClock(s: number): string {
-  if (s <= 0) return '00:00'
-  const m = Math.floor(s / 60)
-  const sec = s % 60
-  return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
+const TONE: Record<ReturnType<typeof clockUrgency>, string> = {
+  calm: 'text-white',
+  warn: 'text-amber-300',
+  urgent: 'text-orange-300',
+  critical: 'text-red-400',
 }
 
 export function OnTheClockHero({
@@ -53,6 +72,14 @@ export function OnTheClockHero({
   timeRemaining,
   timeLimit,
   draftStatus,
+  makeupQueue,
+  isQuietPaused = false,
+  quietResumesAt,
+  quietTimeZone,
+  isPenaltyTurn = false,
+  turnLimitSec,
+  compact = false,
+  className,
 }: OnTheClockHeroProps) {
   const totalTeams = teams.length
   const sortedTeams = useMemo(
@@ -70,8 +97,8 @@ export function OnTheClockHero({
   const onDeck = useMemo(
     () => draftStatus === 'completed'
       ? []
-      : upcomingSnakeTurns(sortedTeams, currentTurn, currentTeamId, Math.max(maxRounds, 1), 3),
-    [currentTurn, currentTeamId, sortedTeams, maxRounds, draftStatus]
+      : upcomingSnakeTurns(sortedTeams, currentTurn, currentTeamId, Math.max(maxRounds, 1), 3, makeupQueue),
+    [currentTurn, currentTeamId, sortedTeams, maxRounds, draftStatus, makeupQueue]
   )
 
   // Real pick counts: skipped turns are not picks, and turns can pass teams x rounds.
@@ -79,42 +106,105 @@ export function OnTheClockHero({
   const picksMade = teams.reduce((sum, t) => sum + t.picks.length, 0)
   const round = totalTeams > 0 ? Math.floor((currentTurn - 1) / totalTeams) + 1 : 1
   const pickInRound = totalTeams > 0 ? ((currentTurn - 1) % totalTeams) + 1 : 1
+  const isMakeup = !!makeupQueue && totalTeams > 0 && currentTurn > totalPicks
+  const makeupLabel = isMakeup ? turnSlotLabel(currentTurn, totalTeams, Math.max(maxRounds, 1)) : null
 
   const teamColor = currentTeam ? getTeamColor(currentTeam) : getTeamColor({ draftOrder: 1 })
   const isUserTurn = !!userTeamId && currentTeamId === userTeamId
   const isPaused = draftStatus === 'paused'
   const isUntimed = timeLimit <= 0
-
-  // urgency for clock color
-  const pct = timeLimit > 0 ? timeRemaining / timeLimit : 1
-  const clockTone =
-    isUntimed
-      ? 'text-white'
-      : timeRemaining <= 5
-      ? 'text-red-400'
-      : timeRemaining <= 10
-      ? 'text-orange-300'
-      : timeRemaining <= 30 || pct < 0.4
-      ? 'text-amber-300'
-      : 'text-white'
+  const limit = turnLimitSec ?? timeLimit
+  const frozen = isPaused || isQuietPaused
+  const urgency = isUntimed || frozen ? 'calm' : clockUrgency(timeRemaining, limit)
+  const clockTone = TONE[urgency]
+  const clockText = isUntimed ? 'NO LIMIT' : formatClock(timeRemaining)
+  const resumeText = isQuietPaused && quietResumesAt ? formatQuietResume(quietResumesAt, quietTimeZone) : ''
+  const nextUpText = onDeck.length > 0
+    ? `Next up: ${onDeck[0].team.name}${onDeck[1] ? `, then ${onDeck[1].team.name}` : ''}`
+    : ''
 
   if (draftStatus !== 'drafting' && draftStatus !== 'paused') return null
 
+  const badges = (
+    <>
+      {isPaused && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-black/60 border border-white/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+          <Pause className="h-3 w-3" aria-hidden="true" /> Paused by host
+        </span>
+      )}
+      {!isPaused && isQuietPaused && (
+        <span data-testid="quiet-badge" className="inline-flex items-center gap-1 rounded-full bg-indigo-950/80 border border-indigo-300/40 px-2 py-0.5 text-[11px] font-semibold text-indigo-100">
+          <Moon className="h-3 w-3" aria-hidden="true" /> Paused overnight{resumeText ? `, resumes ${resumeText}` : ''}
+        </span>
+      )}
+      {isPenaltyTurn && limit > 0 && (
+        <span data-testid="penalty-badge" className="inline-flex items-center gap-1 rounded-full bg-red-950/80 border border-red-300/40 px-2 py-0.5 text-[11px] font-semibold text-red-100">
+          <AlertTriangle className="h-3 w-3" aria-hidden="true" /> {formatLimit(limit)} penalty timer
+        </span>
+      )}
+      {makeupLabel && (
+        <span data-testid="makeup-badge" className="inline-flex items-center gap-1 rounded-full bg-amber-950/80 border border-amber-300/40 px-2 py-0.5 text-[11px] font-semibold text-amber-100">
+          <RotateCcw className="h-3 w-3" aria-hidden="true" /> Make-up round {makeupLabel}
+        </span>
+      )}
+    </>
+  )
+
+  const turnWords = makeupLabel ? 'make-up pick' : `round ${round}`
+  const liveRegion = (
+    <div role="status" aria-live="polite" className="sr-only">
+      {isUserTurn ? `Your turn, ${turnWords}` : `${currentTeam?.name ?? 'Team'} is on the clock, ${turnWords}`}
+      {isPaused ? ', paused by host' : isQuietPaused ? `, paused overnight${resumeText ? ` until ${resumeText}` : ''}` : ''}
+    </div>
+  )
+
+  if (compact) {
+    return (
+      <div
+        className={cn('relative w-full overflow-hidden rounded-xl border-2 shadow-lg px-3 py-2', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
+        style={{ borderColor: `rgb(${teamColor.rgb} / 0.7)`, background: `linear-gradient(115deg, ${teamColor.gradient} 0%, #0b1220 70%)` }}
+        data-testid="on-the-clock-compact"
+      >
+        {liveRegion}
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="h-2.5 w-2.5 rounded-full shrink-0 motion-safe:animate-pulse" style={{ background: teamColor.accent }} aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-white/70 font-bold truncate">
+              {makeupLabel ? `Make-up ${makeupLabel}` : `R${round} · P${pickInRound}`}{isUserTurn ? ' · You' : ''}
+            </div>
+            <div className="text-sm font-black text-white truncate">{currentTeam?.name ?? '—'}</div>
+          </div>
+          <div className={cn('font-mono tabular-nums font-black text-xl leading-none shrink-0 inline-flex items-center gap-1', clockTone)}>
+            {frozen && !isUntimed && (isQuietPaused && !isPaused
+              ? <Moon className="h-4 w-4" aria-hidden="true" />
+              : <Pause className="h-4 w-4" aria-hidden="true" />)}
+            {clockText}
+          </div>
+        </div>
+        {(isPaused || isQuietPaused || isPenaltyTurn || makeupLabel || nextUpText) && (
+          <div className="mt-1 flex items-center gap-1.5 overflow-x-auto text-[11px] text-white/70 whitespace-nowrap">
+            {badges}
+            {nextUpText && <span>{nextUpText}</span>}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
-      className="relative w-full overflow-hidden rounded-2xl border-2 shadow-2xl"
+      className={cn(
+        'relative w-full overflow-hidden rounded-2xl border-2 shadow-2xl transition-shadow',
+        (urgency === 'urgent' || urgency === 'critical') && 'ring-4 ring-red-500/50',
+        className
+      )}
       style={{
         borderColor: `rgb(${teamColor.rgb} / 0.7)`,
         background: `linear-gradient(115deg, ${teamColor.gradient} 0%, #0b1220 55%, #050816 100%)`,
       }}
     >
       {/* Turn-only live region: the wrapper used to be live and re-announced every clock tick. */}
-      <div role="status" aria-live="polite" className="sr-only">
-        {isUserTurn
-          ? `Your turn, round ${round}`
-          : `${currentTeam?.name ?? 'Team'} is on the clock, round ${round}`}
-        {isPaused ? ', paused' : ''}
-      </div>
+      {liveRegion}
       {/* shimmer / scanline accent */}
       <div
         aria-hidden="true"
@@ -129,7 +219,7 @@ export function OnTheClockHero({
       {isPaused && (
         <div className="pointer-events-none absolute inset-0 bg-black/40 backdrop-blur-[1px] flex items-center justify-center">
           <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-black/70 text-white border border-white/20 text-sm font-bold tracking-wide uppercase">
-            <Pause className="h-4 w-4" /> Draft Paused
+            <Pause className="h-4 w-4" /> Paused by host
           </div>
         </div>
       )}
@@ -142,9 +232,15 @@ export function OnTheClockHero({
               className="inline-flex h-2 w-2 rounded-full animate-pulse"
               style={{ background: teamColor.accent }}
             />
-            <span>Round {round}</span>
-            <span className="text-white/30">/</span>
-            <span>Pick {pickInRound} of {totalTeams}</span>
+            {makeupLabel ? (
+              <span>Make-up pick {makeupLabel}</span>
+            ) : (
+              <>
+                <span>Round {round}</span>
+                <span className="text-white/30">/</span>
+                <span>Pick {pickInRound} of {totalTeams}</span>
+              </>
+            )}
             <span className="text-white/30 hidden sm:inline">·</span>
             <span className="hidden sm:inline">Overall {Math.min(picksMade + 1, totalPicks)} / {totalPicks}</span>
           </div>
@@ -192,16 +288,23 @@ export function OnTheClockHero({
                 'font-mono tabular-nums font-black leading-none transition-colors',
                 isUntimed ? 'text-2xl sm:text-4xl' : 'text-4xl sm:text-6xl',
                 clockTone,
-                !isUntimed && timeRemaining > 0 && timeRemaining <= 10 && !isPaused && 'animate-pulse'
+                !frozen && urgency === 'critical' && timeRemaining > 0 && 'motion-safe:animate-pulse'
               )}
               style={{
                 textShadow: `0 0 24px rgb(${teamColor.rgb} / 0.55)`,
               }}
             >
-              {isUntimed ? 'NO LIMIT' : formatClock(timeRemaining)}
+              {clockText}
             </div>
           </div>
         </div>
+
+        {(isQuietPaused || isPenaltyTurn || makeupLabel || nextUpText) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!isPaused && badges}
+            {nextUpText && <span data-testid="next-up" className="text-xs text-white/75 font-medium">{nextUpText}</span>}
+          </div>
+        )}
 
         {/* On-deck strip */}
         {onDeck.length > 0 && (
@@ -213,7 +316,7 @@ export function OnTheClockHero({
               const c = getTeamColor(team)
               const isUser = !!userTeamId && team.id === userTeamId
               return (
-                <div key={team.id} className="flex items-center shrink-0">
+                <div key={pick} className="flex items-center shrink-0">
                   {idx > 0 && <ChevronRight className="h-3 w-3 text-white/30 mx-1" />}
                   <div
                     className={cn(

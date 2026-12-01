@@ -69,7 +69,8 @@ vi.mock('@/lib/pokemon-api', () => ({
 }))
 
 // Mock draft utils
-vi.mock('@/utils/draft', () => ({
+vi.mock('@/utils/draft', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/draft')>()),
   generateSnakeDraftOrder: vi.fn((teams: any[], maxRounds: number) => {
     // Simple snake: for 4 teams, round 1: [1,2,3,4], round 2: [4,3,2,1], etc.
     const order: number[] = []

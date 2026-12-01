@@ -5,12 +5,35 @@
  */
 
 import { z } from 'zod'
+import { isValidTimeZone, MAX_PICK_SECONDS, MIN_PICK_SECONDS } from '@/lib/draft-clock'
 
 // ============================================================================
 // Shared Primitives
 // ============================================================================
 
 const uuidSchema = z.string().uuid()
+
+/** 0 = off, else MIN_PICK_SECONDS..MAX_PICK_SECONDS (15 s to 24 h). */
+const pickSecondsSchema = (field: string) => z.number().int().refine(
+  (t) => t === 0 || (t >= MIN_PICK_SECONDS && t <= MAX_PICK_SECONDS),
+  `${field} must be 0 or ${MIN_PICK_SECONDS}-${MAX_PICK_SECONDS} seconds`,
+)
+
+const hhmmSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24 h)')
+
+/** Night pause: the pick clock stops between start and end local time. */
+export const quietHoursSchema = z.object({
+  start: hhmmSchema,
+  end: hhmmSchema,
+  timeZone: z.string().max(64).refine(isValidTimeZone, 'Unknown time zone'),
+}).refine((q) => q.start !== q.end, 'Quiet hours start and end must differ')
+
+/** "Max maxCount Pokemon costing minCost..maxCost" (no maxCost = no upper bound). */
+export const priceCapSchema = z.object({
+  minCost: z.number().int().min(0).max(5000),
+  maxCost: z.number().int().min(0).max(5000).nullish(),
+  maxCount: z.number().int().min(0).max(30),
+}).refine((c) => c.maxCost == null || c.maxCost >= c.minCost, 'Price cap max must be at least its min')
 
 // ============================================================================
 // API Route Schemas
@@ -24,7 +47,7 @@ export const analyzeTeamSchema = z.object({
 
 /**
  * POST /api/draft/create. Mirrors the create-draft page payload: nullable
- * optionals (the page sends null), timeLimit 0 = no limit, up to 1 hour, and
+ * optionals (the page sends null), timeLimit 0 = no limit, up to 24 hours, and
  * unknown settings keys stripped rather than rejected. Range checks that need
  * cross-field context (pokemonPerTeam vs draftType, tier caps) stay in the route.
  */
@@ -35,10 +58,11 @@ export const createDraftRequestSchema = z.object({
   settings: z.object({
     maxTeams: z.number().int(),
     draftType: z.enum(['tiered', 'points', 'auction']),
-    timeLimit: z.number().int().refine(
-      (t) => t === 0 || (t >= 15 && t <= 3600),
-      'timeLimit must be 0 (no limit) or 15-3600 seconds',
-    ),
+    timeLimit: pickSecondsSchema('timeLimit'),
+    quietHours: quietHoursSchema.nullish(),
+    timeoutAction: z.enum(['autopick', 'wishlist_then_skip']).nullish(),
+    skipPenaltySeconds: pickSecondsSchema('skipPenaltySeconds').nullish(),
+    priceCaps: z.array(priceCapSchema).max(10).nullish(),
     pokemonPerTeam: z.number().int().nullish(),
     budgetPerTeam: z.number().int().nullish(),
     formatId: z.string().max(100).nullish(),

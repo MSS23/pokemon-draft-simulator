@@ -29,6 +29,7 @@ import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/poke
 import { createLogger } from '@/lib/logger'
 import { motion } from 'framer-motion'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
+import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { selectPausedHostedDrafts, type PausableDraft } from '@/lib/paused-drafts'
 
 const log = createLogger('Dashboard')
@@ -50,6 +51,7 @@ interface DraftSummary {
   status: DraftRow['status']
   format: DraftRow['format']
   ruleset: string
+  format_name?: string
   room_code: string
   host_id: string
   created_at: string
@@ -120,6 +122,7 @@ function buildDraftSummaries(
       status: draft.status,
       format: draft.format,
       ruleset: draft.ruleset,
+      format_name: settings.formatId ? getFormatById(settings.formatId)?.name : undefined,
       room_code: draft.room_code ?? '',
       host_id: draft.host_id,
       created_at: draft.created_at,
@@ -595,6 +598,16 @@ export default function DashboardPage() {
                                         </div>
                                         <Progress value={draft.progress_percent} className="h-1.5" />
                                       </div>
+                                    )}
+
+                                    {draft.is_host && draft.status === 'setup' && draft.room_code && (
+                                      <InviteShareButton
+                                        draftId={draft.draft_id}
+                                        roomCode={draft.room_code}
+                                        formatName={draft.format_name}
+                                        draftType={draft.format}
+                                        maxTeams={draft.max_teams}
+                                      />
                                     )}
 
                                     {/* Stats row */}

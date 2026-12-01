@@ -1,10 +1,15 @@
 import { useMemo } from 'react'
 import { WishlistItem, Pokemon } from '@/types'
+import { priceCapError, type PriceCap } from '@/lib/draft-feasibility'
 
 interface BudgetValidationOptions {
   wishlist: WishlistItem[]
   currentBudget: number
   usedBudget?: number
+  /** settings.priceCaps; the server enforces the same rule on every pick. */
+  priceCaps?: PriceCap[]
+  /** Costs of the Pokemon already on the team (for price caps). */
+  rosterCosts?: number[]
 }
 
 interface BudgetValidationResult {
@@ -19,10 +24,12 @@ interface BudgetValidationResult {
   budgetEfficiency: number
   warnings: BudgetWarning[]
   suggestions: BudgetSuggestion[]
+  /** Queued items the team can no longer draft because of a price cap: item id -> reason. */
+  priceCapBlocked: Record<string, string>
 }
 
 interface BudgetWarning {
-  type: 'overage' | 'tight' | 'inefficient' | 'unavailable'
+  type: 'overage' | 'tight' | 'inefficient' | 'unavailable' | 'price-cap'
   severity: 'low' | 'medium' | 'high'
   message: string
   itemId?: string
@@ -38,7 +45,9 @@ interface BudgetSuggestion {
 export function useBudgetValidation({
   wishlist,
   currentBudget,
-  usedBudget = 0
+  usedBudget = 0,
+  priceCaps,
+  rosterCosts,
 }: BudgetValidationOptions): BudgetValidationResult {
   return useMemo(() => {
     const availableItems = wishlist.filter(item => item.isAvailable)
@@ -106,6 +115,25 @@ export function useBudgetValidation({
       })
     }
 
+    const priceCapBlocked: Record<string, string> = {}
+    if (priceCaps?.length) {
+      for (const item of availableItems) {
+        const reason = priceCapError(item.cost, rosterCosts ?? [], priceCaps)
+        if (reason) priceCapBlocked[item.id] = reason
+      }
+      const blocked = Object.keys(priceCapBlocked)
+      if (blocked.length > 0) {
+        warnings.push({
+          type: 'price-cap',
+          severity: 'medium',
+          message: blocked.length === 1
+            ? priceCapBlocked[blocked[0]]
+            : `${blocked.length} queued Pokemon are over a price cap and will be passed over`,
+          itemId: blocked[0]
+        })
+      }
+    }
+
     // Generate suggestions
     const suggestions: BudgetSuggestion[] = []
 
@@ -154,24 +182,32 @@ export function useBudgetValidation({
       canAffordNext,
       budgetEfficiency,
       warnings,
-      suggestions
+      suggestions,
+      priceCapBlocked
     }
-  }, [wishlist, currentBudget, usedBudget])
+  }, [wishlist, currentBudget, usedBudget, priceCaps, rosterCosts])
 }
 
 // Helper hook for adding Pokemon with budget validation
 export function useWishlistBudgetCheck(
   currentWishlist: WishlistItem[],
   currentBudget: number,
-  usedBudget: number = 0
+  usedBudget: number = 0,
+  priceCaps?: PriceCap[],
+  rosterCosts?: number[]
 ) {
   const validation = useBudgetValidation({
     wishlist: currentWishlist,
     currentBudget,
-    usedBudget
+    usedBudget,
+    priceCaps,
+    rosterCosts
   })
 
   const canAddPokemon = (pokemon: Pokemon): { canAdd: boolean; reason?: string } => {
+    const capReason = priceCapError(pokemon.cost, rosterCosts ?? [], priceCaps)
+    if (capReason) return { canAdd: false, reason: capReason }
+
     const newTotalCost = validation.totalCost + pokemon.cost
     const remainingBudget = currentBudget - usedBudget
 

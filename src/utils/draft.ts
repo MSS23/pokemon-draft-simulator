@@ -47,25 +47,53 @@ export const snakeOrderForTurn = (turn: number, teamCount: number): number | nul
 }
 
 /**
+ * Team on the clock for a 1-based turn, exactly as get_current_team_id: the
+ * snake order, except that in a wishlist_then_skip draft (makeupQueue given,
+ * even empty) turns after the regular teams x maxPicks belong to the make-up
+ * queue (team ids of skipped picks, in skip order; fetchMakeupQueue in
+ * src/lib/draft-picks-service.ts). Null when the queue is used up.
+ */
+export const teamIdForTurn = ({ turn, teams, maxPicks, makeupQueue }: {
+  turn: number
+  teams: Array<{ id: string; draftOrder: number }>
+  maxPicks: number
+  makeupQueue?: string[] | null
+}): string | null => {
+  const regular = teams.length * maxPicks
+  if (makeupQueue && turn > regular) return makeupQueue[turn - regular - 1] ?? null
+  const order = snakeOrderForTurn(turn, teams.length)
+  return teams.find(t => t.draftOrder === order)?.id ?? null
+}
+
+/** True when `turn` is a make-up turn (after the regular rounds) of a wishlist_then_skip draft. */
+export const isMakeupTurn = (turn: number, teamCount: number, maxPicks: number, timeoutAction?: string | null): boolean =>
+  timeoutAction === 'wishlist_then_skip' && turn > teamCount * maxPicks
+
+/**
  * Next snake turns that will actually be played: teams with no roster slot
  * left are skipped (the server skips them too), and the list ends when every
  * roster is full. The team on the clock is counted as making its pick now.
+ * Pass `makeupQueue` for wishlist_then_skip drafts so turns after the regular
+ * rounds follow the make-up queue (see teamIdForTurn).
  */
 export const upcomingSnakeTurns = <T extends { id: string; draftOrder: number; picks: unknown[] }>(
   teams: T[],
   currentTurn: number,
   currentTeamId: string,
   maxPicks: number,
-  count: number
+  count: number,
+  makeupQueue?: string[] | null
 ): Array<{ team: T; pick: number }> => {
   const remaining = new Map(teams.map(t => [t.id, Math.max(0, maxPicks - t.picks.length)]))
   if (remaining.has(currentTeamId)) remaining.set(currentTeamId, Math.max(0, remaining.get(currentTeamId)! - 1))
   const out: Array<{ team: T; pick: number }> = []
+  const bound = currentTurn + 2 * teams.length * Math.max(count, 1) + (makeupQueue?.length ?? 0)
   // Any 2 x teams consecutive snake turns visit every team, so this bound is safe.
-  for (let turn = currentTurn + 1; out.length < count && turn <= currentTurn + 2 * teams.length * Math.max(count, 1); turn++) {
+  for (let turn = currentTurn + 1; out.length < count && turn <= bound; turn++) {
     if (![...remaining.values()].some(n => n > 0)) break
-    const order = snakeOrderForTurn(turn, teams.length)
-    const team = teams.find(t => t.draftOrder === order)
+    if (makeupQueue && turn > teams.length * maxPicks && turn - teams.length * maxPicks > makeupQueue.length) break
+    const teamId = teamIdForTurn({ turn, teams, maxPicks, makeupQueue })
+    const team = teams.find(t => t.id === teamId)
     if (!team || !remaining.get(team.id)) continue
     remaining.set(team.id, remaining.get(team.id)! - 1)
     out.push({ team, pick: turn })
@@ -110,6 +138,12 @@ export const getTeamByOrder = (teams: Team[], order: number): Team | null => {
 }
 
 export const formatTimeRemaining = (seconds: number): string => {
+  // Multi-hour pick timers read h:mm:ss instead of "240:00".
+  if (seconds >= 3600) {
+    const hours = Math.floor(seconds / 3600)
+    const mins = Math.floor((seconds % 3600) / 60)
+    return `${hours}:${mins.toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
+  }
   const mins = Math.floor(seconds / 60)
   const secs = seconds % 60
   return `${mins}:${secs.toString().padStart(2, '0')}`

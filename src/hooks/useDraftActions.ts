@@ -28,6 +28,10 @@ interface DraftUIState {
     budgetRemaining: number
     pickCosts: number[]
     pickTiers: Array<string | null>
+    pickTurns: number[]
+    pickTimes: string[]
+    logoUrl?: string | null
+    penaltyPending: boolean
   }>
   participants: Array<{
     /** participants.id (uuid); wishlist rows are keyed by it, not the user id */
@@ -242,8 +246,11 @@ export function useDraftActions({
       return
     }
 
-    const optimisticId = `optimistic-${Date.now()}`
     const existingItems = useDraftStore.getState().wishlistItemsByParticipantId[participantId] || []
+    // Already queued (or an optimistic insert is pending): a second insert would duplicate the row.
+    if (existingItems.some(id => useDraftStore.getState().wishlistItemsById[id]?.pokemonId === pokemon.id)) return
+
+    const optimisticId = `optimistic-${Date.now()}`
     const maxPriority = existingItems.reduce((max, id) => {
       const item = useDraftStore.getState().wishlistItemsById[id]
       return item ? Math.max(max, item.priority) : max
@@ -387,6 +394,10 @@ export function useDraftActions({
           ? {
               ...t,
               picks: [...t.picks, pokemon.id],
+              // Keep the per-pick arrays aligned so the board places the pick on this turn.
+              pickCosts: [...t.pickCosts, pokemon.cost || 1],
+              pickTurns: [...t.pickTurns, draftState.currentTurn],
+              pickTimes: [...t.pickTimes, new Date().toISOString()],
               pickTiers: [
                 ...t.pickTiers,
                 draftState.draftSettings?.scoringSystem === 'tiered'

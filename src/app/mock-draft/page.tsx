@@ -1,0 +1,192 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { SidebarLayout } from '@/components/layout/SidebarLayout'
+import { MockSetup } from '@/components/mock-draft/MockSetup'
+import { MockBoard } from '@/components/mock-draft/MockBoard'
+import { MockRecap } from '@/components/mock-draft/MockRecap'
+import { fetchPokemonForFormat } from '@/lib/pokemon-api'
+import { analytics } from '@/lib/analytics'
+import { DEFAULT_FORMAT } from '@/lib/formats'
+import {
+  createMockDraft,
+  MOCK_LIMITS,
+  isComplete,
+  minimumMockBudget,
+  newSeed,
+  restoreMockDraft,
+  type MockDraftConfig,
+  type MockDraftState,
+  type MockPokemon,
+} from '@/lib/mock-draft/engine'
+
+/** Bump the suffix when the stored shape changes; old saves are then ignored. */
+const STORAGE_KEY = 'mock-draft:v1'
+
+interface SavedMock {
+  setup: MockDraftConfig
+  state: MockDraftState
+  startedAt: number
+  notice: string | null
+  completedTracked: boolean
+}
+
+/** The saved mock, rebuilt and validated; null (and the caller clears the key) when missing or malformed. */
+function loadSaved(): SavedMock | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const saved = JSON.parse(raw) as Partial<SavedMock> | null
+    const state = restoreMockDraft(saved?.state)
+    if (!saved || !state) return null
+    // Retry settings come from the validated config; only the user's original
+    // seat choice ('random' or a valid seat) and pre-fit budget are kept.
+    const prior = (saved.setup && typeof saved.setup === 'object' ? saved.setup : {}) as Partial<MockDraftConfig>
+    const seatOk = prior.userSeat === 'random' ||
+      (Number.isInteger(prior.userSeat) && (prior.userSeat as number) >= 0 && (prior.userSeat as number) < state.config.teams)
+    const budgetOk = Number.isInteger(prior.budget) && (prior.budget as number) >= MOCK_LIMITS.budget.min && (prior.budget as number) <= MOCK_LIMITS.budget.max
+    const setup: MockDraftConfig = {
+      ...state.config,
+      userSeat: seatOk ? prior.userSeat as MockDraftConfig['userSeat'] : state.config.userSeat,
+      budget: budgetOk ? prior.budget as number : state.config.budget,
+    }
+    return {
+      setup,
+      state,
+      startedAt: typeof saved.startedAt === 'number' ? saved.startedAt : Date.now(),
+      notice: typeof saved.notice === 'string' ? saved.notice : null,
+      completedTracked: saved.completedTracked === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+function save(saved: SavedMock | null) {
+  try {
+    if (saved) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
+    else window.localStorage.removeItem(STORAGE_KEY)
+  } catch { /* storage full or blocked: the mock still works, it just won't resume */ }
+}
+
+const toMockPool = (pokemon: Awaited<ReturnType<typeof fetchPokemonForFormat>>): MockPokemon[] =>
+  pokemon.map((p) => ({ id: p.id, name: p.name, types: p.types.map((t) => t.name), cost: p.cost, bst: p.stats?.total ?? 0 }))
+
+/** Points drafts need enough budget for every roster to fill; raise it if not. */
+function fitBudget(config: MockDraftConfig, pool: MockPokemon[]): { config: MockDraftConfig; notice: string | null } {
+  if (config.draftType !== 'points') return { config, notice: null }
+  const min = minimumMockBudget(pool, config.teams, config.rosterSize)
+  if (config.budget >= min) return { config, notice: null }
+  return {
+    config: { ...config, budget: min },
+    notice: `Budget raised from ${config.budget} to ${min} so every team can fill ${config.rosterSize} slots in this format.`,
+  }
+}
+
+export default function MockDraftPage() {
+  const [saved, setSaved] = useState<SavedMock | null>(null)
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Latest saved mock for callbacks, so side effects stay out of state updaters.
+  const savedRef = useRef<SavedMock | null>(null)
+  // Pools by format, loaded when the setup format changes (static files, no Supabase).
+  const pools = useRef(new Map<string, Promise<MockPokemon[]>>())
+  const [setupFormat, setSetupFormat] = useState<string>(DEFAULT_FORMAT)
+  const [setupPool, setSetupPool] = useState<{ formatId: string; costs: number[] } | null>(null)
+
+  const loadPool = useCallback((formatId: string) => {
+    let pending = pools.current.get(formatId)
+    if (!pending) {
+      pending = fetchPokemonForFormat(formatId).then(toMockPool)
+      pending.catch(() => pools.current.delete(formatId))
+      pools.current.set(formatId, pending)
+    }
+    return pending
+  }, [])
+
+  useEffect(() => {
+    let live = true
+    loadPool(setupFormat)
+      .then((pool) => { if (live) setSetupPool({ formatId: setupFormat, costs: pool.map((p) => p.cost) }) })
+      .catch(() => { /* start() reports load errors */ })
+    return () => { live = false }
+  }, [setupFormat, loadPool])
+
+  const commit = useCallback((next: SavedMock | null) => {
+    savedRef.current = next
+    setSaved(next)
+    save(next)
+  }, [])
+
+  // Invalid saves come back null, and commit(null) removes the key.
+  useEffect(() => {
+    const restored = loadSaved()
+    commit(restored)
+    if (restored) setSetupFormat(restored.setup.formatId)
+    setReady(true)
+  }, [commit])
+
+  const begin = useCallback((setup: MockDraftConfig, pool: MockPokemon[]) => {
+    const { config, notice } = fitBudget(setup, pool)
+    const state = createMockDraft(config, pool)
+    commit({ setup, state, startedAt: Date.now(), notice, completedTracked: false })
+    analytics.mockStarted({ formatId: config.formatId, teams: config.teams })
+  }, [commit])
+
+  const start = async (setup: MockDraftConfig) => {
+    setBusy(true)
+    setError(null)
+    try {
+      begin(setup, await loadPool(setup.formatId))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start the mock draft.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onStateChange = useCallback((state: MockDraftState) => {
+    const prev = savedRef.current
+    if (!prev) return
+    const next = { ...prev, state }
+    if (isComplete(state) && !prev.completedTracked) {
+      next.completedTracked = true
+      analytics.mockCompleted({ durationSec: Math.round((Date.now() - prev.startedAt) / 1000) })
+    }
+    commit(next)
+  }, [commit])
+
+  const tryAgain = () => {
+    if (!saved) return
+    try {
+      begin({ ...saved.setup, seed: newSeed() }, saved.state.pool)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start the mock draft.')
+      commit(null)
+    }
+  }
+
+  const quit = () => commit(null)
+
+  return (
+    <SidebarLayout>
+      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-4">
+        {!ready ? null : !saved ? (
+          <MockSetup
+            onStart={start}
+            busy={busy}
+            error={error}
+            formatId={setupFormat}
+            onFormatChange={setSetupFormat}
+            poolCosts={setupPool?.formatId === setupFormat ? setupPool.costs : null}
+          />
+        ) : isComplete(saved.state) ? (
+          <MockRecap state={saved.state} onTryAgain={tryAgain} onRunForReal={() => analytics.mockToRealClicked()} />
+        ) : (
+          <MockBoard state={saved.state} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
+        )}
+      </main>
+    </SidebarLayout>
+  )
+}

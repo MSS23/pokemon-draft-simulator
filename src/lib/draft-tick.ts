@@ -9,7 +9,15 @@
  * 20261130220000_timeout_autopick_and_roster_completion.sql).
  *
  * Snake timeout order: wishlist pick, else the cheapest legal Pokemon, else
- * (only when the team can legally pick nothing) skip the turn.
+ * (only when the team can legally pick nothing) skip the turn. With
+ * settings.timeoutAction = 'wishlist_then_skip' the cheapest-pick step is
+ * replaced by system_timeout_skip, which records an owed pick (made up after
+ * the regular rounds) and the skip penalty (migration 20261201120000).
+ *
+ * The clock (src/lib/draft-clock.ts) excludes settings.quietHours and uses
+ * settings.skipPenaltySeconds for a team whose previous turn was skipped.
+ * Participants with auto_draft get their first valid queued Pokemon on the
+ * first tick of their turn, without waiting for the timer.
  *
  * Two callers:
  *   - /api/draft/[id]/tick     — a connected client posts here when its local
@@ -25,6 +33,7 @@ import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 import { getServerSpeciesResolver } from '@/lib/server-format-pool'
 import { canonicalCustomPool } from '@/lib/custom-pool-keys'
+import { parseDraftClockSettings, turnElapsedSeconds, turnTimeLimit, type TurnClockState } from '@/lib/draft-clock'
 
 const log = createLogger('draftTick')
 
@@ -93,8 +102,9 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
       if (!nominationLimit || nominationLimit <= 0 || !draft.turn_started_at || draft.current_turn == null) {
         return { draftId, action: 'none', detail: 'No active auction' }
       }
-      const nominationElapsed =
-        (Date.now() - new Date(draft.turn_started_at).getTime()) / 1000
+      const nominationElapsed = turnElapsedSeconds(
+        draft.turn_started_at, Date.now(), parseDraftClockSettings(draft.settings).quietHours,
+        draft.settings as TurnClockState | null)
       if (nominationElapsed < nominationLimit) {
         return { draftId, action: 'not_expired', detail: 'Awaiting nomination' }
       }
@@ -144,45 +154,61 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     }
   }
 
-  const timeLimit = Number(
-    (draft.settings as Record<string, unknown> | null)?.timeLimit ?? 0
-  )
-  if (!timeLimit || timeLimit <= 0) {
-    return { draftId, action: 'none', detail: 'No time limit' }
-  }
   if (!draft.turn_started_at || draft.current_turn == null) {
     return { draftId, action: 'none', detail: 'Turn not initialized' }
   }
-
-  const elapsedSec = (Date.now() - new Date(draft.turn_started_at).getTime()) / 1000
-  if (elapsedSec < timeLimit) {
-    return { draftId, action: 'not_expired' }
-  }
-
+  const clock = parseDraftClockSettings(draft.settings)
   const expectedTurn = draft.current_turn
 
-  // Determine whose turn it is.
-  const { count: teamCount } = await db
-    .from('teams')
-    .select('id', { count: 'exact', head: true })
-    .eq('draft_id', draft.id)
-
-  const totalTeams = teamCount ?? 0
-  if (totalTeams === 0) {
-    return { draftId, action: 'none', detail: 'No teams' }
+  // Whose turn it is, looked up once and only when needed.
+  let turnTeam: { teamId: string } | { error: string } | undefined
+  const resolveTeam = async (): Promise<{ teamId: string } | { error: string }> => {
+    if (turnTeam) return turnTeam
+    const { count: teamCount } = await db
+      .from('teams')
+      .select('id', { count: 'exact', head: true })
+      .eq('draft_id', draft.id)
+    const totalTeams = teamCount ?? 0
+    if (totalTeams === 0) return (turnTeam = { error: 'No teams' })
+    const { data: currentTeamId, error: teamErr } = await db.rpc('get_current_team_id', {
+      p_draft_id: draft.id,
+      p_turn: expectedTurn,
+      p_total_teams: totalTeams,
+    })
+    turnTeam = teamErr || !currentTeamId
+      ? { error: 'Could not determine current team' }
+      : { teamId: currentTeamId as string }
+    return turnTeam
   }
 
-  const { data: currentTeamId, error: teamErr } = await db.rpc('get_current_team_id', {
-    p_draft_id: draft.id,
-    p_turn: expectedTurn,
-    p_total_teams: totalTeams,
-  })
-  if (teamErr || !currentTeamId) {
-    return { draftId, action: 'none', detail: 'Could not determine current team' }
+  // Skip penalty: only drafts that set one pay for the extra lookup.
+  let penaltyPending = false
+  if (clock.timeLimit > 0 && clock.skipPenaltySeconds > 0) {
+    const team = await resolveTeam()
+    if ('teamId' in team) penaltyPending = await readPenaltyPending(db, team.teamId)
   }
+  const timeLimit = turnTimeLimit(clock, penaltyPending)
+  // Quiet hours excluded, manual pauses honoured (settings.turnClockSegments).
+  const elapsedSec = turnElapsedSeconds(draft.turn_started_at, Date.now(), clock.quietHours, draft.settings as TurnClockState | null)
+
+  if (!timeLimit || elapsedSec < timeLimit) {
+    // Turn still running (or untimed): only auto-draft participants act now.
+    const team = await resolveTeam()
+    if ('teamId' in team) {
+      const auto = await tryAutoDraftPick(db, draft.id, team.teamId, expectedTurn)
+      if (auto) return { draftId, action: 'auto_picked', detail: auto }
+    }
+    return timeLimit
+      ? { draftId, action: 'not_expired' }
+      : { draftId, action: 'none', detail: 'No time limit' }
+  }
+
+  const team = await resolveTeam()
+  if ('error' in team) return { draftId, action: 'none', detail: team.error }
+  const currentTeamId = team.teamId
 
   // Try to auto-pick the highest-priority affordable, un-drafted wishlist mon.
-  const autoPick = await tryWishlistAutoPick(db, draft.id, currentTeamId as string, expectedTurn)
+  const autoPick = await tryWishlistAutoPick(db, draft.id, currentTeamId, expectedTurn)
   if (autoPick.kind === 'picked') {
     return { draftId, action: 'auto_picked', detail: autoPick.name }
   }
@@ -192,6 +218,24 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   const withinGrace = elapsedSec < timeLimit + AUTO_PICK_ERROR_GRACE_SEC
   if (autoPick.kind === 'error' && withinGrace) {
     return { draftId, action: 'none', detail: autoPick.message }
+  }
+
+  // League rule: no wishlist pick means a skip; the pick is made up at the end.
+  if (clock.timeoutAction === 'wishlist_then_skip') {
+    // Not in the generated Database types yet (migration 20261201120000).
+    const rpc = db.rpc.bind(db) as unknown as UntypedRpc
+    const { data: skipData, error: skipErr } = await rpc('system_timeout_skip', {
+      p_draft_id: draft.id,
+      p_expected_turn: expectedTurn,
+    })
+    if (skipErr) {
+      logTickError('system_timeout_skip', draftId, skipErr.message)
+      return { draftId, action: 'none', detail: skipErr.message }
+    }
+    const skip = skipData as { skipped?: boolean; owed?: string; reason?: string } | null
+    return skip?.skipped
+      ? { draftId, action: 'skipped', detail: skip.owed }
+      : { draftId, action: 'none', detail: skip?.reason }
   }
 
   // No wishlist pick: take the cheapest legal Pokemon so the team keeps its slot.
@@ -216,6 +260,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 }
 
 type ServiceDb = ReturnType<typeof createServiceRoleClient>
+type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>
 
 const AUTO_PICK_ERROR_GRACE_SEC = 60
 
@@ -234,18 +279,21 @@ async function tryWishlistAutoPick(
   db: ServiceDb,
   draftId: string,
   teamId: string,
-  expectedTurn: number
+  expectedTurn: number,
+  onlyParticipantIds?: string[]
 ): Promise<AutoPickResult> {
-  // A team can have more than one participant (co-owners); use every
-  // participant's wishlist rather than .maybeSingle(), which errors on 2+ rows.
-  const { data: participants, error: partErr } = await db
-    .from('participants')
-    .select('id')
-    .eq('draft_id', draftId)
-    .eq('team_id', teamId)
-  if (partErr) return { kind: 'error', message: partErr.message }
-
-  const participantIds = (participants ?? []).map((p) => p.id)
+  let participantIds = onlyParticipantIds
+  if (!participantIds) {
+    // A team can have more than one participant (co-owners); use every
+    // participant's wishlist rather than .maybeSingle(), which errors on 2+ rows.
+    const { data: participants, error: partErr } = await db
+      .from('participants')
+      .select('id')
+      .eq('draft_id', draftId)
+      .eq('team_id', teamId)
+    if (partErr) return { kind: 'error', message: partErr.message }
+    participantIds = (participants ?? []).map((p) => p.id)
+  }
   if (participantIds.length === 0) return { kind: 'empty' }
 
   const { data: wishlist, error: wishErr } = await db
@@ -299,6 +347,39 @@ async function tryWishlistAutoPick(
     if (pickResult?.error?.toLowerCase().includes('turn')) return { kind: 'empty' }
   }
   return { kind: 'empty' }
+}
+
+/**
+ * Auto-draft: when a participant of the team on the clock turned on
+ * participants.auto_draft (set_auto_draft), pick the first valid queued
+ * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
+ * caps; refused items are passed over in queue order. Returns the picked name,
+ * or null (nothing valid, or any error: the normal timer path still applies).
+ */
+async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, expectedTurn: number): Promise<string | null> {
+  const { data, error } = await db
+    .from('participants')
+    .select('id, auto_draft')
+    .eq('draft_id', draftId)
+    .eq('team_id', teamId)
+  // Before migration 20261201120000 the column is missing: no auto-draft.
+  if (error) return null
+  const ids = ((data ?? []) as unknown as Array<{ id: string; auto_draft?: boolean | null }>)
+    .filter((p) => p.auto_draft === true)
+    .map((p) => p.id)
+  if (ids.length === 0) return null
+  const result = await tryWishlistAutoPick(db, draftId, teamId, expectedTurn, ids)
+  return result.kind === 'picked' ? result.name : null
+}
+
+async function readPenaltyPending(db: ServiceDb, teamId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('teams')
+    .select('timeout_penalty_pending')
+    .eq('id', teamId)
+    .maybeSingle()
+  if (error || !data) return false
+  return (data as unknown as { timeout_penalty_pending?: boolean | null }).timeout_penalty_pending === true
 }
 
 /**

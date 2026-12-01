@@ -13,7 +13,7 @@ import { Team, Participant, Pick, WishlistItem, Pokemon } from '@/types'
 
 // Import the store type (not the hook)
 import { useDraftStore } from './draftStore'
-import { snakeOrderForTurn } from '@/utils/draft'
+import { teamIdForTurn } from '@/utils/draft'
 
 type DraftState = ReturnType<typeof useDraftStore.getState>
 
@@ -111,20 +111,33 @@ export const selectTeamByOrder = (order: number) =>
   })
 
 /**
- * Get current team (based on current turn and snake draft order)
- * NOW O(1) instead of O(n) - uses pre-computed draft order
+ * Current team for a given make-up queue (fetchMakeupQueue), exactly as
+ * get_current_team_id: snake order, except that in a wishlist_then_skip draft
+ * turns after teams x maxPokemonPerTeam belong to the make-up queue. Create it
+ * once per queue (useMemo) so the memo cache is reused.
  */
-export const selectCurrentTeam = createMemoizedSelector((state: DraftState): Team | null => {
-  if (!state.draft?.currentTurn || state.teamIds.length === 0) return null
+export const selectCurrentTeamWithMakeup = (makeupQueue: string[] | null | undefined) =>
+  createMemoizedSelector((state: DraftState): Team | null => {
+    if (!state.draft?.currentTurn || state.teamIds.length === 0) return null
+    const settings = state.draft.settings ?? {}
+    const maxPicks = Number(settings.pokemonPerTeam ?? settings.maxPokemonPerTeam ?? 6)
+    const skipDraft = settings.timeoutAction === 'wishlist_then_skip'
+    const teamId = teamIdForTurn({
+      turn: state.draft.currentTurn,
+      teams: Object.values(state.teamsById),
+      maxPicks,
+      // Unknown queue in a skip draft: a make-up turn resolves to null, never the snake team.
+      makeupQueue: skipDraft ? (makeupQueue ?? []) : null,
+    })
+    return teamId ? state.teamsById[teamId] || null : null
+  })
 
-  const currentTurn = state.draft.currentTurn
-
-  // Modulo, not draftOrder[turn - 1]: turns can run past teams x picks.
-  const currentTeamOrder = snakeOrderForTurn(currentTurn, state.teamIds.length)
-
-  // O(1) lookup instead of O(n) find
-  return Object.values(state.teamsById).find(team => team.draftOrder === currentTeamOrder) || null
-})
+/**
+ * Get current team (snake order; make-up turns of a wishlist_then_skip draft
+ * return null here because the queue is not in the store; use
+ * selectCurrentTeamWithMakeup(queue) for those).
+ */
+export const selectCurrentTeam = selectCurrentTeamWithMakeup(null)
 
 /**
  * Get user's team by userId

@@ -61,7 +61,27 @@ import { useDraftChat } from '@/hooks/useDraftChat'
 import { DraftChatDock, DraftChatPanel, DraftChatSection, DraftChatToggle } from '@/components/draft/DraftChat'
 import { useDraftStore } from '@/stores/draftStore'
 import { draftSounds } from '@/lib/draft-sounds'
-import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, snakeOrderForTurn } from '@/utils/draft'
+import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, teamIdForTurn } from '@/utils/draft'
+import { fetchMakeupQueue } from '@/lib/draft-picks-service'
+import { getAutoDraft, setAutoDraft } from '@/lib/auto-draft'
+import { useWishlistSync } from '@/hooks/useWishlistSync'
+import type { QuietHours, TurnClockState } from '@/lib/draft-clock'
+import type { PriceCap } from '@/lib/draft-feasibility'
+import type { AutoDraftControl } from '@/components/draft/PickQueueParts'
+import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
+import { PickFeed } from '@/components/draft/room/PickFeed'
+import { TypeChart } from '@/components/draft/room/TypeChart'
+import { PoolQuickFilters } from '@/components/draft/room/PoolQuickFilters'
+import { MobileTabBar, type RoomTab } from '@/components/draft/room/MobileTabBar'
+import { useJustPicked } from '@/components/draft/room/useJustPicked'
+import {
+  buildFeed,
+  DEFAULT_POOL_FILTERS,
+  filterPool,
+  nextUpTeams,
+  picksUntilTeam,
+  type PoolFilters,
+} from '@/components/draft/room/room-logic'
 import type { Pokemon } from '@/types'
 
 const log = createLogger('DraftPage')
@@ -108,6 +128,8 @@ const AuctionNotifications = dynamic(() => import('@/components/draft/AuctionNot
 
 const WishlistManager = dynamic(() => import('@/components/draft/WishlistManager'), { ssr: false })
 
+const MobileWishlistSheet = dynamic(() => import('@/components/draft/MobileWishlistSheet'), { ssr: false })
+
 const DraftOrderReveal = dynamic(() => import('@/components/draft/DraftOrderReveal'), { ssr: false })
 
 const ConfettiCelebration = dynamic(() => import('@/components/draft/ConfettiCelebration'), { ssr: false })
@@ -127,6 +149,12 @@ interface DraftUIState {
     budgetRemaining: number
     pickCosts: number[]
     pickTiers: Array<string | null>
+    /** picks.pick_order (the turn each pick was made on). */
+    pickTurns: number[]
+    pickTimes: string[]
+    logoUrl?: string | null
+    /** teams.timeout_penalty_pending: next turn uses settings.skipPenaltySeconds. */
+    penaltyPending: boolean
   }>
   participants: Array<{
     id?: string
@@ -149,6 +177,12 @@ interface DraftUIState {
     allowUndos?: boolean
     /** Clock left on the current turn when the host paused (settings.pausedRemainingSeconds). */
     pausedRemainingSeconds?: number
+    quietHours?: QuietHours | null
+    skipPenaltySeconds?: number
+    timeoutAction?: 'autopick' | 'wishlist_then_skip'
+    priceCaps?: PriceCap[]
+    /** Server-owned pause/resume segments for the current turn (056). */
+    turnClock?: TurnClockState | null
   }
   timeRemaining: number
   draft: {
@@ -162,8 +196,8 @@ interface DraftUIState {
 
 // Stable empty array to prevent infinite re-renders (React #185)
 const EMPTY_ARRAY: never[] = []
+const EMPTY_TEAMS: DraftUIState['teams'] = []
 
-type MobileTab = 'pokemon' | 'team' | 'board'
 
 export default function DraftRoomPage() {
   const params = useParams()
@@ -175,8 +209,18 @@ export default function DraftRoomPage() {
   const isHostParam = searchParams.get('isHost') === 'true'
   const isSpectatorParam = searchParams.get('spectator') === 'true'
 
-  // Mobile tab state
-  const [activeTab, setActiveTab] = useState<MobileTab>('pokemon')
+  // Mobile tab state (bottom tab bar under 768 px) and Board/Teams view toggle
+  const [activeTab, setActiveTab] = useState<RoomTab>('pool')
+  const [boardView, setBoardView] = useState<'board' | 'teams'>('board')
+  const [isQueueSheetOpen, setIsQueueSheetOpen] = useState(false)
+  const [poolFilters, setPoolFilters] = useState<PoolFilters>(DEFAULT_POOL_FILTERS)
+  const handleTabChange = useCallback((tab: RoomTab) => {
+    setActiveTab(tab)
+    if (tab === 'board' || tab === 'teams') setBoardView(tab)
+  }, [])
+  // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
+  const makeupQueueRef = useRef<string[] | null>(null)
+  const [makeupQueue, setMakeupQueue] = useState<string[] | null>(null)
 
   // Real draft state from Supabase
   const [draftState, setDraftState] = useState<DraftUIState | null>(null)
@@ -336,7 +380,10 @@ export default function DraftRoomPage() {
     const pickIds = dbState.picks.map(p => p.id).sort().join(',')
     const teamBudgets = dbState.teams.map(t => `${t.id}:${t.budget_remaining}:${t.draft_order}`).sort().join(',')
     const participantList = dbState.participants.map(p => `${p.user_id}:${p.team_id}:${p.display_name}`).sort().join(',')
-    const dbStateHash = `${dbState.draft.current_turn}|${dbState.draft.status}|${pickIds}|${teamBudgets}|${participantList}|${dbState.draft.turn_started_at || ''}`
+    const s = (dbState.draft.settings ?? {}) as Record<string, unknown>
+    const clockHash = JSON.stringify([s.turnClockSegments, s.turnResumedAt, s.turnPausedAt, s.pausedRemainingSeconds, s.quietHours, s.skipPenaltySeconds, s.timeLimit])
+    const penalties = dbState.teams.map(t => `${t.id}:${(t as { timeout_penalty_pending?: boolean }).timeout_penalty_pending ? 1 : 0}`).join(',')
+    const dbStateHash = `${dbState.draft.current_turn}|${dbState.draft.status}|${pickIds}|${teamBudgets}|${participantList}|${dbState.draft.turn_started_at || ''}|${clockHash}|${penalties}|${makeupQueueRef.current?.join(',') ?? ''}`
 
     if (prevTransformedStateRef.current?.dbStateHash === dbStateHash) {
       return prevTransformedStateRef.current.uiState
@@ -344,10 +391,11 @@ export default function DraftRoomPage() {
 
     const teams = dbState.teams.map(team => {
       const participant = dbState.participants.find(p => p.team_id === team.id)
-      const teamPicks = dbState.picks
+      const ownPicks = dbState.picks
         .filter(pick => pick.team_id === team.id)
         .sort((a, b) => a.pick_order - b.pick_order)
-        .map(pick => pick.pokemon_id)
+      const teamPicks = ownPicks.map(pick => pick.pokemon_id)
+      const extra = team as { logo_url?: string | null; timeout_penalty_pending?: boolean }
 
       return {
         id: team.id,
@@ -364,6 +412,10 @@ export default function DraftRoomPage() {
           .filter(pick => pick.team_id === team.id)
           .sort((a, b) => a.pick_order - b.pick_order)
           .map(pick => pick.tier_name),
+        pickTurns: ownPicks.map(pick => pick.pick_order),
+        pickTimes: ownPicks.map(pick => pick.created_at),
+        logoUrl: extra.logo_url ?? null,
+        penaltyPending: extra.timeout_penalty_pending === true,
       }
     }).sort((a, b) => a.draftOrder - b.draftOrder)
 
@@ -375,9 +427,15 @@ export default function DraftRoomPage() {
 
     let currentTeamId = ''
     if (totalTeams > 0 && currentTurn && dbState.draft.status !== 'completed') {
-      // Modulo like get_current_team_id: turns can run past teams x picks.
-      const currentTeamOrder = snakeOrderForTurn(currentTurn, totalTeams)
-      currentTeamId = teams.find(t => t.draftOrder === currentTeamOrder)?.id || ''
+      // Same rule as get_current_team_id: snake (modulo), then the make-up queue
+      // after teams x picks in wishlist_then_skip drafts.
+      const skipDraft = s.timeoutAction === 'wishlist_then_skip'
+      currentTeamId = teamIdForTurn({
+        turn: currentTurn,
+        teams,
+        maxPicks: Number(s.pokemonPerTeam ?? s.maxPokemonPerTeam ?? 6),
+        makeupQueue: skipDraft ? (makeupQueueRef.current ?? []) : null,
+      }) || ''
     }
 
     const status: 'waiting' | 'drafting' | 'completed' | 'paused' =
@@ -427,6 +485,11 @@ export default function DraftRoomPage() {
           pausedRemainingSeconds: typeof dbState.draft.settings?.pausedRemainingSeconds === 'number'
             ? dbState.draft.settings.pausedRemainingSeconds
             : undefined,
+          quietHours: (s.quietHours as QuietHours | undefined) ?? null,
+          skipPenaltySeconds: typeof s.skipPenaltySeconds === 'number' ? s.skipPenaltySeconds : undefined,
+          timeoutAction: s.timeoutAction === 'wishlist_then_skip' ? 'wishlist_then_skip' : 'autopick',
+          priceCaps: Array.isArray(s.priceCaps) ? (s.priceCaps as PriceCap[]) : undefined,
+          turnClock: { turnClockSegments: s.turnClockSegments, turnResumedAt: s.turnResumedAt, turnPausedAt: s.turnPausedAt },
         }
       })(),
       timeRemaining: dbState.draft.settings?.timeLimit ?? 0,
@@ -443,6 +506,20 @@ export default function DraftRoomPage() {
     return uiState
   }, [roomCode])
 
+  /** Re-read draft_owed_picks (skip drafts only) so the next transform resolves make-up turns. */
+  const refreshMakeupQueue = useCallback(async (dbState: DBDraftState) => {
+    if ((dbState.draft.settings as Record<string, unknown> | null)?.timeoutAction !== 'wishlist_then_skip') {
+      makeupQueueRef.current = null
+      setMakeupQueue(null)
+      return
+    }
+    const queue = await fetchMakeupQueue(dbState.draft.id)
+    if (queue.join(',') !== (makeupQueueRef.current ?? []).join(',') || makeupQueueRef.current === null) {
+      makeupQueueRef.current = queue
+      setMakeupQueue(queue)
+    }
+  }, [])
+
   // --- Activity hook ---
   const {
     recentActivity,
@@ -457,8 +534,15 @@ export default function DraftRoomPage() {
     pokemon,
   })
 
-  // --- Timers hook ---
-  const { pickTimeRemaining, handleAutoSkip } = useDraftTimers({
+  // --- Timers hook (quiet hours, penalty limit and pause segments: src/lib/draft-clock.ts) ---
+  const {
+    pickTimeRemaining,
+    handleAutoSkip,
+    isQuietPaused,
+    quietResumesAt,
+    isPenaltyTurn,
+    turnLimitSec,
+  } = useDraftTimers({
     turnStartedAt: draftState?.draft?.turn_started_at,
     timeLimit: draftState?.draftSettings?.timeLimit || 0,
     isDrafting: draftState?.status === 'drafting',
@@ -467,6 +551,10 @@ export default function DraftRoomPage() {
     draftId: draftState?.draft?.id,
     currentTeamId: draftState?.currentTeam,
     roomCode,
+    quietHours: draftState?.draftSettings?.quietHours,
+    skipPenaltySeconds: draftState?.draftSettings?.skipPenaltySeconds,
+    penaltyPending: currentTeam?.penaltyPending ?? false,
+    turnClock: draftState?.draftSettings?.turnClock,
   })
 
   // --- Actions hook ---
@@ -533,6 +621,7 @@ export default function DraftRoomPage() {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
         const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
         if (dbState) {
+          await refreshMakeupQueue(dbState)
           startTransition(() => {
             setDraftState(transformDraftState(dbState, userId))
           })
@@ -588,7 +677,8 @@ export default function DraftRoomPage() {
     onAutoSkip: handleAutoSkip,
     draftName: `Draft ${roomCode}`,
     roomCode,
-    timeLimit: draftState?.draftSettings?.timeLimit
+    // "You have 14400s" reads badly; long timers get the plain message.
+    timeLimit: turnLimitSec > 0 && turnLimitSec <= 600 ? turnLimitSec : undefined
   })
 
   // --- Draft completion celebration ---
@@ -612,6 +702,8 @@ export default function DraftRoomPage() {
           return
         }
 
+        await refreshMakeupQueue(dbState)
+        if (!mounted || abortController.signal.aborted) return
         const newState = transformDraftState(dbState, userId)
         setDraftState(prev => prev === newState ? prev : newState)
       } catch (err) {
@@ -627,7 +719,7 @@ export default function DraftRoomPage() {
       mounted = false
       abortController.abort()
     }
-  }, [roomCode, userId, transformDraftState, router])
+  }, [roomCode, userId, transformDraftState, router, refreshMakeupQueue])
 
   // --- Session activity heartbeat ---
   useEffect(() => {
@@ -778,6 +870,127 @@ export default function DraftRoomPage() {
     return ids.length > 0 ? ids : EMPTY_ARRAY
   }, [userParticipantId, storeWishlistByParticipant, storeWishlistItemsById])
 
+  // --- Room panels: teams strip, next up, pick feed, board highlights, pool filters ---
+  const maxPicks = draftState?.draftSettings?.pokemonPerTeam || 6
+  const isLive = draftState?.status === 'drafting' || draftState?.status === 'paused'
+  const roomTeams = draftState?.teams ?? EMPTY_TEAMS
+  const roomCurrentTurn = draftState?.currentTurn || 1
+  const roomCurrentTeamId = draftState?.currentTeam || ''
+  const pokemonById = useMemo(() => new Map((pokemon ?? []).map(p => [p.id, p])), [pokemon])
+  const turnCtx = useMemo(
+    () => ({ teams: roomTeams, currentTurn: roomCurrentTurn, currentTeamId: roomCurrentTeamId, maxPicks, makeupQueue }),
+    [roomTeams, roomCurrentTurn, roomCurrentTeamId, maxPicks, makeupQueue]
+  )
+  const nextUpIds = useMemo(
+    () => (isLive && !isAuctionDraft ? nextUpTeams(turnCtx, 2).map(t => t.team.id) : []),
+    [turnCtx, isLive, isAuctionDraft]
+  )
+  const picksUntilViewer = useMemo(
+    () => (isLive && !isAuctionDraft ? picksUntilTeam(turnCtx, draftState?.userTeamId) : null),
+    [turnCtx, isLive, isAuctionDraft, draftState?.userTeamId]
+  )
+  const feedEntries = useMemo(
+    () => buildFeed({
+      teams: roomTeams,
+      maxPicks,
+      currentTurn: roomCurrentTurn,
+      makeupQueue,
+      timeoutAction: draftState?.draftSettings?.timeoutAction,
+      live: isLive && !isAuctionDraft,
+    }),
+    [roomTeams, maxPicks, roomCurrentTurn, makeupQueue, draftState?.draftSettings?.timeoutAction, isLive, isAuctionDraft]
+  )
+  const allPickTurns = useMemo(() => roomTeams.flatMap(t => t.pickTurns), [roomTeams])
+  // null until the first snapshot loads, so existing picks become the baseline (not "fresh").
+  const justPicked = useJustPicked(draftState ? allPickTurns : null)
+  // Screen readers: announce a pick only while it is fresh, not the backlog on load.
+  const pickAnnouncement = useMemo(() => {
+    const latest = feedEntries.find(e => e.kind === 'pick')
+    if (!latest || !justPicked.has(latest.turn)) return ''
+    return `${latest.teamName} picked ${pokemonById.get(latest.pokemonId ?? '')?.name ?? 'a Pokémon'}`
+  }, [feedEntries, justPicked, pokemonById])
+
+  const draftedIdSet = useMemo(() => new Set(allDraftedIds), [allDraftedIds])
+  const poolForGrid = useMemo(
+    () => filterPool(legalPokemon, poolFilters, { maxAffordableCost: budgetFeasibility?.maxAffordableCost, draftedIds: draftedIdSet }),
+    [legalPokemon, poolFilters, budgetFeasibility?.maxAffordableCost, draftedIdSet]
+  )
+  const minPokemonCost = useMemo(
+    () => (availablePokemon.length ? Math.min(...availablePokemon.map(p => p.cost)) : undefined),
+    [availablePokemon]
+  )
+  const showBudget = draftState?.draftSettings?.scoringSystem !== 'tiered'
+
+  // --- Auto-draft from queue (participants.auto_draft via set_auto_draft) ---
+  const draftUuid = draftState?.draft.id
+  const [autoDraftEnabled, setAutoDraftEnabled] = useState(false)
+  useEffect(() => {
+    if (!draftUuid || !authUser?.id || !draftState?.userTeamId) return
+    let cancelled = false
+    getAutoDraft(draftUuid, authUser.id).then(v => { if (!cancelled) setAutoDraftEnabled(v) })
+    return () => { cancelled = true }
+  }, [draftUuid, authUser?.id, draftState?.userTeamId])
+  const autoDraftControl = useMemo<AutoDraftControl | undefined>(() => {
+    if (!draftUuid || !draftState?.userTeamId || isSpectator || isAuctionDraft) return undefined
+    return {
+      enabled: autoDraftEnabled,
+      disabled: !authUser?.id,
+      onChange: async (enabled: boolean) => {
+        try {
+          const saved = await setAutoDraft(draftUuid, enabled)
+          if (saved) setAutoDraftEnabled(enabled)
+          else notify.error('Auto-draft', 'Sign in as a player in this draft to use auto-draft.')
+          return saved
+        } catch (err) {
+          log.error('Auto-draft toggle failed:', err)
+          notify.error('Auto-draft', 'Could not update auto-draft. Try again.')
+          return false
+        }
+      },
+    }
+  }, [draftUuid, draftState?.userTeamId, isSpectator, isAuctionDraft, autoDraftEnabled, authUser?.id])
+
+  // Auto-draft on and our turn just started: ask the server to tick now (it
+  // picks the first valid queued Pokemon) instead of waiting up to 5 min for
+  // the cron. Once per turn, only from the auto-draft user's own client.
+  const autoTickKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!autoDraftEnabled || !isUserTurn || isAuctionDraft || draftState?.status !== 'drafting' || !draftUuid) return
+    const key = `${draftUuid}:${roomCurrentTurn}`
+    if (autoTickKeyRef.current === key) return
+    autoTickKeyRef.current = key
+    fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' }).catch(() => { /* cron backstop */ })
+  }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
+
+  // --- 10-minute reminder on long timers (toast + sound + browser notification) ---
+  const tenMinuteReminderRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!isUserTurn || draftState?.status !== 'drafting' || isQuietPaused) return
+    if (turnLimitSec <= 600 || pickTimeRemaining <= 0 || pickTimeRemaining > 600) return
+    if (tenMinuteReminderRef.current === roomCurrentTurn) return
+    tenMinuteReminderRef.current = roomCurrentTurn
+    draftSounds.play('tick')
+    notify.warning('10 minutes left', 'Make your pick or it will be taken from your queue.', { duration: 8000 })
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !document.hasFocus()) {
+      try {
+        new Notification(`Draft ${roomCode}`, { body: '10 minutes left to make your pick.', icon: '/icons/icon-192x192.png', tag: 'draft-timer' })
+      } catch { /* native notification not supported */ }
+    }
+  }, [isUserTurn, draftState?.status, isQuietPaused, turnLimitSec, pickTimeRemaining, roomCurrentTurn, roomCode])
+
+  // --- Mobile queue sheet: store-backed list + mutations (WishlistManager owns the realtime channel) ---
+  const queueSync = useWishlistSync({ draftId: roomCode.toLowerCase(), participantId: userParticipantId, enabled: false })
+  const { removeFromWishlist: queueRemove, removeManyFromWishlist: queueRemoveMany, reorderWishlist: queueReorder } = queueSync
+  const handleQueueRemove = useCallback(async (pokemonId: string) => {
+    if (!(await queueRemove(pokemonId))) notify.error('Queue', 'Could not remove from queue')
+  }, [queueRemove])
+  const handleQueueRemoveMany = useCallback(async (ids: string[]) => {
+    if (!(await queueRemoveMany(ids))) notify.error('Queue', 'Could not update queue')
+  }, [queueRemoveMany])
+  const handleQueueReorder = useCallback(async (items: import('@/types').WishlistItem[]) => {
+    if (!(await queueReorder(items))) notify.error('Queue', 'Could not save queue order')
+  }, [queueReorder])
+
   // Memoize DraftResults teams
   const completedDraftTeams = useMemo(() => {
     if (!draftState?.teams) return EMPTY_ARRAY
@@ -893,13 +1106,32 @@ export default function DraftRoomPage() {
     )
   }
 
+  const heroProps = {
+    teams: roomTeams,
+    currentTeamId: roomCurrentTeamId,
+    userTeamId: draftState?.userTeamId,
+    currentTurn: roomCurrentTurn,
+    maxRounds: maxPicks,
+    timeRemaining: pickTimeRemaining,
+    timeLimit: draftState?.draftSettings?.timeLimit || 0,
+    draftStatus: draftState?.status || 'drafting',
+    makeupQueue,
+    isQuietPaused,
+    quietResumesAt,
+    quietTimeZone: draftState?.draftSettings?.quietHours?.timeZone,
+    isPenaltyTurn,
+    turnLimitSec,
+  }
+
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
     <div
       className="min-h-screen bg-background transition-colors duration-500 draft-room-mobile overflow-x-hidden max-w-[100vw]"
       data-turn-state={isUserTurn ? 'active' : 'waiting'}
     >
-      <div className="container mx-auto px-2 sm:px-4 py-2 sm:py-4 max-w-screen-2xl">
+      <div className={cn('container mx-auto px-2 sm:px-4 py-2 sm:py-4 max-w-screen-2xl', isLive && 'pb-24 md:pb-4')}>
+        {/* Screen-reader pick announcements (turn changes are announced by OnTheClockHero) */}
+        <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
         <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3 px-1">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1074,101 +1306,67 @@ export default function DraftRoomPage() {
           </div>
         )}
 
-        {/* On the Clock Hero — broadcast-style header */}
-        {(draftState?.status === 'drafting' || draftState?.status === 'paused') && (
-          <div
-            className="mb-3 md:mb-4 sticky top-0 z-30 -mx-2 px-2 pt-1 pb-2 md:static md:mx-0 md:px-0 md:pt-0 md:pb-0"
-            id="tour-draft-progress"
-          >
-            <OnTheClockHero
-              teams={draftState?.teams || []}
-              currentTeamId={draftState?.currentTeam || ''}
-              userTeamId={draftState?.userTeamId}
-              currentTurn={draftState?.currentTurn || 1}
-              maxRounds={draftState?.draftSettings?.pokemonPerTeam || 6}
-              timeRemaining={pickTimeRemaining}
-              timeLimit={draftState?.draftSettings?.timeLimit || 0}
-              draftStatus={draftState?.status || 'drafting'}
-            />
+        {/* On the clock: compact sticky bar on phones, broadcast hero from 768 px */}
+        {isLive && draftState && (
+          <div className="md:hidden sticky top-0 z-30 -mx-2 px-2 pt-1 pb-2 bg-background/95 backdrop-blur">
+            <OnTheClockHero compact {...heroProps} />
+          </div>
+        )}
+        {isLive && draftState && (
+          <div className="hidden md:block mb-4" id="tour-draft-progress">
+            <OnTheClockHero {...heroProps} />
           </div>
         )}
 
-        {/* Mobile Tab Bar — only on small screens during active draft */}
-        {draftState?.status === 'drafting' && (
-          <div className="sticky top-[7.5rem] z-20 mb-2 flex border-b border-border bg-background/95 backdrop-blur md:hidden" role="tablist" aria-label="Draft room views">
-            <button
-              className={cn(
-                'flex-1 py-3 text-sm font-medium transition-colors min-h-[44px]',
-                activeTab === 'pokemon'
-                  ? 'border-b-2 border-primary text-primary'
-                  : 'text-muted-foreground'
-              )}
-              onClick={() => setActiveTab('pokemon')}
-              role="tab"
-              aria-selected={activeTab === 'pokemon'}
-            >
-              Pokemon
-            </button>
-            <button
-              className={cn(
-                'flex-1 py-3 text-sm font-medium transition-colors min-h-[44px]',
-                activeTab === 'team'
-                  ? 'border-b-2 border-primary text-primary'
-                  : 'text-muted-foreground'
-              )}
-              onClick={() => setActiveTab('team')}
-              role="tab"
-              aria-selected={activeTab === 'team'}
-            >
-              My Team
-            </button>
-            <button
-              className={cn(
-                'flex-1 py-3 text-sm font-medium transition-colors min-h-[44px]',
-                activeTab === 'board'
-                  ? 'border-b-2 border-primary text-primary'
-                  : 'text-muted-foreground'
-              )}
-              onClick={() => setActiveTab('board')}
-              role="tab"
-              aria-selected={activeTab === 'board'}
-            >
-              Board
-            </button>
-          </div>
+        {/* Teams strip: horizontal chips on phones (desktop: sidebar panel) */}
+        {isLive && draftState && !isAuctionDraft && (
+          <TeamsStrip
+            variant="chips"
+            className="md:hidden mb-3"
+            teams={roomTeams}
+            maxPicks={maxPicks}
+            currentTeamId={roomCurrentTeamId}
+            nextUpIds={nextUpIds}
+            viewerTeamId={draftState.userTeamId}
+            picksUntilViewer={picksUntilViewer}
+            pokemonById={pokemonById}
+            showBudget={showBudget}
+          />
         )}
 
-        {/* Team Rosters — hidden on mobile unless "board" tab is active */}
-        <div id="tour-team-rosters" className={cn(
-          'mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3',
-          draftState?.status === 'drafting' && activeTab !== 'board' && 'hidden md:grid'
-        )}>
-          {draftState ? (
-            (draftState?.teams || []).map((team) => (
-              <EnhancedErrorBoundary key={team.id}>
-                <TeamRoster
-                  team={team}
-                  isCurrentTeam={team.id === draftState?.currentTeam}
-                  isUserTeam={team.id === draftState?.userTeamId}
-                  showTurnIndicator={draftState?.status === 'drafting'}
-                  maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
-                  scoringSystem={draftState?.draftSettings?.scoringSystem}
-                  tierConfig={draftState?.draftSettings?.tierConfig}
-                />
-              </EnhancedErrorBoundary>
-            ))
-          ) : (
-            Array.from({ length: 4 }).map((_, i) => (
-              <TeamStatusSkeleton key={`skeleton-${i}`} />
-            ))
-          )}
-        </div>
+        <div className={cn(isLive && 'md:grid md:grid-cols-[minmax(0,1fr)_260px] lg:grid-cols-[minmax(0,1fr)_300px] md:gap-4 md:items-start')}>
+        <div className="min-w-0">
+
+        {/* Team Rosters (lobby); during the draft they live in the board's Teams view */}
+        {!isLive && (
+          <div id="tour-team-rosters" className="mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {draftState ? (
+              (draftState?.teams || []).map((team) => (
+                <EnhancedErrorBoundary key={team.id}>
+                  <TeamRoster
+                    team={team}
+                    isCurrentTeam={team.id === draftState?.currentTeam}
+                    isUserTeam={team.id === draftState?.userTeamId}
+                    showTurnIndicator={false}
+                    maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
+                    scoringSystem={draftState?.draftSettings?.scoringSystem}
+                    tierConfig={draftState?.draftSettings?.tierConfig}
+                  />
+                </EnhancedErrorBoundary>
+              ))
+            ) : (
+              Array.from({ length: 4 }).map((_, i) => (
+                <TeamStatusSkeleton key={`skeleton-${i}`} />
+              ))
+            )}
+          </div>
+        )}
 
         {/* Spectator Mode */}
         {draftState && (isSpectator || !draftState.userTeamId) && (
           <div className={cn(
             'mb-4 grid grid-cols-1 lg:grid-cols-3 gap-3',
-            draftState?.status === 'drafting' && activeTab !== 'board' && 'hidden md:grid'
+            isLive && activeTab !== 'board' && 'hidden md:grid'
           )}>
             <div className="lg:col-span-2">
               <SpectatorMode
@@ -1243,7 +1441,7 @@ export default function DraftRoomPage() {
         {draftState && draftState.status === 'drafting' && !isSpectator && draftState.userTeamId && (
           <div className={cn(
             'mb-3',
-            activeTab !== 'pokemon' && 'hidden md:block'
+            activeTab !== 'pool' && 'hidden md:block'
           )}>
             {isAuctionDraft ? (
               <div className="space-y-4">
@@ -1322,18 +1520,23 @@ export default function DraftRoomPage() {
         )}
 
         {/* Wishlist Manager - Above Pokemon Grid */}
-        <div id="tour-wishlist" className={cn(
-          draftState?.status === 'drafting' && activeTab !== 'pokemon' && 'hidden md:block'
-        )}>
+        <div id="tour-wishlist" className={cn(isLive && 'hidden md:block')}>
         {!isSpectator && draftState?.userTeamId && userParticipantId && (
           <EnhancedErrorBoundary>
             <WishlistManager
               draftId={roomCode.toLowerCase()}
               participantId={userParticipantId}
               userTeam={userTeam}
-              currentBudget={userTeam?.budgetRemaining || 100}
-              usedBudget={(userTeam?.picks.length || 0) * 10}
+              currentBudget={userTeam?.budgetRemaining ?? 0}
               isCompact={true}
+              budgetRemaining={userTeam?.budgetRemaining}
+              rosterCosts={userTeam?.pickCosts}
+              maxPokemonPerTeam={maxPicks}
+              priceCaps={draftState.draftSettings.priceCaps}
+              minPokemonCost={minPokemonCost}
+              draftedPokemonIds={allDraftedIds}
+              autoDraft={autoDraftControl}
+              searchPool={availablePokemon}
             />
           </EnhancedErrorBoundary>
         )}
@@ -1343,7 +1546,7 @@ export default function DraftRoomPage() {
         {actions.preDraftPokemonId && !isUserTurn && draftState?.status === 'drafting' && draftState?.userTeamId && !isSpectator && (
           <div className={cn(
             'mb-2 flex items-center gap-2 px-3 py-2 bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-lg text-sm',
-            activeTab !== 'pokemon' && 'hidden md:flex'
+            activeTab !== 'pool' && 'hidden md:flex'
           )}>
             <span className="text-purple-500 flex-shrink-0">🔖</span>
             <span className="text-purple-800 dark:text-purple-200">
@@ -1361,65 +1564,88 @@ export default function DraftRoomPage() {
           </div>
         )}
 
-        {/* Mobile: User's team summary — visible in "team" tab */}
-        {draftState?.status === 'drafting' && userTeam && (
-          <div className={cn(
-            'mb-3 md:hidden',
-            activeTab !== 'team' && 'hidden'
-          )}>
-            <TeamRoster
-              team={userTeam}
-              isCurrentTeam={userTeam.id === draftState?.currentTeam}
-              isUserTeam={true}
-              showTurnIndicator={true}
-              maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
-              scoringSystem={draftState?.draftSettings?.scoringSystem}
-              tierConfig={draftState?.draftSettings?.tierConfig}
-            />
-            {/* Other teams (collapsed) */}
-            <div className="mt-3 space-y-2">
-              <p className="text-xs font-medium text-muted-foreground px-1">Other Teams</p>
-              {(draftState?.teams || []).filter(t => t.id !== userTeam.id).map((team) => (
-                <TeamRoster
-                  key={team.id}
-                  team={team}
-                  isCurrentTeam={team.id === draftState?.currentTeam}
-                  isUserTeam={false}
-                  showTurnIndicator={true}
-                  maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
-                  scoringSystem={draftState?.draftSettings?.scoringSystem}
-                  tierConfig={draftState?.draftSettings?.tierConfig}
-                />
+        {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
+        {draftState && isLive && (
+          <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && 'hidden md:block')} id="tour-team-rosters">
+            <div className="flex justify-end mb-2" role="group" aria-label="Board view">
+              {(['board', 'teams'] as const).map(view => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={boardView === view}
+                  onClick={() => { setBoardView(view); if (activeTab === 'board' || activeTab === 'teams') setActiveTab(view) }}
+                  className={cn(
+                    'h-11 md:h-8 px-4 text-xs font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
+                    boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
+                  )}
+                >
+                  {view === 'board' ? 'Board' : 'Teams'}
+                </button>
               ))}
             </div>
-          </div>
+            {boardView === 'board' ? (
+              <DraftBoard
+                teams={roomTeams}
+                pokemon={pokemon || []}
+                currentTurn={roomCurrentTurn}
+                maxRounds={maxPicks}
+                userTeamId={draftState.userTeamId}
+                draftStatus={draftState.status}
+                makeupQueue={makeupQueue}
+                justPicked={justPicked}
+                format={isAuctionDraft ? 'auction' : 'snake'}
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2">
+                  {roomTeams.map(team => (
+                    <div key={team.id} className="snap-start shrink-0 w-[85vw] max-w-xs">
+                      <EnhancedErrorBoundary>
+                        <TeamRoster
+                          team={team}
+                          isCurrentTeam={team.id === roomCurrentTeamId}
+                          isUserTeam={team.id === draftState.userTeamId}
+                          showTurnIndicator={draftState.status === 'drafting'}
+                          maxPokemonPerTeam={maxPicks}
+                          scoringSystem={draftState.draftSettings?.scoringSystem}
+                          tierConfig={draftState.draftSettings?.tierConfig}
+                        />
+                      </EnhancedErrorBoundary>
+                    </div>
+                  ))}
+                </div>
+                <TypeChart teams={roomTeams} pokemonById={pokemonById} defaultTeamId={draftState.userTeamId} />
+              </div>
+            )}
+          </section>
         )}
 
-        {/* Big Board — visual draft progression */}
-        {draftState && (draftState.status === 'drafting' || draftState.status === 'paused') && (
-          <div className={cn(
-            'mb-4',
-            draftState.status === 'drafting' && activeTab !== 'board' && 'hidden md:block'
-          )}>
-            <DraftBoard
-              teams={draftState.teams || []}
-              pokemon={pokemon || []}
-              currentTurn={draftState.currentTurn || 1}
-              maxRounds={draftState.draftSettings?.pokemonPerTeam || 6}
-              userTeamId={draftState.userTeamId}
-              draftStatus={draftState.status}
-            />
-          </div>
+        {/* Pick feed (phones: Feed tab; desktop: sidebar) */}
+        {isLive && activeTab === 'feed' && (
+          <PickFeed
+            className="md:hidden mb-4"
+            entries={feedEntries}
+            pokemonById={pokemonById}
+            justPicked={justPicked}
+            viewerTeamId={draftState?.userTeamId}
+          />
         )}
 
         {/* Pokemon Grid */}
         <div id="tour-pokemon-grid" className={cn(
           'bg-card rounded-lg shadow-sm border p-2 sm:p-4',
-          draftState?.status === 'drafting' && activeTab !== 'pokemon' && 'hidden md:block'
+          isLive && activeTab !== 'pool' && 'hidden md:block'
         )}>
+          <PoolQuickFilters
+            value={poolFilters}
+            onChange={setPoolFilters}
+            matchCount={poolForGrid.length}
+            totalCount={legalPokemon.length}
+            canFilterAffordable={!!userTeam && showBudget && budgetFeasibility != null}
+          />
           <EnhancedErrorBoundary>
             <PokemonGrid
-              pokemon={legalPokemon}
+              pokemon={poolForGrid}
               onViewDetails={pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
               onQuickDraft={undefined}
               onAddToWishlist={actions.handleAddToWishlist}
@@ -1473,6 +1699,8 @@ export default function DraftRoomPage() {
           currentBudget={userTeam?.budgetRemaining || 100}
           draftedCount={userTeam?.picks.length || 0}
           maxDrafts={draftState?.draftSettings?.pokemonPerTeam || 6}
+          priceCaps={draftState?.draftSettings?.priceCaps}
+          rosterCosts={userTeam?.pickCosts}
         />
 
         {/* Draft chat drawer (desktop) / bottom sheet (mobile) */}
@@ -1490,7 +1718,66 @@ export default function DraftRoomPage() {
             currentUserTeamId={draftState.userTeamId}
           />
         )}
+        </div>{/* main column */}
+
+        {/* Desktop sidebar: teams panel + pick feed, sticky */}
+        {isLive && draftState && (
+          <aside className="hidden md:block">
+            <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto space-y-4 pr-1">
+              {!isAuctionDraft && (
+                <TeamsStrip
+                  variant="panel"
+                  teams={roomTeams}
+                  maxPicks={maxPicks}
+                  currentTeamId={roomCurrentTeamId}
+                  nextUpIds={nextUpIds}
+                  viewerTeamId={draftState.userTeamId}
+                  picksUntilViewer={picksUntilViewer}
+                  pokemonById={pokemonById}
+                  showBudget={showBudget}
+                />
+              )}
+              <PickFeed entries={feedEntries} pokemonById={pokemonById} justPicked={justPicked} viewerTeamId={draftState.userTeamId} />
+            </div>
+          </aside>
+        )}
+        </div>{/* room grid */}
       </div>
+
+      {/* Phones: bottom tab bar; Queue opens the pick-queue sheet */}
+      {isLive && (
+        <MobileTabBar
+          active={activeTab}
+          onChange={handleTabChange}
+          onQueue={() => setIsQueueSheetOpen(true)}
+          queueCount={queueSync.userWishlist.length}
+          showQueue={!isSpectator && !!draftState?.userTeamId && !!userParticipantId}
+        />
+      )}
+      {isLive && isQueueSheetOpen && userParticipantId && (
+        <div className="md:hidden">
+          <MobileWishlistSheet
+            wishlist={queueSync.userWishlist}
+            isConnected={connectionStatus === 'online'}
+            currentBudget={userTeam?.budgetRemaining ?? 0}
+            isOpen
+            onToggle={() => setIsQueueSheetOpen(false)}
+            onRemove={handleQueueRemove}
+            onReorder={handleQueueReorder}
+            onRemoveMany={handleQueueRemoveMany}
+            rosterCount={userTeam?.picks.length}
+            budgetRemaining={userTeam?.budgetRemaining}
+            rosterCosts={userTeam?.pickCosts}
+            maxPokemonPerTeam={maxPicks}
+            priceCaps={draftState?.draftSettings?.priceCaps}
+            minPokemonCost={minPokemonCost}
+            draftedPokemonIds={allDraftedIds}
+            autoDraft={autoDraftControl}
+            searchPool={availablePokemon}
+            onAdd={actions.handleAddToWishlist}
+          />
+        </div>
+      )}
 
       {/* Auth modal for join-from-link flow */}
       <AuthModal isOpen={showJoinAuthModal} onClose={() => setShowJoinAuthModal(false)} />

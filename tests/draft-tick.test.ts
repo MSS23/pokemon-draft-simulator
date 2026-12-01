@@ -407,3 +407,120 @@ describe('processDraftTick', () => {
     expect(mockLog.warn).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, auto-draft)', () => {
+  beforeEach(() => {
+    dbConfig = { tables: {}, rpc: {}, rpcCalls: [], rpcArgs: {} }
+  })
+
+  const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16)
+
+  it('wishlist_then_skip: no wishlist pick calls system_timeout_skip, never the cheapest auto-pick', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, timeoutAction: 'wishlist_then_skip' } }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_timeout_skip = { data: { success: true, skipped: true, owed: 'queued', newTurn: 4 } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res).toEqual({ draftId: 'draft-1', action: 'skipped', detail: 'queued' })
+    expect(dbConfig.rpcArgs?.system_timeout_skip).toEqual({ p_draft_id: 'draft-1', p_expected_turn: 3 })
+    expect(dbConfig.rpcCalls).not.toContain('system_autopick_cheapest')
+    expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
+  })
+
+  it('wishlist_then_skip still takes a wishlist pick first', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, timeoutAction: 'wishlist_then_skip' } }) }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [{ pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
+    dbConfig.tables.picks = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_make_pick = { data: { success: true } }
+    const res = await processDraftTick('draft-1')
+    expect(res).toMatchObject({ action: 'auto_picked', detail: 'Pikachu' })
+    expect(dbConfig.rpcCalls).not.toContain('system_timeout_skip')
+  })
+
+  it('uses the skip penalty as the limit for a team whose last turn was skipped', async () => {
+    // 100 s into a 4 h turn: expired only because of the 60 s penalty.
+    const settings = { timeLimit: 14400, skipPenaltySeconds: 60, timeoutAction: 'wishlist_then_skip' }
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings }) }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { timeout_penalty_pending: true } }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_timeout_skip = { data: { success: true, skipped: true, owed: 'queued' } }
+    expect((await processDraftTick('draft-1')).action).toBe('skipped')
+
+    dbConfig = { tables: {}, rpc: {}, rpcCalls: [], rpcArgs: {} }
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings }) }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { timeout_penalty_pending: false } }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    expect((await processDraftTick('draft-1')).action).toBe('not_expired')
+  })
+
+  it('does not time out a turn while the night pause is on', async () => {
+    const now = Date.now()
+    const quietHours = { start: hhmm(now - 3_600_000), end: hhmm(now + 3_600_000), timeZone: 'UTC' }
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, quietHours } }) }]
+    const res = await processDraftTick('draft-1')
+    expect(res.action).toBe('not_expired')
+    expect(dbConfig.rpcCalls).not.toContain('system_autopick_cheapest')
+  })
+
+  it('counts time from manual-pause segments (resumed turn keeps its used time)', async () => {
+    // Resumed 10 s ago, but 55 s already ran before the pause: 65 s > 60 s limit.
+    const now = Date.now()
+    const settings = {
+      timeLimit: 60, timeoutAction: 'wishlist_then_skip',
+      turnClockSegments: [{ start: new Date(now - 200_000).toISOString(), end: new Date(now - 145_000).toISOString() }],
+      turnResumedAt: new Date(now - 10_000).toISOString(),
+    }
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings, turn_started_at: new Date(now - 65_000).toISOString() }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_timeout_skip = { data: { success: true, skipped: true, owed: 'queued' } }
+    expect((await processDraftTick('draft-1')).action).toBe('skipped')
+
+    dbConfig = { tables: {}, rpc: {}, rpcCalls: [], rpcArgs: {} }
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: { ...settings, turnClockSegments: [] }, turn_started_at: new Date(now - 65_000).toISOString() }) }]
+    expect((await processDraftTick('draft-1')).action).toBe('not_expired')
+  })
+
+  it('auto-draft picks the first valid queued mon at turn start, before the timer', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date().toISOString() }) }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: true }, { id: 'part-2', auto_draft: false }] }]
+    dbConfig.tables.wishlist_items = [{ data: [
+      { pokemon_id: '6', pokemon_name: 'Charizard', cost: 30, priority: 1 },
+      { pokemon_id: '10034', pokemon_name: 'Charizard-Mega-X', cost: 40, priority: 2 },
+    ] }]
+    dbConfig.tables.picks = [{ data: [{ pokemon_id: '6' }] }] // first queued already drafted
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_make_pick = { data: { success: true } }
+    const res = await processDraftTick('draft-1')
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X' })
+    expect(dbConfig.rpcArgs?.system_make_pick).toMatchObject({ p_pokemon_id: '10034', p_expected_turn: 3 })
+  })
+
+  it('auto-draft also works on untimed drafts and is a no-op when nobody opted in', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: {} }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: false }] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    expect(await processDraftTick('draft-1')).toEqual({ draftId: 'draft-1', action: 'none', detail: 'No time limit' })
+    expect(dbConfig.rpcCalls).not.toContain('system_make_pick')
+  })
+
+  it('ignores auto-draft before the column exists (migration not applied)', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date().toISOString() }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: null, error: { message: 'column participants.auto_draft does not exist' } }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    expect((await processDraftTick('draft-1')).action).toBe('not_expired')
+  })
+})

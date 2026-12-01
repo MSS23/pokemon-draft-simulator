@@ -11,6 +11,9 @@
 import { normalizePokemonName } from '@/lib/csv-parser'
 import { getPokemonTier } from '@/lib/tier-utils'
 import type { TierDefinition } from '@/types'
+import { costInCap, type PriceCap } from '@/lib/queue-validity'
+
+export type { PriceCap }
 
 export type FeasibilityDraftType = 'points' | 'tiered' | 'auction'
 
@@ -27,10 +30,12 @@ export interface FeasibilityInput {
   tiers?: TierDefinition[]
   /** Custom (CSV/template) pool: per-tier shortages block instead of warn. */
   customPool?: boolean
+  /** settings.priceCaps: per-team limits on how many Pokemon in a cost range. */
+  priceCaps?: PriceCap[]
 }
 
 export interface FeasibilityIssue {
-  field: 'pool' | 'budget' | 'tiers'
+  field: 'pool' | 'budget' | 'tiers' | 'priceCaps'
   message: string
 }
 
@@ -76,6 +81,39 @@ export function customPoolCosts(
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+export const priceCapLabel = (cap: PriceCap): string =>
+  cap.maxCost == null ? `${cap.minCost}+ pts` : cap.minCost === cap.maxCost ? `${cap.minCost} pts` : `${cap.minCost}-${cap.maxCost} pts`
+
+/**
+ * Friendly reason a team cannot add a Pokemon of `cost` under the draft's price
+ * caps (same rule as draft_price_cap_error in SQL), or null when it fits.
+ * `rosterCosts`: costs of the Pokemon the team already has.
+ */
+export function priceCapError(cost: number, rosterCosts: number[], priceCaps: PriceCap[] | null | undefined): string | null {
+  for (const cap of priceCaps ?? []) {
+    if (!costInCap(cost, cap)) continue
+    const have = rosterCosts.filter((c) => costInCap(c, cap)).length
+    if (have >= cap.maxCount) {
+      return `Price cap: teams can have at most ${cap.maxCount} Pokemon at ${priceCapLabel(cap)}, and you already have ${have}.`
+    }
+  }
+  return null
+}
+
+/**
+ * Cheapest roster of up to `n` picks that respects the price caps (greedy,
+ * cheapest first; exact for non-overlapping ranges). `floor` applies to each cost.
+ */
+function cheapestUnderCaps(costs: number[], n: number, floor: number, caps: PriceCap[]): { count: number; sum: number } {
+  const picked: number[] = []
+  for (const cost of [...costs].sort((a, b) => a - b)) {
+    if (picked.length >= n) break
+    if (priceCapError(cost, picked, caps)) continue
+    picked.push(cost)
+  }
+  return { count: picked.length, sum: picked.reduce((sum, c) => sum + Math.max(floor, c), 0) }
+}
+
 /** Sum of the n cheapest values after applying `floor` to each cost. */
 function cheapestSum(costs: number[], n: number, floor: number): number {
   return costs
@@ -118,6 +156,15 @@ export function checkDraftFeasibility(input: FeasibilityInput): FeasibilityResul
         message: `This pool has ${draftable} draftable Pokemon, but ${maxTeams} teams x ${rosterSize} picks needs ${needed}+.`,
       })
     }
+    if (input.priceCaps?.length) {
+      const fit = cheapestUnderCaps(poolCosts, rosterSize, 0, input.priceCaps)
+      if (fit.count < rosterSize) {
+        issues.push({
+          field: 'priceCaps',
+          message: `With these price caps a team can only draft ${fit.count} of its ${rosterSize} Pokemon. Raise a cap's max count or widen the pool.`,
+        })
+      }
+    }
     // Custom pools block (the host priced every Pokemon). Built-in formats
     // only warn: their costs often leave default tiers empty, and blocking
     // would stop every tiered built-in draft.
@@ -146,7 +193,19 @@ export function checkDraftFeasibility(input: FeasibilityInput): FeasibilityResul
 
   // Points: free (<= 0) Pokemon cost 0. Auction: every lot opens at
   // max(1, server cost) (nominate_auction), so each Pokemon costs at least that.
-  const minBudget = cheapestSum(poolCosts, rosterSize, draftType === 'auction' ? 1 : 0)
+  const floor = draftType === 'auction' ? 1 : 0
+  let minBudget = cheapestSum(poolCosts, rosterSize, floor)
+  if (input.priceCaps?.length) {
+    const fit = cheapestUnderCaps(poolCosts, rosterSize, floor, input.priceCaps)
+    if (fit.count < rosterSize) {
+      issues.push({
+        field: 'priceCaps',
+        message: `With these price caps a team can only draft ${fit.count} of its ${rosterSize} Pokemon. Raise a cap's max count or lower picks per team.`,
+      })
+      return { ok: false, issues, warnings }
+    }
+    minBudget = fit.sum
+  }
   if (Number.isFinite(budgetPerTeam) && budgetPerTeam < minBudget) {
     const verb = draftType === 'auction' ? 'win' : 'draft'
     issues.push({

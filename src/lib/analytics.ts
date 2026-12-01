@@ -206,6 +206,25 @@ export const analytics = {
   userLoggedIn: (props: { method: 'email' | 'google' | 'discord' }) =>
     track('user_logged_in', props),
 
+  // Invite funnel (room code only, never the inviter's name)
+  inviteViewedSignedOut: (props: { roomCode: string }) =>
+    track('invite_viewed_signed_out', props),
+
+  inviteSignupClicked: (props: { roomCode: string; action: 'sign_up' | 'sign_in' }) =>
+    track('invite_signup_clicked', props),
+
+  inviteCopied: (props: { draftId: string; channel: 'link' | 'discord' | 'native_share' }) =>
+    track('invite_copied', props),
+
+  // Mock draft vs bots (/mock-draft; nothing is saved server-side)
+  mockStarted: (props: { formatId: string; teams: number }) =>
+    track('mock_started', props),
+
+  mockCompleted: (props: { durationSec: number }) =>
+    track('mock_completed', props),
+
+  mockToRealClicked: () => track('mock_to_real_clicked', {}),
+
   // PWA events
   pwaInstalled: () => track('pwa_installed', {}),
 

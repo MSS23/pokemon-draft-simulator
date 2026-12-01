@@ -5,6 +5,7 @@ import { createServiceRoleClient } from '@/lib/supabase-server'
 import { validateName } from '@/lib/profanity'
 import { deriveDisplayName } from '@/lib/display-name'
 import { createLogger } from '@/lib/logger'
+import { getFormatById } from '@/lib/formats'
 import { isPasswordAttemptBlocked, recordPasswordFailure } from '@/lib/password-attempt-limit'
 
 const log = createLogger('api/draft/join')
@@ -42,12 +43,13 @@ export async function GET(request: NextRequest) {
   if (!draft) {
     return NextResponse.json({ error: 'Draft room not found.' }, { status: 404 })
   }
-  const settings = (draft.settings ?? {}) as { timeLimit?: number; pokemonPerTeam?: number }
+  const settings = (draft.settings ?? {}) as { timeLimit?: number; pokemonPerTeam?: number; formatId?: string }
   return NextResponse.json({
     roomCode: draft.room_code.toUpperCase(),
     maxTeams: draft.max_teams,
     currentTeams: draft.teams.length,
     draftType: draft.format,
+    formatName: (settings.formatId && getFormatById(settings.formatId)?.name) || null,
     timeLimit: settings.timeLimit ?? 60,
     pokemonPerTeam: settings.pokemonPerTeam ?? 6,
     createdBy: draft.participants.find((p) => p.is_host)?.display_name || 'Unknown',

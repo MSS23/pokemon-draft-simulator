@@ -1,12 +1,22 @@
 import { SignUp } from '@clerk/nextjs'
 import Link from 'next/link'
+import { sanitizeRedirect } from '@/lib/safe-redirect'
 
 export const metadata = {
   title: 'Sign up',
   description: 'Create an account to host drafts, join leagues, and run tournaments.',
 }
 
-export default function SignUpPage() {
+export default async function SignUpPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  // Invite links send people here with ?redirect_url=/join-draft?code=XXXX; only
+  // same-origin paths are honoured, and the value is carried to sign-in too.
+  const raw = (await searchParams).redirect_url
+  const redirect = raw ? sanitizeRedirect(raw, '/dashboard') : null
+  const query = redirect ? `?redirect_url=${encodeURIComponent(redirect)}` : ''
   return (
     <div className="min-h-[calc(100vh-3rem)] flex flex-col items-center justify-center px-4 py-10 bg-gradient-to-b from-slate-50 via-white to-slate-50 dark:from-[#0d1014] dark:via-[#11151a] dark:to-[#0d1014]">
       <div className="w-full max-w-md flex flex-col items-center gap-6">
@@ -27,7 +37,8 @@ export default function SignUpPage() {
               are toggled in the Clerk dashboard, not in code. */}
           <SignUp
             fallbackRedirectUrl="/dashboard"
-            signInUrl="/sign-in"
+            forceRedirectUrl={redirect ?? undefined}
+            signInUrl={`/sign-in${query}`}
             appearance={{
               elements: {
                 rootBox: 'w-full',

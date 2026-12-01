@@ -6,7 +6,8 @@
  */
 import { supabase } from './supabase'
 import { broadcastOnDraftChannel } from './draft-broadcast'
-import { snakeOrderForTurn } from '@/utils/draft'
+import { teamIdForTurn } from '@/utils/draft'
+import { priceCapError, type PriceCap } from '@/lib/draft-feasibility'
 import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine as createNewFormatRulesEngine } from '@/domain/rules'
 import { fetchPokemon } from '@/lib/pokemon-api'
@@ -166,6 +167,29 @@ export async function validatePokemonInFormat(
  * Make a pick using the atomic database function.
  * This eliminates race conditions by performing all operations in a single transaction.
  */
+/**
+ * Make-up queue for a wishlist_then_skip draft: team ids of draft_owed_picks
+ * in skip order. Turn (teams x picks) + k belongs to entry k (1-based); see
+ * teamIdForTurn in src/utils/draft.ts and get_current_team_id in SQL.
+ * Empty when the table is missing (migration not applied) or unreadable.
+ */
+export async function fetchMakeupQueue(draftUuid: string): Promise<string[]> {
+  if (!supabase) return []
+  // Not in the generated Database types yet (migration 20261201120000).
+  const untyped = supabase as unknown as {
+    from: (table: string) => {
+      select: (cols: string) => {
+        eq: (col: string, value: string) => {
+          order: (col: string, opts: { ascending: boolean }) => Promise<{ data: Array<{ team_id: string }> | null; error: unknown }>
+        }
+      }
+    }
+  }
+  const { data, error } = await untyped.from('draft_owed_picks').select('team_id').eq('draft_id', draftUuid).order('id', { ascending: true })
+  if (error || !data) return []
+  return data.map(row => row.team_id)
+}
+
 export async function makePick(draftId: string, userId: string, pokemonId: string, pokemonName: string, cost: number): Promise<{
   pickId: string
   newBudget: number
@@ -219,6 +243,14 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
     }
   }
 
+  // Friendly price-cap pre-check; make_draft_pick enforces the same rule.
+  const capReason = priceCapError(
+    pickCost,
+    draftState.picks.filter(pick => pick.team_id === teamId).map(pick => pick.cost ?? 0),
+    draftState.draft.settings?.priceCaps as PriceCap[] | undefined,
+  )
+  if (capReason) throw new Error(capReason)
+
   // Call the atomic database function
   // This performs all validation and updates in a single transaction with row-level locking
   const { data, error } = await supabase.rpc('make_draft_pick', {
@@ -259,7 +291,7 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
     if (errorMessage.includes('Maximum picks reached')) {
       throw new Error(`Your team has reached the maximum number of picks (${result.maxPicks || 6}).`)
     }
-    if (errorMessage.includes('Tier cap reached')) {
+    if (errorMessage.includes('Tier cap reached') || errorMessage.includes('Price cap reached')) {
       throw new Error(errorMessage)
     }
     if (errorMessage.includes('already drafted')) {
@@ -420,11 +452,19 @@ export async function validateUserCanPick(draftId: string, userId: string): Prom
   // Check if it's user's turn (snake draft logic)
   const currentTurn = draftState.draft.current_turn || 1
 
-  // Status was checked above; turns can run past teams x picks, so use modulo.
-  const currentTeamOrder = snakeOrderForTurn(currentTurn, draftState.teams.length)
-  const currentTeam = draftState.teams.find(team => team.draft_order === currentTeamOrder)
+  // Status was checked above; turns can run past teams x picks (snake modulo,
+  // or the make-up queue in wishlist_then_skip drafts), as get_current_team_id.
+  const settings = draftState.draft.settings
+  const maxPicks = settings?.maxPokemonPerTeam ?? settings?.pokemonPerTeam ?? 6
+  const inMakeup = settings?.timeoutAction === 'wishlist_then_skip' && currentTurn > draftState.teams.length * maxPicks
+  const currentTeamId = teamIdForTurn({
+    turn: currentTurn,
+    teams: draftState.teams.map(team => ({ id: team.id, draftOrder: team.draft_order })),
+    maxPicks,
+    makeupQueue: inMakeup ? await fetchMakeupQueue(draftState.draft.id) : null,
+  })
 
-  if (!currentTeam || currentTeam.id !== userTeamId) {
+  if (!currentTeamId || currentTeamId !== userTeamId) {
     return { canPick: false, teamId: userTeamId, reason: 'It is not your turn' }
   }
 

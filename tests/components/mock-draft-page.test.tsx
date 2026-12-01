@@ -1,0 +1,94 @@
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('@/components/layout/SidebarLayout', () => ({
+  SidebarLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}))
+
+// Native <select> stand-in for Radix Select (happy-dom cannot drive its portal).
+vi.mock('@/components/ui/select', () => ({
+  Select: ({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: ReactNode }) => (
+    <select data-testid="select" value={value} onChange={(e) => onValueChange(e.target.value)}>{children}</select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => <option value={value}>{children}</option>,
+}))
+
+// Reg M-C pool costs 20 each, Reg H pool costs 5 each: different suggested budgets.
+const poolFor = (formatId: string) => Array.from({ length: 100 }, (_, i) => ({
+  id: String(i + 1),
+  name: `Mon${i + 1}`,
+  types: [{ name: 'fire', color: '#000' }],
+  cost: formatId === 'vgc-reg-h' ? 5 : 20,
+  stats: { total: 400 + i },
+}))
+vi.mock('@/lib/pokemon-api', () => ({
+  fetchPokemonForFormat: vi.fn(async (formatId: string) => poolFor(formatId)),
+}))
+
+import MockDraftPage from '@/app/mock-draft/page'
+import { suggestedBudget } from '@/lib/seo/format-content'
+import { applyPick, createMockDraft, currentSeat, legalPicks } from '@/lib/mock-draft/engine'
+
+const KEY = 'mock-draft:v1'
+const budgetInput = () => screen.getByLabelText('Budget per team') as HTMLInputElement
+const formatSelect = () => screen.getAllByTestId('select')[0] as HTMLSelectElement
+const costsFor = (formatId: string) => poolFor(formatId).map((p) => p.cost)
+
+describe('/mock-draft page', () => {
+  beforeEach(() => window.localStorage.clear())
+  afterEach(() => cleanup())
+
+  it('select format -> start -> quit keeps the chosen format and its budget', async () => {
+    render(<MockDraftPage />)
+    await waitFor(() => expect(budgetInput().value).toBe(String(suggestedBudget(costsFor('vgc-reg-mc'), 8, 8))))
+
+    fireEvent.change(formatSelect(), { target: { value: 'vgc-reg-h' } })
+    const hBudget = String(suggestedBudget(costsFor('vgc-reg-h'), 8, 8))
+    await waitFor(() => expect(budgetInput().value).toBe(hBudget))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start mock draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quit' }))
+
+    expect(formatSelect().value).toBe('vgc-reg-h')
+    await waitFor(() => expect(budgetInput().value).toBe(hBudget))
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('discards a malformed save and removes the key', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ setup: {}, state: { version: 1, teams: [null], pool: [], picks: [], currentTurn: 1, config: { rosterSize: 6 } } }))
+    render(<MockDraftPage />)
+    expect(await screen.findByRole('button', { name: 'Start mock draft' })).toBeTruthy()
+    expect(window.localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('a save with a malformed setup resumes, and Try again uses the validated settings', async () => {
+    const pool = poolFor('vgc-reg-h').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
+    let state = createMockDraft({ formatId: 'vgc-reg-h', draftType: 'points', teams: 4, rosterSize: 6, budget: 100, userSeat: 2, seed: 8 }, pool)
+    while (currentSeat(state) != null) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id)
+    const brokenSetup = { formatId: 'vgc-reg-h', draftType: 'points', teams: 4, rosterSize: 6, budget: 'lots' } // no userSeat
+    window.localStorage.setItem(KEY, JSON.stringify({ setup: brokenSetup, state, startedAt: Date.now(), notice: null, completedTracked: true }))
+    render(<MockDraftPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toMatch(/Round 1 of 6/)
+    const saved = JSON.parse(window.localStorage.getItem(KEY)!)
+    expect(saved.state.config).toMatchObject({ teams: 4, rosterSize: 6, budget: 100, userSeat: 2 })
+    expect(saved.state.picks).toEqual([])
+    expect(saved.state.config.seed).not.toBe(8)
+  })
+
+  it('resumes a valid save on the board', async () => {
+    const pool = poolFor('vgc-reg-h').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
+    const setup = { formatId: 'vgc-reg-h', draftType: 'points' as const, teams: 4, rosterSize: 6, budget: 100, userSeat: 1, seed: 3 }
+    let state = createMockDraft(setup, pool)
+    state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id) // seat 0 picks; user (seat 1) is up
+    window.localStorage.setItem(KEY, JSON.stringify({ setup, state, startedAt: Date.now(), notice: null, completedTracked: false }))
+    render(<MockDraftPage />)
+    expect((await screen.findByRole('status')).textContent).toContain('Your pick')
+    expect(screen.getByLabelText('Pick feed').textContent).toContain('Mon')
+  })
+})

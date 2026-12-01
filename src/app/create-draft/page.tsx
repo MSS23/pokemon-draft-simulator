@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { LoadingScreen } from "@/components/ui/loading-states";
+import { initialFormatId } from "./format-param";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -79,6 +81,20 @@ import { FormatExplainer } from '@/components/draft/FormatExplainer'
 import { analytics } from '@/lib/analytics'
 import { fetchPokemonForFormat, loadPokemonNameIndex } from '@/lib/pokemon-api'
 import { checkDraftFeasibility, customPoolCosts } from '@/lib/draft-feasibility'
+import { canonicalCustomPool } from '@/lib/custom-pool-keys'
+import { pokemonEntryId } from '@/lib/pokemon-aliases'
+import { PICK_TIMER_PRESETS } from '@/lib/draft-clock'
+import {
+  DEFAULT_LEAGUE_RULES,
+  LEAGUE_PRESETS,
+  LeagueRulesFields,
+  browserTimeZone,
+  leagueRulesErrors,
+  leagueRulesPayload,
+  leagueRulesSummary,
+  priceCapsFromRows,
+  type LeagueRulesState,
+} from './league-rules'
 
 const log = createLogger('CreateDraftPage')
 
@@ -131,8 +147,18 @@ const DRAFT_TYPES: {
   },
 ]
 
+// useSearchParams needs a Suspense boundary for static rendering.
 export default function CreateDraftPage() {
+  return (
+    <Suspense fallback={<LoadingScreen title="Setting Up Draft..." description="Preparing draft configuration." />}>
+      <CreateDraftForm />
+    </Suspense>
+  );
+}
+
+function CreateDraftForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, loading: authLoading } = useAuth();
   const [showTemplates, setShowTemplates] = useState(true);
   const [step, setStep] = useState<number>(0);
@@ -146,7 +172,8 @@ export default function CreateDraftPage() {
     timeLimit: "0",
     pokemonPerTeam: "6",
     budgetPerTeam: "100",
-    formatId: DEFAULT_FORMAT,
+    // useState only reads this on first render, so later user changes win
+    formatId: initialFormatId(searchParams.get("format")),
     isPublic: true,
     description: "",
     tags: "",
@@ -165,8 +192,16 @@ export default function CreateDraftPage() {
   const tierRosterSize = getTierRosterSize(tierConfig);
   // Pool data for the live feasibility check (same module the server runs).
   const [formatPoolCosts, setFormatPoolCosts] = useState<{ formatId: string; costs: number[] } | null>(null);
-  const [speciesIndex, setSpeciesIndex] = useState<Map<string, string> | null>(null);
+  // normalizePokemonName key -> { id, slug } for species AND forms/Megas (form ids are PokeAPI ids > 10000).
+  const [speciesIndex, setSpeciesIndex] = useState<Map<string, { id: string; name: string }> | null>(null);
   const usingCustomPool = !!customPricing;
+  const [leagueRules, setLeagueRules] = useState<LeagueRulesState>(DEFAULT_LEAGUE_RULES);
+  // Night-pause zone defaults to the host's browser zone (after mount: no SSR mismatch).
+  useEffect(() => {
+    const zone = browserTimeZone();
+    if (zone) setLeagueRules((prev) => (prev.timeZoneTouched ? prev : { ...prev, timeZone: zone }));
+  }, []);
+  const priceCaps = useMemo(() => priceCapsFromRows(leagueRules.priceCaps), [leagueRules.priceCaps]);
 
   useEffect(() => {
     if (usingCustomPool) return;
@@ -181,13 +216,16 @@ export default function CreateDraftPage() {
   useEffect(() => {
     if (!usingCustomPool || speciesIndex) return;
     loadPokemonNameIndex()
-      .then((index) => setSpeciesIndex(new Map([...index].map(([key, entry]) => [key, String(entry.nationalDex)]))))
+      .then((index) => setSpeciesIndex(new Map([...index].map(([key, entry]) => [key, { id: pokemonEntryId(entry), name: entry.name }]))))
       .catch((error) => log.warn('Could not load the dex index for the feasibility check', error));
   }, [usingCustomPool, speciesIndex]);
 
   const feasibility = useMemo(() => {
+    // Custom pools: the same canonical pool the server checks (custom-pool-keys.ts).
     const poolCosts = customPricing
-      ? customPoolCosts(customPricing, speciesIndex ? (key) => speciesIndex.get(key) : undefined)
+      ? speciesIndex
+        ? canonicalCustomPool(customPricing, (key) => speciesIndex.get(key)).map((entry) => entry.cost)
+        : customPoolCosts(customPricing)
       : formatPoolCosts?.formatId === formData.formatId ? formatPoolCosts.costs : null;
     if (!poolCosts || !formData.draftType) return null;
     return checkDraftFeasibility({
@@ -198,8 +236,9 @@ export default function CreateDraftPage() {
       poolCosts,
       tiers: tierConfig,
       customPool: !!customPricing,
+      priceCaps: formData.draftType === 'auction' ? undefined : priceCaps,
     });
-  }, [customPricing, speciesIndex, formatPoolCosts, formData.formatId, formData.draftType, formData.maxTeams, formData.pokemonPerTeam, formData.budgetPerTeam, tierRosterSize, tierConfig]);
+  }, [customPricing, speciesIndex, formatPoolCosts, formData.formatId, formData.draftType, formData.maxTeams, formData.pokemonPerTeam, formData.budgetPerTeam, tierRosterSize, tierConfig, priceCaps]);
   const isInfeasible = feasibility?.ok === false;
 
   // Pre-fill user data when authenticated
@@ -224,6 +263,13 @@ export default function CreateDraftPage() {
       scoringSystem: preset.settings.scoringSystem ?? 'budget',
       createLeague: preset.settings.createLeague ?? true,
       leagueWeeks: preset.settings.leagueWeeks ?? '4',
+    }));
+    const presetRules = (preset as Partial<(typeof LEAGUE_PRESETS)[number]>).leagueRules;
+    setLeagueRules((prev) => ({
+      ...DEFAULT_LEAGUE_RULES,
+      timeZone: prev.timeZone,
+      timeZoneTouched: prev.timeZoneTouched,
+      ...presetRules,
     }));
     if (preset.settings.draftType === 'tiered') {
       setTierConfig(fitTierConfigToRosterSize(DEFAULT_TIER_CONFIG, parseInt(preset.settings.pokemonPerTeam)));
@@ -327,7 +373,7 @@ export default function CreateDraftPage() {
     if (time === 0) return "No limit";
     if (time < 60) return `${time}s`;
     if (time < 3600) return `${Math.floor(time / 60)}m`;
-    return `${Math.floor(time / 3600)}h`;
+    return time % 3600 === 0 ? `${time / 3600}h` : `${Math.floor(time / 3600)}h ${Math.floor((time % 3600) / 60)}m`;
   };
 
   const handleExportFormat = async () => {
@@ -370,7 +416,7 @@ export default function CreateDraftPage() {
     switch (stepIndex) {
       case 0: return formData.draftType !== '';
       case 1: return formData.userName.trim() !== '' && formData.teamName.trim() !== '';
-      case 2: return (!formData.useCustomFormat || !!customPricing) && !isInfeasible;
+      case 2: return (!formData.useCustomFormat || !!customPricing) && !isInfeasible && leagueRulesErrors(leagueRules, parseInt(formData.timeLimit) || 0).length === 0;
       case 3: return true;
       default: return false;
     }
@@ -441,6 +487,11 @@ export default function CreateDraftPage() {
       notify.warning("This draft could never finish", feasibility.issues[0].message);
       return;
     }
+    const ruleErrors = leagueRulesErrors(leagueRules, parseInt(formData.timeLimit) || 0);
+    if (ruleErrors.length > 0) {
+      notify.warning("Check the league rules", ruleErrors[0]);
+      return;
+    }
     const weeks = parseInt(formData.leagueWeeks);
     if (formData.createLeague && (!Number.isFinite(weeks) || weeks < 1 || weeks > 52)) {
       notify.warning("Invalid Season Length", "Season length must be between 1 and 52 weeks");
@@ -476,6 +527,7 @@ export default function CreateDraftPage() {
             createLeague: formData.createLeague,
             splitIntoConferences: formData.splitIntoConferences,
             leagueWeeks: parseInt(formData.leagueWeeks),
+            ...leagueRulesPayload(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction"),
           },
           isPublic: formData.isPublic,
           description: formData.description || null,
@@ -1052,16 +1104,25 @@ export default function CreateDraftPage() {
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="0">No limit (default)</SelectItem>
-              <SelectItem value="60">1 minute</SelectItem>
-              <SelectItem value="120">2 minutes</SelectItem>
-              <SelectItem value="300">5 minutes</SelectItem>
-              <SelectItem value="600">10 minutes</SelectItem>
-              <SelectItem value="3600">1 hour</SelectItem>
+              {/* Older templates use 30 s / 90 s: keep their value selectable. */}
+              {formData.timeLimit !== "0" && !PICK_TIMER_PRESETS.some((p) => String(p.value) === formData.timeLimit) && (
+                <SelectItem value={formData.timeLimit}>{formatTimeLimit(formData.timeLimit)}</SelectItem>
+              )}
+              {PICK_TIMER_PRESETS.map((p) => (
+                <SelectItem key={p.value} value={String(p.value)}>{p.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">How long each player has to pick</p>
         </div>
       </div>
+
+      <LeagueRulesFields
+        value={leagueRules}
+        onChange={setLeagueRules}
+        timeLimit={parseInt(formData.timeLimit) || 0}
+        isAuction={formData.draftType === "auction"}
+      />
 
       {renderFeasibilityNotice()}
 
@@ -1266,6 +1327,9 @@ export default function CreateDraftPage() {
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Pick Timer</div>
               <div className="font-medium">{formatTimeLimit(formData.timeLimit)}</div>
+              {leagueRulesSummary(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction").map((line) => (
+                <div key={line} className="text-xs text-muted-foreground">{line}</div>
+              ))}
             </div>
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Format</div>
@@ -1503,7 +1567,7 @@ export default function CreateDraftPage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {DRAFT_TEMPLATE_PRESETS.map((preset) => (
+                {[...LEAGUE_PRESETS, ...DRAFT_TEMPLATE_PRESETS].map((preset) => (
                   <button
                     key={preset.id}
                     type="button"

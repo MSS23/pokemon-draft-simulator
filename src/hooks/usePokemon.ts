@@ -7,6 +7,7 @@ import {
   fetchPokemonForFormat,
   fetchPokemonForCustomFormat,
   pokemonFromIndex,
+  loadPokemonFormsById,
   pokemonQueries,
   type PokemonIndexEntry,
 } from '@/lib/pokemon-api'
@@ -182,7 +183,9 @@ export const usePokemonCache = () => {
 }
 // Rosters must resolve every drafted id (any dex number, any format), so this
 // reads the static National Dex index once with no legality filter instead of
-// the 400-request fetchPokemonList loop.
+// the 400-request fetchPokemonList loop. Megas and alternate forms (PokeAPI ids
+// > 10000, public/data/pokemon_forms_<hash>.json) are merged in so drafted
+// forms resolve too.
 async function fetchPokemonIndexById(): Promise<Map<string, Pokemon>> {
   const manifestRes = await fetch('/data/format-manifest.json')
   if (!manifestRes.ok) throw new Error('Pokemon catalogue manifest unavailable')
@@ -195,6 +198,14 @@ async function fetchPokemonIndexById(): Promise<Map<string, Pokemon>> {
   for (const entry of Object.values(index)) {
     const pokemon = pokemonFromIndex(entry, 0)
     byId.set(pokemon.id, pokemon)
+  }
+  try {
+    for (const [id, form] of await loadPokemonFormsById()) {
+      if (!byId.has(id)) byId.set(id, form)
+    }
+  } catch (error) {
+    // Species still resolve; only drafted forms would show as unknown.
+    log.warn('Pokemon forms unavailable', error)
   }
   return byId
 }

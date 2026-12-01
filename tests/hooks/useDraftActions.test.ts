@@ -28,7 +28,7 @@ import type { Pokemon } from '@/types'
 const pokemon = { id: '25', name: 'Pikachu', cost: 5 } as Pokemon
 
 function makeState() {
-  const team = { id: 'team-1', name: 'A', userName: 'a', draftOrder: 1, picks: [], budgetRemaining: 100, pickCosts: [], pickTiers: [] }
+  const team = { id: 'team-1', name: 'A', userName: 'a', draftOrder: 1, picks: [], budgetRemaining: 100, pickCosts: [], pickTiers: [], pickTurns: [], pickTimes: [], penaltyPending: false }
   return {
     roomCode: 'ABCDEF',
     status: 'drafting' as const,

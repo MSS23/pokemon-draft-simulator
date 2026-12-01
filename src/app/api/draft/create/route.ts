@@ -101,6 +101,22 @@ export async function POST(request: NextRequest) {
     )
   }
   const budgetPerTeam = s.budgetPerTeam ?? 100
+  // League clock rules. Snake only (auctions keep their bid clock); the
+  // penalty needs a pick timer. Absent keys keep today's behaviour.
+  const isSnake = s.draftType !== 'auction'
+  // Price caps are enforced by the snake pick RPCs only; never accept them silently.
+  if (!isSnake && s.priceCaps?.length) {
+    return NextResponse.json(
+      { error: 'Price caps apply to snake (points or tiered) drafts only. Remove them for an auction draft.' },
+      { status: 400 },
+    )
+  }
+  const priceCaps = isSnake && s.priceCaps?.length
+    ? s.priceCaps.map((c) => (c.maxCost == null ? { minCost: c.minCost, maxCount: c.maxCount } : { minCost: c.minCost, maxCost: c.maxCost, maxCount: c.maxCount }))
+    : undefined
+  const timeoutAction = isSnake && s.timeoutAction === 'wishlist_then_skip' ? 'wishlist_then_skip' as const : undefined
+  const skipPenaltySeconds = isSnake && s.timeLimit > 0 && s.skipPenaltySeconds ? s.skipPenaltySeconds : undefined
+  const quietHours = s.timeLimit > 0 && s.quietHours ? s.quietHours : undefined
   if (s.budgetPerTeam != null && (s.budgetPerTeam < 10 || s.budgetPerTeam > 5000)) {
     return NextResponse.json({ error: 'budgetPerTeam must be between 10 and 5000' }, { status: 400 })
   }
@@ -169,6 +185,7 @@ export async function POST(request: NextRequest) {
     poolCosts,
     tiers: tierConfig?.tiers,
     customPool: !!body.customFormat,
+    priceCaps,
   })
   if (!feasibility.ok) {
     return NextResponse.json(
@@ -226,6 +243,10 @@ export async function POST(request: NextRequest) {
       createLeague: s.createLeague ?? undefined,
       splitIntoConferences: s.splitIntoConferences ?? undefined,
       leagueWeeks: s.leagueWeeks ?? undefined,
+      quietHours,
+      timeoutAction,
+      skipPenaltySeconds,
+      priceCaps,
     },
   }
 

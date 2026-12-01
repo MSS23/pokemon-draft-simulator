@@ -8,6 +8,10 @@ import { useDraftStateWithRealtime } from '@/hooks/useDraftRealtime'
 import { getTeamColor, type TeamColorSet } from '@/utils/team-colors'
 import { getBestPokemonImageUrl, getPokemonAnimatedBackupUrl, getPokemonSpriteUrl, formatPokemonName } from '@/utils/pokemon'
 import { getTimerColor } from '@/lib/draft-animations'
+import { formatClock, parseDraftClockSettings, quietStatus, remainingTurnSeconds, turnTimeLimit } from '@/lib/draft-clock'
+import { getServerClockOffsetMs } from '@/lib/server-clock'
+import { fetchMakeupQueue } from '@/lib/draft-picks-service'
+import { teamOnClock } from '@/components/draft/room/room-logic'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
 import type { DraftEvent } from '@/lib/draft-realtime'
@@ -23,22 +27,6 @@ function parseHexParam(value: string | null): string | null {
   const cleaned = value.replace(/^#/, '')
   if (/^[0-9a-fA-F]{6}$/.test(cleaned)) return `#${cleaned}`
   return null
-}
-
-/** Derive current team from snake draft turn order */
-function getCurrentTeamFromTurn(
-  currentTurn: number,
-  teamCount: number,
-  teams: DraftState['teams']
-): DraftState['teams'][number] | null {
-  if (!teams.length || teamCount === 0) return null
-  const turn0 = currentTurn - 1
-  const round = Math.floor(turn0 / teamCount)
-  const isEvenRound = round % 2 === 0
-  const posInRound = turn0 % teamCount
-  const teamIndex = isEvenRound ? posInRound : teamCount - 1 - posInRound
-  const order = teamIndex + 1
-  return teams.find((t) => t.draft_order === order) ?? teams[teamIndex] ?? null
 }
 
 /** Build a 2D grid: columns = teams (sorted by draft_order), rows = pick slots */
@@ -241,42 +229,62 @@ export default function BroadcastPage() {
     onPickEvent: handlePickEvent,
   })
 
-  // Timer countdown based on turn_started_at
+  // Timer countdown: same clock as the draft room and the server tick
+  // (src/lib/draft-clock.ts): quiet hours excluded, skip-penalty limit,
+  // server-owned pause/resume segments.
+  const [quietPaused, setQuietPaused] = useState(false)
+  // Owed-pick queue (wishlist_then_skip drafts): make-up turns belong to it, not the snake.
+  const [makeupQueue, setMakeupQueue] = useState<string[] | null>(null)
+  const broadcastDraftId = draftState?.draft?.id
+  const isSkipDraft = (draftState?.draft?.settings as { timeoutAction?: string } | undefined)?.timeoutAction === 'wishlist_then_skip'
+  const broadcastTurn = draftState?.draft?.current_turn
+  useEffect(() => {
+    if (!broadcastDraftId || !isSkipDraft) { setMakeupQueue(null); return }
+    let cancelled = false
+    fetchMakeupQueue(broadcastDraftId).then(q => { if (!cancelled) setMakeupQueue(q) })
+    return () => { cancelled = true }
+  }, [broadcastDraftId, isSkipDraft, broadcastTurn])
+  const penaltyKey = (draftState?.teams ?? [])
+    .map(t => `${t.id}:${(t as { timeout_penalty_pending?: boolean }).timeout_penalty_pending ? 1 : 0}`)
+    .join(',')
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current)
+    setQuietPaused(false)
 
     if (!draftState?.draft || draftState.draft.status !== 'active') {
       setTimerSeconds(0)
       return
     }
 
-    const timeLimit = (draftState.draft.settings as { timeLimit?: number })?.timeLimit ?? 0
-    if (timeLimit <= 0) {
+    const settings = draftState.draft.settings
+    const clock = parseDraftClockSettings(settings)
+    const onClock = teamOnClock(draftState.teams, draftState.draft.current_turn ?? 1, settings, makeupQueue)
+    const limit = turnTimeLimit(clock, (onClock as { timeout_penalty_pending?: boolean } | null)?.timeout_penalty_pending === true)
+    if (limit <= 0) {
       setTimerSeconds(0)
       return
     }
 
     const turnStartedAt = draftState.draft.turn_started_at
     if (!turnStartedAt) {
-      setTimerSeconds(timeLimit)
+      setTimerSeconds(limit)
       return
     }
 
-    const calcRemaining = () => {
-      const elapsed = (Date.now() - new Date(turnStartedAt).getTime()) / 1000
-      return Math.max(0, Math.round(timeLimit - elapsed))
+    const tick = () => {
+      const now = Date.now() + getServerClockOffsetMs()
+      setTimerSeconds(remainingTurnSeconds(turnStartedAt, limit, now, clock.quietHours, settings as Record<string, unknown>))
+      setQuietPaused(quietStatus(now, clock.quietHours).isQuiet)
     }
 
-    setTimerSeconds(calcRemaining())
-    timerRef.current = setInterval(() => {
-      setTimerSeconds(calcRemaining())
-    }, 1000)
+    tick()
+    timerRef.current = setInterval(tick, 1000)
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- we intentionally depend on specific draft fields, not the whole object
-  }, [draftState?.draft?.turn_started_at, draftState?.draft?.status, draftState?.draft?.settings])
+  }, [draftState?.draft?.turn_started_at, draftState?.draft?.status, draftState?.draft?.settings, draftState?.draft?.current_turn, penaltyKey, makeupQueue])
 
   // -----------------------------------------------------------------------
   // Render states
@@ -328,15 +336,10 @@ export default function BroadcastPage() {
     (draftState.draft.settings as { maxPokemonPerTeam?: number })
       ?.maxPokemonPerTeam ?? 6
 
-  const timeLimit =
-    (draftState.draft.settings as { timeLimit?: number })?.timeLimit ?? 0
+  const timeLimit = parseDraftClockSettings(draftState.draft.settings).timeLimit
 
   const currentTurn = draftState.draft.current_turn ?? 1
-  const currentTeam = getCurrentTeamFromTurn(
-    currentTurn,
-    draftState.teams.length,
-    draftState.teams
-  )
+  const currentTeam = teamOnClock(draftState.teams, currentTurn, draftState.draft.settings, makeupQueue)
 
   const isActive = draftState.draft.status === 'active'
   const isCompleted = draftState.draft.status === 'completed'
@@ -348,9 +351,7 @@ export default function BroadcastPage() {
   )
 
   // Timer display
-  const timerMinutes = Math.floor(timerSeconds / 60)
-  const timerSecs = timerSeconds % 60
-  const timerDisplay = `${timerMinutes}:${timerSecs.toString().padStart(2, '0')}`
+  const timerDisplay = quietPaused ? `${formatClock(timerSeconds)} (night pause)` : formatClock(timerSeconds)
   const timerColor =
     timeLimit > 0 ? getTimerColor(timerSeconds, timeLimit) : '#22c55e'
 

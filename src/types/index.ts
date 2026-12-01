@@ -105,6 +105,14 @@ export interface DraftSettings {
   createLeague?: boolean
   splitIntoConferences?: boolean
   leagueWeeks?: number
+  /** Night pause: the pick clock stops between start and end local time (src/lib/draft-clock.ts). */
+  quietHours?: { start: string; end: string; timeZone: string }
+  /** 'wishlist_then_skip': timeout takes a wishlist pick or skips; skipped picks are made up after the regular rounds. Default 'autopick'. */
+  timeoutAction?: 'autopick' | 'wishlist_then_skip'
+  /** Pick limit (seconds) for a team whose previous turn was skipped. */
+  skipPenaltySeconds?: number
+  /** "At most maxCount Pokemon costing minCost..maxCost" per team (no maxCost = no upper bound). */
+  priceCaps?: Array<{ minCost: number; maxCost?: number; maxCount: number }>
   [key: string]: unknown
 }
 

@@ -1,8 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { draftSounds } from '@/lib/draft-sounds'
 import { calculatePickTimeRemaining } from '@/lib/draft-timer'
+import {
+  normalizeQuietHours,
+  quietStatus,
+  remainingTurnSeconds,
+  turnDeadlineWithClock,
+  turnTimeLimit,
+  type QuietHours,
+  type TurnClockState,
+} from '@/lib/draft-clock'
 import {
   getServerClockOffsetMs,
   syncServerClockOffset,
@@ -13,6 +22,18 @@ const log = createLogger('useDraftTimers')
 
 export interface DraftTimersResult {
   pickTimeRemaining: number
+  /** Same as pickTimeRemaining (seconds left; frozen during quiet hours). */
+  remainingSec: number
+  /** True while the night pause holds the clock. */
+  isQuietPaused: boolean
+  /** When the night pause ends (ISO), while isQuietPaused. */
+  quietResumesAt: string | null
+  /** The team on the clock is on the shorter skip-penalty limit. */
+  isPenaltyTurn: boolean
+  /** Limit for this turn in seconds (penalty or normal; 0 = untimed). */
+  turnLimitSec: number
+  /** When this turn times out (ISO, quiet hours excluded), or null. */
+  turnDeadlineAt: string | null
   handleAutoSkip: () => Promise<void>
 }
 
@@ -26,6 +47,18 @@ interface UseDraftTimersParams {
   draftId?: string
   currentTeamId?: string
   roomCode: string
+  /** settings.quietHours: the clock stops during this daily window. */
+  quietHours?: QuietHours | null
+  /** settings.skipPenaltySeconds. */
+  skipPenaltySeconds?: number
+  /** teams.timeout_penalty_pending of the team on the clock. */
+  penaltyPending?: boolean
+  /**
+   * drafts.settings (or just its turnClockSegments / turnResumedAt /
+   * turnPausedAt). Needed so a paused-and-resumed turn keeps the time it had
+   * with quiet hours and penalty limits applied.
+   */
+  turnClock?: TurnClockState | null
 }
 
 export function useDraftTimers({
@@ -36,33 +69,67 @@ export function useDraftTimers({
   isUserTurn,
   draftId,
   roomCode,
+  quietHours: quietHoursInput,
+  skipPenaltySeconds = 0,
+  penaltyPending = false,
+  turnClock: turnClockInput,
 }: UseDraftTimersParams): DraftTimersResult {
+  // Stable identity for the effect below (settings objects change every render).
+  const clockKey = JSON.stringify([
+    turnClockInput?.turnClockSegments ?? null,
+    turnClockInput?.turnResumedAt ?? null,
+    turnClockInput?.turnPausedAt ?? null,
+  ])
+  const turnClock = useMemo<TurnClockState | null>(() => {
+    const [turnClockSegments, turnResumedAt, turnPausedAt] = JSON.parse(clockKey) as unknown[]
+    return turnClockSegments || turnResumedAt || turnPausedAt ? { turnClockSegments, turnResumedAt, turnPausedAt } : null
+  }, [clockKey])
+  // Same limit and quiet-hours rule as the server tick (src/lib/draft-clock.ts).
+  const isPenaltyTurn = timeLimit > 0 && penaltyPending && skipPenaltySeconds > 0
+  const turnLimit = turnTimeLimit({ timeLimit, skipPenaltySeconds }, penaltyPending)
+  const quietStart = quietHoursInput?.start
+  const quietEnd = quietHoursInput?.end
+  const quietZone = quietHoursInput?.timeZone
+  const quietHours = useMemo(
+    () => normalizeQuietHours(quietStart ? { start: quietStart, end: quietEnd, timeZone: quietZone } : null),
+    [quietStart, quietEnd, quietZone],
+  )
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(getServerClockOffsetMs)
   const [pickTimeRemaining, setPickTimeRemaining] = useState(() =>
-    calculatePickTimeRemaining({ turnStartedAt, timeLimitSeconds: timeLimit }),
+    calculatePickTimeRemaining({ turnStartedAt, timeLimitSeconds: turnLimit }),
   )
+  const [quiet, setQuiet] = useState<{ isQuiet: boolean; resumesAt: string | null }>({ isQuiet: false, resumesAt: null })
 
   // Pick timer countdown effect
   useEffect(() => {
-    if (!isDrafting || !turnStartedAt || timeLimit <= 0) {
-      setPickTimeRemaining(!isDrafting && pausedRemainingSeconds !== undefined ? pausedRemainingSeconds : 0)
+    if (!isDrafting || !turnStartedAt || turnLimit <= 0) {
+      // Paused with server clock state: the frozen value honours quiet hours and penalty limits.
+      const frozen = !isDrafting && turnStartedAt && turnLimit > 0 && turnClock?.turnPausedAt
+        ? remainingTurnSeconds(turnStartedAt, turnLimit, Date.now() + serverClockOffsetMs, quietHours, turnClock)
+        : undefined
+      setPickTimeRemaining(frozen ?? (!isDrafting && pausedRemainingSeconds !== undefined ? pausedRemainingSeconds : 0))
+      setQuiet({ isQuiet: false, resumesAt: null })
       return
     }
 
-    const calculateRemaining = () => calculatePickTimeRemaining({
-      turnStartedAt,
-      timeLimitSeconds: timeLimit,
-      serverClockOffsetMs,
-    })
+    const tick = () => {
+      const now = Date.now() + serverClockOffsetMs
+      setPickTimeRemaining(remainingTurnSeconds(turnStartedAt, turnLimit, now, quietHours, turnClock))
+      const status = quietStatus(now, quietHours)
+      const resumesAt = status.resumesAt ? status.resumesAt.toISOString() : null
+      setQuiet(prev => (prev.isQuiet === status.isQuiet && prev.resumesAt === resumesAt ? prev : { isQuiet: status.isQuiet, resumesAt }))
+    }
 
-    setPickTimeRemaining(calculateRemaining())
-
-    const interval = setInterval(() => {
-      setPickTimeRemaining(calculateRemaining())
-    }, 1000)
+    tick()
+    const interval = setInterval(tick, 1000)
 
     return () => clearInterval(interval)
-  }, [turnStartedAt, timeLimit, isDrafting, pausedRemainingSeconds, serverClockOffsetMs])
+  }, [turnStartedAt, turnLimit, isDrafting, pausedRemainingSeconds, serverClockOffsetMs, quietHours, turnClock])
+
+  const turnDeadlineAt = useMemo(() => {
+    if (!turnStartedAt || turnLimit <= 0) return null
+    return turnDeadlineWithClock(turnStartedAt, turnLimit, quietHours, turnClock)?.toISOString() ?? null
+  }, [turnStartedAt, turnLimit, quietHours, turnClock])
 
   // Timer sound effects
   const lastSoundTimeRef = useRef<number | null>(null)
@@ -192,6 +259,12 @@ export function useDraftTimers({
 
   return {
     pickTimeRemaining,
+    remainingSec: pickTimeRemaining,
+    isQuietPaused: quiet.isQuiet,
+    quietResumesAt: quiet.resumesAt,
+    isPenaltyTurn,
+    turnLimitSec: turnLimit,
+    turnDeadlineAt,
     handleAutoSkip,
   }
 }
