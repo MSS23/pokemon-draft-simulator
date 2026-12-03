@@ -34,9 +34,9 @@ describe('mock draft flow', () => {
     render(<MockSetup onStart={onStart} />)
     fireEvent.click(screen.getByRole('button', { name: 'Start mock draft' }))
     expect(onStart).toHaveBeenCalledWith(expect.objectContaining({
-      formatId: 'vgc-reg-mc', draftType: 'points', teams: 8, rosterSize: 8, budget: 100, timerSeconds: 0, userSeat: 'random',
+      formatId: 'vgc-reg-md', draftType: 'points', teams: 8, rosterSize: 8, budget: 100, timerSeconds: 0, userSeat: 'random',
     }))
-    expect(MOCK_DEFAULTS.formatId).toBe('vgc-reg-mc')
+    expect(MOCK_DEFAULTS.formatId).toBe('vgc-reg-md')
   })
 
   it('defaults the budget to the suggested value for the pool and notes a budget below the minimum', () => {

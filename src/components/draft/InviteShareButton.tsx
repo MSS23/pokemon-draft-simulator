@@ -9,7 +9,7 @@ import { analytics } from '@/lib/analytics'
 interface InviteShareButtonProps {
   draftId: string
   roomCode: string
-  /** Display name of the competitive format, e.g. "Champions Reg M-C". */
+  /** Display name of the competitive format, e.g. "Champions Reg M-D". */
   formatName?: string
   /** 'snake' | 'auction' */
   draftType?: string

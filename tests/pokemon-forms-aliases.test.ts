@@ -37,6 +37,22 @@ describe('forms catalogue', () => {
     // Species index stays species-only.
     expect(species).toHaveLength(1025)
   })
+  it('carries the Regulation M-D Mega stats and fills the abilities PokeAPI leaves empty', () => {
+    const byName = new Map(forms.map(f => [f.name, f]))
+    const stats = (name: string) => {
+      const s = byName.get(name)!.stats
+      return [s.hp, s.attack, s.defense, s.specialAttack, s.specialDefense, s.speed]
+    }
+    expect(stats('heatran-mega')).toEqual([91, 120, 106, 175, 141, 67])
+    expect(stats('latias-mega')).toEqual([80, 100, 120, 140, 150, 110])
+    expect(stats('latios-mega')).toEqual([80, 130, 100, 160, 120, 110])
+    expect(byName.get('heatran-mega')!.abilities).toEqual(['water-compaction'])
+    for (const form of ['curly', 'droopy', 'stretchy']) {
+      const name = `tatsugiri-${form}-mega`
+      expect(stats(name), name).toEqual([68, 65, 90, 135, 125, 92])
+      expect(byName.get(name)!.abilities, name).toEqual(['special-order'])
+    }
+  })
 })
 
 describe('resolvePokemonName', () => {

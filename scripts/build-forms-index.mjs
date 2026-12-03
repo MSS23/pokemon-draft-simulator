@@ -31,6 +31,16 @@ const EXCLUDE = [
 
 const REGIONS = ['alola', 'galar', 'hisui', 'paldea']
 
+// PokeAPI returns no abilities for some Champions-only Megas. Fill them only
+// when PokeAPI's list is empty. Source: Pokemon Champions Patch 1.3.0 datamine
+// (https://pastebin.com/McUAE4Mf).
+const ABILITY_OVERRIDES = {
+  'heatran-mega': ['water-compaction'],
+  'tatsugiri-curly-mega': ['special-order'],
+  'tatsugiri-droopy-mega': ['special-order'],
+  'tatsugiri-stretchy-mega': ['special-order'],
+}
+
 async function getJson(url) {
   for (let attempt = 1; ; attempt += 1) {
     const res = await fetch(url, { headers: HEADERS })
@@ -97,7 +107,7 @@ async function main() {
       baseName: data.species.name,
       types: data.types.map((t) => t.type.name),
       stats,
-      abilities: data.abilities.map((a) => a.ability.name),
+      abilities: data.abilities.length ? data.abilities.map((a) => a.ability.name) : (ABILITY_OVERRIDES[name] ?? []),
       flags: {
         ...base.flags,
         isMega: parts.includes('mega') || parts.includes('primal'),

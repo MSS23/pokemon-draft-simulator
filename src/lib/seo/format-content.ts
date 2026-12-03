@@ -11,7 +11,7 @@ export function siteUrl(): string {
 
 // Listing order: Champions newest first, then VGC newest first, then Smogon, then custom.
 const FORMAT_ORDER = [
-  'vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma',
+  'vgc-reg-md', 'vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma',
   'vgc-reg-i', 'vgc-reg-h', 'vgc-reg-g', 'vgc-reg-f', 'vgc-reg-e', 'vgc-reg-c', 'vgc-reg-a',
   'gen9-ou', 'gen6-ou', 'gen6-ru',
   'budget-balanced', 'unrestricted',
@@ -37,10 +37,18 @@ export interface FormatContent {
 }
 
 const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
-  'vgc-reg-mc': {
+  'vgc-reg-md': {
     tagline: 'The current Pokémon Champions doubles pool and the default format on DraftPokemon.',
     paragraphs: [
-      'Regulation M-C is the live Pokémon Champions ruleset and the default format on DraftPokemon. It keeps the doubles structure of the earlier M rulesets and widens the pool again, so a 10 or 12 coach league can fill rosters without anyone being forced into filler picks.',
+      'Regulation M-D is the live Pokémon Champions ruleset (December 2, 2026 to March 3, 2027) and the default format on DraftPokemon. It keeps every species from M-C and adds 23 more, including the first sub-legendaries in Champions: Heatran, Latias, Latios, the Regis and the Swords of Justice. Grumpig, Flygon, Zangoose, Seviper, Kecleon, Porygon-Z, Cryogonal, Grafaiai, Flamigo, Dondozo and Tatsugiri join them.',
+      'The built-in pool below lists species. M-D brings four new Mega species (Heatran, Tatsugiri, Latias and Latios), and Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV).',
+      'Point values on this page come from the same pricing the draft room uses, so the numbers you see here are what a pick will cost when your league starts.',
+    ],
+  },
+  'vgc-reg-mc': {
+    tagline: 'The previous Pokémon Champions doubles pool, still selectable for tournaments that have not switched.',
+    paragraphs: [
+      'Regulation M-C is the previous Pokémon Champions ruleset (September 8 to December 1, 2026), still selectable for tournaments that have not switched to M-D. It keeps the doubles structure of the earlier M rulesets and widens the pool again, so a 10 or 12 coach league can fill rosters without anyone being forced into filler picks.',
       'The built-in pool below lists species. Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV), so a coach who wants Mega Charizard Y has to spend a pick and the points on it.',
       'Point values on this page come from the same pricing the draft room uses, so the numbers you see here are what a pick will cost when your league starts.',
     ],
@@ -56,7 +64,7 @@ const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
   'vgc-reg-ma': {
     tagline: 'The launch Pokémon Champions pool: the smallest board and the fastest drafts.',
     paragraphs: [
-      'Regulation M-A was the launch ruleset for Pokémon Champions. Its pool is the smallest of the three, which makes for short drafts and hard choices: almost every viable Pokémon is contested.',
+      'Regulation M-A was the launch ruleset for Pokémon Champions. Its pool is the smallest of the four, which makes for short drafts and hard choices: almost every viable Pokémon is contested.',
       'Small pools reward coaches who plan a back-up for every early pick. If you run a six or eight team league, M-A keeps prices meaningful all the way to the last round.',
       'The built-in pool lists species only. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV).',
     ],

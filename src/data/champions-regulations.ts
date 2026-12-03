@@ -9,6 +9,9 @@
  * - M-B: https://web-view.app.pokemonchampions.jp/battle/pages/events/rs178066986988lmoqpm/en/pokemon.html
  * - M-C: https://www.pokemon.com/us/news/get-ready-for-regulation-set-m-c-in-pokemon-champions
  *        (roster cross-checked against https://www.serebii.net/pokemonchampions/rankedbattle/regulationm-c.shtml)
+ * - M-D: https://www.serebii.net/pokemonchampions/rankedbattle/regulationm-d.shtml
+ *        (roster: https://www.serebii.net/pokemonchampions/recruit/regularrosterm-d.shtml;
+ *        cross-checked against the Patch 1.3.0 datamine, https://pastebin.com/McUAE4Mf)
  */
 export const CHAMPIONS_MA_DEX_NUMBERS = [
   3, 6, 9, 15, 18, 24, 25, 26, 36, 38, 59, 65, 68, 71, 80, 94, 115,
@@ -54,7 +57,25 @@ export const CHAMPIONS_MC_DEX_NUMBERS = [
   ...CHAMPIONS_MC_ADDED_DEX_NUMBERS,
 ].sort((a, b) => a - b)
 
+/**
+ * The 23 species introduced to the eligible pool in Regulation M-D (no
+ * restricted clause: the Regis, Latias, Latios, Heatran and the Swords of
+ * Justice are legal). The four new Mega species (Heatran, Tatsugiri, Latias,
+ * Latios) and other forms collapse onto these species. Patrat, listed on
+ * Serebii's roster, was never in the M-C pool here and is not added.
+ */
+export const CHAMPIONS_MD_ADDED_DEX_NUMBERS = [
+  326, 330, 335, 336, 352, 377, 378, 379, 380, 381, 474, 485, 486, 615,
+  638, 639, 640, 894, 895, 945, 973, 977, 978,
+] as const
+
+export const CHAMPIONS_MD_DEX_NUMBERS = [
+  ...CHAMPIONS_MC_DEX_NUMBERS,
+  ...CHAMPIONS_MD_ADDED_DEX_NUMBERS,
+].sort((a, b) => a - b)
+
 export const CHAMPIONS_MA_DEX_IDS = CHAMPIONS_MA_DEX_NUMBERS.map(String)
 export const CHAMPIONS_MB_DEX_IDS = CHAMPIONS_MB_DEX_NUMBERS.map(String)
 export const CHAMPIONS_MC_DEX_IDS = CHAMPIONS_MC_DEX_NUMBERS.map(String)
+export const CHAMPIONS_MD_DEX_IDS = CHAMPIONS_MD_DEX_NUMBERS.map(String)
 
