@@ -5,6 +5,7 @@ import {
   CHAMPIONS_MA_DEX_IDS,
   CHAMPIONS_MB_DEX_IDS,
   CHAMPIONS_MC_DEX_IDS,
+  CHAMPIONS_MD_DEX_IDS,
 } from '@/data/champions-regulations'
 
 export interface PokemonFormat {
@@ -409,7 +410,7 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
     id: 'vgc-reg-mc',
     name: 'Pokemon Champions Regulation M-C',
     shortName: 'Champions M-C',
-    description: 'Current official Pokemon Champions M-C pool (Sep 8-Dec 1, 2026): 231 draftable species, including 23 additions to M-B such as Rillaboom, Salamence and Baxcalibur.',
+    description: 'Previous official Pokemon Champions M-C pool (Sep 8-Dec 1, 2026): 231 draftable species, including 23 additions to M-B such as Rillaboom, Salamence and Baxcalibur.',
     generation: 9,
     gameType: 'doubles',
     category: 'vgc',
@@ -441,6 +442,50 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
       lastUpdated: '2026-09-08',
       season: 'Pokemon Champions Regulation M-C',
       source: 'https://www.pokemon.com/us/news/get-ready-for-regulation-set-m-c-in-pokemon-champions',
+      popularity: 5,
+      complexity: 4,
+    },
+  },
+
+  // Pokemon Champions Regulation M-D: M-C plus the 23 species (and four new
+  // Mega species) added in the December 2026 regulation update. No restricted
+  // clause, so the sub-legendaries are legal.
+  {
+    id: 'vgc-reg-md',
+    name: 'Pokemon Champions Regulation M-D',
+    shortName: 'Champions M-D',
+    description: 'Current official Pokemon Champions M-D pool (Dec 2, 2026-Mar 3, 2027): 254 draftable species, including 23 additions to M-C such as Heatran, Latias, Latios, the Regis and Tatsugiri.',
+    generation: 9,
+    gameType: 'doubles',
+    category: 'vgc',
+    ruleset: {
+      speciesClause: true,
+      itemClause: true,
+      bannedPokemon: [],
+      allowedPokemon: CHAMPIONS_MD_DEX_IDS,
+      bannedTiers: [],
+      allowedGenerations: [],
+      legendaryPolicy: 'allowed',
+      mythicalPolicy: 'allowed',
+      paradoxPolicy: 'allowed',
+      bannedAbilities: [],
+      bannedItems: [],
+      bannedMoves: [],
+    },
+    costConfig: {
+      type: 'hybrid',
+      bstTiers: {
+        680: 50, 600: 35, 550: 30, 500: 25, 450: 20, 400: 15, 350: 10, 300: 7, 0: 4,
+      },
+      costMultiplier: 1.0,
+      minCost: 4,
+      maxCost: 50,
+    },
+    meta: {
+      isOfficial: true,
+      lastUpdated: '2026-12-02',
+      season: 'Pokemon Champions Regulation M-D',
+      source: 'https://www.serebii.net/pokemonchampions/rankedbattle/regulationm-d.shtml',
       popularity: 5,
       complexity: 4,
     },
@@ -1009,7 +1054,7 @@ export function getPopularFormats(): PokemonFormat[] {
 }
 
 // Default format
-export const DEFAULT_FORMAT = 'vgc-reg-mc'
+export const DEFAULT_FORMAT = 'vgc-reg-md'
 
 /**
  * Merge Showdown data with local formats

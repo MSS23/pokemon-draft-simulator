@@ -7,6 +7,9 @@ import {
   CHAMPIONS_MB_DEX_IDS,
   CHAMPIONS_MC_ADDED_DEX_NUMBERS,
   CHAMPIONS_MC_DEX_IDS,
+  CHAMPIONS_MC_DEX_NUMBERS,
+  CHAMPIONS_MD_ADDED_DEX_NUMBERS,
+  CHAMPIONS_MD_DEX_IDS,
 } from '@/data/champions-regulations'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
@@ -43,6 +46,31 @@ describe('Pokemon Champions regulation pools', () => {
     expect(CHAMPIONS_MB_ADDED_DEX_NUMBERS).toHaveLength(22)
     expect(new Set(CHAMPIONS_MC_DEX_IDS).size).toBe(231)
     expect(CHAMPIONS_MC_ADDED_DEX_NUMBERS).toHaveLength(23)
+    expect(new Set(CHAMPIONS_MD_DEX_IDS).size).toBe(254)
+    expect(CHAMPIONS_MD_ADDED_DEX_NUMBERS).toHaveLength(23)
+  })
+
+  it('builds M-D as M-C plus exactly the 23 Regulation M-D additions', () => {
+    expect([...CHAMPIONS_MD_ADDED_DEX_NUMBERS]).toEqual([
+      326, 330, 335, 336, 352, 377, 378, 379, 380, 381, 474, 485, 486, 615,
+      638, 639, 640, 894, 895, 945, 973, 977, 978,
+    ])
+    const mc = new Set<number>(CHAMPIONS_MC_DEX_NUMBERS)
+    const md = new Set(CHAMPIONS_MD_DEX_IDS)
+    for (const id of CHAMPIONS_MC_DEX_IDS) expect(md.has(id), `M-C #${id} missing from M-D`).toBe(true)
+    for (const id of CHAMPIONS_MD_ADDED_DEX_NUMBERS) expect(mc.has(id), `#${id} already in M-C`).toBe(false)
+    expect(md.has('504')).toBe(false) // Patrat: on Serebii's roster, never in the M-C pool here
+  })
+
+  it('makes the M-D additions legal only in M-D', () => {
+    const mc = createFormatRulesEngine('vgc-reg-mc')
+    const md = createFormatRulesEngine('vgc-reg-md')
+    for (const id of [380, 485, 330]) { // Latias, Heatran, Flygon
+      expect(md.isLegal(pokemon(id)), `#${id} in M-D`).toBe(true)
+      expect(mc.isLegal(pokemon(id)), `#${id} in M-C`).toBe(false)
+    }
+    expect(md.isLegal(pokemon(812))).toBe(true) // M-C additions carry forward
+    expect(md.isLegal(pokemon(1))).toBe(false) // Bulbasaur is not listed
   })
 
   it('keeps the M-A and M-B allowlists distinct', () => {
@@ -103,6 +131,7 @@ describe('checked-in National Dex catalogue', () => {
 
     await expect(fetchPokemonForFormat('unrestricted')).resolves.toHaveLength(1025)
     await expect(fetchPokemonForFormat('vgc-reg-mb')).resolves.toHaveLength(208)
+    await expect(fetchPokemonForFormat('vgc-reg-md')).resolves.toHaveLength(254)
   })
 
   it('builds the same authoritative pools for database enforcement', async () => {
@@ -110,6 +139,7 @@ describe('checked-in National Dex catalogue', () => {
     await expect(getServerFormatPoolIds('vgc-reg-ma')).resolves.toHaveLength(186)
     await expect(getServerFormatPoolIds('vgc-reg-mb')).resolves.toHaveLength(208)
     await expect(getServerFormatPoolIds('vgc-reg-mc')).resolves.toHaveLength(231)
+    await expect(getServerFormatPoolIds('vgc-reg-md')).resolves.toHaveLength(254)
   })
 
   it('server pick costs match the costs the client displays', async () => {
@@ -120,7 +150,7 @@ describe('checked-in National Dex catalogue', () => {
       return { ok: true, json: async () => read(file) }
     }))
 
-    for (const formatId of ['vgc-reg-mc', 'vgc-reg-h', 'unrestricted']) {
+    for (const formatId of ['vgc-reg-md', 'vgc-reg-mc', 'vgc-reg-h', 'unrestricted']) {
       const client = await fetchPokemonForFormat(formatId)
       const clientCost = new Map(client.map((p) => [p.id, p.cost]))
       const { entries } = await getServerFormatPool(formatId)

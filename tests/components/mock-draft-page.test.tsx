@@ -17,7 +17,7 @@ vi.mock('@/components/ui/select', () => ({
   SelectItem: ({ value, children }: { value: string; children: ReactNode }) => <option value={value}>{children}</option>,
 }))
 
-// Reg M-C pool costs 20 each, Reg H pool costs 5 each: different suggested budgets.
+// Reg M-D pool costs 20 each, Reg H pool costs 5 each: different suggested budgets.
 const poolFor = (formatId: string) => Array.from({ length: 100 }, (_, i) => ({
   id: String(i + 1),
   name: `Mon${i + 1}`,
@@ -44,7 +44,7 @@ describe('/mock-draft page', () => {
 
   it('select format -> start -> quit keeps the chosen format and its budget', async () => {
     render(<MockDraftPage />)
-    await waitFor(() => expect(budgetInput().value).toBe(String(suggestedBudget(costsFor('vgc-reg-mc'), 8, 8))))
+    await waitFor(() => expect(budgetInput().value).toBe(String(suggestedBudget(costsFor('vgc-reg-md'), 8, 8))))
 
     fireEvent.change(formatSelect(), { target: { value: 'vgc-reg-h' } })
     const hBudget = String(suggestedBudget(costsFor('vgc-reg-h'), 8, 8))

@@ -32,6 +32,7 @@ describe('/formats index', () => {
   const html = renderToStaticMarkup(<FormatsIndexPage />)
   it('links every format, Champions first', () => {
     for (const id of ids) expect(html).toContain(`href="/formats/${id}"`)
+    expect(html.indexOf('/formats/vgc-reg-md')).toBeLessThan(html.indexOf('/formats/vgc-reg-mc'))
     expect(html.indexOf('/formats/vgc-reg-mc')).toBeLessThan(html.indexOf('/formats/vgc-reg-h'))
     expect(html.indexOf('/formats/vgc-reg-h')).toBeLessThan(html.indexOf('/formats/gen9-ou'))
     expect(html).toContain(FAN_DISCLAIMER)
@@ -53,7 +54,7 @@ describe('/formats/[id]', () => {
     expect(types).toEqual(['FAQPage', 'BreadcrumbList'])
   })
 
-  it.each(['vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma', 'gen6-ou'])('%s copy does not claim Megas are in the built-in list', async (id) => {
+  it.each(['vgc-reg-md', 'vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma', 'gen6-ou'])('%s copy does not claim Megas are in the built-in list', async (id) => {
     const html = renderToStaticMarkup(await FormatPage(params(id)))
     const text = html.replace(/<[^>]+>/g, ' ')
     expect(text).not.toMatch(/Mega[^.]*(listed as separate entries|separate draftable entries|own entries)/i)

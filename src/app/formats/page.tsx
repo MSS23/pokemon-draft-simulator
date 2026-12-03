@@ -7,7 +7,7 @@ export const revalidate = 86400
 
 const TITLE = `Pokémon Draft League Formats: Champions, VGC & Smogon | ${SITE_NAME}`
 const DESCRIPTION =
-  'Every format you can run as a Pokémon draft league: Pokémon Champions M-A, M-B and M-C, VGC Regulations A to I, Smogon OU and custom pools, with point values and legal Pokémon.'
+  'Every format you can run as a Pokémon draft league: Pokémon Champions M-A, M-B, M-C and M-D, VGC Regulations A to I, Smogon OU and custom pools, with point values and legal Pokémon.'
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
