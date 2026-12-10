@@ -1,5 +1,6 @@
 'use client'
 
+import { friendlyError } from '@/lib/friendly-error'
 import { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -221,7 +222,7 @@ export default function FreeAgentsPage() {
       } catch { /* ignore */ }
     } catch (err) {
       log.error('Failed to claim Pokemon:', err)
-      notify.error('Claim Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Claim Failed', friendlyError(err, 'Could not claim that Pokemon. Please try again.'))
     } finally {
       setIsClaiming(false)
     }
