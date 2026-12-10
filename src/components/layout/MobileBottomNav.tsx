@@ -9,7 +9,7 @@ const navItems = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
   { href: '/lobby', label: 'Browse', icon: Globe },
   { href: '/create-draft', label: 'New', icon: Plus, isAction: true },
-  { href: '/history', label: 'Leagues', icon: Trophy },
+  { href: '/history', label: 'History', icon: Trophy },
 ] as const
 
 export function MobileBottomNav() {

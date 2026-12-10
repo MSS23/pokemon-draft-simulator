@@ -7,6 +7,7 @@ import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { useDraftStore } from '@/stores/draftStore'
 import { isPickSafe } from '@/utils/budget-feasibility'
+import { teamIdForTurn } from '@/utils/draft'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
@@ -378,7 +379,7 @@ export function useDraftActions({
       return
     }
 
-    if (isDrafting) return
+    if (pickInFlightRef.current) return
     setIsDrafting(true)
     pickInFlightRef.current = true
 
@@ -412,24 +413,12 @@ export function useDraftActions({
       )
       const nextTurn = draftState.currentTurn + 1
 
-      let nextTeamId = draftState.currentTeam
-      const totalTeams = draftState.teams.length
+      // Regular rounds follow the snake. Past them (make-up round or the draft
+      // is complete) nobody is shown on the clock until the server state lands.
       const maxRounds = draftState.draftSettings?.pokemonPerTeam || 10
-      if (totalTeams > 0) {
-        const draftOrder: number[] = []
-        for (let round = 0; round < maxRounds; round++) {
-          if (round % 2 === 0) {
-            for (let i = 1; i <= totalTeams; i++) draftOrder.push(i)
-          } else {
-            for (let i = totalTeams; i >= 1; i--) draftOrder.push(i)
-          }
-        }
-        if (nextTurn <= draftOrder.length) {
-          const nextTeamOrder = draftOrder[nextTurn - 1]
-          const nextTeam = draftState.teams.find(t => t.draftOrder === nextTeamOrder)
-          nextTeamId = nextTeam?.id || nextTeamId
-        }
-      }
+      const nextTeamId = nextTurn <= draftState.teams.length * maxRounds
+        ? teamIdForTurn({ turn: nextTurn, teams: draftState.teams, maxPicks: maxRounds }) ?? ''
+        : ''
 
       setDraftState({
         ...draftState,
@@ -449,8 +438,6 @@ export function useDraftActions({
       }
 
       await DraftService.makePick(roomCode.toLowerCase(), targetUserId, pokemon.id, pokemon.name, pickCost)
-
-      await new Promise(resolve => setTimeout(resolve, 400))
 
       try {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
@@ -524,7 +511,7 @@ export function useDraftActions({
         }
       }
     }
-  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, isDrafting, setDraftState])
+  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, setDraftState])
 
   const handleSetPreDraft = useCallback((pokemon: Pokemon) => {
     const state = draftStateRef.current

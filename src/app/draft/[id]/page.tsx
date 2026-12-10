@@ -187,6 +187,7 @@ interface DraftUIState {
   timeRemaining: number
   draft: {
     id: string
+    name?: string
     custom_format_id?: string
     turn_started_at?: string
     status: string
@@ -220,6 +221,7 @@ export default function DraftRoomPage() {
   }, [])
   // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
   const makeupQueueRef = useRef<string[] | null>(null)
+  const refreshSeqRef = useRef(0)
   const [makeupQueue, setMakeupQueue] = useState<string[] | null>(null)
 
   // Real draft state from Supabase
@@ -495,6 +497,7 @@ export default function DraftRoomPage() {
       timeRemaining: dbState.draft.settings?.timeLimit ?? 0,
       draft: {
         id: dbState.draft.id,
+        name: dbState.draft.name ?? undefined,
         custom_format_id: dbState.draft.custom_format_id ?? undefined,
         turn_started_at: dbState.draft.turn_started_at ?? undefined,
         status: dbState.draft.status,
@@ -617,11 +620,19 @@ export default function DraftRoomPage() {
         log.info('Skipping realtime refresh — pick in flight')
         return
       }
+      const seq = ++refreshSeqRef.current
       try {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
         const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
         if (dbState) {
           await refreshMakeupQueue(dbState)
+          // A newer refresh already started: its answer wins, drop this one.
+          if (seq !== refreshSeqRef.current) return
+          // A pick began while this fetch was out: it would wipe the optimistic pick.
+          if (actions.pickInFlightRef.current) {
+            actions.pendingRefreshRef.current = true
+            return
+          }
           startTransition(() => {
             setDraftState(transformDraftState(dbState, userId))
           })
@@ -815,7 +826,7 @@ export default function DraftRoomPage() {
           if (actions.preDraftPokemonId) {
             const preDraftedPokemon = pokemon.find(p => p.id === actions.preDraftPokemonId)
             if (preDraftedPokemon && !allDraftedIds.includes(actions.preDraftPokemonId)) {
-              actions.setIsConfirmationOpen(true)
+              actions.handleInitiateDraft(preDraftedPokemon)
             }
           }
         }
@@ -1040,7 +1051,7 @@ export default function DraftRoomPage() {
           </div>
 
           <DraftResults
-            draftName={`${userName}'s Draft`}
+            draftName={draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`}
             teams={completedDraftTeams}
             picks={draftState?.teams ? draftState.teams.flatMap(team =>
               team.picks.map((pokemonId, index) => ({
@@ -1492,6 +1503,7 @@ export default function DraftRoomPage() {
                     </span>
                     <Button
                       onClick={() => actions.handleDraftPokemon(actions.selectedPokemon!)}
+                      disabled={actions.isDrafting}
                       size="sm"
                       className="px-6 flex-shrink-0 font-semibold"
                     >
@@ -1752,6 +1764,8 @@ export default function DraftRoomPage() {
           onQueue={() => setIsQueueSheetOpen(true)}
           queueCount={queueSync.userWishlist.length}
           showQueue={!isSpectator && !!draftState?.userTeamId && !!userParticipantId}
+          onChat={chatPanel && chatAccess === 'member' ? toggleChat : undefined}
+          chatUnread={isChatOpen ? 0 : chat.unreadCount}
         />
       )}
       {isLive && isQueueSheetOpen && userParticipantId && (

@@ -46,8 +46,8 @@ export const metadata: Metadata = {
     "Pokemon Champions league", "draft Pokemon online", "Pokemon draft app",
     "Pokemon draft platform", "competitive draft league",
   ],
-  authors: [{ name: "Poke Draft League" }],
-  creator: "Poke Draft League",
+  authors: [{ name: "DraftPokemon" }],
+  creator: "DraftPokemon",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -120,8 +120,7 @@ export default async function RootLayout({
                         <div className="flex items-center justify-center gap-5 flex-wrap">
                           <a href="/terms" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Terms</a>
                           <a href="/privacy" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Privacy</a>
-                          <span>v0.1.1</span>
-                          <span>&copy; {new Date().getFullYear()} Pokémon Champions Draft League</span>
+                          <span>&copy; {new Date().getFullYear()} DraftPokemon</span>
                         </div>
                         <p className="mt-2 text-[11px] text-muted-foreground">
                           DraftPokemon is a fan-made tool, not affiliated with Nintendo, Game Freak or The Pokémon Company.

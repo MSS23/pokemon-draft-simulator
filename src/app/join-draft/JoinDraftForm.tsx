@@ -23,6 +23,14 @@ import { analytics } from "@/lib/analytics";
 
 const log = createLogger("JoinDraft");
 
+/** "No pick timer", "90s per pick", "5 min per pick", "24h per pick". */
+function pickTimerLabel(seconds: number): string {
+  if (seconds <= 0) return 'No pick timer'
+  if (seconds < 120) return `${seconds}s per pick`
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min per pick`
+  return `${Math.round(seconds / 3600)}h per pick`
+}
+
 export function JoinDraftForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -308,14 +316,14 @@ export function JoinDraftForm() {
                         className="flex items-center gap-1 justify-center"
                       >
                         <Zap className="h-3 w-3" />
-                        {draftInfo.draftType} format
+                        <span className="capitalize">{draftInfo.draftType}</span>&nbsp;draft
                       </Badge>
                       <Badge
                         variant="secondary"
                         className="flex items-center gap-1 justify-center"
                       >
                         <Clock className="h-3 w-3" />
-                        {draftInfo.timeLimit}s per pick
+                        {pickTimerLabel(Number(draftInfo.timeLimit) || 0)}
                       </Badge>
                       <Badge
                         variant="secondary"

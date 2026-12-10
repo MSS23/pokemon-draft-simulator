@@ -77,21 +77,6 @@ async function getUserTeamViaService(draftId: string, userId: string): Promise<s
   return DraftService.getUserTeam(draftId, userId)
 }
 
-async function validatePokemonViaService(
-  draft: Draft,
-  pokemonId: string,
-  pokemonName: string,
-  proposedCost: number
-): Promise<{ isValid: boolean; reason?: string; validatedCost: number }> {
-  // Route through DraftService so test spies on the private method still work
-  const mod = await import('./draft-service') as Record<string, unknown>
-  const svc = mod.DraftService as { validatePokemonInFormat?: typeof validatePokemonInFormat }
-  // DraftService.validatePokemonInFormat is private but assigned as a static property,
-  // so test spies can intercept it. Fall back to the standalone function if not present.
-  const fn = svc.validatePokemonInFormat || validatePokemonInFormat
-  return fn(draft, pokemonId, pokemonName, proposedCost)
-}
-
 /**
  * Validate a Pokemon pick against the draft's format rules
  */
@@ -207,20 +192,18 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
   const draftUuid = draftState.draft.id
   const currentTurn = draftState.draft.current_turn || 1
 
-  // Get user's team
-  const teamId = await getUserTeamViaService(draftId, userId)
+  // The team comes from the state just fetched; only fall back to a query when
+  // the participant row is missing from it.
+  const teamId = draftState.participants.find(p => p.user_id === userId)?.team_id
+    || await getUserTeamViaService(draftId, userId)
   if (!teamId) {
     throw new Error('User not in this draft')
   }
 
-  // Validate Pokemon against format rules (client-side pre-check)
-  // Routed via DraftService so test spies can intercept
-  const formatValidation = await validatePokemonViaService(draftState.draft, pokemonId, pokemonName, cost)
-  if (!formatValidation.isValid) {
-    throw new Error(formatValidation.reason || 'Pokemon is not legal in this format')
-  }
-
-  const validatedCost = formatValidation.validatedCost
+  // No client-side legality pre-check: make_draft_pick (resolve_draft_pick_rule)
+  // owns legality and price, and the old pre-check cost a PokeAPI round trip
+  // per pick (and failed the pick when PokeAPI was down).
+  const validatedCost = cost
 
   // Resolve tier membership for a friendly client-side pre-check. The database
   // repeats this check atomically and owns the actual cap decision.
@@ -316,7 +299,8 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
   const teamCount = draftState.teams.length || 1
   const pickOrder = currentTurn
   const round = Math.floor((currentTurn - 1) / teamCount) + 1
-  await sendPickBroadcast(
+  // Not awaited: it is only a refetch nudge and must not delay the picker's UI.
+  void sendPickBroadcast(
     draftUuid,
     teamId,
     pokemonId,

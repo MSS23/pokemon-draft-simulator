@@ -275,8 +275,18 @@ export function useDraftAuction({
     if (!currentAuction) return
 
     try {
-      await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
-      notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
+      // resolve_auction is a no-op until the server clock passes auction_end, so
+      // a client clock that is slightly ahead must retry instead of leaving the
+      // auction on "SOLD!" until the cron sweep.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+        await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
+        const live = await DraftService.getCurrentAuction(roomCode.toLowerCase())
+        if (!live || live.id !== currentAuction.id) {
+          notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
+          return
+        }
+      }
     } catch (err) {
       log.error('Error resolving auction:', err)
     }
