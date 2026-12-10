@@ -53,9 +53,14 @@ const timeLabel = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+// The drawer unmounts the panel when it closes; keep the unsent message.
+// shortcut: one module-level draft, fine while a page shows one chat room.
+let unsentDraft = ''
+
 /** Messages + composer. Renders nothing for spectators ('hidden'). */
 export function DraftChatPanel({ chat, access, userId, isHost, writable, nameById, onSignIn, className }: DraftChatPanelProps) {
-  const [text, setText] = useState('')
+  const [text, setTextState] = useState(unsentDraft)
+  const setText = useCallback((value: string) => { unsentDraft = value; setTextState(value) }, [])
   const listRef = useRef<HTMLDivElement>(null)
   const { messages, mutedSenders, send, remove, toggleMute, isSending, error, clearError } = chat
 
@@ -68,7 +73,7 @@ export function DraftChatPanel({ chat, access, userId, isHost, writable, nameByI
     e?.preventDefault()
     if (isSending) return
     if (await send(text)) setText('')
-  }, [isSending, send, text])
+  }, [isSending, send, text, setText])
 
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -212,8 +217,8 @@ export function DraftChatDock({ isOpen, onClose, children }: { isOpen: boolean; 
       data-testid="draft-chat-dock"
       className={cn(
         'fixed z-50 flex flex-col bg-background shadow-2xl transition-transform duration-300 ease-out',
-        'inset-x-0 bottom-0 h-[60vh] rounded-t-xl border-t-2 pb-[env(safe-area-inset-bottom)] md:pb-0',
-        'md:inset-x-auto md:right-4 md:bottom-4 md:h-[min(65vh,520px)] md:w-96 md:rounded-xl md:border-2',
+        'inset-x-0 bottom-0 h-[60vh] rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] md:pb-0',
+        'md:inset-x-auto md:right-4 md:bottom-4 md:h-[min(65vh,520px)] md:w-96 md:rounded-xl md:border',
         isOpen ? 'translate-y-0' : 'translate-y-[110%] pointer-events-none',
       )}
     >

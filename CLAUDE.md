@@ -76,6 +76,8 @@ const currentTeam = useDraftStore(state =>
 - **Realtime refresh** (`useDraftRealtime`): the debounce is leading + trailing, so the first event of a burst refetches at once and the rest coalesce into one trailing refetch. `/draft/[id]` sequences those refetches (`refreshSeqRef`): an older response never overwrites a newer one, and none is applied while a pick is in flight.
 - **Pick latency rule:** `makePick()` does no client-side legality or price pre-check and no fixed sleeps. `make_draft_pick` / `resolve_draft_pick_rule` own legality and price; the confirm flash, the pick broadcast and the post-pick refetch must never delay the optimistic update.
 - **Timer expiry:** at 0 a client POSTs `/api/draft/[id]/tick` and retries (`TICK_ATTEMPTS` x `TICK_RETRY_MS` in `useDraftTimers`) while the turn is unchanged. A turn is marked handled only when the tick is sent. Auctions retry `resolve_auction` the same way (`useDraftAuction`).
+- **Polling fallback:** while the draft channel is not `connected`, `/draft/[id]` refetches state every 5 s.
+- **Error toasts:** pass caught errors through `friendlyError(err, fallback)` (src/lib/friendly-error.ts) so database and network text never reaches users.
 - **Display names:** use `deriveDisplayName()` (src/lib/display-name.ts): Clerk username → first + last → email local-part → `Player`. Never build a name from the user id.
 
 **Writes go through RPCs, never table writes.** Clients have no INSERT/UPDATE grant on `picks` and no INSERT on `teams` or `pokemon_tiers`. Make a pick with `makePick()` in [src/lib/draft-picks-service.ts](src/lib/draft-picks-service.ts), which calls the `make_draft_pick` RPC (see "Server-authoritative draft engine" below and "Optimistic Updates Pattern").

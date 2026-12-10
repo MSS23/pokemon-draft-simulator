@@ -206,7 +206,6 @@ export default function DraftRoomPage() {
   const router = useRouter()
 
   const roomCode = (params.id as string)?.toUpperCase()
-  const userName = searchParams.get('userName') || ''
   const isHostParam = searchParams.get('isHost') === 'true'
   const isSpectatorParam = searchParams.get('spectator') === 'true'
 
@@ -667,7 +666,17 @@ export default function DraftRoomPage() {
       setTimeout(() => router.push('/my-drafts?deleted=true'), 1000)
     }
   })
-  const { connectionStatus: realtimeConnectionStatus, reconnect: realtimeReconnect } = realtimeResult
+  const { connectionStatus: realtimeConnectionStatus, reconnect: realtimeReconnect, refresh: realtimeRefresh } = realtimeResult
+
+  // Polling fallback: while realtime is not connected, a live room refetches
+  // every 5 s so picks and turns still show up without a reload.
+  const realtimeDown = realtimeConnectionStatus.status !== 'connected'
+  const roomStatus = draftState?.status
+  useEffect(() => {
+    if (!realtimeDown || !roomStatus || roomStatus === 'completed') return
+    const id = setInterval(() => { void realtimeRefresh() }, 5000)
+    return () => clearInterval(id)
+  }, [realtimeDown, roomStatus, realtimeRefresh])
 
   const connectionStatus = useMemo(() => {
     if (realtimeConnectionStatus.status === 'connected') return 'online'
@@ -1005,13 +1014,15 @@ export default function DraftRoomPage() {
   // Memoize DraftResults teams
   const completedDraftTeams = useMemo(() => {
     if (!draftState?.teams) return EMPTY_ARRAY
-    return draftState.teams.map(team => ({
-      ...team,
-      budgetRemaining: draftState?.draftSettings?.draftType === 'auction'
-        ? 100 - team.picks.length * 10
-        : undefined
-    }))
-  }, [draftState?.teams, draftState?.draftSettings?.draftType])
+    return draftState.teams
+  }, [draftState?.teams])
+
+  // Real draft span: first pick to last pick.
+  const completedDraftSpan = useMemo(() => {
+    const times = (draftState?.teams ?? []).flatMap(t => t.pickTimes).filter(Boolean).sort()
+    const now = new Date().toISOString()
+    return { start: times[0] ?? now, end: times[times.length - 1] ?? now }
+  }, [draftState?.teams])
 
   // ============================================================
   // RENDER
@@ -1066,8 +1077,8 @@ export default function DraftRoomPage() {
               }))
             ) : []}
             draftSettings={draftState?.draftSettings}
-            startTime={new Date(Date.now() - (draftState?.timeRemaining || 0) * 60 * 1000).toISOString()}
-            endTime={new Date().toISOString()}
+            startTime={completedDraftSpan.start}
+            endTime={completedDraftSpan.end}
             onShare={() => {
               const shareUrl = `${window.location.origin}/draft/${roomCode}`
               navigator.clipboard.writeText(shareUrl)
@@ -1077,7 +1088,7 @@ export default function DraftRoomPage() {
               if (!draftState) return
 
               const exportData = {
-                draftName: `${userName}'s Draft`,
+                draftName: draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`,
                 roomCode,
                 format: draftState.draftSettings.draftType,
                 completedAt: new Date().toISOString(),
