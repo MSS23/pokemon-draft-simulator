@@ -125,14 +125,14 @@ export default function AuctionBidHistory({
                   className={cn(
                     'flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm',
                     isWinning
-                      ? 'bg-amber-900/20 border border-amber-800/50'
+                      ? 'bg-amber-100 border border-amber-300 dark:bg-amber-900/20 dark:border-amber-800/50'
                       : 'bg-muted/50'
                   )}
                 >
                   {/* Winning crown */}
                   <div className="w-4 flex-shrink-0">
                     {isWinning && (
-                      <Crown className="h-3.5 w-3.5 text-amber-400" />
+                      <Crown className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                     )}
                   </div>
 
@@ -159,7 +159,7 @@ export default function AuctionBidHistory({
                     className={cn(
                       'font-mono font-semibold text-xs flex-shrink-0',
                       isWinning
-                        ? 'text-amber-400'
+                        ? 'text-amber-700 dark:text-amber-400'
                         : isUserBid
                         ? 'text-blue-400'
                         : 'text-muted-foreground'

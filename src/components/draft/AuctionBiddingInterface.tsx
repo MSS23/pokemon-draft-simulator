@@ -112,7 +112,7 @@ function SoldOverlay({
         animate="animate"
         className="text-center"
       >
-        <Gavel className="h-12 w-12 mx-auto mb-3 text-amber-400" />
+        <Gavel className="h-12 w-12 mx-auto mb-3 text-amber-500 dark:text-amber-400" />
         <h2 className="text-3xl md:text-4xl font-black text-foreground mb-2">SOLD!</h2>
         <p className="text-lg text-muted-foreground mb-1">
           {pokemonName}
@@ -127,7 +127,7 @@ function SoldOverlay({
           </Badge>
         </div>
         <motion.div
-          className="text-4xl font-black text-emerald-400"
+          className="text-4xl font-black text-emerald-600 dark:text-emerald-400"
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
           transition={{ delay: 0.3, type: 'spring', stiffness: 200 }}
@@ -320,7 +320,7 @@ export default function AuctionBiddingInterface({
                 initial="initial"
                 animate="animate"
               >
-                <Trophy className="h-14 w-14 mx-auto mb-3 text-amber-400" />
+                <Trophy className="h-14 w-14 mx-auto mb-3 text-amber-500 dark:text-amber-400" />
                 <h3 className="text-xl font-bold text-foreground mb-2">
                   Your Turn to Nominate
                 </h3>
@@ -545,11 +545,11 @@ export default function AuctionBiddingInterface({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
               >
-                <Crown className="h-3.5 w-3.5 text-amber-400" />
+                <Crown className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
                 <span className="text-sm text-muted-foreground">
                   {currentBidder.name}
                   {isUserWinning && (
-                    <span className="text-emerald-400 ml-1">(You)</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 ml-1">(You)</span>
                   )}
                 </span>
               </motion.div>
@@ -560,13 +560,13 @@ export default function AuctionBiddingInterface({
           <AnimatePresence>
             {isUserWinning && (
               <motion.div
-                className="flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-900/30 border border-emerald-800"
+                className="flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-100 border border-emerald-300 dark:bg-emerald-900/30 dark:border-emerald-800"
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
               >
-                <Trophy className="h-4 w-4 text-emerald-400" />
-                <span className="text-sm font-semibold text-emerald-400">
+                <Trophy className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-400">
                   You are the highest bidder
                 </span>
               </motion.div>
@@ -617,7 +617,7 @@ export default function AuctionBiddingInterface({
                   isPlacingBid
                 }
                 className={cn(
-                  'h-12 text-sm font-bold border-amber-700/50 bg-amber-900/20 hover:bg-amber-900/40 text-amber-400',
+                  'h-12 text-sm font-bold border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-800 dark:border-amber-700/50 dark:bg-amber-900/20 dark:hover:bg-amber-900/40 dark:text-amber-400',
                   (isUserWinning || isPlacingBid) && 'opacity-40'
                 )}
               >
@@ -709,7 +709,7 @@ export default function AuctionBiddingInterface({
                     )}
                   >
                     <span className="text-xs w-24 truncate flex items-center gap-1" style={{ color: color.hex }}>
-                      {isBidder && <Crown className="h-3 w-3 text-amber-400 flex-shrink-0" />}
+                      {isBidder && <Crown className="h-3 w-3 text-amber-500 dark:text-amber-400 flex-shrink-0" />}
                       {team.name}
                     </span>
                     <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">

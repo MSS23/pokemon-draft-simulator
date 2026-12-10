@@ -148,7 +148,8 @@ export function DraftBoard({
                           <div className="min-w-0 leading-tight">
                             <div className="font-semibold truncate text-[11px] capitalize max-w-[84px]">{p?.name ?? cell.pokemonId}</div>
                             <div className="font-mono text-[9px] text-muted-foreground">
-                              #{cell.turn}{cell.cost != null ? ` · ${cell.cost} pts` : ''}
+                              {/* Auctions have no turn numbers (turn 0). */}
+                              {[cell.turn > 0 ? `#${cell.turn}` : null, cell.cost != null ? `${cell.cost} pts` : null].filter(Boolean).join(' · ')}
                             </div>
                           </div>
                         </div>
@@ -159,7 +160,7 @@ export function DraftBoard({
                           ) : cell.state === 'skipped' ? (
                             <span className="text-muted-foreground line-through" title="Turn skipped">#{cell.turn} skipped</span>
                           ) : (
-                            <span className={cn('text-muted-foreground', cell.isViewerUpcoming && 'text-primary font-semibold')}>#{cell.turn}</span>
+                            <span className={cn('text-muted-foreground', cell.isViewerUpcoming && 'text-primary font-semibold')}>{cell.turn > 0 ? `#${cell.turn}` : '—'}</span>
                           )}
                         </div>
                       )}
