@@ -1544,6 +1544,7 @@ export default function DraftRoomPage() {
                         teams={draftState?.teams || []}
                         timeRemaining={auction.auctionTimeRemaining}
                         isUserTurn={true}
+                        rosterFull={userTeam ? userTeam.picks.length >= maxPicks : false}
                         onPlaceBid={auction.handlePlaceBid}
                       />
                     </div>
