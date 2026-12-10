@@ -16,15 +16,16 @@ export const DraftChatToggle = memo(function DraftChatToggle({
   return (
     <Button
       variant={isOpen ? 'default' : 'outline'}
-      size="icon"
+      size="sm"
       onClick={onToggle}
-      className="h-8 w-8 relative"
+      className="h-8 px-2 sm:px-3 relative"
       data-chat-toggle
       aria-label={unreadCount > 0 ? `Draft chat, ${unreadCount} unread` : 'Draft chat'}
       aria-expanded={isOpen}
       title="Draft chat"
     >
-      <MessageSquare className="h-4 w-4" />
+      <MessageSquare className="h-4 w-4 sm:mr-1.5" />
+      <span className="hidden sm:inline">Chat</span>
       {unreadCount > 0 && !isOpen && (
         <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[10px] font-bold text-white flex items-center justify-center">
           {unreadCount > 99 ? '99+' : unreadCount}
@@ -52,9 +53,15 @@ const timeLabel = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+// The drawer unmounts the panel when it closes; keep the unsent message.
+// Keyed by page path so text typed in one room never appears in another.
+const unsentDrafts = new Map<string, string>()
+const draftKey = () => (typeof window === 'undefined' ? '' : window.location.pathname)
+
 /** Messages + composer. Renders nothing for spectators ('hidden'). */
 export function DraftChatPanel({ chat, access, userId, isHost, writable, nameById, onSignIn, className }: DraftChatPanelProps) {
-  const [text, setText] = useState('')
+  const [text, setTextState] = useState(() => unsentDrafts.get(draftKey()) ?? '')
+  const setText = useCallback((value: string) => { unsentDrafts.set(draftKey(), value); setTextState(value) }, [])
   const listRef = useRef<HTMLDivElement>(null)
   const { messages, mutedSenders, send, remove, toggleMute, isSending, error, clearError } = chat
 
@@ -67,10 +74,10 @@ export function DraftChatPanel({ chat, access, userId, isHost, writable, nameByI
     e?.preventDefault()
     if (isSending) return
     if (await send(text)) setText('')
-  }, [isSending, send, text])
+  }, [isSending, send, text, setText])
 
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       void submit()
     }
@@ -145,7 +152,7 @@ export function DraftChatPanel({ chat, access, userId, isHost, writable, nameByI
               rows={1}
               placeholder="Message the room"
               aria-label="Chat message"
-              className="flex-1 min-h-[40px] max-h-24 resize-none rounded-md border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              className="flex-1 min-h-[40px] max-h-24 resize-none rounded-md border bg-background px-3 py-2 text-base md:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <Button type="submit" size="icon" className="h-10 w-10 shrink-0" disabled={isSending || !text.trim() || remaining < 0} aria-label="Send message">
               <Send className="h-4 w-4" />
@@ -211,8 +218,8 @@ export function DraftChatDock({ isOpen, onClose, children }: { isOpen: boolean; 
       data-testid="draft-chat-dock"
       className={cn(
         'fixed z-50 flex flex-col bg-background shadow-2xl transition-transform duration-300 ease-out',
-        'inset-x-0 bottom-0 h-[60vh] rounded-t-xl border-t-2',
-        'md:inset-x-auto md:right-4 md:bottom-4 md:h-[min(65vh,520px)] md:w-96 md:rounded-xl md:border-2',
+        'inset-x-0 bottom-0 h-[60vh] rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] md:pb-0',
+        'md:inset-x-auto md:right-4 md:bottom-4 md:h-[min(65vh,520px)] md:w-96 md:rounded-xl md:border',
         isOpen ? 'translate-y-0' : 'translate-y-[110%] pointer-events-none',
       )}
     >

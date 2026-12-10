@@ -21,6 +21,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
 } from '@/components/ui/alert-dialog'
+import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import Link from 'next/link'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
@@ -179,7 +180,7 @@ export default function DashboardPage() {
       }
       notify.success('League Deleted', 'The league and its draft have been removed.')
     } catch (err) {
-      notify.error('Failed to Delete', err instanceof Error ? err.message : 'Could not delete league')
+      notify.error('Failed to Delete', friendlyError(err, 'Could not delete league'))
     } finally {
       setDeletingLeagueId(null)
     }
@@ -193,7 +194,7 @@ export default function DashboardPage() {
       setDrafts(prev => prev.filter(d => d.draft_id !== draftId))
       notify.success('Draft Deleted', 'The draft has been removed.')
     } catch (err) {
-      notify.error('Failed to Delete', err instanceof Error ? err.message : 'Could not delete draft')
+      notify.error('Failed to Delete', friendlyError(err, 'Could not delete draft'))
     } finally {
       setDeletingDraftId(null)
     }

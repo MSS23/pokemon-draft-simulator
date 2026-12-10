@@ -3,10 +3,12 @@ import { useRouter } from 'next/navigation'
 import { Pokemon } from '@/types'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { UserSessionService } from '@/lib/user-session'
+import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { useDraftStore } from '@/stores/draftStore'
 import { isPickSafe } from '@/utils/budget-feasibility'
+import { teamIdForTurn } from '@/utils/draft'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
@@ -109,6 +111,8 @@ export interface DraftActionsResult {
   pickInFlightRef: React.MutableRefObject<boolean>
   /** Set when a realtime refresh was skipped during a pick; replayed once the pick settles */
   pendingRefreshRef: React.MutableRefObject<boolean>
+  /** Bumped when a pick starts; a refresh fetched before it must not be applied after it. */
+  pickSeqRef: React.MutableRefObject<number>
 }
 
 interface UseDraftActionsParams {
@@ -164,6 +168,7 @@ export function useDraftActions({
 
   const pickInFlightRef = useRef(false)
   const pendingRefreshRef = useRef(false)
+  const pickSeqRef = useRef(0)
 
   // Show draft order reveal when transitioning to drafting
   const prevStatusRef = useRef<string | null>(null)
@@ -378,9 +383,10 @@ export function useDraftActions({
       return
     }
 
-    if (isDrafting) return
+    if (pickInFlightRef.current) return
     setIsDrafting(true)
     pickInFlightRef.current = true
+    pickSeqRef.current++
 
     const targetTeam = userTeam
     const targetUserId = userId
@@ -412,24 +418,12 @@ export function useDraftActions({
       )
       const nextTurn = draftState.currentTurn + 1
 
-      let nextTeamId = draftState.currentTeam
-      const totalTeams = draftState.teams.length
+      // Regular rounds follow the snake. Past them (make-up round or the draft
+      // is complete) nobody is shown on the clock until the server state lands.
       const maxRounds = draftState.draftSettings?.pokemonPerTeam || 10
-      if (totalTeams > 0) {
-        const draftOrder: number[] = []
-        for (let round = 0; round < maxRounds; round++) {
-          if (round % 2 === 0) {
-            for (let i = 1; i <= totalTeams; i++) draftOrder.push(i)
-          } else {
-            for (let i = totalTeams; i >= 1; i--) draftOrder.push(i)
-          }
-        }
-        if (nextTurn <= draftOrder.length) {
-          const nextTeamOrder = draftOrder[nextTurn - 1]
-          const nextTeam = draftState.teams.find(t => t.draftOrder === nextTeamOrder)
-          nextTeamId = nextTeam?.id || nextTeamId
-        }
-      }
+      const nextTeamId = nextTurn <= draftState.teams.length * maxRounds
+        ? teamIdForTurn({ turn: nextTurn, teams: draftState.teams, maxPicks: maxRounds }) ?? ''
+        : ''
 
       setDraftState({
         ...draftState,
@@ -449,8 +443,6 @@ export function useDraftActions({
       }
 
       await DraftService.makePick(roomCode.toLowerCase(), targetUserId, pokemon.id, pokemon.name, pickCost)
-
-      await new Promise(resolve => setTimeout(resolve, 400))
 
       try {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
@@ -504,7 +496,7 @@ export function useDraftActions({
       } else if (errorMessage.includes('maximum number')) {
         notify.error('Team Full', errorMessage, { duration: 5000 })
       } else {
-        notify.error('Draft Failed', errorMessage, { duration: 5000 })
+        notify.error('Draft Failed', friendlyError(err, 'The pick did not go through. Please try again.'), { duration: 5000 })
       }
     } finally {
       setIsDrafting(false)
@@ -524,7 +516,7 @@ export function useDraftActions({
         }
       }
     }
-  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, isDrafting, setDraftState])
+  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, setDraftState])
 
   const handleSetPreDraft = useCallback((pokemon: Pokemon) => {
     const state = draftStateRef.current
@@ -573,7 +565,7 @@ export function useDraftActions({
       setTimeout(() => { setIsStarting(false) }, 1000)
     } catch (err) {
       log.error('Error starting draft:', err)
-      notify.error('Failed to Start Draft', err instanceof Error ? err.message : 'Failed to start draft. Please try again.')
+      notify.error('Failed to Start Draft', friendlyError(err, 'Failed to start draft. Please try again.'))
       setIsStarting(false)
     }
   }, [draftState, roomCode, isStarting, setDraftState, transformDraftState, userId])
@@ -595,7 +587,7 @@ export function useDraftActions({
       await DraftService.pauseDraft(roomCode.toLowerCase())
     } catch (err) {
       log.error('Error pausing draft:', err)
-      notify.error('Failed to Pause', err instanceof Error ? err.message : 'Failed to pause draft')
+      notify.error('Failed to Pause', friendlyError(err, 'Failed to pause draft'))
       throw err
     } finally {
       await refreshDraftState()
@@ -607,7 +599,7 @@ export function useDraftActions({
       await DraftService.unpauseDraft(roomCode.toLowerCase())
     } catch (err) {
       log.error('Error resuming draft:', err)
-      notify.error('Failed to Resume', err instanceof Error ? err.message : 'Failed to resume draft')
+      notify.error('Failed to Resume', friendlyError(err, 'Failed to resume draft'))
       throw err
     } finally {
       await refreshDraftState()
@@ -619,7 +611,7 @@ export function useDraftActions({
       await DraftService.endDraft(roomCode.toLowerCase())
     } catch (err) {
       log.error('Error ending draft:', err)
-      notify.error('Failed to End Draft', err instanceof Error ? err.message : 'Failed to end draft')
+      notify.error('Failed to End Draft', friendlyError(err, 'Failed to end draft'))
       throw err
     }
   }, [roomCode])
@@ -630,7 +622,7 @@ export function useDraftActions({
       router.refresh()
     } catch (err) {
       log.error('Error resetting draft:', err)
-      notify.error('Failed to Reset Draft', err instanceof Error ? err.message : 'Failed to reset draft')
+      notify.error('Failed to Reset Draft', friendlyError(err, 'Failed to reset draft'))
       throw err
     }
   }, [roomCode, router])
@@ -643,7 +635,7 @@ export function useDraftActions({
       setTimeout(() => { router.push('/my-drafts') }, 1500)
     } catch (err) {
       log.error('Error deleting draft:', err)
-      notify.error('Failed to Delete Draft', err instanceof Error ? err.message : 'Failed to delete draft')
+      notify.error('Failed to Delete Draft', friendlyError(err, 'Failed to delete draft'))
     }
   }, [roomCode, userId, router])
 
@@ -663,7 +655,7 @@ export function useDraftActions({
       notify.success('Draft Order Shuffled!', 'Team draft order has been randomized. Check the Draft Order section.')
     } catch (err) {
       log.error('Error shuffling draft order:', err)
-      notify.error('Failed to Shuffle', err instanceof Error ? err.message : 'Failed to shuffle draft order')
+      notify.error('Failed to Shuffle', friendlyError(err, 'Failed to shuffle draft order'))
     } finally {
       setIsShuffling(false)
     }
@@ -674,7 +666,7 @@ export function useDraftActions({
       await DraftService.advanceTurn(roomCode.toLowerCase())
     } catch (err) {
       log.error('Error advancing turn:', err)
-      notify.error('Failed to Advance Turn', err instanceof Error ? err.message : 'Failed to advance turn')
+      notify.error('Failed to Advance Turn', friendlyError(err, 'Failed to advance turn'))
       throw err
     }
   }, [roomCode])
@@ -689,7 +681,7 @@ export function useDraftActions({
       notify.success('Team Removed', 'The team has been removed from the draft')
     } catch (err) {
       log.error('Error removing team:', err)
-      notify.error('Failed to Remove Team', err instanceof Error ? err.message : 'Failed to remove team')
+      notify.error('Failed to Remove Team', friendlyError(err, 'Failed to remove team'))
     }
   }, [roomCode])
 
@@ -704,7 +696,7 @@ export function useDraftActions({
       }
     } catch (err) {
       log.error('Error updating timer:', err)
-      notify.error('Failed to Update Timer', err instanceof Error ? err.message : 'Failed to update timer')
+      notify.error('Failed to Update Timer', friendlyError(err, 'Failed to update timer'))
     }
   }, [roomCode, draftState?.status])
 
@@ -715,7 +707,7 @@ export function useDraftActions({
       await DraftService.undoLastPick(roomCode.toLowerCase(), userId)
     } catch (err) {
       log.error('Error undoing pick:', err)
-      notify.error('Undo Failed', err instanceof Error ? err.message : 'Failed to undo pick', { duration: 5000 })
+      notify.error('Undo Failed', friendlyError(err, 'Failed to undo pick'), { duration: 5000 })
       throw err
     }
     await refreshDraftState()
@@ -769,7 +761,7 @@ export function useDraftActions({
       notify.success('Joined!', `You've joined as ${joinTeamName.trim()}`)
     } catch (err) {
       log.error('Error joining from link:', err)
-      notify.error('Failed to Join', err instanceof Error ? err.message : 'Could not join draft')
+      notify.error('Failed to Join', friendlyError(err, 'Could not join draft'))
     }
   }, [authUser?.id, joinTeamName, roomCode, transformDraftState, setDraftState])
 
@@ -823,5 +815,6 @@ export function useDraftActions({
     setJoinTeamName,
     pickInFlightRef,
     pendingRefreshRef,
+    pickSeqRef,
   }
 }

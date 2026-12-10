@@ -1,7 +1,7 @@
 'use client'
 
 import { memo } from 'react'
-import { LayoutGrid, Table2, Users, ListOrdered, Rss } from 'lucide-react'
+import { LayoutGrid, Table2, Users, ListOrdered, Rss, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export type RoomTab = 'pool' | 'board' | 'teams' | 'feed'
@@ -15,13 +15,16 @@ const TABS: Array<{ id: RoomTab; label: string; Icon: typeof LayoutGrid }> = [
 
 /** Bottom tab bar under 768 px. "Queue" opens the pick-queue sheet instead of switching tabs. */
 export const MobileTabBar = memo(function MobileTabBar({
-  active, onChange, onQueue, queueCount, showQueue,
+  active, onChange, onQueue, queueCount, showQueue, onChat, chatUnread = 0,
 }: {
   active: RoomTab
   onChange: (tab: RoomTab) => void
   onQueue: () => void
   queueCount: number
   showQueue: boolean
+  /** Opens the draft chat sheet. Omit to hide the Chat button (spectators, chat off). */
+  onChat?: () => void
+  chatUnread?: number
 }) {
   return (
     <nav
@@ -46,6 +49,22 @@ export const MobileTabBar = memo(function MobileTabBar({
             {label}
           </button>
         ))}
+        {onChat && (
+          <button
+            type="button"
+            onClick={onChat}
+            className="relative flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
+            aria-label={chatUnread > 0 ? `Open chat (${chatUnread} unread)` : 'Open chat'}
+          >
+            <MessageSquare className="h-5 w-5" aria-hidden="true" />
+            Chat
+            {chatUnread > 0 && (
+              <span className="absolute top-1.5 right-[calc(50%-1.25rem)] min-w-4 h-4 px-1 rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground flex items-center justify-center">
+                {chatUnread > 9 ? '9+' : chatUnread}
+              </span>
+            )}
+          </button>
+        )}
         {showQueue && (
           <button
             type="button"
