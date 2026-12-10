@@ -65,10 +65,9 @@ export default function DraftConfirmationModal({
   const handleConfirmWithSound = useCallback((p: Pokemon) => {
     draftSounds.play('pick-confirm')
     setShowFlash(true)
-    setTimeout(() => {
-      setShowFlash(false)
-      onConfirm(p)
-    }, 350)
+    // The flash is decoration: never hold the pick back for it.
+    onConfirm(p)
+    setTimeout(() => setShowFlash(false), 350)
   }, [onConfirm])
 
   if (!pokemon) return null

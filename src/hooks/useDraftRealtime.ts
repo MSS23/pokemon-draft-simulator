@@ -18,15 +18,30 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('UseDraftRealtime')
 
-// Simple debounce implementation
-function debounce<T extends (...args: unknown[]) => void>(
+// Leading + trailing debounce: the first event of a burst refreshes at once
+// (a pick must not wait), later events in the window coalesce into one
+// trailing refresh so the final state is never missed.
+/** @internal exported for tests */
+export function debounce<T extends (...args: unknown[]) => void>(
   fn: T,
   delay: number
 ): (...args: Parameters<T>) => void {
   let timeoutId: ReturnType<typeof setTimeout> | null = null
+  let trailing = false
   return (...args: Parameters<T>) => {
-    if (timeoutId) clearTimeout(timeoutId)
-    timeoutId = setTimeout(() => fn(...args), delay)
+    if (timeoutId) {
+      trailing = true
+      clearTimeout(timeoutId)
+    } else {
+      fn(...args)
+    }
+    timeoutId = setTimeout(() => {
+      timeoutId = null
+      if (trailing) {
+        trailing = false
+        fn(...args)
+      }
+    }, delay)
   }
 }
 

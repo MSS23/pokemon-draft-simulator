@@ -42,7 +42,7 @@ export function AuthModal({ isOpen, onClose, redirectTo }: AuthModalProps) {
             Welcome back
           </DialogTitle>
           <DialogDescription className="text-center">
-            Sign in to your Pokemon Draft League account
+            Sign in to your DraftPokemon account
           </DialogDescription>
         </DialogHeader>
 
