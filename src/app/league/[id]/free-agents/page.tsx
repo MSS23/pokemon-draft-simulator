@@ -34,6 +34,8 @@ export default function FreeAgentsPage() {
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [draftId, setDraftId] = useState<string | null>(null)
   const [formatId, setFormatId] = useState<string | undefined>(undefined)
+  // The pool comes from the league's draft; a deleted draft is hidden from clients.
+  const [draftMissing, setDraftMissing] = useState(false)
   const [customFormatId, setCustomFormatId] = useState<string | undefined>(undefined)
   const [draftedIds, setDraftedIds] = useState<Set<string>>(new Set())
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
@@ -90,6 +92,7 @@ export default function FreeAgentsPage() {
           setFormatId((settings.formatId as string) || draft.ruleset || undefined)
           setCustomFormatId(draft.custom_format_id || undefined)
         }
+        setDraftMissing(!draft)
       }
 
       // Get drafted Pokemon IDs
@@ -451,7 +454,11 @@ export default function FreeAgentsPage() {
               <p className="text-center py-8 text-muted-foreground">No Pokemon matching &ldquo;{searchQuery}&rdquo;</p>
             )}
             {filteredPokemon.length === 0 && !pokemonLoading && !searchQuery && (
-              <p className="text-center py-8 text-muted-foreground">All Pokemon have been drafted!</p>
+              <p className="text-center py-8 text-muted-foreground">
+                {draftMissing
+                  ? "This league's draft was deleted, so its Pokemon pool can't be loaded. Free agents are unavailable."
+                  : 'All Pokemon have been drafted!'}
+              </p>
             )}
           </TabsContent>
 
