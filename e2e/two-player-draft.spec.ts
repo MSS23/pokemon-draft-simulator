@@ -32,7 +32,8 @@ test.setTimeout(10 * 60_000)
 
 async function shot(page: Page, name: string) {
   fs.mkdirSync(SHOT_DIR, { recursive: true })
-  await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) }).catch(() => {})
+  // Failure shots capture the whole page: the Pokemon grid sits below the fold.
+  await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`), fullPage: name.startsWith('err-') }).catch(() => {})
 }
 
 /** Soft-deletes the draft with this room code from the host's dashboard. */
@@ -136,6 +137,12 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
   const host = await signIn(hostCtx, 'e2e_host')
   const guest = await signIn(guestCtx, 'e2e_guest')
   console.log('[auth] both accounts signed in')
+  // Browser errors from both players, printed when a step fails.
+  const pageErrors: string[] = []
+  for (const [who, p] of [['host', host], ['guest', guest]] as const) {
+    p.on('pageerror', (e) => pageErrors.push(`${who} pageerror: ${String(e.stack ?? e.message).slice(0, 600)}`))
+    p.on('console', (m) => { if (m.type() === 'error') pageErrors.push(`${who} console: ${m.text().split('\n').filter((l, i) => i === 0 || !l.includes('4bd1b696')).map((l) => l.replace(/https:\/\/[^/]+\/_next\/static\/chunks\//, '').replace(/\?dpl=[^:]+/, '')).join(' | ').slice(0, 900)}`) })
+  }
 
   // Host creates the room through the same API the wizard uses. Set
   // E2E_ROOM_CODE to resume an existing room instead (create is rate-limited).
@@ -195,7 +202,7 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
       await shot(guest, '2-guest-join-form')
       await guest.getByRole('button', { name: 'Join Draft' }).click()
       await guest.waitForURL(new RegExp(`/draft/${code.toLowerCase()}`), { timeout: 30_000 })
-      await expect(guest.getByText(/Share code/i)).toBeVisible({ timeout: 30_000 })
+      await expect(guest.getByText(/host starts the draft/i)).toBeVisible({ timeout: 30_000 })
       console.log('[join] guest in lobby')
       await shot(guest, '3-guest-lobby')
     }
@@ -253,6 +260,17 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
     createdCode = null
     console.log('[delete] ok')
     await shot(host, '6-host-deleted')
+  } catch (e) {
+    for (const p of [host, guest]) {
+      const details = p.getByText('Show Details')
+      if (await details.isVisible().catch(() => false)) {
+        await details.click().catch(() => {})
+        const box = await p.getByText('Something went wrong').locator('xpath=ancestor::div[3]').innerText().catch(() => '')
+        console.log(`[boundary] ${box.slice(0, 9000)}`)
+      }
+    }
+    console.log(`[errors] ${[...new Set(pageErrors)].slice(0, 10).join('\n[errors] ')}`)
+    throw e
   } finally {
     // A failure anywhere above must not leave this run's draft behind.
     if (createdCode) {

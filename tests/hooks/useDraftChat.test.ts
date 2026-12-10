@@ -135,6 +135,19 @@ describe('useDraftChat', () => {
     expect(h.notifyNewChatMessage).not.toHaveBeenCalled()
   })
 
+  it('an open, empty room settles instead of re-rendering forever (React #185 in the live room)', async () => {
+    let renders = 0
+    // A real page render takes over 1 ms, so `now` differs on every pass.
+    const slowRender = () => { const end = Date.now() + 2; while (Date.now() < end) { /* spin */ } }
+    renderHook(() => {
+      if (++renders > 100) throw new Error('useDraftChat render loop')
+      slowRender()
+      return useDraftChat({ ...base, isOpen: true })
+    })
+    await waitFor(() => expect(h.state.fromCalls).toBe(1))
+    expect(renders).toBeLessThan(15)
+  })
+
   it('mute hides a sender from the unread count and persists per draft', async () => {
     h.state.rows = [row('a', 'spam', '2026-11-29T10:00:00Z'), row('b', 'them', '2026-11-29T10:01:00Z')]
     const { result } = setup()
