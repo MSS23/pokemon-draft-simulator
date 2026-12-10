@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -23,6 +24,24 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { createLogger } from '@/lib/logger'
+import { MatchupStatTable } from '@/components/league/MatchupStatTable'
+// Type-only here: the two panels below load @smogon/calc in their own chunk.
+import type { BaseStats, MatchupMon, MatchupTeams } from '@/lib/matchup-calc'
+
+const MatchupSpeedTiers = dynamic(
+  () => import('@/components/league/MatchupSpeedTiers').then(m => m.MatchupSpeedTiers),
+  { ssr: false }
+)
+const MatchupDamageCalc = dynamic(
+  () => import('@/components/league/MatchupDamageCalc').then(m => m.MatchupDamageCalc),
+  { ssr: false }
+)
+
+// PokeAPI stat names -> the short keys the matchup document uses.
+const POKEAPI_STAT_KEYS: Record<string, keyof BaseStats> = {
+  hp: 'hp', attack: 'atk', defense: 'def',
+  'special-attack': 'spa', 'special-defense': 'spd', speed: 'spe',
+}
 
 const log = createLogger('MatchupPreview')
 
@@ -120,6 +139,7 @@ export default function MatchupPreviewPage() {
   const [homeForm, setHomeForm] = useState<TeamFormIndicator | null>(null)
   const [awayForm, setAwayForm] = useState<TeamFormIndicator | null>(null)
   const [pokemonTypes, setPokemonTypes] = useState<Map<string, string[]>>(new Map())
+  const [pokemonStats, setPokemonStats] = useState<Map<string, BaseStats>>(new Map())
   const [showRecorder, setShowRecorder] = useState(false)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
@@ -239,20 +259,29 @@ export default function MatchupPreviewPage() {
         setHomeForm(homeFormRes)
         setAwayForm(awayFormRes)
 
-        // Load pokemon types for type coverage
+        // Load pokemon types (type coverage) and base stats (matchup table,
+        // speed tiers, damage calculator) from PokeAPI, all picks in parallel.
         const uniquePokemonIds = [...new Set(allPicks.map(p => p.pokemonId))]
         const typesMap = new Map<string, string[]>()
-        // Use PokeAPI or local data for types
-        for (const pid of uniquePokemonIds) {
+        const statsMap = new Map<string, BaseStats>()
+        await Promise.all(uniquePokemonIds.map(async pid => {
           try {
             const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${pid}`)
             if (res.ok) {
               const data = await res.json()
               typesMap.set(pid, data.types.map((t: { type: { name: string } }) => t.type.name))
+              const stats: Partial<BaseStats> = {}
+              for (const s of data.stats as { base_stat: number; stat: { name: string } }[]) {
+                const key = POKEAPI_STAT_KEYS[s.stat.name]
+                if (key) stats[key] = s.base_stat
+              }
+              // Only keep a complete set, so every consumer can trust all six numbers.
+              if (Object.keys(stats).length === 6) statsMap.set(pid, stats as BaseStats)
             }
           } catch { /* skip */ }
-        }
+        }))
         setPokemonTypes(typesMap)
+        setPokemonStats(statsMap)
       } catch (err) {
         log.error('Failed to load matchup:', err)
       } finally {
@@ -270,6 +299,20 @@ export default function MatchupPreviewPage() {
 
   const homeCoverage = useMemo(() => getTypeCoverage(homePicks, pokemonTypes), [homePicks, pokemonTypes])
   const awayCoverage = useMemo(() => getTypeCoverage(awayPicks, pokemonTypes), [awayPicks, pokemonTypes])
+
+  // Both rosters as one list for the matchup table, speed tiers and calculator.
+  const matchupMons = useMemo(() => {
+    const toMon = (side: MatchupMon['side']) => (pick: Pick): MatchupMon => ({
+      pickId: pick.id,
+      pokemonId: pick.pokemonId,
+      name: pick.pokemonName,
+      types: pokemonTypes.get(pick.pokemonId) || [],
+      stats: pokemonStats.get(pick.pokemonId) || null,
+      cost: pick.cost,
+      side,
+    })
+    return [...homePicks.map(toMon('home')), ...awayPicks.map(toMon('away'))]
+  }, [homePicks, awayPicks, pokemonTypes, pokemonStats])
 
   const currentUserTeamId = useMemo(() => {
     if (!currentUserId || !match) return undefined
@@ -300,6 +343,11 @@ export default function MatchupPreviewPage() {
 
   const homeColors = teamColorMap.get(match.homeTeamId)
   const awayColors = teamColorMap.get(match.awayTeamId)
+  const neutralBadge = 'bg-muted text-foreground'
+  const matchupTeams: MatchupTeams = {
+    home: { name: match.homeTeam.name, badge: homeColors?.badge || neutralBadge },
+    away: { name: match.awayTeam.name, badge: awayColors?.badge || neutralBadge },
+  }
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
@@ -557,6 +605,11 @@ export default function MatchupPreviewPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Matchup document: base stats, speed tiers, damage calculator */}
+        <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
+        <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
+        <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
 
         {/* Type Coverage Comparison */}
         <Card className="mb-6">
