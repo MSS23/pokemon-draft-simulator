@@ -257,6 +257,31 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
       await guest.screenshot({ path: path.join(SHOT_DIR, 'a1-guest-auction.png'), fullPage: true })
       console.log(`[auction] room loaded for both; nominate panel host=${nominate[0]} guest=${nominate[1]}`)
       expect(nominate.some(Boolean), 'a nomination panel is shown').toBe(true)
+      if (!process.env.E2E_AUCTION_PLAY) return
+      // One full round: nominate, the other player bids, the timer sells it.
+      const hostNominates = await host.getByText('Your Turn to Nominate!').isVisible().catch(() => false)
+      const nominator = hostNominates ? host : guest
+      const bidder = hostNominates ? guest : host
+      const card = nominator.locator('[role="article"][aria-label]:not([aria-label*="drafted"])').first()
+      const name = ((await card.getAttribute('aria-label')) ?? '').split(',')[0]
+      await card.click()
+      await nominator.getByRole('button', { name: /Start Auction for/i }).click()
+      const began = Date.now()
+      console.log(`[auction] ${hostNominates ? 'host' : 'guest'} nominated ${name}`)
+      const quick = bidder.locator('button[title^="Bid $"]:not([disabled])').first()
+      await quick.waitFor({ state: 'visible', timeout: 20_000 })
+      await quick.click()
+      await bidder.getByRole('button', { name: 'BID', exact: true }).click()
+      await bidder.waitForTimeout(2_000)
+      await bidder.screenshot({ path: path.join(SHOT_DIR, 'a4-bidder-after-bid.png') })
+      await nominator.screenshot({ path: path.join(SHOT_DIR, 'a4-nominator-after-bid.png') })
+      console.log('[auction] bid placed')
+      await expect(bidder.getByText('SOLD!').first(), 'auction resolves when its timer ends').toBeVisible({ timeout: 180_000 })
+      console.log(`[auction] sold after ${((Date.now() - began) / 1000).toFixed(1)}s`)
+      await bidder.waitForTimeout(5_000)
+      await dismissOverlays(bidder)
+      await bidder.screenshot({ path: path.join(SHOT_DIR, 'a5-bidder-after-sold.png'), fullPage: true })
+      for (const p of [host, guest]) await expect(p.getByText('Something went wrong'), 'no crash after the sale').toHaveCount(0)
       return
     }
 
