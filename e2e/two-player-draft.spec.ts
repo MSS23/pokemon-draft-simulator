@@ -161,7 +161,7 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
   // Set while this run owns an undeleted draft; the finally block removes it.
   let createdCode: string | null = null
   if (!code) {
-    const created = await host.evaluate(async ([picks, timeLimit, draftType]) => {
+    const created = await host.evaluate(async ([picks, timeLimit, draftType, league]) => {
       const res = await fetch('/api/draft/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -177,12 +177,13 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
             budgetPerTeam: 100,
             formatId: 'vgc-reg-mc',
             scoringSystem: 'budget',
+            ...(league ? { createLeague: true, leagueWeeks: 4 } : {}),
           },
           isPublic: false,
         }),
       })
       return { status: res.status, body: await res.json().catch(() => ({})) }
-    }, [PICKS_PER_TEAM, TIME_LIMIT, DRAFT_TYPE] as const)
+    }, [PICKS_PER_TEAM, TIME_LIMIT, DRAFT_TYPE, !!process.env.E2E_LEAGUE] as const)
     expect(created.status, `create draft: ${JSON.stringify(created.body)}`).toBe(200)
     code = created.body.roomCode
     createdCode = code
@@ -363,6 +364,30 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
     await expect(host.getByText(/Draft Complete/i).first()).toBeVisible({ timeout: 60_000 })
     console.log('[done] draft complete')
     await shot(host, '5-host-complete')
+
+    // League smoke: the finished draft made a league; open each league page as the host.
+    if (process.env.E2E_LEAGUE) {
+      await host.waitForTimeout(6_000)
+      await host.goto(`/draft/${code.toLowerCase()}/results`)
+      await dismissOverlays(host)
+      await host.getByRole('button', { name: /League/i }).first().click()
+      await host.screenshot({ path: path.join(SHOT_DIR, 'l0-create-league-modal.png') })
+      await host.getByRole('dialog').getByRole('button', { name: /Create League/i }).click()
+      await host.waitForURL(/\/league\//, { timeout: 45_000 }).catch(() => {})
+      if (!/\/league\//.test(host.url())) await host.screenshot({ path: path.join(SHOT_DIR, 'err-league-create.png') })
+      const link = { getAttribute: async (_attr: string) => new URL(host.url()).pathname }
+      const base = ((await link.getAttribute('href')) ?? '').split('?')[0].split('/').slice(0, 3).join('/')
+      console.log(`[league] found ${base.slice(0, 16)}…`)
+      for (const sub of ['', '/schedule', '/rankings', '/stats', '/trades', '/free-agents', '/admin', '/weekly-results']) {
+        const res = await host.goto(base + sub, { waitUntil: 'networkidle', timeout: 45_000 }).catch(() => null)
+        await host.waitForTimeout(1_500)
+        const broken = await host.getByText(/Something went wrong|Application error|Page not found/i).count()
+        await host.screenshot({ path: path.join(SHOT_DIR, `l-league${sub.replace('/', '-') || '-home'}.png`) })
+        console.log(`[league] ${sub || '/'} status=${res?.status() ?? 'nav-fail'} errorUI=${broken}`)
+      }
+      console.log(`[errors] ${[...new Set(pageErrors)].filter((e) => !e.includes('404')).slice(0, 6).join(' || ').slice(0, 900)}`)
+      return
+    }
 
     // Host deletes the draft from the dashboard (regression for the deleted_by grant bug).
     await deleteDraftFromDashboard(host, code)
