@@ -111,6 +111,8 @@ export interface DraftActionsResult {
   pickInFlightRef: React.MutableRefObject<boolean>
   /** Set when a realtime refresh was skipped during a pick; replayed once the pick settles */
   pendingRefreshRef: React.MutableRefObject<boolean>
+  /** Bumped when a pick starts; a refresh fetched before it must not be applied after it. */
+  pickSeqRef: React.MutableRefObject<number>
 }
 
 interface UseDraftActionsParams {
@@ -166,6 +168,7 @@ export function useDraftActions({
 
   const pickInFlightRef = useRef(false)
   const pendingRefreshRef = useRef(false)
+  const pickSeqRef = useRef(0)
 
   // Show draft order reveal when transitioning to drafting
   const prevStatusRef = useRef<string | null>(null)
@@ -383,6 +386,7 @@ export function useDraftActions({
     if (pickInFlightRef.current) return
     setIsDrafting(true)
     pickInFlightRef.current = true
+    pickSeqRef.current++
 
     const targetTeam = userTeam
     const targetUserId = userId
@@ -811,5 +815,6 @@ export function useDraftActions({
     setJoinTeamName,
     pickInFlightRef,
     pendingRefreshRef,
+    pickSeqRef,
   }
 }

@@ -223,7 +223,8 @@ export function useDraftTimers({
         log.info('Timer expired — requesting server tick', { draftId, attempt })
         try {
           const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
-          if (!res.ok) continue
+          // 401/403/404 (spectator, viewer, gone) will not change: stop. Retry 5xx only.
+          if (!res.ok) { if (res.status < 500) break; continue }
           const result = (await res.json()) as { action?: string; detail?: string }
           if (result.action === 'auto_picked') {
             notify.info('Auto-Pick', result.detail ? `${result.detail} was auto-picked` : 'A Pokémon was auto-picked')
@@ -262,7 +263,7 @@ export function useDraftTimers({
     // non-turn clients a wider, later window means the on-turn client (or the
     // first of the others) advances the draft and the rest never fire. The
     // five-minute cron remains the backstop if nobody is connected.
-    const delay = isUserTurn ? 500 : 1000 + Math.random() * 2500
+    const delay = isUserTurn ? 500 : 2500 + Math.random() * 4000
 
     autoSkipTimerRef.current = setTimeout(() => {
       // Marked only when the tick is really sent: a new turn renders once with

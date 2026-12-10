@@ -54,13 +54,14 @@ const timeLabel = (iso: string) => {
 }
 
 // The drawer unmounts the panel when it closes; keep the unsent message.
-// shortcut: one module-level draft, fine while a page shows one chat room.
-let unsentDraft = ''
+// Keyed by page path so text typed in one room never appears in another.
+const unsentDrafts = new Map<string, string>()
+const draftKey = () => (typeof window === 'undefined' ? '' : window.location.pathname)
 
 /** Messages + composer. Renders nothing for spectators ('hidden'). */
 export function DraftChatPanel({ chat, access, userId, isHost, writable, nameById, onSignIn, className }: DraftChatPanelProps) {
-  const [text, setTextState] = useState(unsentDraft)
-  const setText = useCallback((value: string) => { unsentDraft = value; setTextState(value) }, [])
+  const [text, setTextState] = useState(() => unsentDrafts.get(draftKey()) ?? '')
+  const setText = useCallback((value: string) => { unsentDrafts.set(draftKey(), value); setTextState(value) }, [])
   const listRef = useRef<HTMLDivElement>(null)
   const { messages, mutedSenders, send, remove, toggleMute, isSending, error, clearError } = chat
 

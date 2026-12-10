@@ -620,6 +620,7 @@ export default function DraftRoomPage() {
         return
       }
       const seq = ++refreshSeqRef.current
+      const pickSeq = actions.pickSeqRef.current
       try {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
         const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
@@ -627,6 +628,9 @@ export default function DraftRoomPage() {
           await refreshMakeupQueue(dbState)
           // A newer refresh already started: its answer wins, drop this one.
           if (seq !== refreshSeqRef.current) return
+          // A pick started and finished while this fetch was out: this answer is
+          // pre-pick, and the pick's own refetch already applied newer state.
+          if (pickSeq !== actions.pickSeqRef.current && !actions.pickInFlightRef.current) return
           // A pick began while this fetch was out: it would wipe the optimistic pick.
           if (actions.pickInFlightRef.current) {
             actions.pendingRefreshRef.current = true
