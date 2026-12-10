@@ -25,6 +25,8 @@ import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-servi
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
+import Link from 'next/link'
+import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { DraftRoomLoading, TeamStatusSkeleton } from '@/components/ui/loading-states'
 import { EnhancedErrorBoundary } from '@/components/ui/enhanced-error-boundary'
 import { useTurnNotifications } from '@/hooks/useTurnNotifications'
@@ -850,6 +852,31 @@ export default function DraftRoomPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pickTimeRemaining read from closure is intentional
   }, [draftState, pokemon, isAuctionDraft])
 
+  // --- Lobby: tell people already here when a team joins ---
+  // Hosts share the link and switch tabs; without this nothing told them a player had arrived.
+  const lobbyTeamIdsRef = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (draftState?.status !== 'waiting') {
+      if (lobbyTeamIdsRef.current) document.title = `Draft ${roomCode}`
+      lobbyTeamIdsRef.current = null
+      return
+    }
+    const teams = draftState.teams
+    const maxTeams = draftState.draftSettings.maxTeams
+    const known = lobbyTeamIdsRef.current
+    lobbyTeamIdsRef.current = new Set(teams.map(t => t.id))
+    document.title = `(${teams.length}/${maxTeams}) Draft ${roomCode}`
+    if (!known) return
+    const joined = teams.filter(t => !known.has(t.id) && t.id !== draftState.userTeamId)
+    if (joined.length === 0) return
+    const title = `${joined.map(t => t.name).join(', ')} joined`
+    const body = `${teams.length}/${maxTeams} teams are in the lobby.`
+    notify.success(title, body)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !document.hasFocus()) {
+      new Notification(title, { body, icon: '/icons/icon-192x192.png', tag: `draft-lobby-${roomCode}` })
+    }
+  }, [draftState?.status, draftState?.teams, draftState?.draftSettings.maxTeams, draftState?.userTeamId, roomCode])
+
   // --- Listen for incoming pings ---
   const draftStateRef = useRef(draftState)
   useEffect(() => { draftStateRef.current = draftState }, [draftState])
@@ -1293,21 +1320,57 @@ export default function DraftRoomPage() {
               </div>
             )}
 
-            <div className="text-xs text-muted-foreground">
-              Share code <span className="font-mono font-bold text-foreground">{roomCode}</span> to invite players
-              {!isHost && !isAdmin && ' — host will start once everyone joins'}
-              {(isHost || isAdmin) && draftState.teams.length < 2 && ' — need at least 2 teams'}
+            {/* Invite: the lobby is where hosts land after creating, so the invite tools live here */}
+            {(draftState.userTeamId || isHost || isAdmin) && draftState.teams.length < draftState.draftSettings.maxTeams && (
+              <div className="mt-3 pt-3 border-t border-blue-200 dark:border-blue-800 space-y-2">
+                <p className="text-sm font-medium">
+                  {draftState.draftSettings.maxTeams - draftState.teams.length === 1
+                    ? 'Invite 1 more player'
+                    : `Invite ${draftState.draftSettings.maxTeams - draftState.teams.length} more players`}
+                </p>
+                <InviteShareButton
+                  draftId={draftState.draft.id}
+                  roomCode={roomCode}
+                  draftType={draftState.draftSettings.draftType === 'auction' ? 'auction' : 'snake'}
+                  maxTeams={draftState.draftSettings.maxTeams}
+                  seatsFilled={draftState.teams.length}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Players open the link, sign in with a free account and pick a team name. They can also enter room code{' '}
+                  <span className="font-mono font-bold text-foreground">{roomCode}</span> on the Join page.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-3 text-xs text-muted-foreground">
+              {!isHost && !isAdmin && 'The host starts the draft once everyone has joined.'}
+              {(isHost || isAdmin) && draftState.teams.length < 2 && (
+                <>
+                  You need at least 2 teams to start. Trying it out on your own?{' '}
+                  <Link href="/mock-draft" className="font-medium text-foreground underline underline-offset-2">
+                    Practice against bots
+                  </Link>
+                  .
+                </>
+              )}
               {(isHost || isAdmin) && draftState.teams.length >= 2 && draftState.teams.length < draftState.draftSettings.maxTeams &&
-                ` — you can start now or wait for all ${draftState.draftSettings.maxTeams}`}
+                `You can start now or wait for all ${draftState.draftSettings.maxTeams} teams.`}
             </div>
 
-            {(isHost || isAdmin) && draftState.teams.length >= draftState.draftSettings.maxTeams && (
+            {(isHost || isAdmin) && draftState.teams.length >= 2 && (
               <Button
                 onClick={actions.startDraft}
                 disabled={actions.isStarting}
-                className="mt-3 bg-green-600 hover:bg-green-700 w-full animate-pulse"
+                className={cn(
+                  'mt-3 bg-green-600 hover:bg-green-700 w-full',
+                  draftState.teams.length >= draftState.draftSettings.maxTeams && 'animate-pulse'
+                )}
               >
-                {actions.isStarting ? 'Starting...' : 'All Teams Ready — Start Draft'}
+                {actions.isStarting
+                  ? 'Starting...'
+                  : draftState.teams.length >= draftState.draftSettings.maxTeams
+                    ? 'All Teams Ready — Start Draft'
+                    : `Start Draft with ${draftState.teams.length} of ${draftState.draftSettings.maxTeams} teams`}
               </Button>
             )}
           </div>
