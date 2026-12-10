@@ -49,7 +49,8 @@ describe('mock draft bots', () => {
         expect(t.budgetRemaining).toBeGreaterThanOrEqual(0)
       }
     }
-  })
+  // 1.4 s locally, but a busy CI runner passed the 5 s default and failed the build.
+  }, 30_000)
 
   it('same seed gives the same draft', () => {
     const pool = randomPool(createRng(9), 80)
