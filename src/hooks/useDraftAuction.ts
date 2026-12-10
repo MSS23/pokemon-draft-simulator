@@ -282,7 +282,7 @@ export function useDraftAuction({
       for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
         await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
-        const live = await DraftService.getCurrentAuction(roomCode.toLowerCase())
+        const live = await DraftService.getCurrentAuction(roomCode.toLowerCase(), { throwOnError: true })
         if (!live || live.id !== currentAuction.id) {
           notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
           return
