@@ -153,13 +153,13 @@ export default function AuctionNomination({
               initial="initial"
               animate="animate"
               exit="exit"
-              className="bg-amber-900/30 border border-amber-700/50 rounded-xl p-4 text-center"
+              className="bg-amber-100 border border-amber-300 dark:bg-amber-900/30 dark:border-amber-700/50 rounded-xl p-4 text-center"
             >
-              <Gavel className="h-10 w-10 mx-auto mb-2 text-amber-400" />
-              <h3 className="text-lg font-bold text-amber-300">
+              <Gavel className="h-10 w-10 mx-auto mb-2 text-amber-600 dark:text-amber-400" />
+              <h3 className="text-lg font-bold text-amber-900 dark:text-amber-300">
                 Your Turn to Nominate!
               </h3>
-              <p className="text-sm text-amber-400/70 mt-1">
+              <p className="text-sm text-amber-800 dark:text-amber-400/70 mt-1">
                 Select a Pokemon from the grid to put it up for auction
               </p>
             </motion.div>
@@ -171,7 +171,7 @@ export default function AuctionNomination({
           <div className="text-center py-4">
             <p className="text-sm text-muted-foreground">
               Waiting for{' '}
-              <span className="font-semibold text-amber-400">
+              <span className="font-semibold text-amber-700 dark:text-amber-400">
                 {currentNominatingTeam.name}
               </span>{' '}
               to nominate...

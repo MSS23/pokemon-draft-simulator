@@ -24,6 +24,10 @@ const TOKENS_FILE = process.env.E2E_TOKENS_FILE
 const STATE_DIR = path.resolve('.auth/e2e')
 const SHOT_DIR = path.resolve('test-results/e2e-two-player')
 const PICKS_PER_TEAM = 6
+// Optional live checks: E2E_TIME_LIMIT=15 lets the first turn expire, E2E_CHAT=1 sends a lobby message.
+const TIME_LIMIT = Number(process.env.E2E_TIME_LIMIT ?? 0)
+// E2E_DRAFT_TYPE=auction: smoke check only (room loads for both, nomination panel shows, no crash).
+const DRAFT_TYPE = process.env.E2E_DRAFT_TYPE ?? 'points'
 const IS_PROD = /(^|\.)draftpokemon\.com$/i.test(new URL(process.env.E2E_BASE_URL ?? 'http://localhost').hostname)
 
 test.skip(!TOKENS_FILE, 'E2E_TOKENS_FILE not set')
@@ -96,7 +100,9 @@ async function whoseTurn(host: Page, guest: Page): Promise<Page | null> {
   return null
 }
 
-async function makePick(page: Page, label: string, host: Page) {
+const pickLagMs: number[] = []
+
+async function makePick(page: Page, label: string, host: Page, other: Page) {
   await dismissOverlays(page)
   await page.locator('[role="article"][aria-label]').first().waitFor({ state: 'visible', timeout: 20_000 })
   // PokemonCard labels unpickable cards "drafted", "unaffordable" or "would bust budget".
@@ -124,6 +130,11 @@ async function makePick(page: Page, label: string, host: Page) {
     return skipTurn(`could not draft ${name}`)
   }
   await confirm.click()
+  // Lag: confirm click until the other player's grid shows the card as drafted.
+  const clicked = Date.now()
+  const seen = await other.locator(`[role="article"][aria-label^="${name},"][aria-label*="drafted"]`).first()
+    .waitFor({ state: 'attached', timeout: 20_000 }).then(() => true, () => false)
+  if (seen) pickLagMs.push(Date.now() - clicked)
   await confirm.waitFor({ state: 'hidden', timeout: 20_000 })
   console.log(`[pick] ${label} drafted ${name} (${parsed[0].cost})`)
   return name
@@ -150,7 +161,7 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
   // Set while this run owns an undeleted draft; the finally block removes it.
   let createdCode: string | null = null
   if (!code) {
-    const created = await host.evaluate(async (picks) => {
+    const created = await host.evaluate(async ([picks, timeLimit, draftType]) => {
       const res = await fetch('/api/draft/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -160,8 +171,8 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
           teamName: 'E2E Host Team',
           settings: {
             maxTeams: 2,
-            draftType: 'points',
-            timeLimit: 0,
+            draftType: draftType,
+            timeLimit: timeLimit,
             pokemonPerTeam: picks,
             budgetPerTeam: 100,
             formatId: 'vgc-reg-mc',
@@ -171,7 +182,7 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
         }),
       })
       return { status: res.status, body: await res.json().catch(() => ({})) }
-    }, PICKS_PER_TEAM)
+    }, [PICKS_PER_TEAM, TIME_LIMIT, DRAFT_TYPE] as const)
     expect(created.status, `create draft: ${JSON.stringify(created.body)}`).toBe(200)
     code = created.body.roomCode
     createdCode = code
@@ -209,6 +220,15 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
 
     // Host starts. Give both realtime subscriptions a moment to register first.
     await host.waitForTimeout(8_000)
+    // Lobby chat: a message from the host reaches the guest live.
+    if (process.env.E2E_CHAT) {
+      const text = `gl hf ${Date.now()}`
+      await host.getByLabel('Chat message', { exact: true }).fill(text)
+      const sent = Date.now()
+      await host.getByLabel('Send message', { exact: true }).click()
+      await expect(guest.getByText(text), 'guest sees the host chat message').toBeVisible({ timeout: 15_000 })
+      console.log(`[chat] guest saw host message after ${Date.now() - sent} ms`)
+    }
     const start = host.getByRole('button', { name: /Start Draft/i })
     if (process.env.E2E_ROOM_CODE && !(await start.waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false))) {
       console.log('[start] skipped — draft already running')
@@ -226,6 +246,35 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
     await dismissOverlays(guest)
     await shot(host, '4-host-started')
     await shot(guest, '4-guest-started')
+
+    if (DRAFT_TYPE === 'auction') {
+      await host.waitForTimeout(6_000)
+      await dismissOverlays(host)
+      await dismissOverlays(guest)
+      for (const p of [host, guest]) await expect(p.getByText('Something went wrong'), 'no crash in the auction room').toHaveCount(0)
+      const nominate = await Promise.all([host, guest].map((p) => p.getByRole('heading', { name: 'Nominate' }).first().isVisible().catch(() => false)))
+      await host.screenshot({ path: path.join(SHOT_DIR, 'a1-host-auction.png'), fullPage: true })
+      await guest.screenshot({ path: path.join(SHOT_DIR, 'a1-guest-auction.png'), fullPage: true })
+      console.log(`[auction] room loaded for both; nominate panel host=${nominate[0]} guest=${nominate[1]}`)
+      expect(nominate.some(Boolean), 'a nomination panel is shown').toBe(true)
+      return
+    }
+
+    // Timer expiry: nobody picks on the first turn; the server must move the draft on.
+    if (TIME_LIMIT > 0) {
+      let first: Page | null = null
+      for (let t = 0; t < 30 && !first; t++) { first = await whoseTurn(host, guest); if (!first) await host.waitForTimeout(500) }
+      expect(first, 'someone is on the clock for the timeout check').not.toBeNull()
+      const began = Date.now()
+      let moved = false
+      while (!moved && Date.now() - began < (TIME_LIMIT + 30) * 1000) {
+        await host.waitForTimeout(500)
+        const now = await whoseTurn(host, guest)
+        moved = now !== null && now !== first
+      }
+      console.log(`[timer] limit ${TIME_LIMIT}s, turn moved=${moved} after ${((Date.now() - began) / 1000).toFixed(1)}s`)
+      expect(moved, 'turn advances by itself after the timer expires').toBe(true)
+    }
 
     // Alternate picks until the draft completes.
     const total = PICKS_PER_TEAM * 2
@@ -245,12 +294,38 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
         await shot(guest, `err-guest-pick${i}`)
       }
       expect(turn, `pick ${i}: someone should be on the clock`).not.toBeNull()
-      await makePick(turn!, `#${i} ${turn === host ? 'host' : 'guest'}`, host).catch(async (e) => {
+      // Phone check mid-draft: layout, Chat button in the tab bar, a message reaches the host.
+      if (process.env.E2E_MOBILE && i === 3) {
+        await guest.setViewportSize({ width: 390, height: 844 })
+        await guest.waitForTimeout(1_000)
+        await shot(guest, 'm1-guest-drafting')
+        await guest.getByRole('button', { name: /^Open chat/ }).click()
+        const text = `phone msg ${Date.now()}`
+        await guest.getByLabel('Chat message', { exact: true }).fill(text)
+        await shot(guest, 'm2-guest-chat-sheet')
+        await guest.getByLabel('Send message', { exact: true }).click()
+        await expect(guest.getByText(text), 'phone message appears in the sheet').toBeVisible({ timeout: 15_000 })
+        await expect(host.locator('[data-chat-toggle]'), 'host sees an unread badge').toHaveAttribute('aria-label', /unread/, { timeout: 15_000 })
+        await guest.waitForTimeout(800)
+        await guest.screenshot({ path: path.join(SHOT_DIR, 'm3-guest-chat-sent.png') })
+        console.log('[mobile] chat sent from phone layout; host shows unread')
+        await guest.getByLabel('Close chat').first().click()
+        await guest.setViewportSize({ width: 1280, height: 720 })
+        await guest.waitForTimeout(500)
+        await host.waitForTimeout(2_500)
+        await host.screenshot({ path: path.join(SHOT_DIR, 'd1-host-drafting.png') })
+        await host.screenshot({ path: path.join(SHOT_DIR, 'd2-host-drafting-full.png'), fullPage: true })
+      }
+      await makePick(turn!, `#${i} ${turn === host ? 'host' : 'guest'}`, host, turn === host ? guest : host).catch(async (e) => {
         await shot(turn!, `err-pick${i}`)
         throw e
       })
     }
 
+    if (pickLagMs.length) {
+      const sorted = [...pickLagMs].sort((a, b) => a - b)
+      console.log(`[lag] pick shown to the other player: median ${sorted[Math.floor(sorted.length / 2)]} ms, max ${sorted[sorted.length - 1]} ms, n=${sorted.length}`)
+    }
     await expect(host.getByText(/Draft Complete/i).first()).toBeVisible({ timeout: 60_000 })
     console.log('[done] draft complete')
     await shot(host, '5-host-complete')
