@@ -112,6 +112,8 @@ const currentTeam = useDraftStore(state =>
 
 **Megas and alternate forms** are separate draftable entries. Species live in `public/data/pokemon_index_<hash>.json` (id = National Dex number); forms and Megas in `public/data/pokemon_forms_<hash>.json` (manifest key `pokemonFormsHash`, id = PokeAPI id > 10000). `src/lib/pokemon-aliases.ts` resolves typed names ("Mega Charizard Y", "Hisuian Zoroark", "Rotom-Wash", aliases) to one entry; use `pokemonEntryId(entry)` for the draft id, never `entry.nationalDex`. `loadPokemonNameIndex()` (species + forms) backs the CSV check and create-draft feasibility, `loadPokemonFormsById()` is merged into `usePokemonIndexById`, and the server side (`src/lib/server-format-pool.ts`, `src/lib/custom-pool-keys.ts`) reads the same forms file for custom pools and draft-tick auto-pick.
 
+**Matchup Prep data** (`public/data/prep_<hash>.json`, manifest key `prepDataHash`): movepools and a move table for every species and form in the Champions pools, keyed by catalogue name (`charizard-mega-y`). Built by `npm run build:prep-data` (`scripts/build-prep-data.ts`, pure logic in `scripts/lib/prep-data.ts`; on Windows paths containing `&` run `node node_modules/tsx/dist/cli.mjs scripts/build-prep-data.ts`). Movepools come from Showdown's Champions mod (`data/mods/champions/learnsets.ts`, read as text, never evaluated); an empty entry there means the base species' movepool; Megas use their base species. Forms the mod lacks fall back to Showdown's main learnsets (newest gen, recorded in `from`). Move power changes come from the mod's `moves.ts`, descriptions from `data/text/moves.ts`. Category stays Physical / Special / Status (folding Special into Status broke every special calc in the offline prep tool). Load it with `loadPrepData()` (pokemon-api.ts), types in `src/lib/prep/types.ts`, tests in `tests/prep-data.test.ts`. Rebuild after a Champions regulation adds species.
+
 **VGC 2024 Regulation H** (legacy, still tested)
 - Bans ALL legendaries, mythicals, and paradox Pokémon — including Ogerpon, Loyal Three, Treasures of Ruin, Terapagos
 - Paldea/Kitakami/Blueberry dex only
@@ -218,6 +220,16 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 - **SEO pages**: `/formats`, `/formats/[id]` and `/guides/how-to-run-a-pokemon-draft-league`. Copy, listing order, FAQ and helpers live in `src/lib/seo/format-content.ts`. The suggested budget on each format page is derived from the built-in pool (`suggestedBudget` / `minimumFillBudget`: worst-case cost to fill 8 coaches x 8 Pokemon for doubles, 8 x 10 for singles, plus 10%, rounded up), never a fixed number.
 - **Invite flow**: signed-out invitees go to `/sign-in` or `/sign-up` with `?redirect_url=/join-draft?code=...`; only same-origin paths pass `sanitizeRedirect()` (`src/lib/safe-redirect.ts`). `InviteShareButton` (src/components/draft) copies the link, a Discord-ready invite or uses native share; `/api/og/invite` renders the link preview image.
 - **Mock draft** (`/mock-draft`, public): a full snake draft against bots, entirely client-side. Pure, seeded engine in `src/lib/mock-draft/engine.ts` (snake order, per-id uniqueness, points budget reserve assuming rivals take the cheapest Pokemon, pool-sized tiers) and bots in `bot-strategy.ts`; UI in `src/components/mock-draft/`. The pool comes from the static `/data` files via `fetchPokemonForFormat`; there are no Supabase calls, and an in-progress mock resumes from `localStorage` key `mock-draft:v1`.
+
+### League matchup document
+
+`/league/[id]/matchup/[matchId]` composes three panels from `src/components/league/`, each fed one `MatchupMon[]` list (both rosters) built in the page:
+- `MatchupStatTable.tsx`: one table for both teams (sprite, name, team, types, six base stats, BST, draft cost), sortable on every number column, sticky first column, scrolls sideways on phones.
+- `MatchupSpeedTiers.tsx`: both teams merged, fastest first, with level-50 Speed at 252 EV + nature, 252 EV neutral and 0 EV.
+- `MatchupDamageCalc.tsx`: attacker from one team, defender from the other, a custom move (power, physical/special, type) and EV presets (uninvested, max offence, max bulk).
+- **Maths**: `src/lib/matchup-calc.ts` (`level50Stat`, `speedBenchmarks`, `damageRange`; tests in `tests/matchup-calc.test.ts`) wraps `@smogon/calc` Gen 9. It passes our base stats and types as overrides on a carrier species, so forms and Megas work and no ability or item is applied. The UI labels the result an estimate: no items, abilities, weather, terrain, screens or spread reduction.
+- **Bundle rule**: `matchup-calc.ts` imports `@smogon/calc` (about 127 KB minified). The page and `MatchupStatTable` import only its types; the speed and calculator panels load through `next/dynamic`. Do not import a value from it in the page.
+- **Data**: base stats come from the same PokeAPI call (`/pokemon/{id}`) that already supplied types for the coverage card, now run in parallel. A pick whose lookup fails shows `-` in the table and is left out of the speed list and the calculator.
 
 ### Custom Hooks
 

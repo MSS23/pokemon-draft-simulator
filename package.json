@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "build:formats": "tsx scripts/build-format.ts",
+    "build:prep-data": "tsx scripts/build-prep-data.ts",
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
