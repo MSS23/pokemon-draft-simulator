@@ -220,6 +220,10 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 - **Read marker:** `markRead` (useDraftChat) only moves `lastReadAt` to the newest message's `created_at`, and does nothing in an empty room. Never fall back to `new Date()` there: it changed on every pass, re-ran the effect forever and, on the React 19 that Next's App Router bundles, crashed every room with error #185 (2026-12-10).
 - Do not revive the legacy chat RPCs (`send_chat_message`, `add_message_reaction`, `remove_message_reaction`, `get_chat_messages`).
 
+### League matchup document
+
+`/league/[id]/matchup/[matchId]` shows a base-stat table (`MatchupStatTable`), merged level-50 speed tiers (`MatchupSpeedTiers`) and a damage calculator (`MatchupDamageCalc`), all in `src/components/league/`. Pure maths lives in `src/lib/matchup-calc.ts` (`level50Stat`, `speedBenchmarks`, `damageRange` on `@smogon/calc`; tests in `tests/matchup-calc.test.ts`). Base stats come from the same PokeAPI call the page makes for types. The calculator takes a custom move (power, type, category) and labels results as estimates: no items, abilities, weather or spread reduction. The two calc panels load through `next/dynamic` so `@smogon/calc` stays out of the page chunk.
+
 ### Draft room, SEO pages, invites, mock draft
 
 - **Draft room panels** live in `src/components/draft/room/` (`TeamsStrip` budget/slots strip, `PickFeed`, `PoolQuickFilters`, `TypeChart`, `RoomSprite`, `useJustPicked`, pure helpers in `room-logic.ts`) and `MobileTabBar` (bottom tab bar on phones). Auto-draft early tick: when the signed-in user has auto-draft on and their turn starts, `/draft/[id]` POSTs `/api/draft/[id]/tick` from that user's client so draft-tick picks from the queue at once instead of waiting for the five-minute cron.
