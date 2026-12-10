@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 
 interface Props {
@@ -17,11 +16,12 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 /**
- * Anon lookup of the draft's status (drafts SELECT is public; only the password column is revoked).
- * Returns null when the room definitely does not exist, undefined when the lookup could not run
- * (no env / network / RLS error) so a transient failure never 404s a real room.
+ * Anon lookup of the draft's status, for the link preview only. Anon can read public drafts only
+ * (RLS drafts_select_public_for_discovery), so no row means "private, deleted or unknown", never
+ * "does not exist". Do not 404 on it: that made every private room a 404, host included. The page
+ * shows its own "not found" state after the signed-in load.
  */
-async function getDraftStatus(id: string): Promise<string | null | undefined> {
+async function getDraftStatus(id: string): Promise<string | undefined> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url || !key || !id) return undefined
@@ -34,7 +34,7 @@ async function getDraftStatus(id: string): Promise<string | null | undefined> {
       .eq(isUuid ? 'id' : 'room_code', isUuid ? id : id.toLowerCase())
       .maybeSingle()
     if (error) return undefined
-    if (!data || data.status === 'deleted') return null
+    if (!data || data.status === 'deleted') return undefined
     return data.status as string
   } catch {
     return undefined
@@ -44,8 +44,6 @@ async function getDraftStatus(id: string): Promise<string | null | undefined> {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params
   const status = await getDraftStatus(id)
-  // notFound() from generateMetadata yields a real 404 before the page streams (no soft-404).
-  if (status === null) notFound()
 
   const roomCode = id?.toUpperCase() || ''
   const label = status ? STATUS_LABEL[status] : undefined

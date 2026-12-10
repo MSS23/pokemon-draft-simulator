@@ -206,7 +206,11 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
     if (process.env.E2E_ROOM_CODE && !(await start.waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false))) {
       console.log('[start] skipped — draft already running')
     } else {
-      await expect(start, 'start button appears once guest team is in').toBeVisible({ timeout: 30_000 })
+      await shot(host, '3b-host-before-start')
+      await expect(start, 'start button appears once guest team is in').toBeVisible({ timeout: 30_000 }).catch(async (e) => {
+        await shot(host, '3c-host-no-start-button')
+        throw e
+      })
       await start.click()
       console.log('[start] clicked')
     }
