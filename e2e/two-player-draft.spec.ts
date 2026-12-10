@@ -23,7 +23,7 @@ import path from 'node:path'
 const TOKENS_FILE = process.env.E2E_TOKENS_FILE
 const STATE_DIR = path.resolve('.auth/e2e')
 const SHOT_DIR = path.resolve('test-results/e2e-two-player')
-const PICKS_PER_TEAM = 6
+const PICKS_PER_TEAM = Number(process.env.E2E_PICKS ?? 6)
 // Optional live checks: E2E_TIME_LIMIT=15 lets the first turn expire, E2E_CHAT=1 sends a lobby message.
 const TIME_LIMIT = Number(process.env.E2E_TIME_LIMIT ?? 0)
 // E2E_DRAFT_TYPE=auction: smoke check only (room loads for both, nomination panel shows, no crash).
@@ -206,10 +206,8 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
       const teamName = guest.locator('#teamName')
       await teamName.waitFor({ state: 'visible', timeout: 20_000 })
       await teamName.fill('E2E Guest Team')
-      const userName = guest.locator('#userName')
-      if ((await userName.isVisible().catch(() => false)) && !(await userName.inputValue())) {
-        await userName.fill('E2E Guest')
-      }
+      // #userName is read-only ("From Profile"); it fills itself once the account loads.
+      await expect(guest.locator('#userName')).not.toHaveValue('', { timeout: 15_000 })
       await shot(guest, '2-guest-join-form')
       await guest.getByRole('button', { name: 'Join Draft' }).click()
       await guest.waitForURL(new RegExp(`/draft/${code.toLowerCase()}`), { timeout: 30_000 })
@@ -258,30 +256,41 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
       console.log(`[auction] room loaded for both; nominate panel host=${nominate[0]} guest=${nominate[1]}`)
       expect(nominate.some(Boolean), 'a nomination panel is shown').toBe(true)
       if (!process.env.E2E_AUCTION_PLAY) return
-      // One full round: nominate, the other player bids, the timer sells it.
-      const hostNominates = await host.getByText('Your Turn to Nominate!').isVisible().catch(() => false)
-      const nominator = hostNominates ? host : guest
-      const bidder = hostNominates ? guest : host
-      const card = nominator.locator('[role="article"][aria-label]:not([aria-label*="drafted"])').first()
-      const name = ((await card.getAttribute('aria-label')) ?? '').split(',')[0]
-      await card.click()
-      await nominator.getByRole('button', { name: /Start Auction for/i }).click()
-      const began = Date.now()
-      console.log(`[auction] ${hostNominates ? 'host' : 'guest'} nominated ${name}`)
-      const quick = bidder.locator('button[title^="Bid $"]:not([disabled])').first()
-      await quick.waitFor({ state: 'visible', timeout: 20_000 })
-      await quick.click()
-      await bidder.getByRole('button', { name: 'BID', exact: true }).click()
-      await bidder.waitForTimeout(2_000)
-      await bidder.screenshot({ path: path.join(SHOT_DIR, 'a4-bidder-after-bid.png') })
-      await nominator.screenshot({ path: path.join(SHOT_DIR, 'a4-nominator-after-bid.png') })
-      console.log('[auction] bid placed')
-      await expect(bidder.getByText('SOLD!').first(), 'auction resolves when its timer ends').toBeVisible({ timeout: 180_000 })
-      console.log(`[auction] sold after ${((Date.now() - began) / 1000).toFixed(1)}s`)
-      await bidder.waitForTimeout(5_000)
-      await dismissOverlays(bidder)
-      await bidder.screenshot({ path: path.join(SHOT_DIR, 'a5-bidder-after-sold.png'), fullPage: true })
-      for (const p of [host, guest]) await expect(p.getByText('Something went wrong'), 'no crash after the sale').toHaveCount(0)
+      // Whole auction: each round one player nominates, the other bids if able, the timer sells it.
+      const complete = () => host.getByText(/Draft Complete/i).first().isVisible().catch(() => false)
+      for (let round = 1; round <= PICKS_PER_TEAM * 2 && !(await complete()); round++) {
+        let nominator: Page | null = null
+        for (let t = 0; t < 60 && !nominator && !(await complete()); t++) {
+          await dismissOverlays(host); await dismissOverlays(guest)
+          for (const p of [host, guest]) if (await p.getByText('Your Turn to Nominate!').isVisible().catch(() => false)) nominator = p
+          if (!nominator) await host.waitForTimeout(1_000)
+        }
+        if (!nominator) break
+        const nom = nominator as Page
+        const bidder = nom === host ? guest : host
+        const card = nom.locator('[role="article"][aria-label]:not([aria-label*="drafted"])').first()
+        const name = ((await card.getAttribute('aria-label')) ?? '').split(',')[0]
+        await card.click()
+        await nom.getByRole('button', { name: /Start Auction for/i }).click()
+        const began = Date.now()
+        const quick = bidder.locator('button[title^="Bid $"]:not([disabled])').first()
+        const canBid = await quick.waitFor({ state: 'visible', timeout: 8_000 }).then(() => true, () => false)
+        if (canBid) { await quick.click(); await bidder.getByRole('button', { name: 'BID', exact: true }).click() }
+        if (round === 1) { await bidder.waitForTimeout(2_000); await bidder.screenshot({ path: path.join(SHOT_DIR, 'a4-bidder-after-bid.png') }) }
+        let sold = false
+        while (!sold && Date.now() - began < 180_000) {
+          for (const p of [host, guest]) if (await p.getByText('SOLD!').first().isVisible().catch(() => false)) sold = true
+          if (!sold) await host.waitForTimeout(500)
+        }
+        if (!sold) { await host.screenshot({ path: path.join(SHOT_DIR, 'err-auction-host.png') }); await guest.screenshot({ path: path.join(SHOT_DIR, 'err-auction-guest.png') }) }
+        expect(sold, `round ${round} resolves when its timer ends`).toBe(true)
+        console.log(`[auction] round ${round}: ${nom === host ? 'host' : 'guest'} nominated ${name}, other bid=${canBid}, sold after ${((Date.now() - began) / 1000).toFixed(1)}s`)
+        await host.waitForTimeout(6_000)
+      }
+      for (const p of [host, guest]) await expect(p.getByText('Something went wrong'), 'no crash in the auction').toHaveCount(0)
+      await expect(host.getByText(/Draft Complete/i).first(), 'auction draft completes').toBeVisible({ timeout: 60_000 })
+      console.log('[auction] draft complete')
+      await host.screenshot({ path: path.join(SHOT_DIR, 'a5-host-auction-complete.png') })
       return
     }
 

@@ -48,6 +48,8 @@ interface AuctionBiddingInterfaceProps {
     draftOrder: number
   }>
   timeRemaining: number
+  /** The viewer's roster is full: the server refuses their bids, so the controls are off. */
+  rosterFull?: boolean
   isUserTurn: boolean
   onPlaceBid: (amount: number) => Promise<void>
   className?: string
@@ -146,6 +148,7 @@ export default function AuctionBiddingInterface({
   teams,
   timeRemaining,
   isUserTurn,
+  rosterFull = false,
   onPlaceBid,
   className,
 }: AuctionBiddingInterfaceProps) {
@@ -289,6 +292,7 @@ export default function AuctionBiddingInterface({
       currentAuction.status !== 'active'
     )
       return false
+    if (rosterFull) return false
     if (currentAuction.current_bidder === userTeamId) return false
 
     const amount = parseInt(bidAmount)
@@ -296,7 +300,7 @@ export default function AuctionBiddingInterface({
     if (amount > userTeam.budgetRemaining) return false
 
     return true
-  }, [currentAuction, userTeam, userTeamId, bidAmount])
+  }, [currentAuction, userTeam, userTeamId, bidAmount, rosterFull])
 
   const quickBidAmounts = [1, 5, 10]
 
@@ -362,7 +366,7 @@ export default function AuctionBiddingInterface({
                     )}
                   >
                     <span
-                      className="text-sm font-medium w-28 truncate"
+                      className="text-sm font-medium w-36 truncate"
                       style={{ color: color.hex }}
                     >
                       {team.name}
@@ -582,7 +586,7 @@ export default function AuctionBiddingInterface({
                 const canAfford =
                   userTeam && quickBidValue <= userTeam.budgetRemaining
                 const disabled =
-                  !canAfford || isUserWinning || isPlacingBid
+                  !canAfford || isUserWinning || isPlacingBid || rosterFull
 
                 return (
                   <Button
@@ -614,6 +618,7 @@ export default function AuctionBiddingInterface({
                   !userTeam ||
                   currentAuction.current_bid + 1 > userTeam.budgetRemaining ||
                   isUserWinning ||
+                  rosterFull ||
                   isPlacingBid
                 }
                 className={cn(
@@ -660,6 +665,10 @@ export default function AuctionBiddingInterface({
                 )}
               </Button>
             </div>
+
+            {rosterFull && (
+              <p className="text-xs text-muted-foreground text-center">Your roster is full, so you can&apos;t bid.</p>
+            )}
 
             {/* Budget info */}
             <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -708,7 +717,7 @@ export default function AuctionBiddingInterface({
                       team.id !== userTeamId && 'opacity-70'
                     )}
                   >
-                    <span className="text-xs w-24 truncate flex items-center gap-1" style={{ color: color.hex }}>
+                    <span className="text-xs w-32 truncate flex items-center gap-1" style={{ color: color.hex }}>
                       {isBidder && <Crown className="h-3 w-3 text-amber-500 dark:text-amber-400 flex-shrink-0" />}
                       {team.name}
                     </span>
