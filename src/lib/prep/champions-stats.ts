@@ -43,3 +43,10 @@ export function spreadError(sp: StatPoints): string | null {
 
 export const spToEvs = (sp: StatPoints): Partial<BaseStats> =>
   Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, v! * 8]))
+
+/** The calc's spelling of an ability ("Well Baked Body" -> "Well-Baked Body"); unknown names pass through. */
+export const abilityName = (ability: string): string =>
+  Generations.get(9).abilities.get(ability.toLowerCase().replace(/[^a-z0-9]/g, '') as never)?.name ?? ability
+
+/** All 25 natures by name, for the calc's nature picker. */
+export const NATURE_NAMES: string[] = [...Generations.get(9).natures].map(n => n.name).sort()

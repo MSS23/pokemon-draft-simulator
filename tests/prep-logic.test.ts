@@ -287,3 +287,14 @@ Jolly Nature
     expect(resolveMoves(['Not A Move'], prep).unresolved).toEqual(['Not A Move'])
   })
 })
+
+describe('koText', () => {
+  it('says guaranteed or possible, and how many hits', async () => {
+    const { koText } = await import('@/lib/prep/ko')
+    expect(koText(180, 200, 175)).toBe('Guaranteed OHKO')
+    expect(koText(150, 200, 175)).toBe('Possible OHKO')
+    expect(koText(90, 100, 175)).toBe('Guaranteed 2HKO')
+    expect(koText(80, 90, 175)).toBe('Possible 2HKO')
+    expect(koText(0, 0, 175)).toBe('No damage')
+  })
+})

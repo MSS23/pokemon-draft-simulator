@@ -14,7 +14,7 @@ import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { Input } from '@/components/ui/input'
 import { notify } from '@/lib/notifications'
-import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X } from 'lucide-react'
+import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X, Crosshair } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
@@ -387,6 +387,20 @@ export default function MatchupPreviewPage() {
                 Record Final
               </Button>
             </div>
+          )}
+          {(currentUserTeamId || isCommissioner) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                // Your side of the match is "your team"; a commissioner without a team preps home vs away.
+                const team = currentUserTeamId ?? match.homeTeamId
+                const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
+                router.push(`/league/${leagueId}/prep?team=${team}&opponent=${opponent}`)
+              }}
+            >
+              <Crosshair className="h-4 w-4 mr-2" />
+              Prep this matchup
+            </Button>
           )}
           {!canRecord && match.status !== 'completed' && (
             <Button
