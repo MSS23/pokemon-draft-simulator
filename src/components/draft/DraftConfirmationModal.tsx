@@ -17,7 +17,7 @@ import { Sparkles, Zap, Crown, AlertTriangle, Loader2 } from 'lucide-react'
 import { usePokemonImage } from '@/hooks/usePokemonImage'
 import { draftSounds } from '@/lib/draft-sounds'
 import { pickConfirmVariants, useReducedMotion, REDUCED_MOTION_VARIANTS } from '@/lib/draft-animations'
-import { getTypeTextColor } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor } from '@/utils/pokemon'
 import { priceCapError, type PriceCap } from '@/lib/draft-feasibility'
 
 interface DraftConfirmationModalProps {
@@ -131,7 +131,7 @@ export default function DraftConfirmationModal({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={imageUrl}
-                        alt={pokemon.name}
+                        alt={formatPokemonName(pokemon.name)}
                         className="relative z-10 drop-shadow-2xl pixelated w-[100px] h-[100px] sm:w-[120px] sm:h-[120px] md:w-[140px] md:h-[140px]"
                         onError={handleImageError}
                         onLoad={handleImageLoad}
@@ -155,8 +155,8 @@ export default function DraftConfirmationModal({
               {/* Pokemon Info */}
               <div className="space-y-3 sm:space-y-4 md:space-y-5 px-2">
                 <div>
-                  <h3 className="text-2xl sm:text-2xl md:text-3xl font-bold text-slate-900 dark:text-white mb-2 sm:mb-3 capitalize truncate">
-                    {pokemon.name}
+                  <h3 className="text-2xl sm:text-2xl md:text-3xl font-bold text-slate-900 dark:text-white mb-2 sm:mb-3 truncate">
+                    {formatPokemonName(pokemon.name)}
                   </h3>
                   <div className="flex justify-center gap-1 sm:gap-2 flex-wrap">
                     {pokemon.types.map((type) => (
@@ -302,7 +302,7 @@ export default function DraftConfirmationModal({
             ) : (
               <Crown className="h-4 w-4 sm:h-5 sm:w-5 mr-1 sm:mr-2" />
             )}
-            <span className="truncate">{isLoading ? "Drafting..." : isOverBudget ? "Over Budget" : capError ? "Price cap reached" : `Draft ${pokemon.name}`}</span>
+            <span className="truncate">{isLoading ? "Drafting..." : isOverBudget ? "Over Budget" : capError ? "Price cap reached" : `Draft ${formatPokemonName(pokemon.name)}`}</span>
           </Button>
         </div>
         </motion.div>

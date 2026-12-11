@@ -7,7 +7,7 @@ import { X, History } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Pokemon } from '@/types'
 import { TEAM_COLORS } from '@/utils/team-colors'
-import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 
 interface DraftActivityItem {
   id: string
@@ -233,8 +233,8 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
                               {/* Pick info */}
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-semibold text-[13px] leading-tight truncate capitalize">
-                                    {activity.pokemonName}
+                                  <span className="font-semibold text-[13px] leading-tight truncate">
+                                    {formatPokemonName(activity.pokemonName)}
                                   </span>
                                   {/* Type dots */}
                                   <div className="flex gap-0.5 flex-shrink-0">

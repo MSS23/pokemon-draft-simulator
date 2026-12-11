@@ -39,6 +39,7 @@ import { PickRevealOverlay } from '@/components/draft/PickRevealOverlay'
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import { DraftConnectionStatusBadge } from '@/components/draft/ConnectionStatus'
 import { getMaxAffordableCost } from '@/utils/budget-feasibility'
+import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
 import { useDraftSession } from '@/hooks/useDraftSession'
 import { useDraftActions } from '@/hooks/useDraftActions'
@@ -812,7 +813,7 @@ export default function DraftRoomPage() {
         if (pickedPokemon) {
           // Play pick sound at reduced volume for opponent picks
           draftSounds.play('pick-confirm')
-          notify.pickMade(pickedPokemon.name, pickingTeam.name, false)
+          notify.pickMade(formatPokemonName(pickedPokemon.name), pickingTeam.name, false)
 
           if (actions.preDraftPokemonId && latestPickId === actions.preDraftPokemonId) {
             actions.handleClearPreDraft()
@@ -958,7 +959,8 @@ export default function DraftRoomPage() {
   const pickAnnouncement = useMemo(() => {
     const latest = feedEntries.find(e => e.kind === 'pick')
     if (!latest || !justPicked.has(latest.turn)) return ''
-    return `${latest.teamName} picked ${pokemonById.get(latest.pokemonId ?? '')?.name ?? 'a Pokémon'}`
+    const picked = pokemonById.get(latest.pokemonId ?? '')
+    return `${latest.teamName} picked ${picked ? formatPokemonName(picked.name) : 'a Pokémon'}`
   }, [feedEntries, justPicked, pokemonById])
 
   const draftedIdSet = useMemo(() => new Set(allDraftedIds), [allDraftedIds])

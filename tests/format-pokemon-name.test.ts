@@ -10,6 +10,7 @@ describe('formatPokemonName', () => {
     ['Mr. Mime', 'Mr. Mime'],
     ['kommo-o', 'Kommo-o'],
     ['basculegion-male', 'Basculegion'],
+    ['aegislash-shield', 'Aegislash'],
     ['indeedee-female', 'Indeedee (F)'],
     ['type-null', 'Type: Null'],
     ['ho-oh', 'Ho-Oh'],

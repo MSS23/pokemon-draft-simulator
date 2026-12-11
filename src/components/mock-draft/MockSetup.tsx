@@ -130,7 +130,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
           options={[{ value: 'points', label: 'Points' }, { value: 'tiered', label: 'Tiered' }]}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="mock-teams">Teams ({MOCK_LIMITS.teams.min}-{MOCK_LIMITS.teams.max})</Label>
             <Input id="mock-teams" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}

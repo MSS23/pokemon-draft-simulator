@@ -17,6 +17,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Pokemon } from '@/types'
 import { getTeamColor } from '@/lib/team-colors'
 import { cn } from '@/lib/utils'
+import { formatPokemonName } from '@/utils/pokemon'
 import { RoomSprite } from '@/components/draft/room/RoomSprite'
 import { buildBoard, type RoomTeam } from '@/components/draft/room/room-logic'
 
@@ -146,7 +147,7 @@ export function DraftBoard({
                         <div className="flex items-center gap-1.5 px-1.5 py-1 min-w-[120px]">
                           <RoomSprite pokemonId={cell.pokemonId} name={p?.name} size={28} />
                           <div className="min-w-0 leading-tight">
-                            <div className="font-semibold truncate text-[11px] capitalize max-w-[84px]">{p?.name ?? cell.pokemonId}</div>
+                            <div className="font-semibold truncate text-[11px] max-w-[84px]" title={p ? formatPokemonName(p.name) : undefined}>{p ? formatPokemonName(p.name) : cell.pokemonId}</div>
                             <div className="font-mono text-[9px] text-muted-foreground">
                               {/* Auctions have no turn numbers (turn 0). */}
                               {[cell.turn > 0 ? `#${cell.turn}` : null, cell.cost != null ? `${cell.cost} pts` : null].filter(Boolean).join(' · ')}

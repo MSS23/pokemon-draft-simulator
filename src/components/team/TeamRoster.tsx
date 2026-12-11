@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Crown, User, Layers, Grid2x2 } from 'lucide-react'
 import { Pokemon, TierDefinition } from '@/types'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, getTypeColor, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonAnimatedUrl, getTypeColor, advancePokemonImage } from '@/utils/pokemon'
 import { PokeballIcon } from '@/components/ui/pokeball-icon'
 import { getTeamColor } from '@/utils/team-colors'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
@@ -167,12 +167,12 @@ const TeamRoster = memo(function TeamRoster({
                     background: `linear-gradient(135deg, ${primaryColor}18, ${secondaryColor}18)`,
                     border: `1.5px solid ${primaryColor}30`,
                   }}
-                  title={tier ? `${pokemon.name} [${tier.name}]` : `${pokemon.name} (${pokemon.cost}pts)`}
+                  title={tier ? `${formatPokemonName(pokemon.name)} [${tier.name}]` : `${formatPokemonName(pokemon.name)} (${pokemon.cost}pts)`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={getPokemonAnimatedUrl(pokemon.id, pokemon.name)}
-                    alt={pokemon.name}
+                    alt={formatPokemonName(pokemon.name)}
                     className="w-10 h-10 sm:w-11 sm:h-11 drop-shadow-sm"
                     loading="lazy"
                     onError={(e) => { advancePokemonImage(e.currentTarget, pokemon.id, pokemon.name) }}
@@ -190,7 +190,7 @@ const TeamRoster = memo(function TeamRoster({
                   </div>
                   {/* Name — hidden on small, visible on hover */}
                   <span className="text-[9px] leading-tight font-medium text-foreground/70 truncate w-full text-center mt-0.5 hidden sm:block">
-                    {pokemon.name.split('-')[0]}
+                    {formatPokemonName(pokemon.name)}
                   </span>
                   {tier && (
                     <span

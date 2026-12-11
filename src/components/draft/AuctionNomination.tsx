@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 const log = createLogger('AuctionNomination')
 import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
 import { draftSounds } from '@/lib/draft-sounds'
 import {
   fadeInUpVariants,
@@ -208,8 +208,8 @@ export default function AuctionNomination({
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-lg font-bold text-foreground capitalize truncate">
-                    {selectedPokemon.name}
+                  <h4 className="text-lg font-bold text-foreground truncate">
+                    {formatPokemonName(selectedPokemon.name)}
                   </h4>
                   <div className="flex flex-wrap gap-1 mt-1">
                     {selectedPokemon.types.map((type) => (
@@ -347,8 +347,8 @@ export default function AuctionNomination({
                   <div className="flex items-center gap-2">
                     <Zap className="h-5 w-5" />
                     Start Auction for{' '}
-                    <span className="capitalize">
-                      {selectedPokemon.name}
+                    <span>
+                      {formatPokemonName(selectedPokemon.name)}
                     </span>
                   </div>
                 )}

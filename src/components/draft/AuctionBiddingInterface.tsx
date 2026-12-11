@@ -24,7 +24,7 @@ import {
   REDUCED_MOTION_VARIANTS,
   getTimerColor,
 } from '@/lib/draft-animations'
-import { getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
 
 interface AuctionBiddingInterfaceProps {
@@ -117,7 +117,7 @@ function SoldOverlay({
         <Gavel className="h-12 w-12 mx-auto mb-3 text-amber-500 dark:text-amber-400" />
         <h2 className="text-3xl md:text-4xl font-black text-foreground mb-2">SOLD!</h2>
         <p className="text-lg text-muted-foreground mb-1">
-          {pokemonName}
+          {formatPokemonName(pokemonName)}
         </p>
         <div className="flex items-center justify-center gap-2 mb-3">
           <span className="text-sm text-muted-foreground">to</span>
@@ -505,8 +505,8 @@ export default function AuctionBiddingInterface({
               </motion.div>
             )}
             <div className="text-center sm:text-left">
-              <h2 className="text-2xl md:text-3xl font-black text-foreground capitalize">
-                {currentAuction.pokemon_name}
+              <h2 className="text-2xl md:text-3xl font-black text-foreground">
+                {formatPokemonName(currentAuction.pokemon_name)}
               </h2>
               {pokemon && (
                 <div className="flex flex-wrap gap-1.5 mt-2 justify-center sm:justify-start">

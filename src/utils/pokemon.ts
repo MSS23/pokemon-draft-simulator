@@ -55,7 +55,7 @@ const titleCase = (name: string): string =>
 
 const REGIONAL_PREFIX: Record<string, string> = { alola: 'Alolan', galar: 'Galarian', hisui: 'Hisuian', paldea: 'Paldean' }
 // Form parts that name the default form, so they are not shown.
-const SILENT_FORM_PARTS = new Set(['male', 'standard', 'combat', 'breed'])
+const SILENT_FORM_PARTS = new Set(['male', 'standard', 'combat', 'breed', 'shield'])
 
 /**
  * Display name for a catalogue slug or a stored pick name: "mr-mime" ->
