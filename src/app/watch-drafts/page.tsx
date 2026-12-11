@@ -361,7 +361,7 @@ export default function WatchDraftsPage() {
                               </CardDescription>
                             </div>
                             <div className="flex flex-col items-end gap-2">
-                              <Badge variant="secondary" className="font-mono">
+                              <Badge variant="secondary" className="font-mono slashed-zero">
                                 {draft.roomCode}
                               </Badge>
                               <div className="flex gap-2">

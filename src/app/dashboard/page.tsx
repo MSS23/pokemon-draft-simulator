@@ -569,7 +569,7 @@ export default function DashboardPage() {
                                           {draft.is_host && <Badge variant="host" size="sm" className="shrink-0">Host</Badge>}
                                         </div>
                                         <p className="text-xs text-muted-foreground mt-0.5">
-                                          <span className="font-mono">{draft.room_code}</span>
+                                          <span className="font-mono slashed-zero">{draft.room_code}</span>
                                           <span className="mx-1">&middot;</span>
                                           {draft.user_team_name}
                                         </p>
@@ -709,7 +709,7 @@ export default function DashboardPage() {
                       <CardContent className="p-4 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="font-medium text-sm truncate">{d.draft_name}</p>
-                          <p className="text-xs text-muted-foreground font-mono mt-0.5">{d.room_code}</p>
+                          <p className="text-xs text-muted-foreground font-mono slashed-zero mt-0.5">{d.room_code}</p>
                         </div>
                         {statusBadge(d.status)}
                       </CardContent>

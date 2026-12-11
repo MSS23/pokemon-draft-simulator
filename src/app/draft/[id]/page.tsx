@@ -1188,7 +1188,7 @@ export default function DraftRoomPage() {
         {/* Header */}
         <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3 px-1">
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold font-mono tracking-wider shrink-0">
+            <h1 className="text-lg sm:text-xl font-bold font-mono slashed-zero tracking-wider shrink-0">
               {roomCode}
             </h1>
             <Badge
@@ -1337,7 +1337,7 @@ export default function DraftRoomPage() {
                 />
                 <p className="text-xs text-muted-foreground">
                   Players open the link, sign in with a free account and pick a team name. They can also enter room code{' '}
-                  <span className="font-mono font-bold text-foreground">{roomCode}</span> on the Join page.
+                  <span className="font-mono slashed-zero font-bold text-foreground">{roomCode}</span> on the Join page.
                 </p>
               </div>
             )}
