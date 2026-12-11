@@ -39,6 +39,8 @@ npm test tests/format-reg-h.test.ts      # Run specific test file
 npm test -- --coverage                    # Run with coverage report
 ```
 
+Multi-player draft e2e (2-8 real players, local Supabase + Clerk dev, never production): [docs/LOCAL_E2E.md](docs/LOCAL_E2E.md). Shared Playwright helpers live in `e2e/helpers.ts`.
+
 ## Architecture Overview
 
 ### State Management (Zustand)
