@@ -230,6 +230,9 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 - **Tournament standings**: `recalculate_league_standings` counts bracket matches (notes hold `bracketMatchId`) only when `league_type = 'knockout'`; round-robin leagues still exclude their playoff bracket (migration `20261211091250_knockout_standings.sql`). A tournament's record and rank on `/match/[id]` and `/league/[id]` come from it.
 - `/tournament/[id]` loads before sign-in resolves. `loadData` queues one rerun when a full load is skipped as in flight; without it "your team" and commissioner stay unset on a direct visit (2026-12-11).
 - Nothing links to `/match/[id]` from the tournament page.
+- **Results need both players**: a host who plays in the match submits one side through `MatchRecorderModal` (`confirm_match_side`); the match stays `scheduled` until the opponent submits the same score from View Matchup (`TournamentMatchView`), which then calls `/api/tournament/report`. The host dialog takes a winner per game but only submits a whole series; a commissioner who is not in the match records it directly. The tournament page shows no "waiting for opponent" state yet.
+- **Team sheets** live in `drafts.settings.teamSheets[teamId]` (`TeamSheetService`). The `submit_team_sheet` RPC writes nothing, and returns success, while `settings.teamSheets` does not exist (`jsonb_set` does not create the parent key; needs a SQL fix). Until then: `/api/tournament/create` seeds `teamSheets: {}`, and `submitTeamSheet` reads the sheet back and falls back to the host-only direct write, so the host submitting first repairs an older tournament (2026-12-11).
+- `TournamentMatchView` is styled white-on-dark throughout; its `DialogContent` carries the `dark` class so it is readable in the light theme. Keep it or restyle every colour.
 
 ### League matchup document
 

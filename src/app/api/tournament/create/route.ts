@@ -87,6 +87,8 @@ export async function POST(request: NextRequest) {
         draftType: 'points',
         formatId: body.formatId,
         tournamentOnly: true,
+        // submit_team_sheet only writes into an existing teamSheets object
+        teamSheets: {},
       },
     })
     .select('id')

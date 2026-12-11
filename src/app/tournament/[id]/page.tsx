@@ -627,7 +627,7 @@ export default function TournamentPage() {
         )}
 
         {/* Submit Team Sheet (active tournament) */}
-        {userTeamId && !teamSheets[userTeamId] && (
+        {userTeamId && !teamSheets[userTeamId] && league.status !== 'completed' && (
           <Card className="mb-4 border-primary/30">
             <CardContent className="py-3 flex items-center justify-between">
               <p className="text-sm"><ClipboardList className="h-4 w-4 inline mr-1.5 text-primary" />Submit your open team sheet</p>
