@@ -5,6 +5,7 @@ import { createFormatRulesEngine } from '@/domain/rules'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { normalizePokemonName } from '@/lib/csv-parser'
+import type { PrepData } from '@/lib/prep/types'
 import {
   buildPokemonNameIndex,
   canonicalPokemonKey,
@@ -776,6 +777,20 @@ export const loadPokemonForms = async (): Promise<PokemonFormEntry[]> => {
   const formsResponse = await fetch(`/data/pokemon_forms_${manifest.pokemonFormsHash}.json`)
   if (!formsResponse.ok) throw new Error('Pokemon forms catalogue unavailable')
   return await formsResponse.json() as PokemonFormEntry[]
+}
+
+/**
+ * Matchup Prep movepools and move table from prep_<hash>.json
+ * (scripts/build-prep-data.ts). Only the prep page loads it.
+ */
+export const loadPrepData = async (): Promise<PrepData> => {
+  const manifestResponse = await fetch('/data/format-manifest.json')
+  if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
+  const manifest = await manifestResponse.json() as { prepDataHash?: string }
+  if (!manifest.prepDataHash) throw new Error('Matchup prep data has not been built')
+  const prepResponse = await fetch(`/data/prep_${manifest.prepDataHash}.json`)
+  if (!prepResponse.ok) throw new Error('Matchup prep data unavailable')
+  return await prepResponse.json() as PrepData
 }
 
 /** Form Pokemon keyed by id (PokeAPI id), for rosters that hold drafted form ids. */

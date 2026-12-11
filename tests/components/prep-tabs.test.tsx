@@ -1,0 +1,70 @@
+/**
+ * Render smoke test for the Matchup Prep tabs on the real prep data
+ * (the page itself needs a signed-in league member).
+ */
+import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { render, screen, fireEvent, within } from '@testing-library/react'
+import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
+import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
+import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
+import { PrepCalcTab, EMPTY_CALC } from '@/components/league/prep/PrepCalcTab'
+import type { PrepData, PrepMon } from '@/lib/prep/types'
+
+vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
+
+const dataDir = join(__dirname, '..', '..', 'public', 'data')
+const manifest = JSON.parse(readFileSync(join(dataDir, 'format-manifest.json'), 'utf8'))
+const prep: PrepData = JSON.parse(readFileSync(join(dataDir, `prep_${manifest.prepDataHash}.json`), 'utf8'))
+
+const mon = (name: string, types: string[], s: number[], abilities: string[], extra: Partial<PrepMon> = {}): PrepMon => ({
+  pickId: name, pokemonId: name, name, types, abilities,
+  stats: { hp: s[0], atk: s[1], def: s[2], spa: s[3], spd: s[4], spe: s[5] }, ...extra,
+})
+
+const mine = [
+  mon('sylveon', ['fairy'], [95, 65, 65, 110, 130, 60], ['Cute Charm', 'Pixilate'], {
+    set: { name: 'Sylveon', ability: 'Pixilate', nature: 'Modest', evs: { hp: 32, spa: 32, spd: 2 }, ivs: {}, moves: ['Hyper Voice', 'Moonblast', 'Protect', 'Quick Attack'] },
+  }),
+  mon('garchomp', ['dragon', 'ground'], [108, 130, 95, 80, 85, 102], ['Sand Veil', 'Rough Skin']),
+]
+const theirs = [
+  mon('toxapex', ['poison', 'water'], [50, 63, 152, 53, 142, 35], ['Merciless', 'Limber', 'Regenerator']),
+  mon('dondozo', ['water'], [150, 100, 115, 65, 65, 35], ['Unaware', 'Oblivious', 'Water Veil']),
+  mon('tatsugiri-curly', ['dragon', 'water'], [68, 50, 60, 120, 95, 82], ['Commander', 'Storm Drain']),
+]
+
+describe('Matchup Prep tabs', () => {
+  it('Who learns Haze highlights only Toxapex, and a move chip goes to the calc', () => {
+    const send = vi.fn()
+    render(<PrepMovesTab mons={theirs} data={prep} onSendToCalc={send} />)
+    fireEvent.change(screen.getByLabelText('Pick a move or ability'), { target: { value: 'haze' } })
+    expect(screen.getByText('1 of 3 can use Haze.')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Wave Crash' })[0])
+    expect(send).toHaveBeenCalledWith('dondozo', 'wavecrash')
+  })
+
+  it('type charts render both teams, theirs first', () => {
+    render(<PrepTypesTab mine={mine} theirs={theirs} />)
+    const headings = screen.getAllByText(/weaknesses$/).map(h => h.textContent)
+    expect(headings[0]).toMatch(/^Their/)
+    expect(headings[1]).toMatch(/^Your/)
+  })
+
+  it('speed tiers show your set and a Commander row, and Trick Room reverses them', () => {
+    render(<PrepSpeedTab mine={mine} theirs={theirs} storageKey={null} />)
+    expect(screen.getByText('Commander +2')).toBeTruthy()
+    const first = () => within(screen.getAllByRole('listitem')[0]).getByText(/^\d+$/).textContent
+    const fastest = Number(first())
+    fireEvent.click(screen.getByRole('button', { name: 'Trick Room' }))
+    expect(Number(first())).toBeLessThan(fastest)
+  })
+
+  it('the calc shows a damage range, KO text and Commander for Dondozo', () => {
+    render(<PrepCalcTab mine={mine} theirs={theirs} data={prep} state={EMPTY_CALC} setState={() => {}} />)
+    expect(screen.getAllByText(/\d+(\.\d)?% – \d+(\.\d)?%/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/(Guaranteed|Possible) (OHKO|\d+HKO)/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Quick sheet: Sylveon into their team/)).toBeTruthy()
+  })
+})

@@ -4,7 +4,7 @@ import { useParams, usePathname, useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import {
   ArrowLeft, CalendarDays, BarChart3, ArrowLeftRight,
-  UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye,
+  UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye, Crosshair,
 } from 'lucide-react'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
@@ -34,6 +34,9 @@ const ALWAYS_TABS = [
 ]
 
 const TRADE_TAB = { id: 'trades', label: 'Trades', path: '/trades', icon: ArrowLeftRight }
+
+// Matchup Prep: coaches and the commissioner prep their next match.
+const PREP_TAB = { id: 'prep', label: 'Prep', path: '/prep', icon: Crosshair }
 
 // Tabs that only appear once matches have been played
 const MATCH_TABS = [
@@ -81,6 +84,7 @@ export function LeagueNav({
   // Build tab list based on league state — hide trades & free agents when trades are banned
   const allTabs = [
     ...ALWAYS_TABS,
+    ...(showParticipantTabs ? [PREP_TAB] : []),
     ...(enableTrades && showParticipantTabs ? [TRADE_TAB] : []),
     ...(hasMatchResults ? MATCH_TABS : []),
     ...(enableTrades && enableWaivers && showParticipantTabs ? [{ id: 'free-agents', label: 'Free Agents', path: '/free-agents', icon: UserPlus }] : []),

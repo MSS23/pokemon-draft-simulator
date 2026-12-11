@@ -10,6 +10,11 @@ Terms as this codebase uses them.
 | Participant | A user (Clerk id or guest id) attached to a draft, optionally to a team. A team can have more than one participant (co-owned team). |
 | Pick | One Pokémon taken by a team (`picks` row). Created only by `make_draft_pick` or the `system_*` RPCs. |
 | Turn | `drafts.current_turn`, 1-indexed. Snake order reverses each round. |
+| Movepool | The moves a Pokémon can learn in Pokémon Champions, from `prep_<hash>.json` (Matchup Prep). |
+| Stat Points (SP) | Champions' replacement for EVs: 0-32 per stat, 66 in total, level 50, IVs 31. n SP gives the same stat as 8n EVs (`src/lib/prep/champions-stats.ts`). |
+| Matchup Prep | The `/league/[id]/prep` page: movepools and flagged moves, type weaknesses, speed tiers and a damage calc for your team against an opponent. Your pasted sets stay in the browser (ADR 0002). |
+| Hole | A type that 3 or more of a team's Pokémon are weak to, with more weak than resist (`teamTypeChart` in `src/lib/prep/type-matchups.ts`). |
+| Flagged move | A move or ability (`ab:Name`) in one of the categories coaches always check, such as speed control or Fake Out (`FLAG_CATEGORIES` in `src/lib/prep/flags.ts`). |
 | Format | A legality and cost rule set (`src/lib/formats.ts`). Default: Pokémon Champions Regulation M-D (`vgc-reg-md`); M-C (`vgc-reg-mc`) stays selectable. |
 | Cost | Points a Pokémon costs. For built-in formats the server-authoritative cost is the `pokemon_tiers` row written at draft creation. |
 | Tiered draft | Snake draft where each tier has a per-team slot cap (`tierConfig.tiers[].slotsPerTeam`). |
