@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
-import { POKEMON_FORMATS, getFormatById } from '@/lib/formats'
+import { DEFAULT_FORMAT, POKEMON_FORMATS, getFormatById } from '@/lib/formats'
 import { notify } from '@/lib/notifications'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
@@ -123,7 +123,7 @@ export default function CreateTournamentPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-xl font-bold">Create Tournament</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Create Tournament</h1>
             <p className="text-sm text-muted-foreground">Pick a format, share the room code, and start when ready</p>
           </div>
         </div>
@@ -166,6 +166,7 @@ export default function CreateTournamentPage() {
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-semibold text-sm">{fmt.shortName}</span>
                         <Badge variant="outline" size="sm" className="text-[10px]">Gen {fmt.generation}</Badge>
+                        {fmt.id === DEFAULT_FORMAT && <Badge variant="secondary" size="sm" className="text-[10px]">Current format</Badge>}
                         {fmt.gameType === 'doubles' && <Badge variant="secondary" size="sm" className="text-[10px]">Doubles</Badge>}
                       </div>
                       <p className="text-xs text-muted-foreground line-clamp-2">{fmt.description}</p>

@@ -17,7 +17,7 @@ import type { League, Team, Pick, WaiverClaim } from '@/types'
 import type { Pokemon } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { buildTeamColorMap } from '@/utils/team-colors'
-import { TYPE_COLORS } from '@/utils/pokemon'
+import { getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -324,8 +324,8 @@ export default function FreeAgentsPage() {
                         {selectedPokemon.types.map(t => (
                           <span
                             key={t.name}
-                            className="text-xs px-2 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t.name] || '#68A090' }}
+                            className="text-xs px-2 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t.name] || '#68A090', color: getTypeTextColor(t.name) }}
                           >
                             {t.name}
                           </span>

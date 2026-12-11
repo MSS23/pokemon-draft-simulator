@@ -19,6 +19,8 @@ A real-time Pokémon drafting platform for competitive tournament play ("Pokémo
 
 **Product name in UI copy: "DraftPokemon"** (header, footer, metadata, auth, tour). Do not reintroduce "PokeDraft" or "Pokemon Draft League". The Clerk sign-in / sign-up card titles come from the `localization` prop in `src/components/providers/ClerkAppearanceProvider.tsx` (the Clerk application is still named "VGC Draft"; Clerk emails use that name until it is renamed in the Clerk dashboard). The root metadata in `src/app/layout.tsx` still says "Pokémon Champions Draft League" (owner decision pending).
 
+**UI conventions:** type chips on an official type colour take their text colour from `getTypeTextColor()` (`src/utils/pokemon.ts`), never a fixed `text-white`. App page titles use `text-xl sm:text-2xl font-bold tracking-tight` (marketing pages and the compact `LeagueNav` title excepted). `<main>` in `src/app/layout.tsx` gets bottom padding at `md`+ while the floating Feedback button (`data-feedback-fab`) is on the page, so the last row scrolls clear of it. `/profile` league numbers come from `LeagueService.getUserLeagueStandings`, the same source as `/dashboard`.
+
 ## Development Commands
 
 ### Essential Commands

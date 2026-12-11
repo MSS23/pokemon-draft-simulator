@@ -102,7 +102,7 @@ export default function JoinTournamentPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-xl font-bold">Join Tournament</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Join Tournament</h1>
             <p className="text-sm text-muted-foreground">Enter the room code from the host</p>
           </div>
         </div>

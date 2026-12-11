@@ -19,7 +19,7 @@ import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
-import { TYPE_COLORS } from '@/utils/pokemon'
+import { getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -369,7 +369,7 @@ export default function MatchupPreviewPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-[12rem]">
-            <h1 className="text-xl font-bold">Matchup Preview</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Matchup Preview</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
@@ -548,8 +548,8 @@ export default function MatchupPreviewPage() {
                         {types.map(t => (
                           <span
                             key={t}
-                            className="text-[10px] px-1.5 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090' }}
+                            className="text-[10px] px-1.5 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090', color: getTypeTextColor(t) }}
                           >
                             {t}
                           </span>
@@ -594,8 +594,8 @@ export default function MatchupPreviewPage() {
                         {types.map(t => (
                           <span
                             key={t}
-                            className="text-[10px] px-1.5 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090' }}
+                            className="text-[10px] px-1.5 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090', color: getTypeTextColor(t) }}
                           >
                             {t}
                           </span>

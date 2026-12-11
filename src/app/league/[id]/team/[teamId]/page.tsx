@@ -332,7 +332,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl font-bold truncate">{team.name}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{team.name}</h1>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}
