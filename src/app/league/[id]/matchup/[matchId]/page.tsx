@@ -558,7 +558,7 @@ export default function MatchupPreviewPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xs text-muted-foreground">{pick.cost}pts</div>
-                      {status && <PokemonStatusBadge status={status.status} size="sm" />}
+                      <PokemonStatusBadge status={status?.status ?? 'alive'} size="sm" />
                       {status && status.totalKos > 0 && (
                         <div className="text-xs text-muted-foreground">{status.totalKos} KOs</div>
                       )}
@@ -604,7 +604,7 @@ export default function MatchupPreviewPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xs text-muted-foreground">{pick.cost}pts</div>
-                      {status && <PokemonStatusBadge status={status.status} size="sm" />}
+                      <PokemonStatusBadge status={status?.status ?? 'alive'} size="sm" />
                       {status && status.totalKos > 0 && (
                         <div className="text-xs text-muted-foreground">{status.totalKos} KOs</div>
                       )}
