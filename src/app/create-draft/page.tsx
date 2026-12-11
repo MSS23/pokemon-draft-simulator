@@ -123,7 +123,7 @@ const DRAFT_TYPES: {
     title: "Tiered Draft",
     subtitle: "Most popular",
     badge: "Most popular",
-    desc: "Set an exact roster cap for every tier, then draft in a pre-decided snake order. The database prevents teams from exceeding any tier limit.",
+    desc: "Set an exact roster cap for every tier, then draft in a pre-decided snake order. Teams cannot exceed any tier limit.",
     example: "Example: Every team must finish with 1 S-tier, 2 A-tier, 2 B-tier, and 3 C-tier Pokemon.",
     bestFor: "Best for balanced, competitive leagues where every team feels fair.",
   },

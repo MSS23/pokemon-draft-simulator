@@ -82,7 +82,7 @@ export default function DraftConfirmationModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-md w-full sm:w-[95vw] max-h-[90dvh] overflow-y-auto p-0 border-0 shadow-2xl rounded-b-none rounded-t-2xl sm:rounded-2xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
+      <DialogContent className="max-w-md w-full sm:w-[95vw] max-h-[90dvh] overflow-y-auto p-0 sm:p-0 border-0 shadow-2xl rounded-b-none rounded-t-2xl sm:rounded-2xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
         <motion.div
           variants={reducedMotion ? REDUCED_MOTION_VARIANTS : pickConfirmVariants}
           initial="initial"

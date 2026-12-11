@@ -506,7 +506,7 @@ export default function TradesPage() {
         )}
 
         <Tabs defaultValue="activity" className="space-y-4">
-          <TabsList className="flex-wrap">
+          <TabsList className="h-auto flex-wrap">
             <TabsTrigger value="activity" className="flex-1">
               <Activity className="h-4 w-4 mr-1" />
               Activity

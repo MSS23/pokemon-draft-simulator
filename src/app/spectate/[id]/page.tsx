@@ -179,7 +179,9 @@ export default function SpectateRoomPage() {
         ? "auction"
         : draftState.draft.status === "active"
           ? "drafting"
-          : "completed";
+          : draftState.draft.status === "paused"
+            ? "paused"
+            : "completed";
 
   const currentTurn = draftState.draft.current_turn || 1;
   const currentTeam = draftState.teams.find((t) => {

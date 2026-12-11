@@ -1187,8 +1187,8 @@ export default function DraftRoomPage() {
         <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
         <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3 px-1">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="text-xl font-bold font-mono tracking-wider truncate">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold font-mono tracking-wider shrink-0">
               {roomCode}
             </h1>
             <Badge
@@ -1207,7 +1207,7 @@ export default function DraftRoomPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <SoundToggle className="flex-shrink-0" />
-            <Button variant="ghost" size="icon" onClick={actions.copyRoomCode} className="h-8 w-8" title="Copy room code">
+            <Button variant="ghost" size="icon" onClick={actions.copyRoomCode} className="h-8 w-8 hidden sm:inline-flex" title="Copy room code">
               <Copy className="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="icon" onClick={actions.shareRoom} className="h-8 w-8" title="Share room">
