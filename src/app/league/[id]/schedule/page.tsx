@@ -179,7 +179,11 @@ export default function SchedulePage() {
           {/* Quick counts */}
           <span className="text-xs text-muted-foreground ml-auto">
             {filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)} matches
-            {filterWeek !== 'all' || myGamesOnly ? ` (filtered from ${schedule.reduce((sum, w) => sum + w.matches.length, 0)} total)` : ''}
+            {(() => {
+              const total = schedule.reduce((sum, w) => sum + w.matches.length, 0)
+              const shown = filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)
+              return shown !== total ? ` (filtered from ${total} total)` : ''
+            })()}
           </span>
         </div>
 

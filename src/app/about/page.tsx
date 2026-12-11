@@ -25,9 +25,9 @@ export const revalidate = 86400
 
 export const metadata: Metadata = {
   title: 'About — The Free Draft Platform for Competitive Pokemon',
-  description: 'Pokémon Champions Draft League is the go-to draft platform for competitive Pokemon communities. Real-time snake drafts, auctions, full league seasons with standings, trades, and playoffs. Free and open source.',
+  description: 'DraftPokemon is the go-to draft platform for competitive Pokemon communities. Real-time snake drafts, auctions, full league seasons with standings, trades, and playoffs. Free and open source.',
   openGraph: {
-    title: 'About Pokémon Champions Draft League',
+    title: 'About DraftPokemon',
     description: 'The free draft platform built for Pokemon Champions. Real-time drafting, community-driven formats, full league system.',
   },
 }
@@ -45,10 +45,10 @@ export default function AboutPage() {
               <div className="absolute top-1/2 left-0 right-0 h-[1.5px] bg-foreground/60 -translate-y-1/2" />
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[10px] w-[10px] rounded-full border-[1.5px] border-foreground/60 bg-background" />
             </div>
-            <h1 className="text-3xl font-bold">About Pokémon Champions Draft League</h1>
+            <h1 className="text-3xl font-bold">About DraftPokemon</h1>
           </div>
           <p className="text-muted-foreground leading-relaxed">
-            Pokémon Champions Draft League started because managing a draft league in Google Sheets was a nightmare.
+            DraftPokemon started because managing a draft league in Google Sheets was a nightmare.
             Turn tracking, budget math, trade records — all scattered across tabs and Discord messages.
             So we built the platform we wished existed: a real-time drafting tool designed specifically
             for competitive Pokemon champions and their communities.

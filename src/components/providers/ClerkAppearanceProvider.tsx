@@ -177,6 +177,11 @@ export function ClerkAppearanceProvider({
       signInFallbackRedirectUrl="/dashboard"
       signUpFallbackRedirectUrl="/dashboard"
       appearance={appearance}
+      // The card title defaults to the Clerk application name, which is not the product name.
+      localization={{
+        signIn: { start: { title: 'Sign in to DraftPokemon' } },
+        signUp: { start: { title: 'Create your DraftPokemon account' } },
+      }}
     >
       {children}
     </ClerkProvider>
