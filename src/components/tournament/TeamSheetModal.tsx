@@ -11,6 +11,7 @@ import {
 import { TeamSheetService, type TeamSheetPokemon, type TeamSheet } from '@/lib/teamsheet-service'
 import { parsePokePaste } from '@/lib/pokepaste-parser'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { Loader2, Plus, Trash2, ClipboardPaste } from 'lucide-react'
 
 const EMPTY_MON: TeamSheetPokemon = { name: '', item: '', ability: '', teraType: '', moves: ['', '', '', ''] }
@@ -91,7 +92,7 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
       onSubmitted()
       onClose()
     } catch (err) {
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not save team sheet')
+      notify.error('Failed', friendlyError(err, 'Could not save team sheet'))
     } finally {
       setIsSaving(false)
     }

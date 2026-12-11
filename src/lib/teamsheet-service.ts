@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 
 const log = createLogger('TeamSheetService')
 
@@ -62,8 +63,16 @@ export class TeamSheetService {
       p_sheet: sheet,
     } as never)
 
-    if (rpcError && rpcError.code === 'PGRST202') {
-      // Migration not applied yet — legacy read-modify-write fallback
+    if (rpcError && rpcError.code !== 'PGRST202') {
+      log.error('Failed to save team sheet:', rpcError)
+      throw new Error(friendlyError(rpcError, 'Failed to save team sheet'))
+    }
+
+    // submit_team_sheet's jsonb_set writes nothing (and reports success) while
+    // settings.teamSheets does not exist yet, so read the sheet back.
+    const saved = !rpcError && !!(await this.getTeamSheet(draftId, teamId))
+    if (!saved) {
+      // Direct write: RLS lets only the host through, and it creates the key
       const { data: draft, error: readErr } = await supabase
         .from('drafts')
         .select('settings')
@@ -85,11 +94,8 @@ export class TeamSheetService {
         throw new Error('Failed to save team sheet')
       }
       if (!updated || updated.length === 0) {
-        throw new Error('Not allowed to save this team sheet')
+        throw new Error('Team sheet not saved. Ask the host to submit a team sheet first, then try again.')
       }
-    } else if (rpcError) {
-      log.error('Failed to save team sheet:', rpcError)
-      throw new Error(rpcError.message || 'Failed to save team sheet')
     }
   }
 

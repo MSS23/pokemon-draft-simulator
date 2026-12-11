@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { getPokemonAnimatedUrl, toShowdownName } from '@/utils/pokemon'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { LeagueService } from '@/lib/league-service'
 import { KnockoutService } from '@/lib/knockout-service'
 import { createLogger } from '@/lib/logger'
@@ -233,7 +234,7 @@ export const TournamentMatchView = memo(function TournamentMatchView({
       onClose()
     } catch (err) {
       log.error('Failed to submit result:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not submit result')
+      notify.error('Failed', friendlyError(err, 'Could not submit result'))
     } finally {
       setIsSubmitting(false)
     }
@@ -251,7 +252,7 @@ export const TournamentMatchView = memo(function TournamentMatchView({
       onClose()
     } catch (err) {
       log.error('Bracket retry failed:', err)
-      notify.error('Bracket Not Updated', err instanceof Error ? err.message : 'Could not update the bracket')
+      notify.error('Bracket Not Updated', friendlyError(err, 'Could not update the bracket'))
     } finally {
       setIsSubmitting(false)
     }
@@ -259,7 +260,8 @@ export const TournamentMatchView = memo(function TournamentMatchView({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl w-[95vw] p-0 sm:p-0 gap-0 border-border bg-card overflow-hidden max-h-[95vh]">
+      {/* The dialog is styled white-on-dark throughout, so it pins the dark palette in both themes. */}
+      <DialogContent className="dark text-foreground max-w-2xl w-[95vw] p-0 sm:p-0 gap-0 border-border bg-card overflow-hidden max-h-[95vh]">
         {/* ──── Header Bar ──── */}
         <div className="relative px-4 sm:px-5 py-3 border-b border-white/[0.06] bg-gradient-to-r from-white/[0.02] to-transparent">
           {/* Decorative line */}
