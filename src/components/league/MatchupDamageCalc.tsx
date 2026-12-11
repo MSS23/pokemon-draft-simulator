@@ -141,7 +141,7 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="col-span-2 sm:col-span-1 space-y-1.5">
             <Label htmlFor="calc-offence">Attacker EVs</Label>
             <Select value={maxOffence ? 'max' : 'none'} onValueChange={v => setMaxOffence(v === 'max')}>
               <SelectTrigger id="calc-offence"><SelectValue /></SelectTrigger>
@@ -151,7 +151,7 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="col-span-2 sm:col-span-1 space-y-1.5">
             <Label htmlFor="calc-bulk">Defender EVs</Label>
             <Select value={maxBulk ? 'max' : 'none'} onValueChange={v => setMaxBulk(v === 'max')}>
               <SelectTrigger id="calc-bulk"><SelectValue /></SelectTrigger>

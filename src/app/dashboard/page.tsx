@@ -26,8 +26,9 @@ import { notify } from '@/lib/notifications'
 import Link from 'next/link'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
+import { isTournamentPlaceholder } from '@/utils/draft'
 import { motion } from 'framer-motion'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
@@ -157,6 +158,8 @@ export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth()
   const [loading, setLoading] = useState(true)
   const [drafts, setDrafts] = useState<DraftSummary[]>([])
+  // The list below stops at 50; the headline counts every draft, like /profile.
+  const [totalDrafts, setTotalDrafts] = useState<number | null>(null)
   const [teamRosters, setTeamRosters] = useState<TeamRoster[]>([])
   const [spectatedDrafts, setSpectatedDrafts] = useState<{ draft_id: string; draft_name: string; status: string; room_code: string }[]>([])
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([])
@@ -224,7 +227,8 @@ export default function DashboardPage() {
           setDrafts([]); setLoading(false); return
         }
 
-        const teams = (userTeams ?? []) as unknown as TeamWithDraft[]
+        const teams = ((userTeams ?? []) as unknown as TeamWithDraft[])
+          .filter(t => !isTournamentPlaceholder(t.drafts?.settings))
         const teamIds = teams.map(t => t.id)
         let pickCounts: Record<string, number> = {}
 
@@ -263,6 +267,12 @@ export default function DashboardPage() {
         setFetchError(null)
         const draftSummaries = buildDraftSummaries(teams, pickCounts, user.id)
         setDrafts(draftSummaries)
+        if ((userTeams ?? []).length < 50) setTotalDrafts(null)
+        else {
+          const { data: all } = await supabase
+            .from('teams').select('id, drafts!inner(settings)').eq('owner_id', user.id).is('drafts.deleted_at', null)
+          setTotalDrafts(all ? (all as unknown as { drafts: { settings: unknown } }[]).filter(t => !isTournamentPlaceholder(t.drafts?.settings)).length : null)
+        }
 
         // Paused drafts this user hosts (in-app nudge). Separate query: a host may not own a team.
         const { data: pausedRows, error: pausedError } = await supabase
@@ -390,13 +400,7 @@ export default function DashboardPage() {
           alt={p.pokemonName}
           className="w-7 h-7 pixelated"
           loading="lazy"
-          onError={(e) => {
-            const target = e.target as HTMLImageElement
-            if (!target.dataset.fallback) {
-              target.dataset.fallback = '1'
-              target.src = getPokemonAnimatedBackupUrl(p.pokemonId)
-            }
-          }}
+          onError={(e) => { advancePokemonImage(e.currentTarget, p.pokemonId, p.pokemonName) }}
         />
       ))}
     </div>
@@ -460,7 +464,7 @@ export default function DashboardPage() {
         {/* ═══════════════════ Stat Cards ═══════════════════ */}
         <div id="tour-stats" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: 'Total Drafts', value: String(drafts.length) },
+            { label: 'Total Drafts', value: String(totalDrafts ?? drafts.length) },
             { label: 'Active Now', value: String(activeDrafts.length) },
             { label: 'Leagues', value: String(activeLeagueCount) },
             {
@@ -660,7 +664,7 @@ export default function DashboardPage() {
                             <p className="text-xs text-muted-foreground mt-0.5">
                               {roster.draftName}
                               <span className="mx-1">&middot;</span>
-                              {roster.picks.length} picks
+                              {roster.picks.length} {roster.picks.length === 1 ? 'pick' : 'picks'}
                             </p>
                           </div>
                           {statusBadge(roster.draftStatus)}
@@ -675,13 +679,7 @@ export default function DashboardPage() {
                               title={p.pokemonName.charAt(0).toUpperCase() + p.pokemonName.slice(1)}
                               className="w-10 h-10 pixelated"
                               loading="lazy"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement
-                                if (!target.dataset.fallback) {
-                                  target.dataset.fallback = '1'
-                                  target.src = getPokemonAnimatedBackupUrl(p.pokemonId)
-                                }
-                              }}
+                              onError={(e) => { advancePokemonImage(e.currentTarget, p.pokemonId, p.pokemonName) }}
                             />
                           ))}
                         </div>

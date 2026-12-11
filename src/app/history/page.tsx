@@ -24,6 +24,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { AuthModal } from '@/components/auth/AuthModal'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { createLogger } from '@/lib/logger'
+import { isTournamentPlaceholder } from '@/utils/draft'
+import { isLeagueTitle } from '@/lib/player-profile-service'
 
 const log = createLogger('HistoryPage')
 
@@ -182,7 +184,8 @@ export default function HistoryPage() {
           status,
           host_id,
           created_at,
-          updated_at
+          updated_at,
+          settings
         )
       `)
       .eq('owner_id', userId)
@@ -198,7 +201,7 @@ export default function HistoryPage() {
 
     // Batch-fetch team counts, pick counts, and picks data
     const results = await Promise.all(
-      (userTeams || []).map(async (team) => {
+      (userTeams || []).filter((team) => !isTournamentPlaceholder((team as unknown as { draft?: { settings?: unknown } }).draft?.settings)).map(async (team) => {
         const typedTeam = team as unknown as TeamWithDraft
         const draft = typedTeam.draft
 
@@ -291,9 +294,7 @@ export default function HistoryPage() {
     const totalLosses = leagues.reduce((s, l) => s + l.losses, 0)
     const totalGames = totalWins + totalLosses
     const winRate = totalGames > 0 ? Math.round((totalWins / totalGames) * 100) : 0
-    const championships = leagues.filter(
-      (l) => l.final_placement === 1 || l.current_rank === 1
-    ).length
+    const championships = leagues.filter(isLeagueTitle).length
 
     // Most-picked Pokemon across ALL drafts + leagues
     const counts: Record<string, { name: string; count: number; id: string }> = {}
@@ -441,7 +442,7 @@ export default function HistoryPage() {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">Drafts</p>
+                <p className="text-xs font-medium text-muted-foreground">Completed Drafts</p>
                 <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
               </CardHeader>
               <CardContent>

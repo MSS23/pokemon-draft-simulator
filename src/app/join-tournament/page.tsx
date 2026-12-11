@@ -99,7 +99,7 @@ export default function JoinTournamentPage() {
     <SidebarLayout>
       <div className="max-w-md mx-auto px-4 py-8">
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>

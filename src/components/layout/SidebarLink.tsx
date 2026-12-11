@@ -15,6 +15,15 @@ interface SidebarLinkProps {
   onProtectedClick?: (e: React.MouseEvent, href: string) => void
 }
 
+/**
+ * Clerk-protected routes (src/middleware.ts) answer a signed-out prefetch with
+ * a redirect, which the browser logs as "Failed to fetch RSC payload". Do not
+ * prefetch them; undefined keeps Next's default for every other link.
+ */
+const PROTECTED_PREFIXES = ['/dashboard', '/settings', '/profile', '/admin', '/my-drafts']
+export const noPrefetch = (href: string): false | undefined =>
+  PROTECTED_PREFIXES.some(prefix => href === prefix || href.startsWith(prefix + '/')) ? false : undefined
+
 export function SidebarLink({ href, icon: Icon, label, badge, onClick, isProtected, onProtectedClick }: SidebarLinkProps) {
   const pathname = usePathname()
   const isActive = pathname === href || pathname.startsWith(href + '/')
@@ -31,6 +40,7 @@ export function SidebarLink({ href, icon: Icon, label, badge, onClick, isProtect
   return (
     <Link
       href={href}
+      prefetch={noPrefetch(href)}
       onClick={handleClick}
       aria-current={isActive ? 'page' : undefined}
       className={cn(

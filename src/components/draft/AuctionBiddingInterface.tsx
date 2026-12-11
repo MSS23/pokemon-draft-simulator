@@ -24,7 +24,7 @@ import {
   REDUCED_MOTION_VARIANTS,
   getTimerColor,
 } from '@/lib/draft-animations'
-import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
 
 interface AuctionBiddingInterfaceProps {
@@ -513,8 +513,8 @@ export default function AuctionBiddingInterface({
                   {pokemon.types.map((type) => (
                     <Badge
                       key={type.name}
-                      className="text-xs px-2 py-0.5 text-white border-0"
-                      style={{ backgroundColor: type.color }}
+                      className="text-xs px-2 py-0.5 border-0"
+                      style={{ backgroundColor: type.color, color: getTypeTextColor(type.name) }}
                     >
                       {type.name}
                     </Badge>

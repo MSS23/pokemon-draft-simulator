@@ -276,19 +276,19 @@ const DraftControls = memo(function DraftControls({
             {draftStatus === 'drafting' && (
               <>
                 {onPingCurrentPlayer && (
-                  <Button onClick={onPingCurrentPlayer} variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
+                  <Button onClick={onPingCurrentPlayer} aria-label="Ping" title="Ping the player on the clock" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
                     <Bell className="h-3.5 w-3.5 sm:mr-1" />
                     <span className="hidden sm:inline">Ping</span>
                   </Button>
                 )}
                 {canUndo && onUndoLastPick && (
-                  <Button onClick={handleUndo} variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
+                  <Button onClick={handleUndo} aria-label="Undo" title="Undo the last pick" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
                     <Undo className="h-3.5 w-3.5 sm:mr-1" />
                     <span className="hidden sm:inline">Undo</span>
                   </Button>
                 )}
                 {onAdvanceTurn && (
-                  <Button onClick={handleAdvanceTurn} variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
+                  <Button onClick={handleAdvanceTurn} aria-label="Skip" title="Skip this turn" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
                     <SkipForward className="h-3.5 w-3.5 sm:mr-1" />
                     <span className="hidden sm:inline">Skip</span>
                   </Button>
@@ -296,7 +296,7 @@ const DraftControls = memo(function DraftControls({
                 <Button onClick={handlePauseDraft} disabled={isActionPending} aria-label="Pause draft" variant="outline" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
                   <Pause className="h-3.5 w-3.5" />
                 </Button>
-                <Button onClick={handleEndDraft} variant="destructive" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
+                <Button onClick={handleEndDraft} aria-label="End draft" title="End draft" variant="destructive" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
                   <Square className="h-3.5 w-3.5" />
                 </Button>
               </>
@@ -334,6 +334,8 @@ const DraftControls = memo(function DraftControls({
               variant="ghost"
               size="sm"
               onClick={() => setIsExpanded(!isExpanded)}
+              aria-label={isExpanded ? 'Hide host settings' : 'Show host settings'}
+              aria-expanded={isExpanded}
               className="h-9 w-9 p-0 flex-shrink-0"
             >
               {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

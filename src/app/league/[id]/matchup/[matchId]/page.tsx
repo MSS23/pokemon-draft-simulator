@@ -117,9 +117,9 @@ function toDatetimeLocal(iso: string | null): string {
 function getMultiplierColor(mult: number): string {
   if (mult >= 4) return 'text-green-500 dark:text-green-400 font-bold'
   if (mult >= 2) return 'text-green-600 dark:text-green-400 font-bold'
-  if (mult === 0) return 'text-gray-400 dark:text-gray-500'
+  if (mult === 0) return 'text-gray-500'
   if (mult <= 0.25) return 'text-red-500 dark:text-red-400'
-  if (mult <= 0.5) return 'text-orange-500 dark:text-orange-400'
+  if (mult <= 0.5) return 'text-orange-700 dark:text-orange-400'
   return 'text-muted-foreground'
 }
 
@@ -347,7 +347,18 @@ export default function MatchupPreviewPage() {
   }
 
   if (isLoading) return <LoadingScreen title="Loading Matchup..." description="Preparing matchup preview." />
-  if (!league || !match) return null
+  if (!league || !match) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-medium">This matchup could not be loaded</p>
+        <p className="text-sm text-muted-foreground">It may have been removed, or the connection dropped.</p>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Try Again</Button>
+          <Button size="sm" onClick={() => router.push(`/league/${leagueId}`)}>Back to League</Button>
+        </div>
+      </div>
+    )
+  }
 
   const homeColors = teamColorMap.get(match.homeTeamId)
   const awayColors = teamColorMap.get(match.awayTeamId)
@@ -365,11 +376,11 @@ export default function MatchupPreviewPage() {
       <div className="container mx-auto px-4 py-6 max-w-5xl">
         {/* Header */}
         <div className="flex flex-wrap items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-[12rem]">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Matchup Preview</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
@@ -388,7 +399,7 @@ export default function MatchupPreviewPage() {
               </Button>
             </div>
           )}
-          {!canRecord && match.status !== 'completed' && (
+          {!canRecord && match.status !== 'completed' && match.status !== 'cancelled' && (
             <Button
               variant="outline"
               onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -458,7 +469,7 @@ export default function MatchupPreviewPage() {
                       : 'No date set'}
                   </div>
                 )}
-                {match.status !== 'completed' && (currentUserTeamId || isCommissioner) && (
+                {match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
                   showReschedule ? (
                     <div className="mt-2 flex items-center justify-center gap-1">
                       <Input

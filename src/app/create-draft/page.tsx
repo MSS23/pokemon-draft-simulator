@@ -888,7 +888,7 @@ function CreateDraftForm() {
         </h3>
 
         <Select value={formData.formatId} onValueChange={(v) => { handleInputChange("formatId", v); handleInputChange("useCustomFormat", false); setCustomPricing(null); }}>
-          <SelectTrigger><SelectValue placeholder="Select format" /></SelectTrigger>
+          <SelectTrigger className="h-auto min-h-10 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue placeholder="Select format" /></SelectTrigger>
           <SelectContent>
             <SelectGroup>
               <SelectLabel>Popular</SelectLabel>

@@ -24,6 +24,10 @@ const log = createLogger('useDraftTimers')
 // Tick retries after the timer hits 0 (see handleAutoSkip).
 const TICK_ATTEMPTS = 5
 const TICK_RETRY_MS = 2000
+// After the fast attempts, keep asking slowly (about 9 minutes in all, past the
+// five-minute cron) so one unlucky server error never leaves the clock at 0:00.
+const TICK_SLOW_ATTEMPTS = 36
+const TICK_SLOW_RETRY_MS = 15000
 
 export interface DraftTimersResult {
   pickTimeRemaining: number
@@ -217,8 +221,8 @@ export function useDraftTimers({
       // the server may be inside its error grace, or the request may fail.
       // Retry while this is still the same turn so the clock never sits at 0:00
       // waiting for the five-minute cron.
-      for (let attempt = 0; attempt < TICK_ATTEMPTS && turnStartedAtRef.current === turn; attempt++) {
-        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, TICK_RETRY_MS))
+      for (let attempt = 0; attempt < TICK_ATTEMPTS + TICK_SLOW_ATTEMPTS && turnStartedAtRef.current === turn; attempt++) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt < TICK_ATTEMPTS ? TICK_RETRY_MS : TICK_SLOW_RETRY_MS))
         if (turnStartedAtRef.current !== turn) break
         log.info('Timer expired — requesting server tick', { draftId, attempt })
         try {

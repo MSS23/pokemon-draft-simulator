@@ -116,7 +116,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
         <div className="space-y-1.5">
           <Label htmlFor="mock-format">Format</Label>
           <Select value={formatId} onValueChange={(id) => { setLocalFormat(id); setBudgetInput(null); onFormatChange?.(id) }}>
-            <SelectTrigger id="mock-format"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="mock-format" className="h-auto min-h-10 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue /></SelectTrigger>
             <SelectContent>
               {formats.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
             </SelectContent>

@@ -32,7 +32,7 @@ import {
   AlertCircle, RefreshCw,
 } from 'lucide-react'
 import type { League, Match, Team, Pick } from '@/types'
-import type { Tournament } from '@/lib/tournament-service'
+import { shouldPollTournament, type Tournament } from '@/lib/tournament-service'
 
 const log = createLogger('TournamentPage')
 const TOURNAMENT_REQUEST_TIMEOUT_MS = 12_000
@@ -252,12 +252,13 @@ export default function TournamentPage() {
     void loadData(true)
   }, [loadData])
 
-  // Poll lobby for new players
+  // Poll the lobby for new players and the live bracket for results other people record
+  const shouldPoll = shouldPollTournament(isLobby, league?.status, !!tournament?.winner)
   useEffect(() => {
-    if (!isLobby) return
+    if (!shouldPoll) return
     const interval = setInterval(() => { void loadData(false) }, 5000)
     return () => clearInterval(interval)
-  }, [isLobby, loadData])
+  }, [shouldPoll, loadData])
 
   const handleCopyCode = async () => {
     if (!roomCode) return
@@ -415,7 +416,7 @@ export default function TournamentPage() {
         <div className="container mx-auto px-4 py-6 max-w-2xl">
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
-            <Button variant="ghost" size="icon" className="shrink-0" onClick={() => router.push('/dashboard')}>
+            <Button variant="ghost" size="icon" aria-label="Back to dashboard" className="shrink-0" onClick={() => router.push('/dashboard')}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="flex-1 min-w-0">
@@ -583,7 +584,7 @@ export default function TournamentPage() {
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" className="shrink-0" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" aria-label="Back to dashboard" className="shrink-0" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
@@ -618,16 +619,18 @@ export default function TournamentPage() {
         {tournament?.winner && (
           <Card className="mb-6 border-2 border-yellow-500/50 bg-gradient-to-r from-yellow-50 to-amber-50 dark:from-yellow-950/20 dark:to-amber-950/20">
             <CardContent className="py-4 flex items-center justify-center gap-3">
-              <Crown className="h-6 w-6 text-yellow-500" />
-              <span className="text-lg font-bold">{tournament.winner.name}</span>
-              <span className="text-muted-foreground">wins the tournament!</span>
-              <Trophy className="h-6 w-6 text-yellow-500" />
+              <Crown className="h-6 w-6 shrink-0 text-yellow-500" />
+              <p className="min-w-0 text-center text-muted-foreground">
+                <span className="text-lg font-bold text-foreground break-words">{tournament.winner.name}</span>{' '}
+                wins the tournament!
+              </p>
+              <Trophy className="h-6 w-6 shrink-0 text-yellow-500" />
             </CardContent>
           </Card>
         )}
 
         {/* Submit Team Sheet (active tournament) */}
-        {userTeamId && !teamSheets[userTeamId] && (
+        {userTeamId && !teamSheets[userTeamId] && !tournament?.winner && (
           <Card className="mb-4 border-primary/30">
             <CardContent className="py-3 flex items-center justify-between">
               <p className="text-sm"><ClipboardList className="h-4 w-4 inline mr-1.5 text-primary" />Submit your open team sheet</p>
@@ -817,26 +820,29 @@ export default function TournamentPage() {
                   <div key={match.id} className="flex items-center justify-between p-2.5 border rounded-lg">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <div className={`w-1.5 h-5 rounded-full shrink-0 ${homeColors?.bg || 'bg-muted'}`} />
-                      <span className={`text-sm truncate ${match.winnerTeamId === match.homeTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
+                      <span className={`text-sm line-clamp-2 break-words ${match.winnerTeamId === match.homeTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
                         {match.homeTeam.name}
                       </span>
                     </div>
-                    <div className="px-3 text-center shrink-0 flex items-center gap-2">
-                      <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : ''}`}>
-                        {match.homeScore}
-                      </span>
-                      <span className="text-xs text-muted-foreground">-</span>
-                      <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : ''}`}>
-                        {match.awayScore}
+                    {/* Phones: the round badge sits under the score, so the names keep their width. */}
+                    <div className="px-2 sm:px-3 text-center shrink-0 flex flex-col sm:flex-row items-center gap-1 sm:gap-2">
+                      <span className="flex items-center gap-2">
+                        <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : ''}`}>
+                          {match.homeScore}
+                        </span>
+                        <span className="text-xs text-muted-foreground">-</span>
+                        <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : ''}`}>
+                          {match.awayScore}
+                        </span>
                       </span>
                       {roundInfo && (
-                        <Badge variant="outline" size="sm" className="text-[10px] ml-1">
+                        <Badge variant="outline" size="sm" className="text-[10px] sm:ml-1">
                           {roundInfo.name}
                         </Badge>
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
-                      <span className={`text-sm truncate ${match.winnerTeamId === match.awayTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
+                      <span className={`text-sm line-clamp-2 break-words text-right ${match.winnerTeamId === match.awayTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
                         {match.awayTeam.name}
                       </span>
                       <div className={`w-1.5 h-5 rounded-full shrink-0 ${awayColors?.bg || 'bg-muted'}`} />

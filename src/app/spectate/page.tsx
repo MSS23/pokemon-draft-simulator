@@ -56,7 +56,7 @@ export default function SpectatePage() {
     try {
       const { data, error } = await supabase
         .from("drafts")
-        .select("*")
+        .select("*, teams(count)")
         .eq("is_public", true)
         .in("status", ["setup", "active"])
         .is("deleted_at", null)
@@ -66,7 +66,11 @@ export default function SpectatePage() {
       if (error) {
         log.error("Error loading public drafts:", error);
       } else {
-        const publicDrafts = (data || []) as unknown as PublicDraft[];
+        // teams_joined is not a column: the card showed "/4 teams".
+        const publicDrafts = (data || []).map((d) => ({
+          ...d,
+          teams_joined: (d as unknown as { teams?: { count: number }[] }).teams?.[0]?.count ?? 0,
+        })) as unknown as PublicDraft[];
         setDrafts(publicDrafts);
 
         // Check which of these drafts the current user is a participant in
@@ -204,6 +208,7 @@ export default function SpectatePage() {
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
+    if (Number.isNaN(diffMins)) return "";
 
     if (diffMins < 1) return "Just now";
     if (diffMins < 60) return `${diffMins}m ago`;
@@ -218,7 +223,7 @@ export default function SpectatePage() {
           {/* Header */}
           <div className="relative text-center mb-8">
 
-            <h1 className="text-5xl font-bold brand-gradient-text mb-4">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-4">
               🎮 Spectate Drafts
             </h1>
             <p className="text-xl text-muted-foreground mb-6 max-w-2xl mx-auto">
@@ -378,7 +383,7 @@ export default function SpectatePage() {
                       <div className="flex items-center justify-between pt-2">
                         <div className="flex items-center gap-1 text-xs text-gray-500">
                           <Clock className="h-3 w-3" />
-                          {formatTimeAgo(draft.last_activity)}
+                          {formatTimeAgo(draft.last_activity || draft.created_at)}
                         </div>
                         {userDraftIds.has(draft.id) ? (
                           <Button

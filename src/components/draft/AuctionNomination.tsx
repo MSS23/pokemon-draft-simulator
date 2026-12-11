@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 const log = createLogger('AuctionNomination')
 import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 import { draftSounds } from '@/lib/draft-sounds'
 import {
   fadeInUpVariants,
@@ -215,8 +215,8 @@ export default function AuctionNomination({
                     {selectedPokemon.types.map((type) => (
                       <Badge
                         key={type.name}
-                        className="text-xs px-2 py-0 text-white border-0"
-                        style={{ backgroundColor: type.color }}
+                        className="text-xs px-2 py-0 border-0"
+                        style={{ backgroundColor: type.color, color: getTypeTextColor(type.name) }}
                       >
                         {type.name}
                       </Badge>

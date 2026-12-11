@@ -14,7 +14,7 @@ import type { Match, League, Team, Standing, Pick } from '@/types'
 import { format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 
 const log = createLogger('MatchPage')
 
@@ -135,8 +135,8 @@ export default function MatchDetailPage() {
               <div className="flex items-center gap-3">
                 <Trophy className="h-6 w-6 text-yellow-500" />
                 <div>
-                  <CardTitle className="text-2xl">{match.league.name}</CardTitle>
-                  <p className="text-sm text-slate-500">Week {match.weekNumber} • Match #{match.matchNumber}</p>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
+                  <p className="text-sm text-slate-500">{match.league.name} • Week {match.weekNumber} • Match #{match.matchNumber}</p>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -152,7 +152,7 @@ export default function MatchDetailPage() {
             <div className="grid grid-cols-3 gap-2 sm:gap-8 items-center my-4 sm:my-6">
               {/* Home Team */}
               <div className="text-center">
-                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 truncate ${isUserHomeTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
+                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserHomeTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
                   {match.homeTeam.name}
                 </div>
                 {isUserHomeTeam && (
@@ -161,7 +161,7 @@ export default function MatchDetailPage() {
                 {homeStanding && (
                   <p className="text-sm text-slate-500">
                     {homeStanding.wins}W - {homeStanding.losses}L
-                    {homeStanding.rank && ` • Rank ${homeStanding.rank}`}
+                    {homeStanding.rank && <span className="block sm:inline"><span className="hidden sm:inline"> • </span>Rank {homeStanding.rank}</span>}
                   </p>
                 )}
               </div>
@@ -170,15 +170,9 @@ export default function MatchDetailPage() {
               <div className="text-center">
                 {match.status === 'completed' ? (
                   <>
-                    <div className="text-2xl sm:text-5xl font-bold text-slate-900 dark:text-white mb-2">
+                    <div className="text-2xl sm:text-5xl font-bold text-slate-900 dark:text-white">
                       {match.homeScore} - {match.awayScore}
                     </div>
-                    {match.winnerTeamId && (
-                      <Badge className="bg-yellow-500 text-white">
-                        <Crown className="h-3 w-3 mr-1" />
-                        {match.winnerTeamId === match.homeTeam.id ? match.homeTeam.name : match.awayTeam.name} Wins
-                      </Badge>
-                    )}
                   </>
                 ) : (
                   <div className="text-2xl sm:text-4xl font-semibold text-slate-500">VS</div>
@@ -187,7 +181,7 @@ export default function MatchDetailPage() {
 
               {/* Away Team */}
               <div className="text-center">
-                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 truncate ${isUserAwayTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
+                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserAwayTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
                   {match.awayTeam.name}
                 </div>
                 {isUserAwayTeam && (
@@ -196,10 +190,20 @@ export default function MatchDetailPage() {
                 {awayStanding && (
                   <p className="text-sm text-slate-500">
                     {awayStanding.wins}W - {awayStanding.losses}L
-                    {awayStanding.rank && ` • Rank ${awayStanding.rank}`}
+                    {awayStanding.rank && <span className="block sm:inline"><span className="hidden sm:inline"> • </span>Rank {awayStanding.rank}</span>}
                   </p>
                 )}
               </div>
+
+              {/* Full-width row: inside the narrow score column the pill wrapped to three lines on phones. */}
+              {match.status === 'completed' && match.winnerTeamId && (
+                <div className="col-span-3 flex justify-center">
+                  <Badge className="bg-yellow-500 text-yellow-950 max-w-full">
+                    <Crown className="h-3 w-3 mr-1 shrink-0" />
+                    <span className="truncate">{match.winnerTeamId === match.homeTeam.id ? match.homeTeam.name : match.awayTeam.name} Wins</span>
+                  </Badge>
+                </div>
+              )}
             </div>
 
             {/* Showdown Replays */}
@@ -400,13 +404,7 @@ function TeamRoster({ team, isUserTeam, title }: { team: Team & { picks: Pick[] 
                     alt={pick.pokemonName}
                     className="w-10 h-10 pixelated"
                     loading="lazy"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement
-                      if (!target.dataset.fallback) {
-                        target.dataset.fallback = '1'
-                        target.src = getPokemonAnimatedBackupUrl(pick.pokemonId)
-                      }
-                    }}
+                    onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemonId, pick.pokemonName) }}
                   />
                   <span className="font-medium capitalize">{pick.pokemonName}</span>
                 </div>

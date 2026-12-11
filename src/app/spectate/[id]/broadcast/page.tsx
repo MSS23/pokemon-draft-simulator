@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import type { DraftState } from '@/lib/draft-service'
 import { useDraftStateWithRealtime } from '@/hooks/useDraftRealtime'
 import { getTeamColor, type TeamColorSet } from '@/utils/team-colors'
-import { getBestPokemonImageUrl, getPokemonAnimatedBackupUrl, getPokemonSpriteUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonImageChain, formatPokemonName } from '@/utils/pokemon'
 import { getTimerColor } from '@/lib/draft-animations'
 import { formatClock, parseDraftClockSettings, quietStatus, remainingTurnSeconds, turnTimeLimit } from '@/lib/draft-clock'
 import { getServerClockOffsetMs } from '@/lib/server-clock'
@@ -75,13 +75,9 @@ function PokemonSprite({
   size?: number
 }) {
   const [fallbackLevel, setFallbackLevel] = useState(0)
-  const errored = fallbackLevel > 2
-  const imgUrl =
-    fallbackLevel === 0
-      ? getBestPokemonImageUrl(pokemonId, pokemonName)
-      : fallbackLevel === 1
-        ? getPokemonAnimatedBackupUrl(pokemonId)
-        : getPokemonSpriteUrl(pokemonId)
+  const chain = getPokemonImageChain(pokemonId, pokemonName ?? undefined)
+  const errored = fallbackLevel >= chain.length
+  const imgUrl = chain[fallbackLevel]
 
   if (errored) {
     return (

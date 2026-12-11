@@ -218,7 +218,7 @@ export class LeagueService {
         await supabase
           .from('leagues')
           .update({ total_weeks: maxCrossWeek })
-          .eq('id', leagueA.id)
+          .in('id', [leagueA.id, leagueB.id])
       }
     } else {
       // Create single league
@@ -1086,6 +1086,22 @@ export class LeagueService {
     // Cast to access joined relations since Supabase Relationships config is empty
     const matches = rawMatches as unknown as MatchWithTeams[]
 
+    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    if (crossSourceId) {
+      const { data: cross } = await supabase
+        .from('matches')
+        .select(`
+          *,
+          home_team:teams!matches_home_team_id_fkey(*),
+          away_team:teams!matches_away_team_id_fkey(*)
+        `)
+        .eq('league_id', crossSourceId)
+        .eq('week_number', weekNumber)
+        .like('notes', '%Cross-conference%')
+        .order('match_number', { ascending: true })
+      matches.push(...((cross ?? []) as unknown as MatchWithTeams[]))
+    }
+
     // Deduplicate by match id (safety net for any duplicate rows in DB)
     const seen = new Set<string>()
     return matches
@@ -1156,7 +1172,7 @@ export class LeagueService {
       .from('drafts')
       .select('host_id')
       .eq('id', league.draftId)
-      .single()
+      .maybeSingle() // a deleted or hidden draft means "not commissioner", not a 406
 
     return draft?.host_id || null
   }
@@ -1381,6 +1397,9 @@ export class LeagueService {
 
     if (!league) {
       throw new Error('League not found')
+    }
+    if (league.status === 'completed') {
+      throw new Error('This season has already ended')
     }
 
     // Check if all matches for current week are completed
@@ -1667,6 +1686,22 @@ export class LeagueService {
 
     const matches = rawMatches as unknown as MatchWithTeams[]
 
+    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    if (crossSourceId) {
+      const { data: cross } = await supabase
+        .from('matches')
+        .select(`
+          *,
+          home_team:teams!matches_home_team_id_fkey(*),
+          away_team:teams!matches_away_team_id_fkey(*)
+        `)
+        .eq('league_id', crossSourceId)
+        .like('notes', '%Cross-conference%')
+        .order('week_number', { ascending: true })
+        .order('match_number', { ascending: true })
+      matches.push(...((cross ?? []) as unknown as MatchWithTeams[]))
+    }
+
     // Group by week
     const weekMap = new Map<number, (Match & { homeTeam: Team; awayTeam: Team })[]>()
     for (const m of matches) {
@@ -1687,6 +1722,33 @@ export class LeagueService {
   /**
    * Check if all matches for current week are completed
    */
+  /** True once any match in the league has a result (drives the Rankings and Stats tabs). */
+  static async hasCompletedMatch(leagueId: string): Promise<boolean> {
+    if (!supabase) return false
+    const { count } = await supabase
+      .from('matches')
+      .select('id', { count: 'exact', head: true })
+      .eq('league_id', leagueId)
+      .eq('status', 'completed')
+    return (count ?? 0) > 0
+  }
+
+  /**
+   * League ids whose matches belong on this league's schedule. Cross-conference
+   * matches are stored under Conference A only, so Conference B also reads A's
+   * rows marked "Cross-conference" (each one involves a B team).
+   */
+  private static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
+    if (!supabase) return null
+    const { data: own } = await supabase
+      .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()
+    if (!own || own.league_type !== 'split_conference_b') return null
+    const { data: sibling } = await supabase
+      .from('leagues').select('id')
+      .eq('draft_id', own.draft_id).eq('league_type', 'split_conference_a').maybeSingle()
+    return sibling?.id ?? null
+  }
+
   static async canAdvanceWeek(leagueId: string, currentWeek: number): Promise<boolean> {
     const weekFixtures = await this.getWeekFixtures(leagueId, currentWeek)
     return weekFixtures.length > 0 && weekFixtures.every(m => m.status === 'completed')

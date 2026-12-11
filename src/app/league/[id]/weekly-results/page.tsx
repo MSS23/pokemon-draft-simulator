@@ -23,7 +23,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
-import { getTeamColor } from '@/lib/team-colors'
+import { getTeamColor, readableTextColor } from '@/utils/team-colors'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import type { League, Match, Team, Pick } from '@/types'
@@ -48,6 +48,7 @@ interface WeekCell {
   isHome: boolean
   oppTeamId: string
   result: 'W' | 'L' | 'D' | null
+  cancelled: boolean
   scoreFor: number
   scoreAgainst: number
   diff: number
@@ -217,6 +218,7 @@ export default function WeeklyResultsPage() {
         isHome: true,
         oppTeamId: m.awayTeamId,
         result: !isCompleted ? null : homeWin ? 'W' : awayWin ? 'L' : 'D',
+        cancelled: m.status === 'cancelled',
         scoreFor: m.homeScore ?? 0,
         scoreAgainst: m.awayScore ?? 0,
         diff: (m.homeScore ?? 0) - (m.awayScore ?? 0),
@@ -227,6 +229,7 @@ export default function WeeklyResultsPage() {
         isHome: false,
         oppTeamId: m.homeTeamId,
         result: !isCompleted ? null : awayWin ? 'W' : homeWin ? 'L' : draw ? 'D' : null,
+        cancelled: m.status === 'cancelled',
         scoreFor: m.awayScore ?? 0,
         scoreAgainst: m.homeScore ?? 0,
         diff: (m.awayScore ?? 0) - (m.homeScore ?? 0),
@@ -312,7 +315,7 @@ export default function WeeklyResultsPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-[1600px]">
         <div className="flex items-center gap-2 mb-4">
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
@@ -356,7 +359,9 @@ export default function WeeklyResultsPage() {
                 </thead>
                 <tbody>
                   {teamsSorted.map(team => {
-                    const c = getTeamColor(team)
+                    // Same colour as the hub: by position in the league's team list.
+                    const hex = getTeamColor(league?.teams.findIndex(t => t.id === team.id) ?? 0).hex
+                    const c = { base: hex, fg: readableTextColor(hex), rgb: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ') }
                     const totals = teamTotals.get(team.id) ?? { w: 0, l: 0, d: 0, pf: 0, pa: 0, diff: 0 }
                     const cells: Map<number, WeekCell> = teamWeekGrid.get(team.id) ?? new Map<number, WeekCell>()
                     const isExpanded = expandedTeam === team.id
@@ -410,7 +415,7 @@ export default function WeeklyResultsPage() {
                                       {cell.result ?? '—'}
                                     </div>
                                     <div className="text-[10px] text-muted-foreground tabular-nums">
-                                      {cell.scoreFor}-{cell.scoreAgainst}
+                                      {cell.cancelled ? 'Cancelled' : cell.result ? `${cell.scoreFor}-${cell.scoreAgainst}` : 'Not played'}
                                     </div>
                                     <div
                                       className={cn(
