@@ -343,10 +343,12 @@ export default function MatchupPreviewPage() {
 
   const homeColors = teamColorMap.get(match.homeTeamId)
   const awayColors = teamColorMap.get(match.awayTeamId)
-  const neutralBadge = 'bg-muted text-foreground'
+  // Teams without chosen colours still get one pill each, so the two sides read apart.
+  const homeBadge = 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200'
+  const awayBadge = 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
   const matchupTeams: MatchupTeams = {
-    home: { name: match.homeTeam.name, badge: homeColors?.badge || neutralBadge },
-    away: { name: match.awayTeam.name, badge: awayColors?.badge || neutralBadge },
+    home: { name: match.homeTeam.name, badge: homeColors?.badge || homeBadge },
+    away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
   }
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
@@ -354,18 +356,18 @@ export default function MatchupPreviewPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-6 max-w-5xl">
         {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex flex-wrap items-center gap-3 mb-6">
           <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div className="flex-1">
+          <div className="flex-1 min-w-[12rem]">
             <h1 className="text-xl font-bold">Matchup Preview</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
           </div>
           {canRecord && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="default"
                 onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
