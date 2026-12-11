@@ -263,7 +263,7 @@ export function JoinDraftForm() {
                   </h3>
                   <div className="flex gap-2">
                     <Input
-                      placeholder="Enter 6-character room code"
+                      placeholder="Room code"
                       value={formData.roomCode}
                       onChange={(e) =>
                         handleInputChange(

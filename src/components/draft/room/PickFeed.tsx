@@ -3,6 +3,7 @@
 import { memo } from 'react'
 import type { Pokemon } from '@/types'
 import { cn } from '@/lib/utils'
+import { formatPokemonName } from '@/utils/pokemon'
 import { RoomSprite } from './RoomSprite'
 import type { FeedEntry } from './room-logic'
 
@@ -50,7 +51,7 @@ export const PickFeed = memo(function PickFeed({
                 )}
                 <div className="min-w-0 flex-1 leading-tight">
                   {e.kind === 'pick' ? (
-                    <div className="font-semibold truncate capitalize">{p?.name ?? e.pokemonId}</div>
+                    <div className="font-semibold truncate">{p ? formatPokemonName(p.name) : e.pokemonId}</div>
                   ) : (
                     <div className="font-medium">{e.makeupLater ? 'Skipped (make-up later)' : 'Skipped'}</div>
                   )}

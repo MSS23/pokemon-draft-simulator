@@ -485,7 +485,7 @@ export default function DashboardPage() {
 
         {/* ═══════════════════ View Tabs ═══════════════════ */}
         <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => setDashboardView(v as typeof dashboardView)}>
-          <TabsList>
+          <TabsList className="max-w-full overflow-x-auto">
             <TabsTrigger value="drafts" className="gap-1.5">
               <Trophy className="h-3.5 w-3.5" />
               Drafts

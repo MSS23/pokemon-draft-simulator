@@ -26,7 +26,7 @@ export function MobileBottomNav() {
       data-mobile-bottom-bar
       role="navigation"
       aria-label="Mobile navigation"
-      className="fixed bottom-0 inset-x-0 z-50 flex md:hidden items-center justify-around border-t border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60 h-16 pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 inset-x-0 z-50 flex md:hidden items-center justify-around border-t border-border/50 bg-background/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/90 h-16 pb-[env(safe-area-inset-bottom)]"
     >
       {navItems.map(({ href, label, icon: Icon, ...rest }) => {
         const isAction = 'isAction' in rest && rest.isAction

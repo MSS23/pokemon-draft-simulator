@@ -163,10 +163,10 @@ export default function CreateTournamentPage() {
                           : 'border-border hover:border-muted-foreground/30'
                       }`}
                     >
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
                         <span className="font-semibold text-sm">{fmt.shortName}</span>
-                        <Badge variant="outline" size="sm" className="text-[10px]">Gen {fmt.generation}</Badge>
-                        {fmt.id === DEFAULT_FORMAT && <Badge variant="secondary" size="sm" className="text-[10px]">Current format</Badge>}
+                        <Badge variant="outline" size="sm" className="text-[10px] whitespace-nowrap">Gen {fmt.generation}</Badge>
+                        {fmt.id === DEFAULT_FORMAT && <Badge variant="secondary" size="sm" className="text-[10px] whitespace-nowrap">Current format</Badge>}
                         {fmt.gameType === 'doubles' && <Badge variant="secondary" size="sm" className="text-[10px]">Doubles</Badge>}
                       </div>
                       <p className="text-xs text-muted-foreground line-clamp-2">{fmt.description}</p>

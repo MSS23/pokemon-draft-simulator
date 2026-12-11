@@ -120,7 +120,8 @@ const PokemonCard = ({
     }
   }
 
-  const cardAriaLabel = `${pokemon.name}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in wishlist' : ''}`
+  const displayName = formatPokemonName(pokemon.name)
+  const cardAriaLabel = `${displayName}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in wishlist' : ''}`
 
   return (
     <div
@@ -191,7 +192,7 @@ const PokemonCard = ({
             variant={isInWishlist ? "default" : "ghost"}
             size="sm"
             onClick={handleWishlistToggle}
-            aria-label={isInWishlist ? `Remove ${pokemon.name} from wishlist` : `Add ${pokemon.name} to wishlist`}
+            aria-label={isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
             aria-pressed={isInWishlist}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
@@ -205,7 +206,7 @@ const PokemonCard = ({
           >
             <Heart className={cn("h-3.5 w-3.5", isInWishlist && "fill-current")} />
             <span className="sr-only">
-              {isInWishlist ? `Remove ${pokemon.name} from wishlist` : `Add ${pokemon.name} to wishlist`}
+              {isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
             </span>
           </Button>
         </div>
@@ -218,7 +219,7 @@ const PokemonCard = ({
             variant={isPreDrafted ? "default" : "ghost"}
             size="sm"
             onClick={handlePreDraftToggle}
-            aria-label={isPreDrafted ? `Remove ${pokemon.name} from pre-draft` : `Pre-draft ${pokemon.name}`}
+            aria-label={isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
             aria-pressed={isPreDrafted}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
@@ -232,7 +233,7 @@ const PokemonCard = ({
           >
             <Bookmark className={cn("h-3.5 w-3.5", isPreDrafted && "fill-current")} />
             <span className="sr-only">
-              {isPreDrafted ? `Remove ${pokemon.name} from pre-draft` : `Pre-draft ${pokemon.name}`}
+              {isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
             </span>
           </Button>
         </div>
@@ -321,8 +322,8 @@ const PokemonCard = ({
         <h3 className={cn(
           "font-bold text-gray-900 dark:text-gray-100 leading-tight truncate tracking-tight",
           size === 'sm' ? "text-xs" : "text-sm"
-        )}>
-          {formatPokemonName(pokemon.name)}
+        )} title={displayName}>
+          {displayName}
         </h3>
         <div className="flex gap-1 flex-wrap">
           {pokemon.types.map((type) => (
