@@ -850,6 +850,42 @@ export class LeagueStatsService {
         }
       })
 
+      // A free agent claimed mid-season has no team_pokemon_status row yet:
+      // list it with zeroes so the roster on this page is complete.
+      const { data: leagueRow } = await supabase.from('leagues').select('draft_id').eq('id', leagueId).maybeSingle()
+      const draftId = (leagueRow as { draft_id: string | null } | null)?.draft_id
+      if (draftId) {
+        const { data: draftPicks } = await supabase
+          .from('picks')
+          .select('id, pokemon_id, pokemon_name, cost, team_id, teams!inner(name)')
+          .eq('draft_id', draftId)
+        const listed = new Set(stats.map(st => st.pickId))
+        type PickRow = { id: string; pokemon_id: string; pokemon_name: string; cost: number | null; team_id: string | null; teams: { name: string } }
+        for (const pk of (draftPicks ?? []) as unknown as PickRow[]) {
+          if (listed.has(pk.id) || !pk.team_id) continue
+          const totalKOs = killCounts.get(pk.id) || 0
+          const totalDeaths = deathCounts.get(pk.id) || 0
+          stats.push({
+            pickId: pk.id,
+            pokemonId: pk.pokemon_id,
+            pokemonName: pk.pokemon_name,
+            teamId: pk.team_id,
+            teamName: pk.teams.name,
+            cost: pk.cost || 0,
+            status: 'alive',
+            matchesPlayed: 0,
+            matchesWon: 0,
+            matchesLost: 0,
+            winRate: 0,
+            totalKOs,
+            kosPerMatch: 0,
+            totalDeaths,
+            kdRatio: totalDeaths > 0 ? totalKOs / totalDeaths : totalKOs,
+            deathDate: null,
+          })
+        }
+      }
+
       this.setCache(`league-pokemon-stats:${leagueId}`, stats)
       return stats
     } catch (error) {
