@@ -373,6 +373,9 @@ export default function TeamDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {form.form.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No games played yet</p>
+              ) : (
               <div className="flex items-center gap-6">
                 <div className="flex gap-2">
                   {form.form.map((result, index) => (
@@ -394,6 +397,7 @@ export default function TeamDetailPage() {
                   </span>
                 </div>
               </div>
+              )}
             </CardContent>
           </Card>
         )}

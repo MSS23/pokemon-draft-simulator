@@ -46,4 +46,20 @@ describe('LeagueStatsService.getAdvancedTeamStats with an injected client', () =
     await LeagueStatsService.getAdvancedTeamStats('t1', db)
     expect(from.mock.calls.length).toBeGreaterThan(callsAfterFirst)
   })
+
+  it('counts a pick without a status row as active', async () => {
+    const { db } = fakeDb({
+      teams: { id: 't1', name: 'Team One' },
+      picks: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }],
+      team_pokemon_status: [
+        { pick_id: 'p1', status: 'alive' },
+        { pick_id: 'p2', status: 'fainted' },
+      ],
+    })
+
+    const stats = await LeagueStatsService.getAdvancedTeamStats('t1', db)
+    expect(stats?.activePokemon).toBe(2)
+    expect(stats?.faintedPokemon).toBe(1)
+    expect(stats?.deadPokemon).toBe(0)
+  })
 })

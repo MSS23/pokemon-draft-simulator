@@ -635,7 +635,7 @@ export class LeagueStatsService {
           .eq('team_id', teamId),
         db
           .from('team_pokemon_status')
-          .select('status')
+          .select('pick_id, status')
           .eq('team_id', teamId),
       ])
 
@@ -662,10 +662,14 @@ export class LeagueStatsService {
       const kosGiven = kosGivenResponse?.data
       const kosTaken = kosTakenResponse?.data
 
-      const activePokemon = pokemonStatuses?.filter((p) => p.status === 'alive').length || 0
-      const faintedPokemon = pokemonStatuses?.filter((p) => p.status === 'fainted').length || 0
-      const deadPokemon = pokemonStatuses?.filter((p) => p.status === 'dead').length || 0
-      const totalPokemon = pokemonStatuses?.length || 1
+      // Count from the roster's picks: a free agent claimed mid-season has no
+      // team_pokemon_status row yet and is alive.
+      const statusByPick = new Map(pokemonStatuses?.map((p) => [p.pick_id, p.status]))
+      const rosterStatuses = pickIds.map((id) => statusByPick.get(id) ?? 'alive')
+      const activePokemon = rosterStatuses.filter((s) => s === 'alive').length
+      const faintedPokemon = rosterStatuses.filter((s) => s === 'fainted').length
+      const deadPokemon = rosterStatuses.filter((s) => s === 'dead').length
+      const totalPokemon = rosterStatuses.length || 1
 
       const totalKOsGiven = kosGiven?.reduce((sum, ko) => sum + (ko.ko_count || 1), 0) || 0
       const totalKOsTaken = kosTaken?.reduce((sum, ko) => sum + (ko.ko_count || 1), 0) || 0
