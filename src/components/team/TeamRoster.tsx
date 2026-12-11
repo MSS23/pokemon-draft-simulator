@@ -188,8 +188,8 @@ const TeamRoster = memo(function TeamRoster({
                       />
                     ))}
                   </div>
-                  {/* Name — hidden on small, visible on hover */}
-                  <span className="text-[9px] leading-tight font-medium text-foreground/70 truncate w-full text-center mt-0.5 hidden sm:block">
+                  {/* Name — up to two lines so forms (Mega X / Y) stay readable */}
+                  <span className="text-[9px] leading-tight font-medium text-foreground/70 line-clamp-2 break-words w-full text-center mt-0.5">
                     {formatPokemonName(pokemon.name)}
                   </span>
                   {tier && (
