@@ -529,7 +529,7 @@ function SignedOutInvite({
           {roomCode && (
             <div className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg">
               <span className="text-sm text-muted-foreground">Room code</span>
-              <span className="font-mono text-lg font-semibold tracking-widest">{roomCode}</span>
+              <span className="font-mono slashed-zero text-lg font-semibold tracking-widest">{roomCode}</span>
             </div>
           )}
 

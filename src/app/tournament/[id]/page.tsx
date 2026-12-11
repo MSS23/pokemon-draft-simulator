@@ -423,7 +423,7 @@ export default function TournamentPage() {
               <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Room Code</p>
               <button
                 onClick={handleCopyCode}
-                className="text-4xl font-mono font-bold tracking-[0.3em] hover:text-primary transition-colors"
+                className="text-4xl font-mono slashed-zero font-bold tracking-[0.3em] hover:text-primary transition-colors"
               >
                 {roomCode}
               </button>
@@ -592,7 +592,7 @@ export default function TournamentPage() {
             </Button>
           )}
           {roomCode && (
-            <Button variant="ghost" size="sm" className="shrink-0 font-mono text-xs" onClick={handleCopyCode}>
+            <Button variant="ghost" size="sm" className="shrink-0 font-mono slashed-zero text-xs" onClick={handleCopyCode}>
               {copiedCode ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5 mr-1" />}
               {roomCode}
             </Button>

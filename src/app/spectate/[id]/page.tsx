@@ -209,7 +209,7 @@ export default function SpectateRoomPage() {
             <div className="flex items-center justify-center gap-2">
               <Eye className="h-6 w-6 text-primary" />
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text">
-                Spectating: {roomCode.toUpperCase()}
+                Spectating: <span className="font-mono slashed-zero">{roomCode.toUpperCase()}</span>
               </h1>
             </div>
             <div className="flex justify-center gap-2 mt-2">
