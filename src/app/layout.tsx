@@ -116,7 +116,7 @@ export default async function RootLayout({
                       <Header />
                       <TourProvider />
                       <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)] md:[body:has([data-feedback-fab])_&]:pb-20">{children}</main>
-                      <footer className="border-t border-border/50 py-5 text-center text-xs text-slate-600 dark:text-slate-400 px-4">
+                      <footer className="border-t border-border/50 py-5 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-20 text-center text-xs text-slate-600 dark:text-slate-400 px-4">
                         <div className="flex items-center justify-center gap-5 flex-wrap">
                           <a href="/terms" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Terms</a>
                           <a href="/privacy" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Privacy</a>

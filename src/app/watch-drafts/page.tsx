@@ -341,11 +341,6 @@ export default function WatchDraftsPage() {
                               <div className="flex items-center gap-2 mb-2">
                                 <CardTitle className="text-xl">{draft.name}</CardTitle>
                                 {getStatusBadge(draft.status)}
-                                {draft.status === "active" && (
-                                  <Badge variant="destructive" className="animate-pulse">
-                                    LIVE
-                                  </Badge>
-                                )}
                               </div>
                               <CardDescription className="flex items-center gap-4 text-sm flex-wrap">
                                 <span className="flex items-center gap-1">

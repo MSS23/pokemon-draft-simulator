@@ -716,7 +716,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
             <div className="space-y-4 py-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Game Results</h3>
-                <Badge>{match.battleFormat.replace('_', ' ')}</Badge>
+                <Badge>{match.battleFormat.replace(/_/g, ' ')}</Badge>
               </div>
 
               {games.map((game, index) => (

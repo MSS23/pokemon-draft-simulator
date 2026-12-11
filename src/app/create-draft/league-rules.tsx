@@ -212,11 +212,11 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pl-7">
             <div className="space-y-1">
               <Label htmlFor="quietStart" className="text-xs">From</Label>
-              <Input id="quietStart" type="time" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
+              <Input id="quietStart" type="time" className="dark:[color-scheme:dark]" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="quietEnd" className="text-xs">Until</Label>
-              <Input id="quietEnd" type="time" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
+              <Input id="quietEnd" type="time" className="dark:[color-scheme:dark]" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
             </div>
             <div className="space-y-1 col-span-2 sm:col-span-1">
               <Label className="text-xs">Time zone</Label>
@@ -240,8 +240,8 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
               <Select value={value.timeoutAction} onValueChange={(v) => set({ timeoutAction: v as TimeoutAction })}>
                 <SelectTrigger aria-label="When a pick times out"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="autopick">Auto-pick (queue, else cheapest legal)</SelectItem>
-                  <SelectItem value="wishlist_then_skip">Queue pick, else skip and make it up at the end</SelectItem>
+                  <SelectItem value="autopick">Auto-pick (queue, else cheapest)</SelectItem>
+                  <SelectItem value="wishlist_then_skip">Queue, else skip (made up at the end)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
