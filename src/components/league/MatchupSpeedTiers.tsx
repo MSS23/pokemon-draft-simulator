@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import { Gauge } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { cn } from '@/lib/utils'
@@ -51,7 +52,7 @@ export function MatchupSpeedTiers({ mons, teams }: { mons: MatchupMon[]; teams: 
                   <th scope="row" className="sticky left-0 z-10 bg-card px-3 py-1.5 text-left font-medium border-r border-border">
                     <span className="flex items-center gap-2">
                       <PokemonSprite pokemonId={mon.pokemonId} pokemonName={mon.name} className="w-7 h-7 object-contain shrink-0" />
-                      <span className="capitalize max-w-[7rem] sm:max-w-none truncate">{mon.name}</span>
+                      <span className="max-w-[7rem] sm:max-w-none truncate">{formatPokemonName(mon.name)}</span>
                     </span>
                   </th>
                   <td className="px-2 py-1.5">

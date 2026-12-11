@@ -83,7 +83,8 @@ export default function PokemonDetailsModal({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-3xl w-[95vw] sm:w-full max-h-[90dvh] overflow-y-auto bg-white dark:bg-background border-2 border-border">
         <DialogHeader className="pb-4">
-          <div className="flex items-start justify-between gap-2 sm:gap-4">
+          {/* pr-8: keeps the cost badge clear of the dialog's close button */}
+          <div className="flex items-start justify-between gap-2 sm:gap-4 pr-8">
             <div className="flex-1 min-w-0">
               <DialogTitle className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-2 truncate">
                 {pokemon.name}

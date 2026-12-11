@@ -32,13 +32,47 @@ export const getTypeTextColor = (typeName: string): string => {
   return whiteTextTypes.has(typeName.toLowerCase()) ? '#ffffff' : '#111827'
 }
 
+// Official spellings the generic rule below gets wrong (keys: catalogue slugs).
+const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
+  farfetchd: "Farfetch'd",
+  sirfetchd: "Sirfetch'd",
+  'mr-mime': 'Mr. Mime',
+  'mr-rime': 'Mr. Rime',
+  'mime-jr': 'Mime Jr.',
+  'type-null': 'Type: Null',
+  'jangmo-o': 'Jangmo-o',
+  'hakamo-o': 'Hakamo-o',
+  'kommo-o': 'Kommo-o',
+  'nidoran-f': 'Nidoran\u2640',
+  'nidoran-m': 'Nidoran\u2642',
+  flabebe: 'Flab\u00e9b\u00e9',
+}
+// Two-word species (Great Tusk, Tapu Koko, Iron Valiant) are written with a space.
+const HYPHEN_KEPT = new Set(['ho-oh', 'porygon-z', 'wo-chien', 'chien-pao', 'ting-lu', 'chi-yu'])
+
+const titleCase = (name: string): string =>
+  name.toLowerCase().replace(/(^|[-\s])([a-z])/g, (_, sep: string, letter: string) => sep + letter.toUpperCase())
+
+/**
+ * Display name for a catalogue slug or a stored pick name: "mr-mime" ->
+ * "Mr. Mime", "kommo-o" -> "Kommo-o", "great-tusk" -> "Great Tusk",
+ * "basculegion-male" -> "Basculegion", "indeedee-female" -> "Indeedee (F)",
+ * "charizard-mega-y" -> "Charizard-Mega-Y". Do not also apply CSS `capitalize`
+ * (it turns "Kommo-o" back into "Kommo-O").
+ */
 export const formatPokemonName = (name: string): string => {
   if (!name) return 'Unknown'
-  // Handle special cases like Nidoran♂/♀
-  return name
-    .split('-')
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join('-')
+  const slug = name.trim().toLowerCase()
+  const gender = slug.match(/^(.+)-(male|female)$/)
+  if (gender) return formatPokemonName(gender[1]) + (gender[2] === 'female' ? ' (F)' : '')
+  for (const species of HYPHENATED_SPECIES) {
+    if (slug !== species && !slug.startsWith(species + '-')) continue
+    const base = DISPLAY_NAME_OVERRIDES[species] ?? titleCase(HYPHEN_KEPT.has(species) ? species : species.replace(/-/g, ' '))
+    return base + titleCase(slug.slice(species.length))
+  }
+  const [first, ...rest] = slug.split('-')
+  const override = DISPLAY_NAME_OVERRIDES[first]
+  return override ? override + titleCase(rest.map((part) => '-' + part).join('')) : titleCase(slug)
 }
 
 export const calculateStatTotal = (stats: Pokemon['stats']): number => {

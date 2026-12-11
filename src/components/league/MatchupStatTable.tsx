@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Table2 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { cn } from '@/lib/utils'
-import { getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 // Type-only: importing a value from matchup-calc would pull @smogon/calc into the page chunk.
 import type { BaseStats, MatchupMon, MatchupTeams } from '@/lib/matchup-calc'
 
@@ -101,7 +101,7 @@ export function MatchupStatTable({ mons, teams }: { mons: MatchupMon[]; teams: M
                   <th scope="row" className="sticky left-0 z-10 bg-card px-3 py-1.5 text-left font-medium border-r border-border">
                     <span className="flex items-center gap-2">
                       <PokemonSprite pokemonId={mon.pokemonId} pokemonName={mon.name} className="w-8 h-8 object-contain shrink-0" />
-                      <span className="capitalize max-w-[7rem] sm:max-w-none truncate">{mon.name}</span>
+                      <span className="max-w-[7rem] sm:max-w-none truncate">{formatPokemonName(mon.name)}</span>
                     </span>
                   </th>
                   <td className="px-2 py-1.5">

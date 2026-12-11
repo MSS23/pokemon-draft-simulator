@@ -19,7 +19,7 @@ import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
-import { getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -543,7 +543,7 @@ export default function MatchupPreviewPage() {
                       className="w-10 h-10 object-contain"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm capitalize truncate">{pick.pokemonName}</div>
+                      <div className="font-medium text-sm truncate">{formatPokemonName(pick.pokemonName)}</div>
                       <div className="flex items-center gap-1">
                         {types.map(t => (
                           <span
@@ -589,7 +589,7 @@ export default function MatchupPreviewPage() {
                       className="w-10 h-10 object-contain"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm capitalize truncate">{pick.pokemonName}</div>
+                      <div className="font-medium text-sm truncate">{formatPokemonName(pick.pokemonName)}</div>
                       <div className="flex items-center gap-1">
                         {types.map(t => (
                           <span
@@ -919,8 +919,8 @@ function KOBreakdownCard({
                       className="w-7 h-7 object-contain shrink-0"
                     />
                   )}
-                  <span className={`font-semibold capitalize truncate ${isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                    {scorer?.pokemonName ?? '—'}
+                  <span className={`font-semibold truncate ${isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    {scorer ? formatPokemonName(scorer.pokemonName) : '—'}
                   </span>
                   <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
                   {victim && (
@@ -930,8 +930,8 @@ function KOBreakdownCard({
                       className="w-7 h-7 object-contain shrink-0"
                     />
                   )}
-                  <span className="font-semibold capitalize truncate flex-1">
-                    {victim?.pokemonName ?? ev.victimPokemonName ?? '—'}
+                  <span className="font-semibold truncate flex-1">
+                    {formatPokemonName(victim?.pokemonName ?? ev.victimPokemonName ?? '—')}
                   </span>
                   {ev.turnNumber !== null && (
                     <Badge variant="outline" className="text-[10px] shrink-0">

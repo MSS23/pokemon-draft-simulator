@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonAnimatedUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 
 /**
  * Physical trading-card style Pokemon card for league rosters.
@@ -40,13 +40,6 @@ function getTypeGradient(primary?: string, secondary?: string): string {
   return `linear-gradient(135deg, ${c1} 0%, ${c1}cc 40%, ${c2}cc 60%, ${c2} 100%)`
 }
 
-function formatName(name: string) {
-  return name
-    .split('-')
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ')
-}
-
 interface RosterCardProps {
   pokemonId: string
   pokemonName: string
@@ -74,7 +67,7 @@ function RosterCardInner({
   subtitle,
   className,
 }: RosterCardProps) {
-  const displayName = formatName(pokemonName)
+  const displayName = formatPokemonName(pokemonName)
   const typeKey = primaryType?.toLowerCase() ?? 'normal'
   const typeColor = TYPE_HEX[typeKey] ?? TYPE_HEX.normal
 

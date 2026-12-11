@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, TYPE_COLORS } from '@/utils/pokemon'
 import {
   damageRange, hasStats,
   type MatchupMon, type MatchupMonWithStats, type MatchupTeams, type MoveCategory,
@@ -26,7 +26,7 @@ function MonSelect({ id, value, options, onChange }: {
       <SelectTrigger id={id}><SelectValue /></SelectTrigger>
       <SelectContent>
         {options.map(mon => (
-          <SelectItem key={mon.pickId} value={mon.pickId} className="capitalize">{mon.name}</SelectItem>
+          <SelectItem key={mon.pickId} value={mon.pickId}>{formatPokemonName(mon.name)}</SelectItem>
         ))}
       </SelectContent>
     </Select>
@@ -173,7 +173,7 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
               {verdict && <span className="font-semibold text-foreground"> &middot; {verdict}</span>}
             </div>
             <div className="mt-1 text-sm text-foreground">
-              <span className="capitalize">{attacker.name}</span> into <span className="capitalize">{defender.name}</span>
+              {formatPokemonName(attacker.name)} into {formatPokemonName(defender.name)}
               {' '}with a {power || 0} power {category.toLowerCase()} <span className="capitalize">{type}</span> move
               {isStab ? ' (STAB)' : ''}.
             </div>

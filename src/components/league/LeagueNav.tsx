@@ -6,13 +6,17 @@ import {
   ArrowLeft, CalendarDays, BarChart3, ArrowLeftRight,
   UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye,
 } from 'lucide-react'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
+import { useAuth } from '@/contexts/AuthContext'
+import { LeagueService } from '@/lib/league-service'
 
 interface LeagueNavProps {
   leagueName: string
   currentWeek?: number
   totalWeeks?: number
   teamCount?: number
+  /** Omit to let the nav look it up, so the Admin tab and settings gear
+   *  show on every league page, not only the ones that pass it. */
   isCommissioner?: boolean
   /** True when the viewer owns a team in this league. Non-members see a
    *  trimmed nav (no Trades, no Free Agents) and a "Viewing only" pill. */
@@ -42,7 +46,7 @@ export function LeagueNav({
   currentWeek,
   totalWeeks,
   teamCount,
-  isCommissioner = false,
+  isCommissioner: isCommissionerProp,
   isMember = false,
   enableWaivers = true,
   enableTrades = true,
@@ -54,6 +58,20 @@ export function LeagueNav({
   const router = useRouter()
   const leagueId = params.id as string
   const [copied, setCopied] = useState(false)
+  const { user } = useAuth()
+  const [resolvedCommissioner, setResolvedCommissioner] = useState(false)
+  const userId = user?.id
+
+  useEffect(() => {
+    if (isCommissionerProp !== undefined || !userId || !leagueId) return
+    let cancelled = false
+    LeagueService.isLeagueCommissioner(leagueId, userId)
+      .then((result) => { if (!cancelled) setResolvedCommissioner(result) })
+      .catch(() => { /* not a commissioner as far as the nav can tell */ })
+    return () => { cancelled = true }
+  }, [isCommissionerProp, userId, leagueId])
+
+  const isCommissioner = isCommissionerProp ?? resolvedCommissioner
 
   const basePath = `/league/${leagueId}`
 
@@ -118,8 +136,16 @@ export function LeagueNav({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {isCommissioner && onSettingsClick && (
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onSettingsClick} title="League Settings">
+            {isCommissioner && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                // The settings modal lives on the overview page; other pages open it there.
+                onClick={onSettingsClick ?? (() => router.push(`${basePath}?settings=1`))}
+                title="League Settings"
+                aria-label="League Settings"
+              >
                 <Settings className="h-4 w-4" />
               </Button>
             )}

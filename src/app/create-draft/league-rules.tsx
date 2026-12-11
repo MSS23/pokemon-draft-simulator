@@ -58,14 +58,16 @@ export const LEAGUE_PRESETS: LeaguePreset[] = [
   {
     id: "league-of-rage",
     name: "League of Rage",
-    description: "14-team points snake, 10 Pokémon, 100 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
+    description: "14-team points snake, 10 Pokémon, 120 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
     icon: "🔥",
     settings: {
       maxTeams: "14",
       draftType: "points",
       timeLimit: "14400",
       pokemonPerTeam: "10",
-      budgetPerTeam: "100",
+      // 120, not the league's own 100: the 10 cheapest Pokemon of the default
+      // pool cost 106, so 100 failed the feasibility check and blocked "Next".
+      budgetPerTeam: "120",
       scoringSystem: "budget",
       createLeague: true,
     },
@@ -240,10 +242,16 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
               <Select value={value.timeoutAction} onValueChange={(v) => set({ timeoutAction: v as TimeoutAction })}>
                 <SelectTrigger aria-label="When a pick times out"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="autopick">Auto-pick (queue, else cheapest)</SelectItem>
-                  <SelectItem value="wishlist_then_skip">Queue, else skip (made up at the end)</SelectItem>
+                  <SelectItem value="autopick">Auto-pick</SelectItem>
+                  <SelectItem value="wishlist_then_skip">Skip the pick</SelectItem>
                 </SelectContent>
               </Select>
+              {/* The detail lives here: the closed select cut the long labels off. */}
+              <p className="text-xs text-muted-foreground">
+                {value.timeoutAction === "autopick"
+                  ? "Picks from the team's queue, else the cheapest legal Pokémon."
+                  : "Picks from the team's queue. With an empty queue the pick is skipped and made up at the end."}
+              </p>
             </div>
             {value.timeoutAction === "wishlist_then_skip" && timed && (
               <div className="space-y-1">
