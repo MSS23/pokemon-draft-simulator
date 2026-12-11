@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Pokemon } from '@/types'
 import { DraftService } from '@/lib/draft-service'
+import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
@@ -254,7 +255,7 @@ export function useDraftAuction({
       setSelectedPokemon(null)
     } catch (err) {
       log.error('Error nominating Pokemon:', err)
-      notify.error('Nomination Failed', err instanceof Error ? err.message : 'Failed to nominate Pokemon', { duration: 5000 })
+      notify.error('Nomination Failed', friendlyError(err, 'Failed to nominate Pokemon'), { duration: 5000 })
     }
   }, [roomCode, userId, setSelectedPokemon])
 
@@ -267,7 +268,7 @@ export function useDraftAuction({
       notify.success('Bid Placed!', `You bid $${amount} on ${currentAuction.pokemon_name}`, { duration: 2000 })
     } catch (err) {
       log.error('Error placing bid:', err)
-      notify.error('Bid Failed', err instanceof Error ? err.message : 'Failed to place bid')
+      notify.error('Bid Failed', friendlyError(err, 'Failed to place bid'))
     }
   }, [currentAuction, roomCode, userId])
 
@@ -275,8 +276,18 @@ export function useDraftAuction({
     if (!currentAuction) return
 
     try {
-      await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
-      notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
+      // resolve_auction is a no-op until the server clock passes auction_end, so
+      // a client clock that is slightly ahead must retry instead of leaving the
+      // auction on "SOLD!" until the cron sweep.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+        await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
+        const live = await DraftService.getCurrentAuction(roomCode.toLowerCase(), { throwOnError: true })
+        if (!live || live.id !== currentAuction.id) {
+          notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
+          return
+        }
+      }
     } catch (err) {
       log.error('Error resolving auction:', err)
     }

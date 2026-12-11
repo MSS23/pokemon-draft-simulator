@@ -123,7 +123,7 @@ const DRAFT_TYPES: {
     title: "Tiered Draft",
     subtitle: "Most popular",
     badge: "Most popular",
-    desc: "Set an exact roster cap for every tier, then draft in a pre-decided snake order. The database prevents teams from exceeding any tier limit.",
+    desc: "Set an exact roster cap for every tier, then draft in a pre-decided snake order. Teams cannot exceed any tier limit.",
     example: "Example: Every team must finish with 1 S-tier, 2 A-tier, 2 B-tier, and 3 C-tier Pokemon.",
     bestFor: "Best for balanced, competitive leagues where every team feels fair.",
   },
@@ -174,7 +174,7 @@ function CreateDraftForm() {
     budgetPerTeam: "100",
     // useState only reads this on first render, so later user changes win
     formatId: initialFormatId(searchParams.get("format")),
-    isPublic: true,
+    isPublic: false, // private unless the host ticks "Public draft"
     description: "",
     tags: "",
     password: "",
@@ -1357,6 +1357,73 @@ function CreateDraftForm() {
           )}
         </div>
 
+        {/* Visibility: always shown, so the saved value is the one the host saw */}
+        <div className="rounded-lg border p-4 space-y-3">
+          <h4 className="text-sm font-medium flex items-center gap-2">
+            <Eye className="h-4 w-4 text-muted-foreground" />
+            Visibility
+          </h4>
+          <div className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              id="isPublic"
+              checked={formData.isPublic}
+              onChange={(e) => handleInputChange("isPublic", e.target.checked)}
+              className="mt-1 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+            />
+            <div>
+              <Label htmlFor="isPublic" className="text-sm font-medium cursor-pointer">
+                Public draft
+              </Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {formData.isPublic
+                  ? "Listed on Watch Drafts. Anyone, signed in or not, can watch live (they can't pick)."
+                  : "Off: private. Only people you give the code or link to can see the room."}
+              </p>
+            </div>
+          </div>
+
+          {!formData.isPublic && (
+            <div className="space-y-2 ml-7">
+              <Label htmlFor="password" className="text-sm font-medium">Password (optional)</Label>
+              <Input
+                id="password"
+                type="password"
+                placeholder="Protect your draft with a password"
+                value={formData.password}
+                onChange={(e) => handleInputChange("password", e.target.value)}
+              />
+            </div>
+          )}
+
+          {formData.isPublic && (
+            <div className="space-y-3 ml-7">
+              <div className="space-y-2">
+                <Label htmlFor="description" className="text-sm font-medium">Description (optional)</Label>
+                <textarea
+                  id="description"
+                  placeholder="e.g. 'High-level VGC tournament draft'"
+                  value={formData.description}
+                  onChange={(e) => handleInputChange("description", e.target.value)}
+                  rows={2}
+                  className="w-full px-3 py-2 bg-background border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="tags" className="text-sm font-medium flex items-center gap-1">
+                  <Tag className="h-3 w-3" /> Tags (optional)
+                </Label>
+                <Input
+                  id="tags"
+                  placeholder="tournament, competitive, casual (comma-separated)"
+                  value={formData.tags}
+                  onChange={(e) => handleInputChange("tags", e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* How it works */}
         <div className="p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg">
           <div className="flex items-start gap-3">
@@ -1366,7 +1433,11 @@ function CreateDraftForm() {
                 What happens next?
               </p>
               <ol className="text-xs text-blue-800 dark:text-blue-200 space-y-1 list-decimal list-inside">
-                <li>A private room is created with a 6-letter code</li>
+                <li>
+                  {formData.isPublic
+                    ? "A public room is created with a 6-letter code. It is listed on Watch Drafts and anyone can spectate"
+                    : "A private room is created with a 6-letter code. It is not listed and only people with the code can see it"}
+                </li>
                 <li>Share the code with your friends so they can join</li>
                 <li>Once everyone has joined, you (the host) start the draft</li>
                 <li>
@@ -1393,71 +1464,6 @@ function CreateDraftForm() {
 
           {showAdvanced && (
             <div className="px-4 pb-4 space-y-5 border-t pt-4">
-              {/* Spectator / Privacy */}
-              <div className="space-y-3">
-                <h4 className="text-sm font-medium flex items-center gap-2">
-                  <Eye className="h-4 w-4 text-muted-foreground" />
-                  Visibility
-                </h4>
-                <div className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    id="isPublic"
-                    checked={formData.isPublic}
-                    onChange={(e) => handleInputChange("isPublic", e.target.checked)}
-                    className="mt-1 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                  />
-                  <div>
-                    <Label htmlFor="isPublic" className="text-sm font-medium cursor-pointer">
-                      Public draft
-                    </Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Anyone can watch as a spectator (they can&apos;t pick).
-                    </p>
-                  </div>
-                </div>
-
-                {!formData.isPublic && (
-                  <div className="space-y-2 ml-7">
-                    <Label htmlFor="password" className="text-sm font-medium">Password (optional)</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      placeholder="Protect your draft with a password"
-                      value={formData.password}
-                      onChange={(e) => handleInputChange("password", e.target.value)}
-                    />
-                  </div>
-                )}
-
-                {formData.isPublic && (
-                  <div className="space-y-3 ml-7">
-                    <div className="space-y-2">
-                      <Label htmlFor="description" className="text-sm font-medium">Description (optional)</Label>
-                      <textarea
-                        id="description"
-                        placeholder="e.g. 'High-level VGC tournament draft'"
-                        value={formData.description}
-                        onChange={(e) => handleInputChange("description", e.target.value)}
-                        rows={2}
-                        className="w-full px-3 py-2 bg-background border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="tags" className="text-sm font-medium flex items-center gap-1">
-                        <Tag className="h-3 w-3" /> Tags (optional)
-                      </Label>
-                      <Input
-                        id="tags"
-                        placeholder="tournament, competitive, casual (comma-separated)"
-                        value={formData.tags}
-                        onChange={(e) => handleInputChange("tags", e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* League settings */}
               <div className="space-y-3">
                 <h4 className="text-sm font-medium flex items-center gap-2">

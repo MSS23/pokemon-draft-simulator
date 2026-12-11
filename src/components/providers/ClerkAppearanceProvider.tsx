@@ -49,6 +49,9 @@ const darkAppearance = {
     colorBackground: '#141619',
     colorText: '#e8edf3',
     colorTextSecondary: '#b6bdc7',
+    // The installed Clerk (@clerk/react 6) names this colorMutedForeground and
+    // defaults it to #747686, too dim on the dark card ("Secured by" footer).
+    colorMutedForeground: '#b6bdc7',
     colorInputBackground: '#0d0f11',
     colorInputText: '#e8edf3',
     colorDanger: '#f87171',
@@ -177,6 +180,11 @@ export function ClerkAppearanceProvider({
       signInFallbackRedirectUrl="/dashboard"
       signUpFallbackRedirectUrl="/dashboard"
       appearance={appearance}
+      // The card title defaults to the Clerk application name, which is not the product name.
+      localization={{
+        signIn: { start: { title: 'Sign in to DraftPokemon' } },
+        signUp: { start: { title: 'Create your DraftPokemon account' } },
+      }}
     >
       {children}
     </ClerkProvider>

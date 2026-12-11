@@ -18,7 +18,7 @@ export function Header() {
   }, [])
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60">
+    <header className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/90">
       {/* Top accent line */}
       <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-primary/60 to-transparent" />
 
@@ -32,8 +32,8 @@ export function Header() {
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full border-[2px] border-foreground/30 bg-background" />
           </div>
           <span className="font-bold text-sm tracking-tight">
-            <span className="hidden sm:inline text-foreground">Poke</span>
-            <span className="text-gradient">Draft</span>
+            <span className="text-foreground">Draft</span>
+            <span className="text-gradient">Pokemon</span>
           </span>
         </Link>
 

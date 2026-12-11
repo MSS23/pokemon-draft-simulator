@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 const log = createLogger('AuctionNomination')
 import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage } from '@/utils/pokemon'
 import { draftSounds } from '@/lib/draft-sounds'
 import {
   fadeInUpVariants,
@@ -153,13 +153,13 @@ export default function AuctionNomination({
               initial="initial"
               animate="animate"
               exit="exit"
-              className="bg-amber-900/30 border border-amber-700/50 rounded-xl p-4 text-center"
+              className="bg-amber-100 border border-amber-300 dark:bg-amber-900/30 dark:border-amber-700/50 rounded-xl p-4 text-center"
             >
-              <Gavel className="h-10 w-10 mx-auto mb-2 text-amber-400" />
-              <h3 className="text-lg font-bold text-amber-300">
+              <Gavel className="h-10 w-10 mx-auto mb-2 text-amber-600 dark:text-amber-400" />
+              <h3 className="text-lg font-bold text-amber-900 dark:text-amber-300">
                 Your Turn to Nominate!
               </h3>
-              <p className="text-sm text-amber-400/70 mt-1">
+              <p className="text-sm text-amber-800 dark:text-amber-400/70 mt-1">
                 Select a Pokemon from the grid to put it up for auction
               </p>
             </motion.div>
@@ -171,7 +171,7 @@ export default function AuctionNomination({
           <div className="text-center py-4">
             <p className="text-sm text-muted-foreground">
               Waiting for{' '}
-              <span className="font-semibold text-amber-400">
+              <span className="font-semibold text-amber-700 dark:text-amber-400">
                 {currentNominatingTeam.name}
               </span>{' '}
               to nominate...
@@ -208,8 +208,8 @@ export default function AuctionNomination({
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="text-lg font-bold text-foreground capitalize truncate">
-                    {selectedPokemon.name}
+                  <h4 className="text-lg font-bold text-foreground truncate">
+                    {formatPokemonName(selectedPokemon.name)}
                   </h4>
                   <div className="flex flex-wrap gap-1 mt-1">
                     {selectedPokemon.types.map((type) => (
@@ -347,8 +347,8 @@ export default function AuctionNomination({
                   <div className="flex items-center gap-2">
                     <Zap className="h-5 w-5" />
                     Start Auction for{' '}
-                    <span className="capitalize">
-                      {selectedPokemon.name}
+                    <span>
+                      {formatPokemonName(selectedPokemon.name)}
                     </span>
                   </div>
                 )}

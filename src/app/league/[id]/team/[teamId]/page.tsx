@@ -332,7 +332,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl font-bold truncate">{team.name}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{team.name}</h1>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}
@@ -373,6 +373,9 @@ export default function TeamDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {form.form.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No games played yet</p>
+              ) : (
               <div className="flex items-center gap-6">
                 <div className="flex gap-2">
                   {form.form.map((result, index) => (
@@ -394,6 +397,7 @@ export default function TeamDetailPage() {
                   </span>
                 </div>
               </div>
+              )}
             </CardContent>
           </Card>
         )}
@@ -586,7 +590,7 @@ export default function TeamDetailPage() {
                         kills={koStats?.kills}
                         deaths={koStats?.deaths}
                         matchesPlayed={koStats?.matchesPlayed}
-                        subtitle={`Round ${pick.round} · Pick #${pick.pickOrder}`}
+                        subtitle={pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}
                       />
                     )
                   })}

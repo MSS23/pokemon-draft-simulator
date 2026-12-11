@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
+import { parseDraftClockSettings, remainingTurnSeconds } from "@/lib/draft-clock";
+import { getServerClockOffsetMs } from "@/lib/server-clock";
 import { useParams, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -85,6 +87,33 @@ export default function SpectateRoomPage() {
     onDraftDeleted: handleDraftDeleted,
   });
 
+  // Live turn clock (same rules as the draft room: quiet hours, pauses).
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState(0);
+  const liveDraft = draftState?.draft;
+  const liveStatus = liveDraft?.status;
+  const liveTurnStartedAt = liveDraft?.turn_started_at;
+  const liveSettings = liveDraft?.settings;
+  useEffect(() => {
+    const clock = parseDraftClockSettings(liveSettings);
+    if (liveStatus !== "active" || !liveTurnStartedAt || clock.timeLimit <= 0) {
+      setTurnSecondsLeft(0);
+      return;
+    }
+    const tick = () =>
+      setTurnSecondsLeft(
+        remainingTurnSeconds(
+          liveTurnStartedAt,
+          clock.timeLimit,
+          Date.now() + getServerClockOffsetMs(),
+          clock.quietHours,
+          liveSettings as Record<string, unknown>,
+        ),
+      );
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [liveStatus, liveTurnStartedAt, liveSettings]);
+
   // Show room code validation error
   const displayError = error || (roomCode && !isValidRoomCode
     ? "Invalid room code format. Room codes should be 6 characters (e.g., CC7A5I)"
@@ -150,7 +179,9 @@ export default function SpectateRoomPage() {
         ? "auction"
         : draftState.draft.status === "active"
           ? "drafting"
-          : "completed";
+          : draftState.draft.status === "paused"
+            ? "paused"
+            : "completed";
 
   const currentTurn = draftState.draft.current_turn || 1;
   const currentTeam = draftState.teams.find((t) => {
@@ -178,7 +209,7 @@ export default function SpectateRoomPage() {
             <div className="flex items-center justify-center gap-2">
               <Eye className="h-6 w-6 text-primary" />
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text">
-                Spectating: {roomCode.toUpperCase()}
+                Spectating: <span className="font-mono slashed-zero">{roomCode.toUpperCase()}</span>
               </h1>
             </div>
             <div className="flex justify-center gap-2 mt-2">
@@ -232,7 +263,7 @@ export default function SpectateRoomPage() {
                   ? {
                       type: "pick",
                       teamName: currentTeam.name,
-                      timeRemaining: 60,
+                      timeRemaining: turnSecondsLeft || undefined,
                     }
                   : undefined
               }
@@ -250,7 +281,7 @@ export default function SpectateRoomPage() {
                 draftStatus={
                   draftState.draft.status === "active" ? "drafting" : "waiting"
                 }
-                timeRemaining={60}
+                timeRemaining={turnSecondsLeft}
                 teams={draftState.teams.map((team) => {
                   const participant = draftState.participants.find(
                     (p) => p.team_id === team.id,

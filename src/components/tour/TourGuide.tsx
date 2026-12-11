@@ -56,7 +56,7 @@ export interface TourStep {
 export const DASHBOARD_TOUR_STEPS: TourStep[] = [
   {
     message: (name) =>
-      `Hey, I'm ${name}! I'll be your guide today. Let me show you around Pokemon Draft League — it only takes a minute!`,
+      `Hey, I'm ${name}! I'll be your guide today. Let me show you around DraftPokemon — it only takes a minute!`,
     targetId: null,
   },
   {
@@ -376,7 +376,7 @@ function PokemonConfirm({
         </div>
         <div className="p-6 flex flex-col gap-3">
           <p className="text-center text-sm text-muted-foreground">
-            {formatPokemonName(pokemon.name)} will walk you through all the features of Pokemon Draft League.
+            {formatPokemonName(pokemon.name)} will walk you through all the features of DraftPokemon.
           </p>
           <Button onClick={onConfirm} size="lg" className="w-full gap-2">
             <Sparkles className="h-4 w-4" />

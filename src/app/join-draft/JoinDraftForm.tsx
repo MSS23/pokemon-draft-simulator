@@ -23,6 +23,14 @@ import { analytics } from "@/lib/analytics";
 
 const log = createLogger("JoinDraft");
 
+/** "No pick timer", "90s per pick", "5 min per pick", "24h per pick". */
+function pickTimerLabel(seconds: number): string {
+  if (seconds <= 0) return 'No pick timer'
+  if (seconds < 120) return `${seconds}s per pick`
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min per pick`
+  return `${Math.round(seconds / 3600)}h per pick`
+}
+
 export function JoinDraftForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -255,7 +263,7 @@ export function JoinDraftForm() {
                   </h3>
                   <div className="flex gap-2">
                     <Input
-                      placeholder="Enter 6-character room code"
+                      placeholder="Room code"
                       value={formData.roomCode}
                       onChange={(e) =>
                         handleInputChange(
@@ -308,14 +316,14 @@ export function JoinDraftForm() {
                         className="flex items-center gap-1 justify-center"
                       >
                         <Zap className="h-3 w-3" />
-                        {draftInfo.draftType} format
+                        <span className="capitalize">{draftInfo.draftType}</span>&nbsp;draft
                       </Badge>
                       <Badge
                         variant="secondary"
                         className="flex items-center gap-1 justify-center"
                       >
                         <Clock className="h-3 w-3" />
-                        {draftInfo.timeLimit}s per pick
+                        {pickTimerLabel(Number(draftInfo.timeLimit) || 0)}
                       </Badge>
                       <Badge
                         variant="secondary"
@@ -521,7 +529,7 @@ function SignedOutInvite({
           {roomCode && (
             <div className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg">
               <span className="text-sm text-muted-foreground">Room code</span>
-              <span className="font-mono text-lg font-semibold tracking-widest">{roomCode}</span>
+              <span className="font-mono slashed-zero text-lg font-semibold tracking-widest">{roomCode}</span>
             </div>
           )}
 

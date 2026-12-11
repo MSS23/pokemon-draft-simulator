@@ -32,6 +32,7 @@ import { notify } from "@/lib/notifications";
 import { useAuth } from "@/contexts/AuthContext";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from '@/lib/logger'
+import { isDraftLive } from "@/utils/draft";
 import type { League, Team } from "@/types";
 
 const log = createLogger('WatchDraftsPage')
@@ -44,6 +45,7 @@ interface PublicDraft {
   currentTeams: number;
   format: string;
   createdAt: string;
+  updatedAt: string;
   description: string | null;
   tags: string[] | null;
   spectatorCount: number;
@@ -168,12 +170,14 @@ export default function WatchDraftsPage() {
     setFilteredLeagues(filtered);
   }, [leagueSearch, leagues]);
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, updatedAt?: string) => {
     switch (status) {
       case "setup":
         return <Badge variant="outline" className="border-warning/40 text-warning">Waiting</Badge>;
       case "active":
-        return <Badge className="bg-success text-success-foreground">Live</Badge>;
+        return isDraftLive(status, updatedAt)
+          ? <Badge className="bg-success text-success-foreground">Live</Badge>
+          : <Badge variant="outline" className="border-muted-foreground/40">Idle</Badge>;
       case "paused":
         return <Badge variant="outline" className="border-muted-foreground/40">Paused</Badge>;
       default:
@@ -340,12 +344,7 @@ export default function WatchDraftsPage() {
                             <div className="flex-1">
                               <div className="flex items-center gap-2 mb-2">
                                 <CardTitle className="text-xl">{draft.name}</CardTitle>
-                                {getStatusBadge(draft.status)}
-                                {draft.status === "active" && (
-                                  <Badge variant="destructive" className="animate-pulse">
-                                    LIVE
-                                  </Badge>
-                                )}
+                                {getStatusBadge(draft.status, draft.updatedAt)}
                               </div>
                               <CardDescription className="flex items-center gap-4 text-sm flex-wrap">
                                 <span className="flex items-center gap-1">
@@ -366,7 +365,7 @@ export default function WatchDraftsPage() {
                               </CardDescription>
                             </div>
                             <div className="flex flex-col items-end gap-2">
-                              <Badge variant="secondary" className="font-mono">
+                              <Badge variant="secondary" className="font-mono slashed-zero">
                                 {draft.roomCode}
                               </Badge>
                               <div className="flex gap-2">

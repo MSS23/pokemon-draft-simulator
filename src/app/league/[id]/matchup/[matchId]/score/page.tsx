@@ -28,7 +28,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
-import { getPokemonSpriteUrl } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { getTeamColor } from '@/lib/team-colors'
 import type { League, Match, Team, Pick } from '@/types'
 import { createLogger } from '@/lib/logger'
@@ -371,7 +371,7 @@ export default function MatchScorePage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold truncate">Live Score · Week {match.weekNumber}</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Live Score · Week {match.weekNumber}</h1>
             <p className="text-xs sm:text-sm text-muted-foreground truncate">
               {league.name} · Tap a Pokémon on your team, then the opponent it KO&apos;d
             </p>
@@ -525,10 +525,10 @@ export default function MatchScorePage() {
                         />
                       )}
                       <span
-                        className="font-semibold text-sm capitalize truncate"
+                        className="font-semibold text-sm truncate"
                         style={{ color: scorerColor.base }}
                       >
-                        {scorer?.pokemonName ?? '—'}
+                        {scorer ? formatPokemonName(scorer.pokemonName) : '—'}
                       </span>
                       <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
                       {victim && (
@@ -541,8 +541,8 @@ export default function MatchScorePage() {
                           className="h-7 w-7 object-contain shrink-0"
                         />
                       )}
-                      <span className="font-semibold text-sm capitalize truncate flex-1">
-                        {victim?.pokemonName ?? ev.victimPokemonName ?? '—'}
+                      <span className="font-semibold text-sm truncate flex-1">
+                        {formatPokemonName(victim?.pokemonName ?? ev.victimPokemonName ?? '—')}
                       </span>
                       {canUndo && (
                         <Button
@@ -642,8 +642,8 @@ function RosterColumn({
                 unoptimized
                 className="h-12 w-12 object-contain"
               />
-              <div className="text-[11px] font-semibold capitalize text-center leading-tight line-clamp-1 w-full">
-                {p.pokemonName}
+              <div className="text-[11px] font-semibold text-center leading-tight line-clamp-1 w-full">
+                {formatPokemonName(p.pokemonName)}
               </div>
               <div className="flex items-center gap-1.5">
                 {scored > 0 && (

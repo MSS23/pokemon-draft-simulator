@@ -17,6 +17,7 @@ import { Loader2 } from 'lucide-react'
 import { countryFlag, countryName } from '@/lib/countries'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
+import { LeagueService } from '@/lib/league-service'
 
 interface UserProfile {
   user_id: string
@@ -106,42 +107,12 @@ export default function ProfilePage() {
       picksMade = count ?? 0
     }
 
-    // League record via league_teams → matches
-    let wins = 0, losses = 0, draws = 0, activeLeagues = 0
-    if (teamIds.length > 0) {
-      const { data: leagueTeams } = await supabase
-        .from('league_teams')
-        .select('league_id, leagues!inner(status)')
-        .in('team_id', teamIds) as unknown as { data: { league_id: string; leagues: { status: string } }[] | null }
-
-      if (leagueTeams) {
-        activeLeagues = leagueTeams.filter(lt => lt.leagues?.status === 'active').length
-        const leagueIds = [...new Set(leagueTeams.map(lt => lt.league_id))]
-
-        if (leagueIds.length > 0) {
-          const { data: matches } = await supabase
-            .from('matches')
-            .select('home_team_id, away_team_id, home_score, away_score, winner_team_id, status')
-            .in('league_id', leagueIds)
-            .eq('status', 'completed')
-
-          if (matches) {
-            for (const m of matches) {
-              const userIsHome = teamIds.includes(m.home_team_id)
-              const userIsAway = teamIds.includes(m.away_team_id)
-              if (!userIsHome && !userIsAway) continue
-              if (m.winner_team_id === null) {
-                draws++
-              } else if (teamIds.includes(m.winner_team_id)) {
-                wins++
-              } else {
-                losses++
-              }
-            }
-          }
-        }
-      }
-    }
+    // League record: same source as the dashboard, so the two pages agree
+    const standings = await LeagueService.getUserLeagueStandings(userId).catch(() => [])
+    const wins = standings.reduce((sum, s) => sum + s.wins, 0)
+    const losses = standings.reduce((sum, s) => sum + s.losses, 0)
+    const draws = standings.reduce((sum, s) => sum + s.draws, 0)
+    const activeLeagues = standings.filter(s => s.league.status === 'active').length
 
     setStats({ totalDrafts, picksMade, leagueWins: wins, leagueLosses: losses, leagueDraws: draws, activeLeagues })
     setLoading(false)

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -18,11 +19,30 @@ import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
-import { TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { createLogger } from '@/lib/logger'
+import { MatchupStatTable } from '@/components/league/MatchupStatTable'
+// Type-only here: the two panels below load @smogon/calc in their own chunk.
+import type { BaseStats, MatchupMon, MatchupTeams } from '@/lib/matchup-calc'
+import { usePokemonIndexById } from '@/hooks/usePokemon'
+
+const MatchupSpeedTiers = dynamic(
+  () => import('@/components/league/MatchupSpeedTiers').then(m => m.MatchupSpeedTiers),
+  { ssr: false }
+)
+const MatchupDamageCalc = dynamic(
+  () => import('@/components/league/MatchupDamageCalc').then(m => m.MatchupDamageCalc),
+  { ssr: false }
+)
+
+// PokeAPI stat names -> the short keys the matchup document uses.
+const POKEAPI_STAT_KEYS: Record<string, keyof BaseStats> = {
+  hp: 'hp', attack: 'atk', defense: 'def',
+  'special-attack': 'spa', 'special-defense': 'spd', speed: 'spe',
+}
 
 const log = createLogger('MatchupPreview')
 
@@ -120,6 +140,7 @@ export default function MatchupPreviewPage() {
   const [homeForm, setHomeForm] = useState<TeamFormIndicator | null>(null)
   const [awayForm, setAwayForm] = useState<TeamFormIndicator | null>(null)
   const [pokemonTypes, setPokemonTypes] = useState<Map<string, string[]>>(new Map())
+  const [pokemonStats, setPokemonStats] = useState<Map<string, BaseStats>>(new Map())
   const [showRecorder, setShowRecorder] = useState(false)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
@@ -239,20 +260,29 @@ export default function MatchupPreviewPage() {
         setHomeForm(homeFormRes)
         setAwayForm(awayFormRes)
 
-        // Load pokemon types for type coverage
+        // Load pokemon types (type coverage) and base stats (matchup table,
+        // speed tiers, damage calculator) from PokeAPI, all picks in parallel.
         const uniquePokemonIds = [...new Set(allPicks.map(p => p.pokemonId))]
         const typesMap = new Map<string, string[]>()
-        // Use PokeAPI or local data for types
-        for (const pid of uniquePokemonIds) {
+        const statsMap = new Map<string, BaseStats>()
+        await Promise.all(uniquePokemonIds.map(async pid => {
           try {
             const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${pid}`)
             if (res.ok) {
               const data = await res.json()
               typesMap.set(pid, data.types.map((t: { type: { name: string } }) => t.type.name))
+              const stats: Partial<BaseStats> = {}
+              for (const s of data.stats as { base_stat: number; stat: { name: string } }[]) {
+                const key = POKEAPI_STAT_KEYS[s.stat.name]
+                if (key) stats[key] = s.base_stat
+              }
+              // Only keep a complete set, so every consumer can trust all six numbers.
+              if (Object.keys(stats).length === 6) statsMap.set(pid, stats as BaseStats)
             }
           } catch { /* skip */ }
-        }
+        }))
         setPokemonTypes(typesMap)
+        setPokemonStats(statsMap)
       } catch (err) {
         log.error('Failed to load matchup:', err)
       } finally {
@@ -270,6 +300,27 @@ export default function MatchupPreviewPage() {
 
   const homeCoverage = useMemo(() => getTypeCoverage(homePicks, pokemonTypes), [homePicks, pokemonTypes])
   const awayCoverage = useMemo(() => getTypeCoverage(awayPicks, pokemonTypes), [awayPicks, pokemonTypes])
+
+  // Both rosters as one list for the matchup table, speed tiers and calculator.
+  // The static dex (species + forms) fills in Megas and forms PokeAPI does not have.
+  const { data: pokemonById } = usePokemonIndexById()
+  const matchupMons = useMemo(() => {
+    const local = (id: string) => pokemonById?.get(id)
+    const localStats = (id: string): BaseStats | null => {
+      const st = local(id)?.stats
+      return st ? { hp: st.hp, atk: st.attack, def: st.defense, spa: st.specialAttack, spd: st.specialDefense, spe: st.speed } : null
+    }
+    const toMon = (side: MatchupMon['side']) => (pick: Pick): MatchupMon => ({
+      pickId: pick.id,
+      pokemonId: pick.pokemonId,
+      name: pick.pokemonName,
+      types: pokemonTypes.get(pick.pokemonId) || local(pick.pokemonId)?.types.map(t => t.name) || [],
+      stats: pokemonStats.get(pick.pokemonId) || localStats(pick.pokemonId),
+      cost: pick.cost,
+      side,
+    })
+    return [...homePicks.map(toMon('home')), ...awayPicks.map(toMon('away'))]
+  }, [homePicks, awayPicks, pokemonTypes, pokemonStats, pokemonById])
 
   const currentUserTeamId = useMemo(() => {
     if (!currentUserId || !match) return undefined
@@ -300,24 +351,31 @@ export default function MatchupPreviewPage() {
 
   const homeColors = teamColorMap.get(match.homeTeamId)
   const awayColors = teamColorMap.get(match.awayTeamId)
+  // Teams without chosen colours still get one pill each, so the two sides read apart.
+  const homeBadge = 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200'
+  const awayBadge = 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+  const matchupTeams: MatchupTeams = {
+    home: { name: match.homeTeam.name, badge: homeColors?.badge || homeBadge },
+    away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
+  }
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-6 max-w-5xl">
         {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex flex-wrap items-center gap-3 mb-6">
           <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div className="flex-1">
-            <h1 className="text-xl font-bold">Matchup Preview</h1>
+          <div className="flex-1 min-w-[12rem]">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Matchup Preview</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
           </div>
           {canRecord && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="default"
                 onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -344,14 +402,15 @@ export default function MatchupPreviewPage() {
         {/* Main Matchup Header */}
         <Card className="mb-6">
           <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div className="flex-1 text-center">
+            {/* Phones: teams side by side, score block on its own row below. */}
+            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-4 sm:flex sm:items-center sm:justify-between sm:gap-0">
+              <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${homeColors?.badge || ''}`}>
                   Home
                 </div>
-                <h2 className="text-xl font-bold">{match.homeTeam.name}</h2>
+                <h2 className="text-xl font-bold break-words">{match.homeTeam.name}</h2>
                 {homeForm && (
-                  <div className="flex items-center justify-center gap-1 mt-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
                     {homeForm.form.map((r, i) => (
                       <span
                         key={i}
@@ -373,7 +432,7 @@ export default function MatchupPreviewPage() {
                 )}
               </div>
 
-              <div className="text-center px-6">
+              <div className="col-span-2 order-last sm:order-none text-center sm:px-6">
                 {match.status === 'completed' ? (
                   <div className="text-4xl font-bold tracking-tight tabular-nums">
                     {match.homeScore} - {match.awayScore}
@@ -432,13 +491,13 @@ export default function MatchupPreviewPage() {
                 )}
               </div>
 
-              <div className="flex-1 text-center">
+              <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${awayColors?.badge || ''}`}>
                   Away
                 </div>
-                <h2 className="text-xl font-bold">{match.awayTeam.name}</h2>
+                <h2 className="text-xl font-bold break-words">{match.awayTeam.name}</h2>
                 {awayForm && (
-                  <div className="flex items-center justify-center gap-1 mt-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
                     {awayForm.form.map((r, i) => (
                       <span
                         key={i}
@@ -485,13 +544,13 @@ export default function MatchupPreviewPage() {
                       className="w-10 h-10 object-contain"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm capitalize truncate">{pick.pokemonName}</div>
+                      <div className="font-medium text-sm truncate">{formatPokemonName(pick.pokemonName)}</div>
                       <div className="flex items-center gap-1">
                         {types.map(t => (
                           <span
                             key={t}
-                            className="text-[10px] px-1.5 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090' }}
+                            className="text-[10px] px-1.5 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090', color: getTypeTextColor(t) }}
                           >
                             {t}
                           </span>
@@ -500,7 +559,7 @@ export default function MatchupPreviewPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xs text-muted-foreground">{pick.cost}pts</div>
-                      {status && <PokemonStatusBadge status={status.status} size="sm" />}
+                      <PokemonStatusBadge status={status?.status ?? 'alive'} size="sm" />
                       {status && status.totalKos > 0 && (
                         <div className="text-xs text-muted-foreground">{status.totalKos} KOs</div>
                       )}
@@ -531,13 +590,13 @@ export default function MatchupPreviewPage() {
                       className="w-10 h-10 object-contain"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-sm capitalize truncate">{pick.pokemonName}</div>
+                      <div className="font-medium text-sm truncate">{formatPokemonName(pick.pokemonName)}</div>
                       <div className="flex items-center gap-1">
                         {types.map(t => (
                           <span
                             key={t}
-                            className="text-[10px] px-1.5 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090' }}
+                            className="text-[10px] px-1.5 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t] || '#68A090', color: getTypeTextColor(t) }}
                           >
                             {t}
                           </span>
@@ -546,7 +605,7 @@ export default function MatchupPreviewPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xs text-muted-foreground">{pick.cost}pts</div>
-                      {status && <PokemonStatusBadge status={status.status} size="sm" />}
+                      <PokemonStatusBadge status={status?.status ?? 'alive'} size="sm" />
                       {status && status.totalKos > 0 && (
                         <div className="text-xs text-muted-foreground">{status.totalKos} KOs</div>
                       )}
@@ -557,6 +616,11 @@ export default function MatchupPreviewPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Matchup document: base stats, speed tiers, damage calculator */}
+        <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
+        <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
+        <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
 
         {/* Type Coverage Comparison */}
         <Card className="mb-6">
@@ -856,8 +920,8 @@ function KOBreakdownCard({
                       className="w-7 h-7 object-contain shrink-0"
                     />
                   )}
-                  <span className={`font-semibold capitalize truncate ${isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                    {scorer?.pokemonName ?? '—'}
+                  <span className={`font-semibold truncate ${isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    {scorer ? formatPokemonName(scorer.pokemonName) : '—'}
                   </span>
                   <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
                   {victim && (
@@ -867,8 +931,8 @@ function KOBreakdownCard({
                       className="w-7 h-7 object-contain shrink-0"
                     />
                   )}
-                  <span className="font-semibold capitalize truncate flex-1">
-                    {victim?.pokemonName ?? ev.victimPokemonName ?? '—'}
+                  <span className="font-semibold truncate flex-1">
+                    {formatPokemonName(victim?.pokemonName ?? ev.victimPokemonName ?? '—')}
                   </span>
                   {ev.turnNumber !== null && (
                     <Badge variant="outline" className="text-[10px] shrink-0">

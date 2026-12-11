@@ -635,7 +635,7 @@ export class LeagueStatsService {
           .eq('team_id', teamId),
         db
           .from('team_pokemon_status')
-          .select('status')
+          .select('pick_id, status')
           .eq('team_id', teamId),
       ])
 
@@ -662,10 +662,14 @@ export class LeagueStatsService {
       const kosGiven = kosGivenResponse?.data
       const kosTaken = kosTakenResponse?.data
 
-      const activePokemon = pokemonStatuses?.filter((p) => p.status === 'alive').length || 0
-      const faintedPokemon = pokemonStatuses?.filter((p) => p.status === 'fainted').length || 0
-      const deadPokemon = pokemonStatuses?.filter((p) => p.status === 'dead').length || 0
-      const totalPokemon = pokemonStatuses?.length || 1
+      // Count from the roster's picks: a free agent claimed mid-season has no
+      // team_pokemon_status row yet and is alive.
+      const statusByPick = new Map(pokemonStatuses?.map((p) => [p.pick_id, p.status]))
+      const rosterStatuses = pickIds.map((id) => statusByPick.get(id) ?? 'alive')
+      const activePokemon = rosterStatuses.filter((s) => s === 'alive').length
+      const faintedPokemon = rosterStatuses.filter((s) => s === 'fainted').length
+      const deadPokemon = rosterStatuses.filter((s) => s === 'dead').length
+      const totalPokemon = rosterStatuses.length || 1
 
       const totalKOsGiven = kosGiven?.reduce((sum, ko) => sum + (ko.ko_count || 1), 0) || 0
       const totalKOsTaken = kosTaken?.reduce((sum, ko) => sum + (ko.ko_count || 1), 0) || 0
@@ -779,13 +783,14 @@ export class LeagueStatsService {
         matches_won: number
         death_match_id: string | null
         death_date: string | null
-        picks: { pokemon_id: string; pokemon_name: string; cost: number }
+        // The pick's own team is the current owner; status.team_id goes stale after a trade.
+        picks: { pokemon_id: string; pokemon_name: string; cost: number; team_id: string | null; teams: { name: string } | null }
         teams: { name: string }
       }
 
       const { data, error } = await supabase
         .from('team_pokemon_status')
-        .select('pick_id, team_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, picks!inner(pokemon_id, pokemon_name, cost), teams!inner(name)')
+        .select('pick_id, team_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, picks!inner(pokemon_id, pokemon_name, cost, team_id, teams!inner(name)), teams!inner(name)')
         .eq('league_id', leagueId)
 
       if (error) throw error
@@ -833,8 +838,8 @@ export class LeagueStatsService {
           pickId: record.pick_id,
           pokemonId: record.picks.pokemon_id,
           pokemonName: record.picks.pokemon_name,
-          teamId: record.team_id,
-          teamName: record.teams.name,
+          teamId: record.picks.team_id ?? record.team_id,
+          teamName: record.picks.teams?.name ?? record.teams.name,
           cost: record.picks.cost || 0,
           status: record.status as 'alive' | 'fainted' | 'dead',
           matchesPlayed,
@@ -848,6 +853,42 @@ export class LeagueStatsService {
           deathDate: record.death_date,
         }
       })
+
+      // A free agent claimed mid-season has no team_pokemon_status row yet:
+      // list it with zeroes so the roster on this page is complete.
+      const { data: leagueRow } = await supabase.from('leagues').select('draft_id').eq('id', leagueId).maybeSingle()
+      const draftId = (leagueRow as { draft_id: string | null } | null)?.draft_id
+      if (draftId) {
+        const { data: draftPicks } = await supabase
+          .from('picks')
+          .select('id, pokemon_id, pokemon_name, cost, team_id, teams!inner(name)')
+          .eq('draft_id', draftId)
+        const listed = new Set(stats.map(st => st.pickId))
+        type PickRow = { id: string; pokemon_id: string; pokemon_name: string; cost: number | null; team_id: string | null; teams: { name: string } }
+        for (const pk of (draftPicks ?? []) as unknown as PickRow[]) {
+          if (listed.has(pk.id) || !pk.team_id) continue
+          const totalKOs = killCounts.get(pk.id) || 0
+          const totalDeaths = deathCounts.get(pk.id) || 0
+          stats.push({
+            pickId: pk.id,
+            pokemonId: pk.pokemon_id,
+            pokemonName: pk.pokemon_name,
+            teamId: pk.team_id,
+            teamName: pk.teams.name,
+            cost: pk.cost || 0,
+            status: 'alive',
+            matchesPlayed: 0,
+            matchesWon: 0,
+            matchesLost: 0,
+            winRate: 0,
+            totalKOs,
+            kosPerMatch: 0,
+            totalDeaths,
+            kdRatio: totalDeaths > 0 ? totalKOs / totalDeaths : totalKOs,
+            deathDate: null,
+          })
+        }
+      }
 
       this.setCache(`league-pokemon-stats:${leagueId}`, stats)
       return stats

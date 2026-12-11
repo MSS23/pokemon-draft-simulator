@@ -134,9 +134,10 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
     onPokemonView?.(pokemon)
   }
 
-  const totalPokemon = filteredPokemon.length
   const availablePokemon = filteredPokemon.filter(p => !p.isDrafted).length
-  const draftedPokemon = filteredPokemon.filter(p => p.isDrafted).length
+  // "Available only" filters drafted Pokemon out of the list, so count them from the picks.
+  const draftedPokemon = showAvailableOnly ? (draftData.picks?.length ?? 0) : filteredPokemon.filter(p => p.isDrafted).length
+  const totalPokemon = availablePokemon + draftedPokemon
 
   if (isLoading) {
     return (

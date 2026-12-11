@@ -58,14 +58,16 @@ export const LEAGUE_PRESETS: LeaguePreset[] = [
   {
     id: "league-of-rage",
     name: "League of Rage",
-    description: "14-team points snake, 10 Pokémon, 100 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
+    description: "14-team points snake, 10 Pokémon, 300 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
     icon: "🔥",
     settings: {
       maxTeams: "14",
       draftType: "points",
       timeLimit: "14400",
       pokemonPerTeam: "10",
-      budgetPerTeam: "100",
+      // 300 (owner choice, 2026-12-11). Must stay above 106: the 10 cheapest of the default
+      // pool cost 106, and a lower budget fails feasibility and blocks "Next".
+      budgetPerTeam: "300",
       scoringSystem: "budget",
       createLeague: true,
     },
@@ -212,11 +214,11 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pl-7">
             <div className="space-y-1">
               <Label htmlFor="quietStart" className="text-xs">From</Label>
-              <Input id="quietStart" type="time" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
+              <Input id="quietStart" type="time" className="dark:[color-scheme:dark]" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="quietEnd" className="text-xs">Until</Label>
-              <Input id="quietEnd" type="time" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
+              <Input id="quietEnd" type="time" className="dark:[color-scheme:dark]" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
             </div>
             <div className="space-y-1 col-span-2 sm:col-span-1">
               <Label className="text-xs">Time zone</Label>
@@ -240,10 +242,16 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
               <Select value={value.timeoutAction} onValueChange={(v) => set({ timeoutAction: v as TimeoutAction })}>
                 <SelectTrigger aria-label="When a pick times out"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="autopick">Auto-pick (queue, else cheapest legal)</SelectItem>
-                  <SelectItem value="wishlist_then_skip">Queue pick, else skip and make it up at the end</SelectItem>
+                  <SelectItem value="autopick">Auto-pick</SelectItem>
+                  <SelectItem value="wishlist_then_skip">Skip the pick</SelectItem>
                 </SelectContent>
               </Select>
+              {/* The detail lives here: the closed select cut the long labels off. */}
+              <p className="text-xs text-muted-foreground">
+                {value.timeoutAction === "autopick"
+                  ? "Picks from the team's queue, else the cheapest legal Pokémon."
+                  : "Picks from the team's queue. With an empty queue the pick is skipped and made up at the end."}
+              </p>
             </div>
             {value.timeoutAction === "wishlist_then_skip" && timed && (
               <div className="space-y-1">

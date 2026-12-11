@@ -32,13 +32,57 @@ export const getTypeTextColor = (typeName: string): string => {
   return whiteTextTypes.has(typeName.toLowerCase()) ? '#ffffff' : '#111827'
 }
 
+// Official spellings the generic rule below gets wrong (keys: catalogue slugs).
+const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
+  farfetchd: "Farfetch'd",
+  sirfetchd: "Sirfetch'd",
+  'mr-mime': 'Mr. Mime',
+  'mr-rime': 'Mr. Rime',
+  'mime-jr': 'Mime Jr.',
+  'type-null': 'Type: Null',
+  'jangmo-o': 'Jangmo-o',
+  'hakamo-o': 'Hakamo-o',
+  'kommo-o': 'Kommo-o',
+  'nidoran-f': 'Nidoran\u2640',
+  'nidoran-m': 'Nidoran\u2642',
+  flabebe: 'Flab\u00e9b\u00e9',
+}
+// Two-word species (Great Tusk, Tapu Koko, Iron Valiant) are written with a space.
+const HYPHEN_KEPT = new Set(['ho-oh', 'porygon-z', 'wo-chien', 'chien-pao', 'ting-lu', 'chi-yu'])
+
+const titleCase = (name: string): string =>
+  name.toLowerCase().replace(/(^|[-\s])([a-z])/g, (_, sep: string, letter: string) => sep + letter.toUpperCase())
+
+const REGIONAL_PREFIX: Record<string, string> = { alola: 'Alolan', galar: 'Galarian', hisui: 'Hisuian', paldea: 'Paldean' }
+// Form parts that name the default form, so they are not shown.
+const SILENT_FORM_PARTS = new Set(['male', 'standard', 'combat', 'breed', 'shield'])
+
+/**
+ * Display name for a catalogue slug or a stored pick name: "mr-mime" ->
+ * "Mr. Mime", "kommo-o" -> "Kommo-o", "great-tusk" -> "Great Tusk",
+ * "basculegion-male" -> "Basculegion", "indeedee-female" -> "Indeedee (F)",
+ * "charizard-mega-y" -> "Mega Charizard Y", "zoroark-hisui" -> "Hisuian Zoroark",
+ * "rotom-wash" -> "Rotom-Wash". Do not also apply CSS `capitalize`
+ * (it turns "Kommo-o" back into "Kommo-O").
+ */
 export const formatPokemonName = (name: string): string => {
   if (!name) return 'Unknown'
-  // Handle special cases like Nidoran♂/♀
-  return name
-    .split('-')
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join('-')
+  const slug = name.trim().toLowerCase()
+  const species = HYPHENATED_SPECIES.find((s) => slug === s || slug.startsWith(s + '-'))
+  const [first, ...parts] = species ? [species, ...slug.slice(species.length + 1).split('-')] : slug.split('-')
+  const base = DISPLAY_NAME_OVERRIDES[first] ?? titleCase(species && !HYPHEN_KEPT.has(species) ? first.replace(/-/g, ' ') : first)
+  let prefix = ''
+  let suffix = ''
+  let female = ''
+  for (const part of parts) {
+    if (part === 'mega' || part === 'primal') prefix = titleCase(part) + ' ' + prefix
+    else if (REGIONAL_PREFIX[part]) prefix += REGIONAL_PREFIX[part] + ' '
+    else if (part === 'female') female = ' (F)'
+    else if (part && !SILENT_FORM_PARTS.has(part)) suffix += '-' + titleCase(part)
+  }
+  // "charizard-mega-y": the letter belongs to the Mega, not to a form.
+  if (prefix.startsWith('Mega ')) suffix = suffix.replace(/^-([XYZ])$/, ' $1')
+  return prefix + base + suffix + female
 }
 
 export const calculateStatTotal = (stats: Pokemon['stats']): number => {

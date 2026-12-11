@@ -429,7 +429,7 @@ export default function HistoryPage() {
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Header */}
           <div>
-            <h1 className="text-3xl font-bold tracking-tight mb-1">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
               {displayName}&apos;s History
             </h1>
             <p className="text-muted-foreground">

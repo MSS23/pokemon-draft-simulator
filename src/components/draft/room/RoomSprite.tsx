@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import { cn } from '@/lib/utils'
-import { advancePokemonImage, getPokemonSpriteUrl } from '@/utils/pokemon'
+import { advancePokemonImage, formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 
 /** Small static sprite; walks the shared fallback chain (forms/Megas) and ends on a placeholder, never a broken image. */
 export const RoomSprite = memo(function RoomSprite({
@@ -12,7 +12,7 @@ export const RoomSprite = memo(function RoomSprite({
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={getPokemonSpriteUrl(pokemonId)}
-      alt={name ?? ''}
+      alt={name ? formatPokemonName(name) : ''}
       width={size}
       height={size}
       loading="lazy"

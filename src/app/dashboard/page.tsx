@@ -21,6 +21,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
 } from '@/components/ui/alert-dialog'
+import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import Link from 'next/link'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
@@ -179,7 +180,7 @@ export default function DashboardPage() {
       }
       notify.success('League Deleted', 'The league and its draft have been removed.')
     } catch (err) {
-      notify.error('Failed to Delete', err instanceof Error ? err.message : 'Could not delete league')
+      notify.error('Failed to Delete', friendlyError(err, 'Could not delete league'))
     } finally {
       setDeletingLeagueId(null)
     }
@@ -193,7 +194,7 @@ export default function DashboardPage() {
       setDrafts(prev => prev.filter(d => d.draft_id !== draftId))
       notify.success('Draft Deleted', 'The draft has been removed.')
     } catch (err) {
-      notify.error('Failed to Delete', err instanceof Error ? err.message : 'Could not delete draft')
+      notify.error('Failed to Delete', friendlyError(err, 'Could not delete draft'))
     } finally {
       setDeletingDraftId(null)
     }
@@ -484,7 +485,7 @@ export default function DashboardPage() {
 
         {/* ═══════════════════ View Tabs ═══════════════════ */}
         <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => setDashboardView(v as typeof dashboardView)}>
-          <TabsList>
+          <TabsList className="max-w-full overflow-x-auto">
             <TabsTrigger value="drafts" className="gap-1.5">
               <Trophy className="h-3.5 w-3.5" />
               Drafts
@@ -568,7 +569,7 @@ export default function DashboardPage() {
                                           {draft.is_host && <Badge variant="host" size="sm" className="shrink-0">Host</Badge>}
                                         </div>
                                         <p className="text-xs text-muted-foreground mt-0.5">
-                                          <span className="font-mono">{draft.room_code}</span>
+                                          <span className="font-mono slashed-zero">{draft.room_code}</span>
                                           <span className="mx-1">&middot;</span>
                                           {draft.user_team_name}
                                         </p>
@@ -708,7 +709,7 @@ export default function DashboardPage() {
                       <CardContent className="p-4 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="font-medium text-sm truncate">{d.draft_name}</p>
-                          <p className="text-xs text-muted-foreground font-mono mt-0.5">{d.room_code}</p>
+                          <p className="text-xs text-muted-foreground font-mono slashed-zero mt-0.5">{d.room_code}</p>
                         </div>
                         {statusBadge(d.status)}
                       </CardContent>

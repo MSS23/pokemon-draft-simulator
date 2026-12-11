@@ -6,13 +6,17 @@ import {
   ArrowLeft, CalendarDays, BarChart3, ArrowLeftRight,
   UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye,
 } from 'lucide-react'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
+import { useAuth } from '@/contexts/AuthContext'
+import { LeagueService } from '@/lib/league-service'
 
 interface LeagueNavProps {
   leagueName: string
   currentWeek?: number
   totalWeeks?: number
   teamCount?: number
+  /** Omit to let the nav look it up, so the Admin tab and settings gear
+   *  show on every league page, not only the ones that pass it. */
   isCommissioner?: boolean
   /** True when the viewer owns a team in this league. Non-members see a
    *  trimmed nav (no Trades, no Free Agents) and a "Viewing only" pill. */
@@ -42,7 +46,7 @@ export function LeagueNav({
   currentWeek,
   totalWeeks,
   teamCount,
-  isCommissioner = false,
+  isCommissioner: isCommissionerProp,
   isMember = false,
   enableWaivers = true,
   enableTrades = true,
@@ -54,6 +58,20 @@ export function LeagueNav({
   const router = useRouter()
   const leagueId = params.id as string
   const [copied, setCopied] = useState(false)
+  const { user } = useAuth()
+  const [resolvedCommissioner, setResolvedCommissioner] = useState(false)
+  const userId = user?.id
+
+  useEffect(() => {
+    if (isCommissionerProp !== undefined || !userId || !leagueId) return
+    let cancelled = false
+    LeagueService.isLeagueCommissioner(leagueId, userId)
+      .then((result) => { if (!cancelled) setResolvedCommissioner(result) })
+      .catch(() => { /* not a commissioner as far as the nav can tell */ })
+    return () => { cancelled = true }
+  }, [isCommissionerProp, userId, leagueId])
+
+  const isCommissioner = isCommissionerProp ?? resolvedCommissioner
 
   const basePath = `/league/${leagueId}`
 
@@ -80,6 +98,13 @@ export function LeagueNav({
   }
 
   const activeTab = getActiveTab()
+
+  // Keep the active tab visible in the scrollable tab row (phones).
+  const activeTabRef = useRef<HTMLButtonElement>(null)
+  const tabCount = allTabs.length
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [activeTab, tabCount])
 
   const handleCopy = useCallback(() => {
     const url = `${window.location.origin}/league/${leagueId}`
@@ -118,8 +143,16 @@ export function LeagueNav({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {isCommissioner && onSettingsClick && (
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onSettingsClick} title="League Settings">
+            {isCommissioner && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                // The settings modal lives on the overview page; other pages open it there.
+                onClick={onSettingsClick ?? (() => router.push(`${basePath}?settings=1`))}
+                title="League Settings"
+                aria-label="League Settings"
+              >
                 <Settings className="h-4 w-4" />
               </Button>
             )}
@@ -136,12 +169,14 @@ export function LeagueNav({
         </div>
 
         {/* Tab navigation */}
-        <nav className="flex items-center gap-0.5 overflow-x-auto pb-px -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+        <div className="relative -mx-4 sm:mx-0">
+        <nav className="flex items-center gap-0.5 overflow-x-auto pb-px pl-4 pr-8 sm:pl-0 sm:pr-0 scrollbar-none">
           {allTabs.map((tab) => (
             <button
               key={tab.id}
+              ref={activeTab === tab.id ? activeTabRef : undefined}
               onClick={() => router.push(tab.path ? `${basePath}${tab.path}` : basePath)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors scroll-mx-8 ${
                 activeTab === tab.id
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30'
@@ -153,6 +188,9 @@ export function LeagueNav({
             </button>
           ))}
         </nav>
+        {/* Phones: fade on the trailing edge shows the row scrolls. */}
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent sm:hidden" />
+        </div>
       </div>
     </div>
   )

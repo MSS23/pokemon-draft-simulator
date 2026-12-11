@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 import {
@@ -57,7 +58,7 @@ export default function JoinTournamentPage() {
       router.push(`/tournament/${result.leagueId}`)
     } catch (err) {
       log.error('Failed to join tournament:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not join tournament')
+      notify.error('Failed', friendlyError(err, 'Could not join tournament'))
     } finally {
       setIsJoining(false)
     }
@@ -102,7 +103,7 @@ export default function JoinTournamentPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-xl font-bold">Join Tournament</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Join Tournament</h1>
             <p className="text-sm text-muted-foreground">Enter the room code from the host</p>
           </div>
         </div>

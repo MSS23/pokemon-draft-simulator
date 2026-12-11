@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
-import { getTypeColor } from '@/utils/pokemon'
+import { formatPokemonName, getTypeColor, getTypeTextColor } from '@/utils/pokemon'
 import { getPokemonTier } from '@/lib/tier-utils'
 import { applyPick, currentSeat, isComplete, legalPicks, rngForTurn, type MockDraftState, type MockPokemon } from '@/lib/mock-draft/engine'
 import { choosePick } from '@/lib/mock-draft/bot-strategy'
@@ -129,7 +129,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                 {roster.map((p) => (
                   <li key={p.id} className="flex items-center gap-2 text-sm">
                     <PokemonSprite pokemonId={p.id} pokemonName={p.name} />
-                    <span className="flex-1">{p.name}</span>
+                    <span className="flex-1">{formatPokemonName(p.name)}</span>
                     <span className="text-muted-foreground">{tierLabel(p.cost) ?? `${p.cost} pts`}</span>
                   </li>
                 ))}
@@ -179,10 +179,10 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                     >
                       <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 object-contain" />
                       <span className="flex-1 min-w-0">
-                        <span className="block truncate font-medium">{p.name}</span>
+                        <span className="block truncate font-medium">{formatPokemonName(p.name)}</span>
                         <span className="flex gap-1">
                           {p.types.map((t) => (
-                            <span key={t} className="rounded px-1.5 text-[10px] uppercase text-white" style={{ backgroundColor: getTypeColor(t) }}>{t}</span>
+                            <span key={t} className="rounded px-1.5 text-[10px] uppercase" style={{ backgroundColor: getTypeColor(t), color: getTypeTextColor(t) }}>{t}</span>
                           ))}
                         </span>
                       </span>
@@ -213,7 +213,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                 <li key={p.turn} className={cn('flex gap-2', p.seat === userSeat && 'font-semibold')}>
                   <span className="w-8 text-muted-foreground tabular-nums">#{p.turn}</span>
                   <span className="w-16 truncate">{state.teams[p.seat].name}</span>
-                  <span className="flex-1 truncate">{byId.get(p.pokemonId)?.name}</span>
+                  <span className="flex-1 truncate">{formatPokemonName(byId.get(p.pokemonId)?.name ?? '')}</span>
                 </li>
               ))}
             </ol>

@@ -143,7 +143,7 @@ export default function MatchDetailPage() {
                 <Badge variant={match.status === 'completed' ? 'default' : 'outline'}>
                   {match.status.replace('_', ' ').toUpperCase()}
                 </Badge>
-                <Badge variant="outline">{match.battleFormat.replace('_', ' ')}</Badge>
+                <Badge variant="outline">{match.battleFormat.replace(/^best_of_/, 'Best of ').replace(/_/g, ' ')}</Badge>
               </div>
             </div>
           </CardHeader>

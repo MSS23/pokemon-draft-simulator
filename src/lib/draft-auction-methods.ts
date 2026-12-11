@@ -254,7 +254,7 @@ export async function extendAuctionTime(
 /**
  * Get current active auction for a draft
  */
-export async function getCurrentAuction(draftId: string): Promise<Auction | null> {
+export async function getCurrentAuction(draftId: string, opts: { throwOnError?: boolean } = {}): Promise<Auction | null> {
   if (!supabase) return null
 
   const draftState = await getDraftStateLazy(draftId)
@@ -271,6 +271,8 @@ export async function getCurrentAuction(draftId: string): Promise<Auction | null
 
   if (error) {
     log.error('Error fetching current auction:', error)
+    // Callers that read null as "no live auction" must not mistake a failed query for it.
+    if (opts.throwOnError) throw new Error('Could not check the auction')
     return null
   }
 

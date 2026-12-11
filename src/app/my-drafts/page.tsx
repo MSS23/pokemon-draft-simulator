@@ -428,9 +428,9 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center gap-4 text-sm text-slate-600 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
                 <span className="flex items-center gap-1">
-                  <Users className="h-4 w-4" />
+                  <Users className="h-4 w-4 shrink-0" />
                   Your Team: <span className="font-semibold text-slate-900 dark:text-white">{draft.team.name}</span>
                 </span>
                 <span>•</span>

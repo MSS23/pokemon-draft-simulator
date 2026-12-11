@@ -337,14 +337,14 @@ export default function CommissionerPage() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {matches.map(match => (
-                  <div key={match.id} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <div key={match.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 border rounded-lg">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0">Wk {match.weekNumber}</span>
-                      <span className="text-sm font-medium truncate">{match.homeTeamName}</span>
-                      <span className="text-sm tabular-nums font-bold">{match.homeScore} - {match.awayScore}</span>
-                      <span className="text-sm font-medium truncate">{match.awayTeamName}</span>
+                      <span className="text-sm font-medium sm:truncate">{match.homeTeamName}</span>
+                      <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.homeScore} - {match.awayScore}</span>
+                      <span className="text-sm font-medium sm:truncate">{match.awayTeamName}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
                       <Badge variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}>
                         {match.status}
                       </Badge>
@@ -745,14 +745,14 @@ export default function CommissionerPage() {
                     {allowInSeasonWaivers ? 'Enabled' : 'Disabled'}
                   </Button>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <Label htmlFor="waiver-deadline" className="text-sm whitespace-nowrap">Waiver Deadline</Label>
                   <Input
                     id="waiver-deadline"
                     type="datetime-local"
                     value={waiverDeadline}
                     onChange={(e) => setWaiverDeadline(e.target.value)}
-                    className="flex-1 h-8 text-xs"
+                    className="flex-1 min-w-[10rem] h-8 text-xs"
                     aria-describedby="waiver-deadline-desc"
                   />
                   <Button size="sm" onClick={handleSaveWaiverDeadline} disabled={savingWaiverDeadline}>

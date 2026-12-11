@@ -249,12 +249,12 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
     }
   },
 
-  // VGC 2025 Regulation I (Current)
+  // VGC 2025 Regulation I
   {
     id: 'vgc-reg-i',
     name: 'VGC 2025 Regulation I',
     shortName: 'Reg I',
-    description: 'VGC 2025 Regulation I (Jan 2025+) - Current format. Up to 2 restricted legendaries per team. All Paradox, sub-legendaries, and HOME transfers allowed. Only Mythicals fully banned.',
+    description: 'VGC 2025 Regulation I (Jan 2025+). Up to 2 restricted legendaries per team. All Paradox, sub-legendaries, and HOME transfers allowed. Only Mythicals fully banned.',
     generation: 9,
     gameType: 'doubles',
     category: 'vgc',

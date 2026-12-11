@@ -1,5 +1,6 @@
 'use client'
 
+import { friendlyError } from '@/lib/friendly-error'
 import { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -16,7 +17,7 @@ import type { League, Team, Pick, WaiverClaim } from '@/types'
 import type { Pokemon } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { buildTeamColorMap } from '@/utils/team-colors'
-import { TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -34,6 +35,8 @@ export default function FreeAgentsPage() {
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [draftId, setDraftId] = useState<string | null>(null)
   const [formatId, setFormatId] = useState<string | undefined>(undefined)
+  // The pool comes from the league's draft; a deleted draft is hidden from clients.
+  const [draftMissing, setDraftMissing] = useState(false)
   const [customFormatId, setCustomFormatId] = useState<string | undefined>(undefined)
   const [draftedIds, setDraftedIds] = useState<Set<string>>(new Set())
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
@@ -90,6 +93,7 @@ export default function FreeAgentsPage() {
           setFormatId((settings.formatId as string) || draft.ruleset || undefined)
           setCustomFormatId(draft.custom_format_id || undefined)
         }
+        setDraftMissing(!draft)
       }
 
       // Get drafted Pokemon IDs
@@ -218,7 +222,7 @@ export default function FreeAgentsPage() {
       } catch { /* ignore */ }
     } catch (err) {
       log.error('Failed to claim Pokemon:', err)
-      notify.error('Claim Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Claim Failed', friendlyError(err, 'Could not claim that Pokemon. Please try again.'))
     } finally {
       setIsClaiming(false)
     }
@@ -261,7 +265,7 @@ export default function FreeAgentsPage() {
             <div className="text-right">
               <div className="text-sm font-medium">
                 <Coins className="h-4 w-4 inline mr-1" />
-                {userBudget} pts
+                {userBudget} {userBudget === 1 ? 'pt' : 'pts'}
               </div>
               <div className="text-xs text-muted-foreground">
                 Claims: {claimsUsed}/{maxClaims}
@@ -315,13 +319,13 @@ export default function FreeAgentsPage() {
                       lazy={false}
                     />
                     <div>
-                      <div className="font-bold capitalize text-lg">{selectedPokemon.name}</div>
+                      <div className="font-bold text-lg">{formatPokemonName(selectedPokemon.name)}</div>
                       <div className="flex gap-1">
                         {selectedPokemon.types.map(t => (
                           <span
                             key={t.name}
-                            className="text-xs px-2 py-0.5 rounded-full text-white capitalize"
-                            style={{ backgroundColor: TYPE_COLORS[t.name] || '#68A090' }}
+                            className="text-xs px-2 py-0.5 rounded-full capitalize"
+                            style={{ backgroundColor: TYPE_COLORS[t.name] || '#68A090', color: getTypeTextColor(t.name) }}
                           >
                             {t.name}
                           </span>
@@ -350,7 +354,7 @@ export default function FreeAgentsPage() {
                           <option value="">Select a Pokemon to drop...</option>
                           {userTeamPicks.map(pick => (
                             <option key={pick.id} value={pick.id}>
-                              {pick.pokemonName} ({pick.cost} pts)
+                              {formatPokemonName(pick.pokemonName)} ({pick.cost} pts)
                             </option>
                           ))}
                         </select>
@@ -422,7 +426,7 @@ export default function FreeAgentsPage() {
                         pokemonName={pokemon.name}
                         className="w-12 h-12 mx-auto object-contain"
                       />
-                      <div className="font-medium text-xs capitalize mt-1 truncate">{pokemon.name}</div>
+                      <div className="font-medium text-xs mt-1 truncate">{formatPokemonName(pokemon.name)}</div>
                       <div className="flex justify-center gap-0.5 mt-1">
                         {pokemon.types.map(t => (
                           <span
@@ -451,7 +455,11 @@ export default function FreeAgentsPage() {
               <p className="text-center py-8 text-muted-foreground">No Pokemon matching &ldquo;{searchQuery}&rdquo;</p>
             )}
             {filteredPokemon.length === 0 && !pokemonLoading && !searchQuery && (
-              <p className="text-center py-8 text-muted-foreground">All Pokemon have been drafted!</p>
+              <p className="text-center py-8 text-muted-foreground">
+                {draftMissing
+                  ? "This league's draft was deleted, so its Pokemon pool can't be loaded. Free agents are unavailable."
+                  : 'All Pokemon have been drafted!'}
+              </p>
             )}
           </TabsContent>
 
@@ -481,7 +489,7 @@ export default function FreeAgentsPage() {
                               className="w-8 h-8 object-contain"
                             />
                             <div>
-                              <div className="text-sm font-medium capitalize">{claim.claimedPokemonName}</div>
+                              <div className="text-sm font-medium">{formatPokemonName(claim.claimedPokemonName)}</div>
                               <div className="text-xs text-muted-foreground">
                                 <span className={colors?.badge ? `px-1 rounded ${colors.badge}` : ''}>
                                   {team?.name || 'Unknown'}

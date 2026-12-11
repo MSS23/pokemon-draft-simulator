@@ -18,7 +18,6 @@ import { notificationService } from '@/lib/notification-service'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('DraftChat')
-const MAX_RETRIES = 6
 const ts = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
 
 /** Events seen while a history fetch is in flight, replayed on top of its result. */
@@ -133,7 +132,9 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
     }
 
     const scheduleRetry = () => {
-      if (cancelled || retryTimer || attempts >= MAX_RETRIES) return
+      // Never give up: after the backoff reaches its 30 s cap it keeps trying,
+      // otherwise other players' messages silently stop until a reload.
+      if (cancelled || retryTimer) return
       const delay = Math.min(1000 * 2 ** attempts, 30000)
       attempts++
       retryTimer = setTimeout(() => {
@@ -197,7 +198,10 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
 
   const markRead = useCallback(() => {
     if (!draftId) return
-    const latest = messages[messages.length - 1]?.created_at ?? new Date().toISOString()
+    // No messages: nothing to mark. A `now` fallback here changed lastReadAt on
+    // every pass, re-ran this effect forever and crashed the room (React #185).
+    const latest = messages[messages.length - 1]?.created_at
+    if (!latest) return
     setLastRead(prev => (ts(prev) >= ts(latest) ? prev : latest))
     if (ts(lastReadAt) < ts(latest)) setLastReadAt(draftId, latest)
   }, [draftId, messages, lastReadAt])

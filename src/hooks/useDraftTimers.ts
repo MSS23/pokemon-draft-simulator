@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { notify } from '@/lib/notifications'
+import { useLatest } from '@/hooks/useLatest'
 import { createLogger } from '@/lib/logger'
 import { draftSounds } from '@/lib/draft-sounds'
 import { calculatePickTimeRemaining } from '@/lib/draft-timer'
@@ -19,6 +20,10 @@ import {
 } from '@/lib/server-clock'
 
 const log = createLogger('useDraftTimers')
+
+// Tick retries after the timer hits 0 (see handleAutoSkip).
+const TICK_ATTEMPTS = 5
+const TICK_RETRY_MS = 2000
 
 export interface DraftTimersResult {
   pickTimeRemaining: number
@@ -200,29 +205,45 @@ export function useDraftTimers({
   // make_draft_pick / RLS. The Vercel cron backstop covers the all-tabs-closed
   // case. Concurrent client ticks are harmless (the server no-ops all but one).
   const autoSkipInFlightRef = useRef(false)
+  const turnStartedAtRef = useLatest(turnStartedAt)
   const handleAutoSkip = useCallback(async () => {
     if (!draftId || timeLimit <= 0) return
     if (autoSkipInFlightRef.current) return
     autoSkipInFlightRef.current = true
+    const turn = turnStartedAtRef.current
 
     try {
-      log.info('Timer expired — requesting server tick', { draftId })
-      const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
-      if (res.ok) {
-        const result = (await res.json()) as { action?: string; detail?: string }
-        if (result.action === 'auto_picked') {
-          notify.info('Auto-Pick', result.detail ? `${result.detail} was auto-picked from wishlist` : 'A Pokémon was auto-picked from the wishlist')
-        } else if (result.action === 'skipped') {
-          notify.warning('Turn Skipped', 'A turn was skipped due to inactivity', { duration: 5000 })
+      // One POST can miss: the client clock may be slightly ahead (not_expired),
+      // the server may be inside its error grace, or the request may fail.
+      // Retry while this is still the same turn so the clock never sits at 0:00
+      // waiting for the five-minute cron.
+      for (let attempt = 0; attempt < TICK_ATTEMPTS && turnStartedAtRef.current === turn; attempt++) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, TICK_RETRY_MS))
+        if (turnStartedAtRef.current !== turn) break
+        log.info('Timer expired — requesting server tick', { draftId, attempt })
+        try {
+          const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
+          // 401/403/404 (spectator, viewer, gone) will not change: stop. Retry 5xx only.
+          if (!res.ok) { if (res.status < 500) break; continue }
+          const result = (await res.json()) as { action?: string; detail?: string }
+          if (result.action === 'auto_picked') {
+            notify.info('Auto-Pick', result.detail ? `${result.detail} was auto-picked` : 'A Pokémon was auto-picked')
+            break
+          }
+          if (result.action === 'skipped') {
+            notify.warning('Turn Skipped', 'A turn was skipped due to inactivity', { duration: 5000 })
+            break
+          }
+          if (result.action === 'not_active') break
+        } catch (err) {
+          log.info('Auto-skip tick failed, retrying:', err)
         }
       }
       // The resulting state change propagates via the realtime subscription.
-    } catch (err) {
-      log.info('Auto-skip tick failed (cron backstop will retry):', err)
     } finally {
-      setTimeout(() => { autoSkipInFlightRef.current = false }, 2000)
+      autoSkipInFlightRef.current = false
     }
-  }, [draftId, timeLimit])
+  }, [draftId, timeLimit, turnStartedAtRef])
 
   // Auto-skip effect: ANY connected client can trigger the skip when the timer hits 0.
   const autoSkipTimerRef = useRef<NodeJS.Timeout | null>(null)
@@ -235,7 +256,6 @@ export function useDraftTimers({
 
     if (!isDrafting || timeLimit <= 0 || pickTimeRemaining > 0 || !turnStartedAt) return
     if (expiredTurnHandledRef.current === turnStartedAt) return
-    expiredTurnHandledRef.current = turnStartedAt
 
     // COST: every connected client used to POST within 1–3s of expiry, so a
     // timed-out turn cost one function invocation per participant. The realtime
@@ -246,6 +266,10 @@ export function useDraftTimers({
     const delay = isUserTurn ? 500 : 2500 + Math.random() * 4000
 
     autoSkipTimerRef.current = setTimeout(() => {
+      // Marked only when the tick is really sent: a new turn renders once with
+      // the previous turn's 0 remaining, and marking it then would mean this
+      // client never ticks at the real expiry.
+      expiredTurnHandledRef.current = turnStartedAt
       handleAutoSkip()
     }, delay)
 

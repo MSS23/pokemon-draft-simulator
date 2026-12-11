@@ -14,6 +14,7 @@ import {
   ArrowLeftRight, Clock, CheckCircle, XCircle, Send, Inbox, History,
   Shield, Activity, Repeat, Swords, UserPlus,
 } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import type { League, Team, Pick, ExtendedLeagueSettings } from '@/types'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
@@ -506,19 +507,19 @@ export default function TradesPage() {
         )}
 
         <Tabs defaultValue="activity" className="space-y-4">
-          <TabsList className="flex-wrap">
-            <TabsTrigger value="activity" className="flex-1">
-              <Activity className="h-4 w-4 mr-1" />
+          <TabsList className="h-auto flex-wrap">
+            <TabsTrigger value="activity" className="flex-1 px-2 sm:px-3">
+              <Activity className="hidden sm:block h-4 w-4 mr-1" />
               Activity
             </TabsTrigger>
             {canPropose && (
-              <TabsTrigger value="propose" className="flex-1">
-                <Send className="h-4 w-4 mr-1" />
+              <TabsTrigger value="propose" className="flex-1 px-2 sm:px-3">
+                <Send className="hidden sm:block h-4 w-4 mr-1" />
                 Propose
               </TabsTrigger>
             )}
-            <TabsTrigger value="pending" className="flex-1 relative">
-              <Inbox className="h-4 w-4 mr-1" />
+            <TabsTrigger value="pending" className="flex-1 relative px-2 sm:px-3">
+              <Inbox className="hidden sm:block h-4 w-4 mr-1" />
               Pending
               {pendingCount > 0 && (
                 <Badge variant="destructive" className="ml-1 h-5 min-w-[20px] text-[10px] px-1">
@@ -526,8 +527,8 @@ export default function TradesPage() {
                 </Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="history" className="flex-1">
-              <History className="h-4 w-4 mr-1" />
+            <TabsTrigger value="history" className="flex-1 px-2 sm:px-3">
+              <History className="hidden sm:block h-4 w-4 mr-1" />
               History
             </TabsTrigger>
           </TabsList>
@@ -617,7 +618,7 @@ export default function TradesPage() {
                         <h3 className="text-sm font-medium mb-2 text-red-600 dark:text-red-400">
                           You Give ({myGives.size} selected)
                         </h3>
-                        <div className="space-y-1 max-h-64 overflow-y-auto">
+                        <div className="space-y-1">
                           {myPicks.map(pick => (
                             <PokemonPickRow
                               key={pick.id}
@@ -635,7 +636,7 @@ export default function TradesPage() {
                         <h3 className="text-sm font-medium mb-2 text-green-600 dark:text-green-400">
                           You Receive ({theirGives.size} selected)
                         </h3>
-                        <div className="space-y-1 max-h-64 overflow-y-auto">
+                        <div className="space-y-1">
                           {opponentPicks.map(pick => (
                             <PokemonPickRow
                               key={pick.id}
@@ -1036,7 +1037,7 @@ function PokemonPickRow({ pick, selected, onToggle }: {
         pokemonName={pick.pokemonName}
         className="w-8 h-8 object-contain"
       />
-      <span className="text-sm capitalize flex-1">{pick.pokemonName}</span>
+      <span className="text-sm flex-1">{formatPokemonName(pick.pokemonName)}</span>
       <span className="text-xs text-muted-foreground">{pick.cost} pts</span>
       {selected && <CheckCircle className="h-4 w-4 text-blue-500" />}
     </button>
@@ -1157,7 +1158,7 @@ function PokemonMiniRow({ pokemonId, pokemonName }: { pokemonId: string; pokemon
         pokemonName={pokemonName}
         className="w-6 h-6 object-contain"
       />
-      <span className="text-xs capitalize">{pokemonName}</span>
+      <span className="text-xs">{formatPokemonName(pokemonName)}</span>
     </div>
   )
 }
@@ -1207,7 +1208,7 @@ function ActivityRow({ item, teamColorMap }: {
           <span className="text-muted-foreground">{labelMap[item.type] || item.type}</span>
           {' '}
           {item.type === 'waiver_claim' ? (
-            <span className="font-medium capitalize">{item.pokemonNames?.[0]}</span>
+            <span className="font-medium">{formatPokemonName(item.pokemonNames?.[0] ?? '')}</span>
           ) : (
             <span className={`font-medium px-1 rounded ${colorsB?.badge || ''}`}>
               {item.teamBName}

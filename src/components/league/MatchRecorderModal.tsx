@@ -28,6 +28,7 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('MatchRecorderModal')
 import { Loader2, Trophy, AlertTriangle, Clock, CheckCircle2, XCircle, Plus, Minus, Swords, Skull } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { Match, Team, Pick } from '@/types'
 
@@ -514,7 +515,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           className="w-9 h-9 object-contain shrink-0"
           lazy={false}
         />
-        <span className="text-sm font-medium capitalize min-w-0 truncate flex-1">{pick.pokemonName}</span>
+        <span className="text-sm font-medium min-w-0 truncate flex-1">{formatPokemonName(pick.pokemonName)}</span>
 
         {/* Kills Counter */}
         <div className="flex items-center gap-1">
@@ -716,7 +717,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
             <div className="space-y-4 py-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Game Results</h3>
-                <Badge>{match.battleFormat.replace('_', ' ')}</Badge>
+                <Badge>{match.battleFormat.replace(/_/g, ' ').replace(/^b/, 'B')}</Badge>
               </div>
 
               {games.map((game, index) => (
@@ -929,7 +930,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
                               <div>
                                 {data.home.length > 0 ? data.home.map(ko => (
                                   <div key={ko.pickId} className="text-sm py-0.5 flex items-center gap-1.5">
-                                    <span className="capitalize">{ko.pokemonName}</span>
+                                    <span>{formatPokemonName(ko.pokemonName)}</span>
                                     {ko.koCount > 0 && <Badge size="sm" variant="default" className="bg-green-600">{ko.koCount} kill{ko.koCount !== 1 ? 's' : ''}</Badge>}
                                     {ko.faintedCount > 0 && <Badge size="sm" variant="destructive">{ko.faintedCount} death{ko.faintedCount !== 1 ? 's' : ''}</Badge>}
                                   </div>
@@ -940,7 +941,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
                               <div>
                                 {data.away.length > 0 ? data.away.map(ko => (
                                   <div key={ko.pickId} className="text-sm py-0.5 flex items-center gap-1.5">
-                                    <span className="capitalize">{ko.pokemonName}</span>
+                                    <span>{formatPokemonName(ko.pokemonName)}</span>
                                     {ko.koCount > 0 && <Badge size="sm" variant="default" className="bg-green-600">{ko.koCount} kill{ko.koCount !== 1 ? 's' : ''}</Badge>}
                                     {ko.faintedCount > 0 && <Badge size="sm" variant="destructive">{ko.faintedCount} death{ko.faintedCount !== 1 ? 's' : ''}</Badge>}
                                   </div>

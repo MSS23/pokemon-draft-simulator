@@ -25,6 +25,8 @@ import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-servi
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
+import Link from 'next/link'
+import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { DraftRoomLoading, TeamStatusSkeleton } from '@/components/ui/loading-states'
 import { EnhancedErrorBoundary } from '@/components/ui/enhanced-error-boundary'
 import { useTurnNotifications } from '@/hooks/useTurnNotifications'
@@ -37,6 +39,7 @@ import { PickRevealOverlay } from '@/components/draft/PickRevealOverlay'
 import { DraftBoard } from '@/components/draft/DraftBoard'
 import { DraftConnectionStatusBadge } from '@/components/draft/ConnectionStatus'
 import { getMaxAffordableCost } from '@/utils/budget-feasibility'
+import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
 import { useDraftSession } from '@/hooks/useDraftSession'
 import { useDraftActions } from '@/hooks/useDraftActions'
@@ -187,6 +190,7 @@ interface DraftUIState {
   timeRemaining: number
   draft: {
     id: string
+    name?: string
     custom_format_id?: string
     turn_started_at?: string
     status: string
@@ -205,7 +209,6 @@ export default function DraftRoomPage() {
   const router = useRouter()
 
   const roomCode = (params.id as string)?.toUpperCase()
-  const userName = searchParams.get('userName') || ''
   const isHostParam = searchParams.get('isHost') === 'true'
   const isSpectatorParam = searchParams.get('spectator') === 'true'
 
@@ -220,6 +223,7 @@ export default function DraftRoomPage() {
   }, [])
   // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
   const makeupQueueRef = useRef<string[] | null>(null)
+  const refreshSeqRef = useRef(0)
   const [makeupQueue, setMakeupQueue] = useState<string[] | null>(null)
 
   // Real draft state from Supabase
@@ -495,6 +499,7 @@ export default function DraftRoomPage() {
       timeRemaining: dbState.draft.settings?.timeLimit ?? 0,
       draft: {
         id: dbState.draft.id,
+        name: dbState.draft.name ?? undefined,
         custom_format_id: dbState.draft.custom_format_id ?? undefined,
         turn_started_at: dbState.draft.turn_started_at ?? undefined,
         status: dbState.draft.status,
@@ -617,11 +622,23 @@ export default function DraftRoomPage() {
         log.info('Skipping realtime refresh — pick in flight')
         return
       }
+      const seq = ++refreshSeqRef.current
+      const pickSeq = actions.pickSeqRef.current
       try {
         DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
         const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
         if (dbState) {
           await refreshMakeupQueue(dbState)
+          // A newer refresh already started: its answer wins, drop this one.
+          if (seq !== refreshSeqRef.current) return
+          // A pick started and finished while this fetch was out: this answer is
+          // pre-pick, and the pick's own refetch already applied newer state.
+          if (pickSeq !== actions.pickSeqRef.current && !actions.pickInFlightRef.current) return
+          // A pick began while this fetch was out: it would wipe the optimistic pick.
+          if (actions.pickInFlightRef.current) {
+            actions.pendingRefreshRef.current = true
+            return
+          }
           startTransition(() => {
             setDraftState(transformDraftState(dbState, userId))
           })
@@ -656,7 +673,17 @@ export default function DraftRoomPage() {
       setTimeout(() => router.push('/my-drafts?deleted=true'), 1000)
     }
   })
-  const { connectionStatus: realtimeConnectionStatus, reconnect: realtimeReconnect } = realtimeResult
+  const { connectionStatus: realtimeConnectionStatus, reconnect: realtimeReconnect, refresh: realtimeRefresh } = realtimeResult
+
+  // Polling fallback: while realtime is not connected, a live room refetches
+  // every 5 s so picks and turns still show up without a reload.
+  const realtimeDown = realtimeConnectionStatus.status !== 'connected'
+  const roomStatus = draftState?.status
+  useEffect(() => {
+    if (!realtimeDown || !roomStatus || roomStatus === 'completed') return
+    const id = setInterval(() => { void realtimeRefresh() }, 5000)
+    return () => clearInterval(id)
+  }, [realtimeDown, roomStatus, realtimeRefresh])
 
   const connectionStatus = useMemo(() => {
     if (realtimeConnectionStatus.status === 'connected') return 'online'
@@ -786,7 +813,7 @@ export default function DraftRoomPage() {
         if (pickedPokemon) {
           // Play pick sound at reduced volume for opponent picks
           draftSounds.play('pick-confirm')
-          notify.pickMade(pickedPokemon.name, pickingTeam.name, false)
+          notify.pickMade(formatPokemonName(pickedPokemon.name), pickingTeam.name, false)
 
           if (actions.preDraftPokemonId && latestPickId === actions.preDraftPokemonId) {
             actions.handleClearPreDraft()
@@ -815,7 +842,7 @@ export default function DraftRoomPage() {
           if (actions.preDraftPokemonId) {
             const preDraftedPokemon = pokemon.find(p => p.id === actions.preDraftPokemonId)
             if (preDraftedPokemon && !allDraftedIds.includes(actions.preDraftPokemonId)) {
-              actions.setIsConfirmationOpen(true)
+              actions.handleInitiateDraft(preDraftedPokemon)
             }
           }
         }
@@ -825,6 +852,31 @@ export default function DraftRoomPage() {
     prevDraftStateRef.current = draftState
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pickTimeRemaining read from closure is intentional
   }, [draftState, pokemon, isAuctionDraft])
+
+  // --- Lobby: tell people already here when a team joins ---
+  // Hosts share the link and switch tabs; without this nothing told them a player had arrived.
+  const lobbyTeamIdsRef = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (draftState?.status !== 'waiting') {
+      if (lobbyTeamIdsRef.current) document.title = `Draft ${roomCode}`
+      lobbyTeamIdsRef.current = null
+      return
+    }
+    const teams = draftState.teams
+    const maxTeams = draftState.draftSettings.maxTeams
+    const known = lobbyTeamIdsRef.current
+    lobbyTeamIdsRef.current = new Set(teams.map(t => t.id))
+    document.title = `(${teams.length}/${maxTeams}) Draft ${roomCode}`
+    if (!known) return
+    const joined = teams.filter(t => !known.has(t.id) && t.id !== draftState.userTeamId)
+    if (joined.length === 0) return
+    const title = `${joined.map(t => t.name).join(', ')} joined`
+    const body = `${teams.length}/${maxTeams} teams are in the lobby.`
+    notify.success(title, body)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !document.hasFocus()) {
+      new Notification(title, { body, icon: '/icons/icon-192x192.png', tag: `draft-lobby-${roomCode}` })
+    }
+  }, [draftState?.status, draftState?.teams, draftState?.draftSettings.maxTeams, draftState?.userTeamId, roomCode])
 
   // --- Listen for incoming pings ---
   const draftStateRef = useRef(draftState)
@@ -907,7 +959,8 @@ export default function DraftRoomPage() {
   const pickAnnouncement = useMemo(() => {
     const latest = feedEntries.find(e => e.kind === 'pick')
     if (!latest || !justPicked.has(latest.turn)) return ''
-    return `${latest.teamName} picked ${pokemonById.get(latest.pokemonId ?? '')?.name ?? 'a Pokémon'}`
+    const picked = pokemonById.get(latest.pokemonId ?? '')
+    return `${latest.teamName} picked ${picked ? formatPokemonName(picked.name) : 'a Pokémon'}`
   }, [feedEntries, justPicked, pokemonById])
 
   const draftedIdSet = useMemo(() => new Set(allDraftedIds), [allDraftedIds])
@@ -994,13 +1047,15 @@ export default function DraftRoomPage() {
   // Memoize DraftResults teams
   const completedDraftTeams = useMemo(() => {
     if (!draftState?.teams) return EMPTY_ARRAY
-    return draftState.teams.map(team => ({
-      ...team,
-      budgetRemaining: draftState?.draftSettings?.draftType === 'auction'
-        ? 100 - team.picks.length * 10
-        : undefined
-    }))
-  }, [draftState?.teams, draftState?.draftSettings?.draftType])
+    return draftState.teams
+  }, [draftState?.teams])
+
+  // Real draft span: first pick to last pick.
+  const completedDraftSpan = useMemo(() => {
+    const times = (draftState?.teams ?? []).flatMap(t => t.pickTimes).filter(Boolean).sort()
+    const now = new Date().toISOString()
+    return { start: times[0] ?? now, end: times[times.length - 1] ?? now }
+  }, [draftState?.teams])
 
   // ============================================================
   // RENDER
@@ -1040,7 +1095,7 @@ export default function DraftRoomPage() {
           </div>
 
           <DraftResults
-            draftName={`${userName}'s Draft`}
+            draftName={draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`}
             teams={completedDraftTeams}
             picks={draftState?.teams ? draftState.teams.flatMap(team =>
               team.picks.map((pokemonId, index) => ({
@@ -1055,8 +1110,8 @@ export default function DraftRoomPage() {
               }))
             ) : []}
             draftSettings={draftState?.draftSettings}
-            startTime={new Date(Date.now() - (draftState?.timeRemaining || 0) * 60 * 1000).toISOString()}
-            endTime={new Date().toISOString()}
+            startTime={completedDraftSpan.start}
+            endTime={completedDraftSpan.end}
             onShare={() => {
               const shareUrl = `${window.location.origin}/draft/${roomCode}`
               navigator.clipboard.writeText(shareUrl)
@@ -1066,7 +1121,7 @@ export default function DraftRoomPage() {
               if (!draftState) return
 
               const exportData = {
-                draftName: `${userName}'s Draft`,
+                draftName: draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`,
                 roomCode,
                 format: draftState.draftSettings.draftType,
                 completedAt: new Date().toISOString(),
@@ -1134,8 +1189,8 @@ export default function DraftRoomPage() {
         <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
         <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3 px-1">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="text-xl font-bold font-mono tracking-wider truncate">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold font-mono slashed-zero tracking-wider shrink-0">
               {roomCode}
             </h1>
             <Badge
@@ -1154,7 +1209,7 @@ export default function DraftRoomPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <SoundToggle className="flex-shrink-0" />
-            <Button variant="ghost" size="icon" onClick={actions.copyRoomCode} className="h-8 w-8" title="Copy room code">
+            <Button variant="ghost" size="icon" onClick={actions.copyRoomCode} className="h-8 w-8 hidden sm:inline-flex" title="Copy room code">
               <Copy className="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="icon" onClick={actions.shareRoom} className="h-8 w-8" title="Share room">
@@ -1267,21 +1322,57 @@ export default function DraftRoomPage() {
               </div>
             )}
 
-            <div className="text-xs text-muted-foreground">
-              Share code <span className="font-mono font-bold text-foreground">{roomCode}</span> to invite players
-              {!isHost && !isAdmin && ' — host will start once everyone joins'}
-              {(isHost || isAdmin) && draftState.teams.length < 2 && ' — need at least 2 teams'}
+            {/* Invite: the lobby is where hosts land after creating, so the invite tools live here */}
+            {(draftState.userTeamId || isHost || isAdmin) && draftState.teams.length < draftState.draftSettings.maxTeams && (
+              <div className="mt-3 pt-3 border-t border-blue-200 dark:border-blue-800 space-y-2">
+                <p className="text-sm font-medium">
+                  {draftState.draftSettings.maxTeams - draftState.teams.length === 1
+                    ? 'Invite 1 more player'
+                    : `Invite ${draftState.draftSettings.maxTeams - draftState.teams.length} more players`}
+                </p>
+                <InviteShareButton
+                  draftId={draftState.draft.id}
+                  roomCode={roomCode}
+                  draftType={draftState.draftSettings.draftType === 'auction' ? 'auction' : 'snake'}
+                  maxTeams={draftState.draftSettings.maxTeams}
+                  seatsFilled={draftState.teams.length}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Players open the link, sign in with a free account and pick a team name. They can also enter room code{' '}
+                  <span className="font-mono slashed-zero font-bold text-foreground">{roomCode}</span> on the Join page.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-3 text-xs text-muted-foreground">
+              {!isHost && !isAdmin && 'The host starts the draft once everyone has joined.'}
+              {(isHost || isAdmin) && draftState.teams.length < 2 && (
+                <>
+                  You need at least 2 teams to start. Trying it out on your own?{' '}
+                  <Link href="/mock-draft" className="font-medium text-foreground underline underline-offset-2">
+                    Practice against bots
+                  </Link>
+                  .
+                </>
+              )}
               {(isHost || isAdmin) && draftState.teams.length >= 2 && draftState.teams.length < draftState.draftSettings.maxTeams &&
-                ` — you can start now or wait for all ${draftState.draftSettings.maxTeams}`}
+                `You can start now or wait for all ${draftState.draftSettings.maxTeams} teams.`}
             </div>
 
-            {(isHost || isAdmin) && draftState.teams.length >= draftState.draftSettings.maxTeams && (
+            {(isHost || isAdmin) && draftState.teams.length >= 2 && (
               <Button
                 onClick={actions.startDraft}
                 disabled={actions.isStarting}
-                className="mt-3 bg-green-600 hover:bg-green-700 w-full animate-pulse"
+                className={cn(
+                  'mt-3 bg-green-600 hover:bg-green-700 w-full',
+                  draftState.teams.length >= draftState.draftSettings.maxTeams && 'ring-2 ring-green-400 ring-offset-2 ring-offset-background'
+                )}
               >
-                {actions.isStarting ? 'Starting...' : 'All Teams Ready — Start Draft'}
+                {actions.isStarting
+                  ? 'Starting...'
+                  : draftState.teams.length >= draftState.draftSettings.maxTeams
+                    ? 'All Teams Ready — Start Draft'
+                    : `Start Draft with ${draftState.teams.length} of ${draftState.draftSettings.maxTeams} teams`}
               </Button>
             )}
           </div>
@@ -1455,6 +1546,7 @@ export default function DraftRoomPage() {
                         teams={draftState?.teams || []}
                         timeRemaining={auction.auctionTimeRemaining}
                         isUserTurn={true}
+                        rosterFull={userTeam ? userTeam.picks.length >= maxPicks : false}
                         onPlaceBid={auction.handlePlaceBid}
                       />
                     </div>
@@ -1492,6 +1584,7 @@ export default function DraftRoomPage() {
                     </span>
                     <Button
                       onClick={() => actions.handleDraftPokemon(actions.selectedPokemon!)}
+                      disabled={actions.isDrafting}
                       size="sm"
                       className="px-6 flex-shrink-0 font-semibold"
                     >
@@ -1752,6 +1845,8 @@ export default function DraftRoomPage() {
           onQueue={() => setIsQueueSheetOpen(true)}
           queueCount={queueSync.userWishlist.length}
           showQueue={!isSpectator && !!draftState?.userTeamId && !!userParticipantId}
+          onChat={chatPanel && chatAccess === 'member' ? toggleChat : undefined}
+          chatUnread={isChatOpen ? 0 : chat.unreadCount}
         />
       )}
       {isLive && isQueueSheetOpen && userParticipantId && (
