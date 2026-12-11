@@ -1,5 +1,6 @@
 'use client'
 
+import { noPrefetch } from '@/components/layout/SidebarLink'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { LayoutDashboard, Plus, Trophy, Globe } from 'lucide-react'
@@ -40,6 +41,7 @@ export function MobileBottomNav() {
             <Link
               key={label}
               href={href}
+            prefetch={noPrefetch(href)}
               aria-label={label}
               aria-current={isActive ? 'page' : undefined}
               className="flex flex-col items-center justify-center gap-1 flex-1 h-full"
@@ -55,6 +57,7 @@ export function MobileBottomNav() {
           <Link
             key={label}
             href={href}
+            prefetch={noPrefetch(href)}
             aria-current={isActive ? 'page' : undefined}
             className={cn(
               'flex flex-col items-center justify-center gap-1 flex-1 h-full text-[10px] font-semibold transition-colors',

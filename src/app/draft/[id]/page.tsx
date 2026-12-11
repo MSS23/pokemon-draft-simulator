@@ -64,7 +64,7 @@ import { useDraftChat } from '@/hooks/useDraftChat'
 import { DraftChatDock, DraftChatPanel, DraftChatSection, DraftChatToggle } from '@/components/draft/DraftChat'
 import { useDraftStore } from '@/stores/draftStore'
 import { draftSounds } from '@/lib/draft-sounds'
-import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, teamIdForTurn } from '@/utils/draft'
+import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, teamIdForTurn, auctionNominatorTeamId } from '@/utils/draft'
 import { fetchMakeupQueue } from '@/lib/draft-picks-service'
 import { getAutoDraft, setAutoDraft } from '@/lib/auto-draft'
 import { useWishlistSync } from '@/hooks/useWishlistSync'
@@ -434,12 +434,13 @@ export default function DraftRoomPage() {
       // Same rule as get_current_team_id: snake (modulo), then the make-up queue
       // after teams x picks in wishlist_then_skip drafts.
       const skipDraft = s.timeoutAction === 'wishlist_then_skip'
-      currentTeamId = teamIdForTurn({
+      // Auctions rotate nominators in draft order; the snake rule named the wrong team from round 2.
+      currentTeamId = (dbState.draft.format === 'auction' ? auctionNominatorTeamId(currentTurn, teams) : teamIdForTurn({
         turn: currentTurn,
         teams,
         maxPicks: Number(s.pokemonPerTeam ?? s.maxPokemonPerTeam ?? 6),
         makeupQueue: skipDraft ? (makeupQueueRef.current ?? []) : null,
-      }) || ''
+      })) || ''
     }
 
     const status: 'waiting' | 'drafting' | 'completed' | 'paused' =
@@ -485,7 +486,8 @@ export default function DraftRoomPage() {
           customFormatId: dbState.draft.custom_format_id ?? undefined,
           scoringSystem,
           tierConfig: dbState.draft.settings?.tierConfig as { tiers: import('@/types').TierDefinition[] } | undefined,
-          allowUndos: dbState.draft.settings?.allowUndos === true,
+          // Server gate is the drafts.allow_undos column (default true), not a settings key.
+          allowUndos: (dbState.draft as { allow_undos?: boolean | null }).allow_undos !== false,
           pausedRemainingSeconds: typeof dbState.draft.settings?.pausedRemainingSeconds === 'number'
             ? dbState.draft.settings.pausedRemainingSeconds
             : undefined,

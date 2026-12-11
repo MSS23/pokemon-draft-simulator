@@ -86,7 +86,7 @@ export default function FreeAgentsPage() {
           .from('drafts')
           .select('settings, custom_format_id, ruleset')
           .eq('id', leagueData.draftId)
-          .single()
+          .maybeSingle()
 
         if (draft) {
           const settings = draft.settings as Record<string, unknown>

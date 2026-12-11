@@ -171,7 +171,6 @@ export default function AboutPage() {
           </div>
           <p className="text-xs text-muted-foreground">
             Pokemon and all related properties are trademarks of Nintendo, Game Freak, and The Pokemon Company.
-            This is a fan-made tool and is not affiliated with or endorsed by them.
           </p>
           <div className="flex justify-center gap-4 pt-2 text-xs">
             <Link href="/terms" className="text-muted-foreground hover:text-foreground transition-colors">Terms</Link>

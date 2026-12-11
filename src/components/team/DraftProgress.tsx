@@ -140,7 +140,7 @@ export default function DraftProgress({
             <div className="flex items-center gap-2 min-w-0">
               <div className={cn(
                 'flex items-center justify-center rounded-md p-1.5',
-                isUserTurn ? 'bg-green-500 text-white' : 'bg-blue-500 text-white'
+                isUserTurn ? 'bg-green-600 text-white' : 'bg-blue-500 text-white'
               )}>
                 {isUserTurn ? <Swords className="h-4 w-4" /> : <Timer className="h-4 w-4" />}
               </div>
@@ -227,7 +227,7 @@ export default function DraftProgress({
               <div className={cn(
                 'flex items-center justify-center rounded-lg p-2',
                 isUserTurn
-                  ? 'bg-green-500 text-white'
+                  ? 'bg-green-600 text-white'
                   : 'bg-blue-500 text-white'
               )}>
                 {isUserTurn ? (
@@ -419,7 +419,7 @@ function FullDraftBanner({
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className={cn(
                 'flex items-center justify-center rounded-lg p-2',
-                isUserTurn ? 'bg-green-500 text-white' : 'bg-blue-500 text-white'
+                isUserTurn ? 'bg-green-600 text-white' : 'bg-blue-500 text-white'
               )}>
                 {isUserTurn ? <Swords className="h-5 w-5" /> : <Timer className="h-5 w-5" />}
               </div>

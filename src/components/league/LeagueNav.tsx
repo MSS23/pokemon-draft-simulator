@@ -50,7 +50,7 @@ export function LeagueNav({
   isMember = false,
   enableWaivers = true,
   enableTrades = true,
-  hasMatchResults = false,
+  hasMatchResults: hasMatchResultsProp,
   onSettingsClick,
 }: LeagueNavProps) {
   const params = useParams()
@@ -72,6 +72,19 @@ export function LeagueNav({
   }, [isCommissionerProp, userId, leagueId])
 
   const isCommissioner = isCommissionerProp ?? resolvedCommissioner
+
+  // Only the hub knows the standings; every other league page asks once, so
+  // Rankings and Stats do not vanish from the nav when you leave the hub.
+  const [resolvedHasResults, setResolvedHasResults] = useState(false)
+  useEffect(() => {
+    if (hasMatchResultsProp !== undefined || !leagueId) return
+    let cancelled = false
+    LeagueService.hasCompletedMatch(leagueId)
+      .then((result) => { if (!cancelled) setResolvedHasResults(result) })
+      .catch(() => { /* tabs stay hidden */ })
+    return () => { cancelled = true }
+  }, [hasMatchResultsProp, leagueId])
+  const hasMatchResults = hasMatchResultsProp ?? resolvedHasResults
 
   const basePath = `/league/${leagueId}`
 
@@ -118,7 +131,7 @@ export function LeagueNav({
       <div className="container mx-auto px-4 max-w-6xl">
         {/* Header row */}
         <div className="flex items-center gap-3 py-3">
-          <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">

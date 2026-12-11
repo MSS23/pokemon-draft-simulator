@@ -59,6 +59,8 @@ export default function PowerRankingsPage() {
   const [voteSubmitted, setVoteSubmitted] = useState(false)
   const [currentWeek, setCurrentWeek] = useState<number>(1)
   const [leagueName, setLeagueName] = useState('')
+  // Team ids in league order: the hub colours a team by this position, so this page does too.
+  const [teamOrder, setTeamOrder] = useState<string[]>([])
   const [totalWeeks, setTotalWeeks] = useState(0)
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
 
@@ -83,20 +85,21 @@ export default function PowerRankingsPage() {
       const league = leagueResponse.data as { draft_id: string; current_week: number; name: string; total_weeks: number } | null
       if (!league) throw new Error('League not found')
 
-      const draftId = league.draft_id
       setCurrentWeek(league.current_week || 1)
       setLeagueName(league.name || 'League')
       setTotalWeeks(league.total_weeks || 0)
 
       // Get all teams
+      // Teams of THIS league: a split draft has two conferences on one draft_id.
       const teamsResponse = await supabase
-        .from('teams')
-        .select('*')
-        .eq('draft_id', draftId)
+        .from('league_teams')
+        .select('team:teams(*)')
+        .eq('league_id', leagueId)
 
       if (teamsResponse.error) throw teamsResponse.error
-      const teams = teamsResponse.data as unknown as Team[]
+      const teams = ((teamsResponse.data ?? []) as unknown as { team: Team }[]).map(row => row.team).filter(Boolean)
       if (!teams || teams.length === 0) throw new Error('No teams found')
+      setTeamOrder(teams.map(t => t.id))
 
       // Determine membership from raw rows (owner_id is snake_case in DB)
       let userId = user?.id
@@ -322,7 +325,7 @@ export default function PowerRankingsPage() {
                 )}
 
                 {/* Team icon + name */}
-                <TeamIcon teamName={ranking.team.name} teamIndex={index} size="md" />
+                <TeamIcon teamName={ranking.team.name} teamIndex={Math.max(0, teamOrder.indexOf(ranking.team.id))} size="md" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm truncate">{ranking.team.name}</span>

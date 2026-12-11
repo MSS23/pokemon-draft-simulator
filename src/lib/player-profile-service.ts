@@ -44,6 +44,16 @@ export interface PlayerCareer {
   seasons: PlayerSeason[]
 }
 
+/**
+ * A title = finishing 1st: explicit final placement, or rank 1 in a league that
+ * has completed without recording placements. Leading a running league is not one.
+ * /profile and /history both count titles with this.
+ */
+export function isLeagueTitle(r: { final_placement: number | null; current_rank: number | null; league_status: string }): boolean {
+  return r.final_placement === 1 ||
+    (r.league_status === 'completed' && r.final_placement == null && r.current_rank === 1)
+}
+
 interface HistoryRow {
   league_id: string
   league_name: string
@@ -124,10 +134,7 @@ export class PlayerProfileService {
       draws: r.draws,
       pointsFor: r.points_for,
       pointsAgainst: r.points_against,
-      // A title = finishing 1st: explicit final placement, or rank 1 in a
-      // league that has completed without recording placements.
-      isTitle: r.final_placement === 1 ||
-        (r.league_status === 'completed' && r.final_placement == null && r.current_rank === 1),
+      isTitle: isLeagueTitle(r),
       picks: picksByTeam.get(r.team_id) ?? [],
     }))
 

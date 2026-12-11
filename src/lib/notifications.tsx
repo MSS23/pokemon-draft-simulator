@@ -109,19 +109,7 @@ export const notify = {
       icon: <Zap className="h-5 w-5 text-yellow-500 animate-pulse" />,
       className: 'border-2 border-yellow-500 bg-yellow-50 dark:bg-yellow-900/20'
     })
-
-    // Play sound
-    if (typeof window !== 'undefined' && window.Audio) {
-      try {
-        const audio = new Audio('/sounds/your-turn.mp3')
-        audio.volume = 0.3
-        audio.play().catch(() => {
-          // Silently fail if audio can't play
-        })
-      } catch (_e) {
-        // Ignore audio errors
-      }
-    }
+    // The turn sound is played by the caller (draftSounds.play('your-turn')).
   },
 
   /**

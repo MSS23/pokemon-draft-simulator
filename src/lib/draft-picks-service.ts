@@ -244,7 +244,9 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
     p_pokemon_name: pokemonName,
     p_cost: pickCost,
     p_expected_turn: currentTurn
-  })
+  // A stalled connection must fail, not hang: while a pick is in flight the room
+  // ignores every refresh, so a request that never settles froze the picker's view.
+  }).abortSignal(AbortSignal.timeout(PICK_TIMEOUT_MS))
 
   if (error) {
     log.error('Database RPC error:', error)
@@ -467,7 +469,8 @@ export async function undoLastPick(draftId: string, userId: string): Promise<voi
     throw new Error('Draft not found')
   }
 
-  if (!draftState.draft.settings?.allowUndos) {
+  // drafts.allow_undos (default true) is what undo_last_pick checks; settings.allowUndos was never written.
+  if ((draftState.draft as { allow_undos?: boolean | null }).allow_undos === false) {
     throw new Error('Undo is not enabled for this draft')
   }
 
@@ -516,7 +519,8 @@ export async function undoPickById(draftId: string, userId: string, pickId: stri
     throw new Error('Draft not found')
   }
 
-  if (!draftState.draft.settings?.allowUndos) {
+  // drafts.allow_undos (default true) is what undo_last_pick checks; settings.allowUndos was never written.
+  if ((draftState.draft as { allow_undos?: boolean | null }).allow_undos === false) {
     throw new Error('Undo is not enabled for this draft')
   }
 
@@ -549,6 +553,9 @@ export async function undoPickById(draftId: string, userId: string, pickId: stri
  * Host-only manual turn advance for SNAKE drafts. Auction turn progression is
  * owned by resolve_auction / system_skip_nomination — never call this there.
  */
+/** Longest a pick request may take before it fails and the room refreshes. */
+export const PICK_TIMEOUT_MS = 15000
+
 export async function advanceTurn(draftId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase not available')
 
@@ -557,80 +564,15 @@ export async function advanceTurn(draftId: string): Promise<void> {
     throw new Error('Draft not found')
   }
 
-  const internalId = draftState.draft.id
-  const totalTeams = draftState.teams.length
-  const maxRounds = draftState.draft.settings?.maxPokemonPerTeam || 10
-  const currentTurn = draftState.draft.current_turn || 1
-  const nextTurn = currentTurn + 1
-  const nextRound = Math.floor((nextTurn - 1) / totalTeams) + 1
-
-  // Complete only when every roster is full, never by turn count.
-  const isComplete = draftState.teams.every(team =>
-    draftState.picks.filter(pick => pick.team_id === team.id).length >= maxRounds
-  )
-
-  // Apply any pending timer changes when advancing turn
-  const currentSettings = draftState.draft.settings || {}
-  let updatedSettings = currentSettings
-  if (currentSettings.pendingTimerChange !== undefined) {
-    updatedSettings = {
-      ...currentSettings,
-      timeLimit: currentSettings.pendingTimerChange,
-      pendingTimerChange: undefined // Clear the pending flag
-    }
-  }
-
-  const updateData = isComplete
-    ? {
-        status: 'completed' as const,
-        updated_at: new Date().toISOString(),
-        settings: updatedSettings,
-        turn_started_at: null // Clear turn_started_at when draft completes
-      }
-    : {
-        current_turn: nextTurn,
-        current_round: nextRound,
-        updated_at: new Date().toISOString(),
-        settings: updatedSettings,
-        turn_started_at: new Date().toISOString() // Track when turn started for disconnect handling
-      }
-
-  // Add optimistic locking to prevent concurrent turn advancements
-  const { data: updateResult, error } = await (supabase
-    .from('drafts'))
-    .update(updateData)
-    .eq('id', internalId)
-    .eq('current_turn', currentTurn) // Optimistic lock: only update if turn hasn't changed
-    .select()
-
+  // host_skip_turn runs the same server code as a timeout, so a skipped team
+  // gets its owed make-up pick and the draft can still complete. Never write
+  // current_turn from the client: that left rooms live with nobody on the clock.
+  const { error } = await (supabase.rpc as unknown as (
+    fn: string, args: Record<string, unknown>,
+  ) => Promise<{ error: { message?: string } | null }>)('host_skip_turn', { p_draft_id: draftState.draft.id })
   if (error) {
-    log.error('Error advancing turn:', error)
-    throw new Error('Failed to advance turn')
-  }
-
-  if (!updateResult || updateResult.length === 0) {
-    // Optimistic lock failed - turn was already advanced by another process.
-    // Treat as idempotent success when the draft has already moved past `currentTurn`.
-    const { data: latest } = await (supabase
-      .from('drafts'))
-      .select('current_turn,status')
-      .eq('id', internalId)
-      .maybeSingle()
-
-    if (latest && (latest.status === 'completed' || (latest.current_turn ?? 0) >= nextTurn)) {
-      log.info('Turn already advanced past currentTurn — treating as success', {
-        currentTurn,
-        nextTurn,
-        latestTurn: latest.current_turn,
-        status: latest.status,
-      })
-      return
-    }
-
-    log.warn('Optimistic lock failed - turn was already advanced', {
-      currentTurn,
-      latestTurn: latest?.current_turn,
-    })
-    throw new Error('Turn was already advanced by another process')
+    log.error('host_skip_turn RPC failed:', error)
+    // host_skip_turn's own refusal ("No other team can pick...") is written for the host.
+    throw new Error(error.message?.startsWith('No other team') ? error.message : 'Failed to skip the turn')
   }
 }

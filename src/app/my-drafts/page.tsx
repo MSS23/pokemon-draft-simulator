@@ -18,6 +18,7 @@ import type { Match, League, Team, Draft } from '@/types'
 import { format, isFuture, isToday } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
+import { isTournamentPlaceholder } from '@/utils/draft'
 
 const log = createLogger('MyDraftsPage')
 
@@ -103,7 +104,7 @@ export default function MyDraftsPage() {
               draft: Database['public']['Tables']['drafts']['Row'] | Database['public']['Tables']['drafts']['Row'][]
             }
             const draftsWithTeams: DraftWithTeam[] = (userTeams as unknown as TeamWithDraft[])
-              .filter((t) => t.draft)
+              .filter((t) => t.draft && !isTournamentPlaceholder((Array.isArray(t.draft) ? t.draft[0] : t.draft)?.settings))
               .map((t) => {
                 const draftData = Array.isArray(t.draft) ? t.draft[0] : t.draft
                 return {
@@ -263,10 +264,10 @@ export default function MyDraftsPage() {
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-3">
                 <Trophy className="h-8 w-8 text-yellow-500" />
-                My League Matches
+                My Drafts and Matches
               </h1>
               <p className="text-slate-600 dark:text-slate-400 mt-1">
-                Track your upcoming games and view results
+                Your drafts, upcoming games and results
               </p>
             </div>
           </div>
@@ -393,9 +394,9 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'setup': return 'bg-gray-500'
-      case 'active': return 'bg-green-500'
+      case 'active': return 'bg-green-600'
       case 'completed': return 'bg-blue-500'
-      case 'paused': return 'bg-yellow-500'
+      case 'paused': return 'bg-yellow-700'
       default: return 'bg-gray-500'
     }
   }
@@ -435,8 +436,13 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
                 </span>
                 <span>•</span>
                 <span className="capitalize">{draft.format} Draft</span>
-                <span>•</span>
-                <span>Round {draft.currentRound || 1}</span>
+                {draft.status === 'active' && (
+                  <>
+                    <span>•</span>
+                    {/* Turns after the last regular round (skips, make-up picks) are not a new round. */}
+                    <span>Round {Math.min(draft.currentRound || 1, draft.settings?.maxPokemonPerTeam ?? draft.settings?.pokemonPerTeam ?? Infinity)}</span>
+                  </>
+                )}
               </div>
 
               {draft.status === 'setup' && (
@@ -503,7 +509,7 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
                 Week {match.weekNumber}
               </Badge>
               {isLive && (
-                <Badge className="bg-green-500 text-white animate-pulse">
+                <Badge className="bg-green-600 text-white animate-pulse">
                   <Clock className="h-3 w-3 mr-1" />
                   LIVE
                 </Badge>

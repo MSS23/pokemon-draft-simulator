@@ -8,15 +8,15 @@ export const metadata = { title: 'Terms of Service' }
 export default function TermsPage() {
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12 max-w-3xl prose dark:prose-invert">
+      <div className="container mx-auto px-4 py-12 max-w-3xl text-sm leading-relaxed [&_h1]:text-xl sm:[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:tracking-tight [&_h1]:mb-1 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-8 [&_h2]:mb-2 [&_h3]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3 [&_ul]:space-y-1">
         <h1>Terms of Service</h1>
         <p className="text-muted-foreground">Last updated: March 2026</p>
 
         <h2>1. Acceptance of Terms</h2>
-        <p>By accessing or using Pokémon Draft League (&quot;the Service&quot;), you agree to be bound by these Terms of Service. If you do not agree, do not use the Service.</p>
+        <p>By accessing or using DraftPokemon (&quot;the Service&quot;), you agree to be bound by these Terms of Service. If you do not agree, do not use the Service.</p>
 
         <h2>2. Description of Service</h2>
-        <p>Pokémon Draft League is a free, fan-made platform for organizing competitive Pokémon draft leagues. The Service allows users to create draft rooms, pick Pokémon teams, and manage league schedules.</p>
+        <p>DraftPokemon is a free, fan-made platform for organizing competitive Pokémon draft leagues. The Service allows users to create draft rooms, pick Pokémon teams, and manage league schedules.</p>
 
         <h2>3. User Accounts</h2>
         <ul>

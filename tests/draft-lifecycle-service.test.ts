@@ -93,10 +93,17 @@ describe('status preconditions (C-07)', () => {
   })
 
   it('endDraft only completes active/paused drafts and treats 0 rows as a no-op', async () => {
-    getDraftState.mockResolvedValue(state('active'))
+    // Stale cache says active; the live row was already completed by the last pick.
+    getDraftState.mockResolvedValueOnce(state('active')).mockResolvedValue(state('completed'))
     resultFor = () => ({ data: [], error: null })
     await expect(endDraft('ABC123')).resolves.toBeUndefined()
     expect(hasFilter(calls[0], 'in', 'status', ['active', 'paused'])).toBe(true)
+  })
+
+  it('endDraft fails when 0 rows changed and the draft is still running (write refused: not the host)', async () => {
+    getDraftState.mockResolvedValue(state('active'))
+    resultFor = () => ({ data: [], error: null })
+    await expect(endDraft('ABC123')).rejects.toThrow('Failed to end draft')
   })
 })
 
@@ -171,7 +178,7 @@ describe('removeTeam (C-04)', () => {
 describe('updateTimerSetting (C-06)', () => {
   it('restarts the current turn clock when changed mid-draft', async () => {
     getDraftState.mockResolvedValue(state('active'))
-    resultFor = () => ({ data: null, error: null })
+    resultFor = () => ({ data: [{ id: 'uuid-1' }], error: null })
     await updateTimerSetting('ABC123', 30)
     const payload = calls[0].payload as any
     expect(payload.settings.timeLimit).toBe(30)
@@ -181,9 +188,15 @@ describe('updateTimerSetting (C-06)', () => {
 
   it('does not touch turn_started_at before the draft starts', async () => {
     getDraftState.mockResolvedValue(state('setup'))
-    resultFor = () => ({ data: null, error: null })
+    resultFor = () => ({ data: [{ id: 'uuid-1' }], error: null })
     await updateTimerSetting('ABC123', 30)
     expect((calls[0].payload as any).turn_started_at).toBeUndefined()
+  })
+
+  it('throws when the database changed no row (not the host)', async () => {
+    getDraftState.mockResolvedValue(state('active'))
+    resultFor = c => (c.op === 'update' ? { data: [], error: null } : undefined)
+    await expect(updateTimerSetting('ABC123', 30)).rejects.toThrow('Failed to update timer setting')
   })
 })
 

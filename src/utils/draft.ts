@@ -65,6 +65,14 @@ export const teamIdForTurn = ({ turn, teams, maxPicks, makeupQueue }: {
   return teams.find(t => t.draftOrder === order)?.id ?? null
 }
 
+/**
+ * Team that nominates on `turn` (1-indexed) of an auction draft: plain rotation
+ * in draft order, never snake. Same rule as nominate_auction / auction_advance_after_lot
+ * (completed lots and skips % teams, which moves in step with current_turn).
+ */
+export const auctionNominatorTeamId = (turn: number, teams: Array<{ id: string; draftOrder: number }>): string | null =>
+  [...teams].sort((a, b) => a.draftOrder - b.draftOrder)[(Math.max(turn, 1) - 1) % (teams.length || 1)]?.id ?? null
+
 /** True when `turn` is a make-up turn (after the regular rounds) of a wishlist_then_skip draft. */
 export const isMakeupTurn = (turn: number, teamCount: number, maxPicks: number, timeoutAction?: string | null): boolean =>
   timeoutAction === 'wishlist_then_skip' && turn > teamCount * maxPicks
@@ -255,4 +263,13 @@ export function draftStatusBadgeLabel(status?: string): string {
   if (status === 'drafting') return 'Live'
   if (status === 'paused') return 'Paused'
   return 'Done'
+}
+
+/**
+ * A knockout tournament keeps a placeholder draft (settings.tournamentOnly) that
+ * nobody drafts in. Draft lists leave it out: it showed as a finished snake
+ * draft with 0 picks. The tournament itself is listed with the leagues.
+ */
+export function isTournamentPlaceholder(settings: unknown): boolean {
+  return !!settings && typeof settings === 'object' && (settings as { tournamentOnly?: unknown }).tournamentOnly === true
 }

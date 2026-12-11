@@ -173,7 +173,7 @@ export default function WatchDraftsPage() {
   const getStatusBadge = (status: string, updatedAt?: string) => {
     switch (status) {
       case "setup":
-        return <Badge variant="outline" className="border-warning/40 text-warning">Waiting</Badge>;
+        return <Badge variant="outline" className="border-warning/40 text-yellow-700 dark:text-warning">Waiting</Badge>;
       case "active":
         return isDraftLive(status, updatedAt)
           ? <Badge className="bg-success text-success-foreground">Live</Badge>
@@ -291,6 +291,7 @@ export default function WatchDraftsPage() {
                     </div>
                     <Button
                       onClick={loadPublicDrafts}
+                      aria-label="Refresh drafts"
                       variant="outline"
                       size="sm"
                       disabled={isDraftsLoading}
@@ -342,7 +343,7 @@ export default function WatchDraftsPage() {
                         <CardHeader>
                           <div className="flex items-start justify-between">
                             <div className="flex-1">
-                              <div className="flex items-center gap-2 mb-2">
+                              <div className="flex flex-wrap items-center gap-2 mb-2">
                                 <CardTitle className="text-xl">{draft.name}</CardTitle>
                                 {getStatusBadge(draft.status, draft.updatedAt)}
                               </div>

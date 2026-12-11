@@ -584,7 +584,7 @@ describe('DraftService', () => {
     })
 
     it('should make pick successfully via RPC', async () => {
-      vi.mocked(supabase as any).rpc.mockResolvedValue({
+      vi.mocked(supabase as any).rpc.mockReturnValue({ abortSignal: () => Promise.resolve({
         data: {
           success: true,
           pickId: 'new-pick-id',
@@ -593,7 +593,7 @@ describe('DraftService', () => {
           isComplete: false,
         },
         error: null,
-      })
+      }) })
 
       const result = await DraftService.makePick('draft-1', 'user-1', '1', 'Bulbasaur', 10)
 
@@ -607,7 +607,7 @@ describe('DraftService', () => {
     })
 
     it('should throw error if insufficient budget', async () => {
-      vi.mocked(supabase as any).rpc.mockResolvedValue({
+      vi.mocked(supabase as any).rpc.mockReturnValue({ abortSignal: () => Promise.resolve({
         data: {
           success: false,
           error: 'Insufficient budget',
@@ -615,7 +615,7 @@ describe('DraftService', () => {
           cost: 10,
         },
         error: null,
-      })
+      }) })
 
       await expect(
         DraftService.makePick('draft-1', 'user-1', '1', 'Bulbasaur', 10)
@@ -623,13 +623,13 @@ describe('DraftService', () => {
     })
 
     it('should throw error if not users turn', async () => {
-      vi.mocked(supabase as any).rpc.mockResolvedValue({
+      vi.mocked(supabase as any).rpc.mockReturnValue({ abortSignal: () => Promise.resolve({
         data: {
           success: false,
           error: 'Not your turn',
         },
         error: null,
-      })
+      }) })
 
       await expect(
         DraftService.makePick('draft-1', 'user-2', '1', 'Bulbasaur', 10)

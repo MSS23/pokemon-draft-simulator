@@ -18,6 +18,7 @@ import { countryFlag, countryName } from '@/lib/countries'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
 import { LeagueService } from '@/lib/league-service'
+import { isTournamentPlaceholder } from '@/utils/draft'
 
 interface UserProfile {
   user_id: string
@@ -73,7 +74,7 @@ export default function ProfilePage() {
       supabase.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
       supabase
         .from('teams')
-        .select('id, drafts!inner(id, status)')
+        .select('id, drafts!inner(id, status, settings)')
         .eq('owner_id', userId)
         .is('drafts.deleted_at', null),
     ])
@@ -94,7 +95,9 @@ export default function ProfilePage() {
       })
     }
 
-    const teams = (teamsRes.data ?? []) as unknown as { id: string; drafts: { id: string; status: string } }[]
+    // Same set as the dashboard's "Total Drafts": tournament placeholder drafts are not drafts.
+    const teams = ((teamsRes.data ?? []) as unknown as { id: string; drafts: { id: string; status: string; settings: unknown } }[])
+      .filter(t => !isTournamentPlaceholder(t.drafts?.settings))
     const teamIds = teams.map(t => t.id)
     const totalDrafts = teams.length
 
@@ -344,9 +347,9 @@ export default function ProfilePage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-muted-foreground">Email</span>
-              <span className="text-sm font-medium">{user.email}</span>
+              <span className="text-sm font-medium min-w-0 break-all text-right">{user.email}</span>
             </div>
             <Separator />
             <div className="flex items-center justify-between">

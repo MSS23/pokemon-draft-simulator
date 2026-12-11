@@ -26,6 +26,7 @@ import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
+import { overrideWinnerId } from '@/lib/league-schedule-view'
 import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
@@ -50,6 +51,7 @@ export default function CommissionerPage() {
   const [editingMatch, setEditingMatch] = useState<string | null>(null)
   const [editHomeScore, setEditHomeScore] = useState(0)
   const [editAwayScore, setEditAwayScore] = useState(0)
+  const [editWinner, setEditWinner] = useState<'home' | 'away' | 'draw'>('draw')
 
   // Announcement form
   const [newTitle, setNewTitle] = useState('')
@@ -110,13 +112,10 @@ export default function CommissionerPage() {
 
   const handleOverrideMatch = async (matchId: string) => {
     try {
-      const winnerId = editHomeScore > editAwayScore
-        ? matches.find(m => m.id === matchId)?.homeTeamId
-        : editAwayScore > editHomeScore
-        ? matches.find(m => m.id === matchId)?.awayTeamId
-        : null
-
-      await CommissionerService.overrideMatchResult(matchId, editHomeScore, editAwayScore, winnerId || null)
+      const match = matches.find(m => m.id === matchId)
+      if (!match) return
+      // Scores are KO totals: the commissioner names the winner, the score never decides it.
+      await CommissionerService.overrideMatchResult(matchId, editHomeScore, editAwayScore, overrideWinnerId(match, editWinner))
       notify.success('Match Result Overridden', 'Standings have been recalculated.')
       setEditingMatch(null)
       loadData()
@@ -341,12 +340,12 @@ export default function CommissionerPage() {
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0">Wk {match.weekNumber}</span>
                       <span className="text-sm font-medium sm:truncate">{match.homeTeamName}</span>
-                      <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.homeScore} - {match.awayScore}</span>
+                      <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.status === 'completed' ? `${match.homeScore} - ${match.awayScore}` : 'vs'}</span>
                       <span className="text-sm font-medium sm:truncate">{match.awayTeamName}</span>
                     </div>
                     <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
                       <Badge variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}>
-                        {match.status}
+                        {match.status.charAt(0).toUpperCase() + match.status.slice(1).replace('_', ' ')}
                       </Badge>
                       <Button
                         variant="ghost"
@@ -355,7 +354,15 @@ export default function CommissionerPage() {
                           setEditingMatch(match.id)
                           setEditHomeScore(match.homeScore)
                           setEditAwayScore(match.awayScore)
+                          setEditWinner(
+                            match.winnerTeamId === match.homeTeamId ? 'home'
+                              : match.winnerTeamId === match.awayTeamId ? 'away'
+                                : match.status === 'completed' || match.homeScore === match.awayScore ? 'draw'
+                                  : match.homeScore > match.awayScore ? 'home' : 'away',
+                          )
                         }}
+                      aria-label="Edit result"
+                        title="Edit result"
                       >
                         <Edit2 className="h-3 w-3" />
                       </Button>
@@ -400,6 +407,20 @@ export default function CommissionerPage() {
                               className="w-full mt-1 px-3 py-2 border rounded-md bg-background text-sm"
                             />
                           </div>
+                        </div>
+                        <div className="mb-4">
+                          <label htmlFor="override-winner" className="text-xs text-muted-foreground">Winner</label>
+                          <select
+                            id="override-winner"
+                            value={editWinner}
+                            onChange={e => setEditWinner(e.target.value as 'home' | 'away' | 'draw')}
+                            className="w-full mt-1 px-3 py-2 border rounded-md bg-background text-sm"
+                          >
+                            <option value="home">{match.homeTeamName}</option>
+                            <option value="away">{match.awayTeamName}</option>
+                            <option value="draw">Draw</option>
+                          </select>
+                          <p className="mt-1 text-xs text-muted-foreground">Scores are KO totals, so the winner is set here, not worked out from the score.</p>
                         </div>
                         <div className="flex gap-2">
                           <Button size="sm" onClick={() => handleOverrideMatch(editingMatch)}>
@@ -523,10 +544,10 @@ export default function CommissionerPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <Button variant="ghost" size="sm" onClick={() => handleTogglePin(ann.id)}>
+                        <Button variant="ghost" size="sm" aria-label={ann.pinned ? 'Unpin announcement' : 'Pin announcement'} onClick={() => handleTogglePin(ann.id)}>
                           {ann.pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleDeleteAnnouncement(ann.id)}>
+                        <Button variant="ghost" size="sm" aria-label="Delete announcement" onClick={() => handleDeleteAnnouncement(ann.id)}>
                           <Trash2 className="h-3 w-3 text-red-500" />
                         </Button>
                       </div>
@@ -591,7 +612,7 @@ export default function CommissionerPage() {
                       Force Advance Week
                     </h3>
                     <p className="text-xs text-muted-foreground mb-3">
-                      This will cancel any incomplete matches for Week {league.currentWeek} and advance to Week {league.currentWeek + 1}.
+                      This will cancel any incomplete matches for Week {league.currentWeek} and {league.currentWeek >= league.totalWeeks ? 'end the season' : `advance to Week ${league.currentWeek + 1}`}.
                       This action cannot be undone.
                     </p>
                     <AlertDialog>
@@ -599,10 +620,10 @@ export default function CommissionerPage() {
                         <Button
                           size="sm"
                           variant="destructive"
-                          disabled={league.currentWeek >= league.totalWeeks}
+                          disabled={league.status === 'completed'}
                         >
                           <SkipForward className="h-3 w-3 mr-1" />
-                          Force Advance to Week {league.currentWeek + 1}
+                          {league.currentWeek >= league.totalWeeks ? 'Force End Season' : `Force Advance to Week ${league.currentWeek + 1}`}
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>

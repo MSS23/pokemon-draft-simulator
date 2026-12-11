@@ -120,7 +120,7 @@ export default function CreateTournamentPage() {
       <div className="max-w-2xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -135,7 +135,7 @@ export default function CreateTournamentPage() {
             <div key={s.id} className="flex items-center gap-2">
               <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
                 i === step ? 'bg-primary text-primary-foreground' :
-                i < step ? 'bg-green-500 text-white' :
+                i < step ? 'bg-green-600 text-white' :
                 'bg-muted text-muted-foreground'
               }`}>{i + 1}</div>
               <span className={`text-sm ${i === step ? 'font-medium' : 'text-muted-foreground'} hidden sm:inline`}>{s.label}</span>

@@ -317,7 +317,7 @@ export default function TeamDetailPage() {
       <div className="container mx-auto px-4 py-6">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           {/* Team logo */}
@@ -816,7 +816,7 @@ export default function TeamDetailPage() {
                       >
                         <div className="flex items-center gap-3">
                           <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
-                            m.result === 'W' ? 'bg-green-500 text-white' :
+                            m.result === 'W' ? 'bg-green-600 text-white' :
                             m.result === 'L' ? 'bg-red-500 text-white' :
                             'bg-muted text-muted-foreground'
                           }`}>{m.result}</span>

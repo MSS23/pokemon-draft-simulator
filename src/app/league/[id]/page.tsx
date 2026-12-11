@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -24,11 +25,14 @@ const PlayoffBracket = dynamic(
   { ssr: false }
 )
 import { TeamIcon } from '@/components/league/TeamIcon'
+import { TeamFixtureList } from '@/components/league/TeamFixtureList'
+import { teamFixtures } from '@/lib/league-schedule-view'
 import { importTournament, type Tournament } from '@/lib/tournament-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { KillLeadersCard } from '@/components/league/KillLeadersCard'
 import {
+  ChevronDown,
   ArrowLeft, Trophy, TrendingUp, Loader2,
   ChevronLeft, ChevronRight, CalendarDays, Megaphone,
 } from 'lucide-react'
@@ -80,6 +84,8 @@ export default function LeaguePage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [fixtureRosters, setFixtureRosters] = useState<Record<string, { home: Pick[]; away: Pick[] }>>({})
   const [fullSchedule, setFullSchedule] = useState<{ weekNumber: number; matches: (Match & { homeTeam: Team; awayTeam: Team })[] }[]>([])
+  // Standings row whose schedule is open. undefined = default (the viewer's own team).
+  const [openScheduleTeamId, setOpenScheduleTeamId] = useState<string | null | undefined>(undefined)
   const [ownerFlags, setOwnerFlags] = useState<Map<string, string>>(new Map())
 
   const { user } = useAuth()
@@ -148,14 +154,14 @@ export default function LeaguePage() {
           .in('team_id', uniqueTeamIds)
           .order('pick_order')
 
-        if (!allPicks) return
         const mapPick = (p: PickRow): Pick => ({
           id: p.id, draftId: p.draft_id, teamId: p.team_id,
           pokemonId: p.pokemon_id, pokemonName: p.pokemon_name,
           cost: p.cost, pickOrder: p.pick_order, round: p.round,
           createdAt: p.created_at,
         })
-        const mapped = allPicks.map(mapPick)
+        // A failed read still resolves the cards (empty rosters), never an endless spinner.
+        const mapped = (allPicks ?? []).map(mapPick)
         const rostersByMatch: Record<string, { home: Pick[]; away: Pick[] }> = {}
         for (const match of weekFixtures) {
           rostersByMatch[match.id] = {
@@ -347,8 +353,8 @@ export default function LeaguePage() {
         )}
 
         {/* This Week's Match */}
-        {weekFixtures.length > 0 && (
-          <div className="mb-6">
+        {(weekFixtures.length > 0 || league.totalWeeks > 1) && (
+          <div className={weekFixtures.length > 0 ? 'mb-6' : 'mb-3'}>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Previous week" disabled={currentViewWeek <= 1} onClick={() => handleChangeWeek(currentViewWeek - 1)}>
@@ -398,6 +404,8 @@ export default function LeaguePage() {
                               <span className="text-muted-foreground">—</span>
                               <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.awayScore}</span>
                             </div>
+                          ) : match.status === 'cancelled' ? (
+                            <Badge variant="outline" size="sm">Cancelled</Badge>
                           ) : (
                             <div className="text-lg font-semibold text-muted-foreground">vs</div>
                           )}
@@ -470,7 +478,7 @@ export default function LeaguePage() {
             </div>
 
             {/* Advance week */}
-            {isCommissioner && canAdvance && currentViewWeek === league.currentWeek && (
+            {isCommissioner && canAdvance && league.status !== 'completed' && currentViewWeek === league.currentWeek && (
               <Button
                 onClick={handleAdvanceWeek}
                 disabled={isAdvancing}
@@ -496,7 +504,7 @@ export default function LeaguePage() {
               <div className="flex flex-col items-center text-center">
                 <CalendarDays className="h-10 w-10 text-muted-foreground/40 mb-3" />
                 <p className="font-medium">No fixtures this week</p>
-                <p className="text-sm text-muted-foreground mt-1">Use the week arrows to browse the schedule</p>
+                <p className="text-sm text-muted-foreground mt-1">{league.totalWeeks > 1 ? 'Use the week arrows to browse the schedule' : 'The schedule has not been generated yet'}</p>
               </div>
             </CardContent>
           </Card>
@@ -514,7 +522,7 @@ export default function LeaguePage() {
                 {fullSchedule.map((week, weekIdx) => {
                   const isCurrent = week.weekNumber === league.currentWeek
                   const isPast = week.weekNumber < (league.currentWeek || 1)
-                  const allDone = week.matches.every(m => m.status === 'completed')
+                  const allDone = week.matches.every(m => m.status === 'completed' || m.status === 'cancelled')
 
                   return (
                     <div
@@ -534,13 +542,10 @@ export default function LeaguePage() {
                       {/* Matches */}
                       <div className="px-4 pb-2 space-y-1">
                         {week.matches.map(match => (
-                          <div
+                          <Link
                             key={match.id}
-                            className="flex items-center text-sm py-1 cursor-pointer hover:bg-muted/50 rounded px-2 -mx-2 transition-colors"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => router.push(`/league/${leagueId}/matchup/${match.id}`)}
-                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/matchup/${match.id}`) } }}
+                            href={`/league/${leagueId}/matchup/${match.id}`}
+                            className="flex items-center text-sm py-1 hover:bg-muted/50 rounded px-2 -mx-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className={`flex-1 truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {match.homeTeam.name}
@@ -548,13 +553,16 @@ export default function LeaguePage() {
                             <span className="px-3 text-center shrink-0 tabular-nums text-xs">
                               {match.status === 'completed'
                                 ? <span className="font-bold">{match.homeScore} - {match.awayScore}</span>
-                                : <span className="text-muted-foreground">vs</span>
+                                : <span className="text-muted-foreground">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                               }
                             </span>
                             <span className={`flex-1 truncate font-medium text-right ${match.winnerTeamId === match.awayTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {match.awayTeam.name}
                             </span>
-                          </div>
+                            <span className="ml-2 w-12 shrink-0 text-right text-xs font-medium text-primary">
+                              {match.status === 'completed' ? 'Recap' : match.status === 'cancelled' ? 'View' : 'Prep'}
+                            </span>
+                          </Link>
                         ))}
                       </div>
                     </div>
@@ -586,24 +594,26 @@ export default function LeaguePage() {
             <Card>
               <CardContent className="p-0">
                 {/* Table header */}
-                <div className="grid grid-cols-[2rem_1fr_5rem_4rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem] items-center gap-3 px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                <div className="grid grid-cols-[1.5rem_1fr_4.5rem_3rem_1.75rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem_1.75rem] items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                   <div>#</div>
                   <div>Team</div>
                   <div className="text-center">Record</div>
                   <div className="text-right hidden sm:block">PF</div>
                   <div className="text-right">+/-</div>
                   <div className="text-right hidden sm:block" title="Strength of Schedule (avg opponent winning %)">SoS</div>
+                  <div><span className="sr-only">Schedule</span></div>
                 </div>
 
                 {standings.map((standing, index) => {
                   const colors = teamColorMap.get(standing.teamId)
                   const teamIndex = allTeamIds.indexOf(standing.teamId)
+                  const scheduleOpen = (openScheduleTeamId === undefined ? userTeamId : openScheduleTeamId) === standing.teamId
                   return (
+                    <div key={standing.id} className={index < standings.length - 1 ? 'border-b' : ''}>
                     <div
-                      key={standing.id}
                       role="button"
                       tabIndex={0}
-                      className={`grid grid-cols-[2rem_1fr_5rem_4rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem] items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer border-l-[3px] ${colors?.border || 'border-transparent'} ${index < standings.length - 1 ? 'border-b' : ''}`}
+                      className={`grid grid-cols-[1.5rem_1fr_4.5rem_3rem_1.75rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem_1.75rem] items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer border-l-[3px] ${colors?.border || 'border-transparent'}`}
                       onClick={() => router.push(`/league/${leagueId}/team/${standing.teamId}`)}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/team/${standing.teamId}`) } }}
                     >
@@ -657,6 +667,26 @@ export default function LeaguePage() {
                           ? standing.strengthOfSchedule.toFixed(3)
                           : '—'}
                       </div>
+                      <button
+                        type="button"
+                        aria-expanded={scheduleOpen}
+                        aria-label={`${scheduleOpen ? 'Hide' : 'Show'} schedule for ${standing.team.name}`}
+                        className="flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={(e) => { e.stopPropagation(); setOpenScheduleTeamId(scheduleOpen ? null : standing.teamId) }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <ChevronDown className={`h-4 w-4 transition-transform ${scheduleOpen ? 'rotate-180' : ''}`} aria-hidden />
+                      </button>
+                    </div>
+                    {scheduleOpen && (
+                      <div className="border-t bg-muted/20">
+                        <TeamFixtureList
+                          leagueId={leagueId}
+                          fixtures={teamFixtures(fullSchedule, standing.teamId)}
+                          currentWeek={league.currentWeek || 1}
+                        />
+                      </div>
+                    )}
                     </div>
                   )
                 })}

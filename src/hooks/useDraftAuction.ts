@@ -7,6 +7,7 @@ import { createLogger } from '@/lib/logger'
 import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
 import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
 import { syncServerClockOffset } from '@/lib/server-clock'
+import { auctionNominatorTeamId } from '@/utils/draft'
 
 const log = createLogger('useDraftAuction')
 
@@ -75,13 +76,18 @@ export function useDraftAuction({
   const [auctionTimeRemaining, setAuctionTimeRemaining] = useState(0)
   const serverClockOffsetMs = useRef(0)
 
+  // Bumped by every live auction event, so a fetch that started before the
+  // event cannot overwrite it with an older answer.
+  const liveEventSeq = useRef(0)
+
   // Load current auction for auction drafts
-  useEffect(() => {
-    const loadCurrentAuction = async () => {
+  const loadCurrentAuction = useCallback(async () => {
       if (!isAuctionDraft || !roomCode) return
 
       try {
+        const seq = liveEventSeq.current
         const auction = await DraftService.getCurrentAuction(roomCode.toLowerCase())
+        if (seq !== liveEventSeq.current) return
         setCurrentAuction(auction)
 
         if (auction && auction.status === 'active') {
@@ -95,10 +101,11 @@ export function useDraftAuction({
       } catch (error) {
         log.error('Error loading current auction:', error)
       }
-    }
+  }, [isAuctionDraft, roomCode])
 
+  useEffect(() => {
     loadCurrentAuction()
-  }, [isAuctionDraft, roomCode, currentTurn, draftStatus])
+  }, [loadCurrentAuction, currentTurn, draftStatus])
 
   // Price, bidder, status, new nominations and time extensions are live server
   // state. Subscribe to the auction row itself so every participant sees the
@@ -109,12 +116,16 @@ export function useDraftAuction({
     let channel: ReturnType<typeof supabase.channel> | null = null
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
+    let live = false
 
     // Bounded backoff retry: re-arms Realtime auth (fresh Clerk token) each time.
     const retry = () => {
+      live = false
       if (cancelled || retryTimer || attempts >= 5) return
-      if (channel && supabase) supabase.removeChannel(channel)
+      // Detach first: removeChannel reports CLOSED on the old channel, which must not retry again.
+      const old = channel
       channel = null
+      if (old && supabase) supabase.removeChannel(old)
       retryTimer = setTimeout(() => {
         retryTimer = null
         void subscribe()
@@ -134,7 +145,7 @@ export function useDraftAuction({
           return
         }
 
-        channel = supabase
+        const joined = supabase
           .channel(`auction-live:${draft.draft.id}`, { config: { private: true } })
           .on('postgres_changes', {
             event: '*',
@@ -142,6 +153,7 @@ export function useDraftAuction({
             table: 'auctions',
             filter: `draft_id=eq.${draft.draft.id}`,
           }, (payload) => {
+            liveEventSeq.current++
             if (payload.eventType === 'DELETE') {
               const deleted = payload.old as Partial<AuctionState>
               setCurrentAuction((current) => current?.id === deleted.id ? null : current)
@@ -155,26 +167,49 @@ export function useDraftAuction({
               }, 3000)
             }
           })
-          .subscribe((status) => {
+        channel = joined
+        joined.subscribe((status) => {
+            if (channel !== joined) return
             if (status === 'SUBSCRIBED') {
               attempts = 0
-            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-              log.error('auction-live subscribe failed', status)
+              live = true
+              // Nominations made while the channel was down sent no event here.
+              void loadCurrentAuction()
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+              // CLOSED on the live channel is server-side: Realtime drops a private
+              // channel when its Clerk token expires before the next refresh.
+              log.warn('auction-live channel down, resubscribing', status)
               retry()
             }
           })
       } catch (error) {
+        // Usually the network is down: without a retry here the channel stayed dead for good.
         log.warn('Could not subscribe to live auction state', error)
+        retry()
       }
     }
+
+    // Back online: the bounded retries may be used up, and a bid may have been missed.
+    const onOnline = () => {
+      void loadCurrentAuction()
+      if (live) return
+      attempts = 0
+      if (retryTimer) clearTimeout(retryTimer)
+      retryTimer = null
+      retry()
+    }
+    window.addEventListener('online', onOnline)
 
     subscribe()
     return () => {
       cancelled = true
+      window.removeEventListener('online', onOnline)
       if (retryTimer) clearTimeout(retryTimer)
-      if (channel && supabase) supabase.removeChannel(channel)
+      const old = channel
+      channel = null
+      if (old && supabase) supabase.removeChannel(old)
     }
-  }, [isAuctionDraft, roomCode])
+  }, [isAuctionDraft, roomCode, loadCurrentAuction])
 
   useEffect(() => {
     if (!isAuctionDraft || currentAuction?.status !== 'active') {
@@ -210,10 +245,8 @@ export function useDraftAuction({
   const currentNominatingTeam = useMemo(() => {
     if (!isAuctionDraft || !teams.length || currentAuction) return null
 
-    const currentNominatorIndex = (Math.max(currentTurn ?? 1, 1) - 1) % teams.length
-    const sortedTeams = [...teams].sort((a, b) => a.draftOrder - b.draftOrder)
-
-    return sortedTeams[currentNominatorIndex] || null
+    const nominatorId = auctionNominatorTeamId(currentTurn ?? 1, teams)
+    return teams.find(t => t.id === nominatorId) || null
   }, [isAuctionDraft, teams, currentAuction, currentTurn])
 
   const canNominate = useMemo(() => {

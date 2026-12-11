@@ -121,13 +121,20 @@ export default function SchedulePage() {
     )
   }
 
-  if (!league) return null
+  if (!league) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-medium">{error || 'Schedule unavailable'}</p>
+        <Button variant="outline" size="sm" onClick={loadData}>Try Again</Button>
+      </div>
+    )
+  }
 
   const currentWeek = league.currentWeek || 1
 
   const getWeekStatus = (week: WeekGroup) => {
     if (week.weekNumber < currentWeek) {
-      const allDone = week.matches.every(m => m.status === 'completed')
+      const allDone = week.matches.every(m => m.status === 'completed' || m.status === 'cancelled')
       return allDone ? 'completed' : 'partial'
     }
     if (week.weekNumber === currentWeek) return 'current'
@@ -287,15 +294,19 @@ export default function SchedulePage() {
                         <div className="px-2 sm:px-3 text-center shrink-0">
                           {match.status === 'completed' ? (
                             <div className="flex items-center gap-2">
+                              {/* The trophy sits on the winner's side: winnerTeamId decides, never the score. */}
+                              {match.winnerTeamId === match.homeTeamId && (
+                                <Trophy className="h-3 w-3 text-yellow-500 mr-1" aria-label="Winner" />
+                              )}
                               <span className="text-lg font-bold tabular-nums">{match.homeScore}</span>
                               <span className="text-xs text-muted-foreground">-</span>
                               <span className="text-lg font-bold tabular-nums">{match.awayScore}</span>
-                              {match.winnerTeamId && (
-                                <Trophy className="h-3 w-3 text-yellow-500 ml-1" />
+                              {match.winnerTeamId === match.awayTeamId && (
+                                <Trophy className="h-3 w-3 text-yellow-500 ml-1" aria-label="Winner" />
                               )}
                             </div>
                           ) : (
-                            <span className="text-xs text-muted-foreground font-medium">vs</span>
+                            <span className="text-xs text-muted-foreground font-medium">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                           )}
                         </div>
 
