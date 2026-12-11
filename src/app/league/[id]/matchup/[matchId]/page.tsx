@@ -402,14 +402,15 @@ export default function MatchupPreviewPage() {
         {/* Main Matchup Header */}
         <Card className="mb-6">
           <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div className="flex-1 text-center">
+            {/* Phones: teams side by side, score block on its own row below. */}
+            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-4 sm:flex sm:items-center sm:justify-between sm:gap-0">
+              <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${homeColors?.badge || ''}`}>
                   Home
                 </div>
-                <h2 className="text-xl font-bold">{match.homeTeam.name}</h2>
+                <h2 className="text-xl font-bold break-words">{match.homeTeam.name}</h2>
                 {homeForm && (
-                  <div className="flex items-center justify-center gap-1 mt-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
                     {homeForm.form.map((r, i) => (
                       <span
                         key={i}
@@ -431,7 +432,7 @@ export default function MatchupPreviewPage() {
                 )}
               </div>
 
-              <div className="text-center px-6">
+              <div className="col-span-2 order-last sm:order-none text-center sm:px-6">
                 {match.status === 'completed' ? (
                   <div className="text-4xl font-bold tracking-tight tabular-nums">
                     {match.homeScore} - {match.awayScore}
@@ -490,13 +491,13 @@ export default function MatchupPreviewPage() {
                 )}
               </div>
 
-              <div className="flex-1 text-center">
+              <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${awayColors?.badge || ''}`}>
                   Away
                 </div>
-                <h2 className="text-xl font-bold">{match.awayTeam.name}</h2>
+                <h2 className="text-xl font-bold break-words">{match.awayTeam.name}</h2>
                 {awayForm && (
-                  <div className="flex items-center justify-center gap-1 mt-2">
+                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
                     {awayForm.form.map((r, i) => (
                       <span
                         key={i}

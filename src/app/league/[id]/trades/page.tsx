@@ -508,18 +508,18 @@ export default function TradesPage() {
 
         <Tabs defaultValue="activity" className="space-y-4">
           <TabsList className="h-auto flex-wrap">
-            <TabsTrigger value="activity" className="flex-1">
-              <Activity className="h-4 w-4 mr-1" />
+            <TabsTrigger value="activity" className="flex-1 px-2 sm:px-3">
+              <Activity className="hidden sm:block h-4 w-4 mr-1" />
               Activity
             </TabsTrigger>
             {canPropose && (
-              <TabsTrigger value="propose" className="flex-1">
-                <Send className="h-4 w-4 mr-1" />
+              <TabsTrigger value="propose" className="flex-1 px-2 sm:px-3">
+                <Send className="hidden sm:block h-4 w-4 mr-1" />
                 Propose
               </TabsTrigger>
             )}
-            <TabsTrigger value="pending" className="flex-1 relative">
-              <Inbox className="h-4 w-4 mr-1" />
+            <TabsTrigger value="pending" className="flex-1 relative px-2 sm:px-3">
+              <Inbox className="hidden sm:block h-4 w-4 mr-1" />
               Pending
               {pendingCount > 0 && (
                 <Badge variant="destructive" className="ml-1 h-5 min-w-[20px] text-[10px] px-1">
@@ -527,8 +527,8 @@ export default function TradesPage() {
                 </Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="history" className="flex-1">
-              <History className="h-4 w-4 mr-1" />
+            <TabsTrigger value="history" className="flex-1 px-2 sm:px-3">
+              <History className="hidden sm:block h-4 w-4 mr-1" />
               History
             </TabsTrigger>
           </TabsList>

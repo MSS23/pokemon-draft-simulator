@@ -6,7 +6,7 @@ import {
   ArrowLeft, CalendarDays, BarChart3, ArrowLeftRight,
   UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye,
 } from 'lucide-react'
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
 
@@ -99,6 +99,13 @@ export function LeagueNav({
 
   const activeTab = getActiveTab()
 
+  // Keep the active tab visible in the scrollable tab row (phones).
+  const activeTabRef = useRef<HTMLButtonElement>(null)
+  const tabCount = allTabs.length
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [activeTab, tabCount])
+
   const handleCopy = useCallback(() => {
     const url = `${window.location.origin}/league/${leagueId}`
     navigator.clipboard.writeText(url)
@@ -162,12 +169,14 @@ export function LeagueNav({
         </div>
 
         {/* Tab navigation */}
-        <nav className="flex items-center gap-0.5 overflow-x-auto pb-px -mx-4 px-4 sm:mx-0 sm:px-0 scrollbar-none">
+        <div className="relative -mx-4 sm:mx-0">
+        <nav className="flex items-center gap-0.5 overflow-x-auto pb-px pl-4 pr-8 sm:pl-0 sm:pr-0 scrollbar-none">
           {allTabs.map((tab) => (
             <button
               key={tab.id}
+              ref={activeTab === tab.id ? activeTabRef : undefined}
               onClick={() => router.push(tab.path ? `${basePath}${tab.path}` : basePath)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors scroll-mx-8 ${
                 activeTab === tab.id
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30'
@@ -179,6 +188,9 @@ export function LeagueNav({
             </button>
           ))}
         </nav>
+        {/* Phones: fade on the trailing edge shows the row scrolls. */}
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent sm:hidden" />
+        </div>
       </div>
     </div>
   )

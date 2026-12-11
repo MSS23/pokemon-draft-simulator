@@ -320,7 +320,8 @@ const PokemonCard = ({
         "border-t border-black/[0.04] dark:border-white/[0.06]"
       )}>
         <h3 className={cn(
-          "font-bold text-gray-900 dark:text-gray-100 leading-tight truncate tracking-tight",
+          // Fixed two-line block (2 x leading-tight 1.25em) so every footer is the same height.
+          "font-bold text-gray-900 dark:text-gray-100 leading-tight line-clamp-2 break-words h-[2.5em] tracking-tight",
           size === 'sm' ? "text-xs" : "text-sm"
         )} title={displayName}>
           {displayName}
