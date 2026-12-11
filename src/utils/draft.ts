@@ -245,6 +245,10 @@ export function canUndoLastPick(allowUndos: boolean | undefined, teams: Array<{ 
   return !!allowUndos && teams.some(team => team.picks.length > 0)
 }
 
+/** A public draft is shown as "Live" only while active with activity (any drafts row update) in the last 24 hours. */
+export const isDraftLive = (status: string, lastActivityAt?: string | null, now: number = Date.now()): boolean =>
+  status === 'active' && !!lastActivityAt && now - new Date(lastActivityAt).getTime() < 24 * 60 * 60 * 1000
+
 /** Header badge text for the draft room's UI status. */
 export function draftStatusBadgeLabel(status?: string): string {
   if (status === 'waiting') return 'Waiting'

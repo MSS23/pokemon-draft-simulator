@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { Pokemon } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { getPokemonCardClass, getTypeTextColor } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonCardClass, getTypeTextColor } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import { usePendingActionFeedback } from '@/hooks/useOptimisticUpdates'
 import { usePokemonImage } from '@/hooks/usePokemonImage'
@@ -322,7 +322,7 @@ const PokemonCard = ({
           "font-bold text-gray-900 dark:text-gray-100 leading-tight truncate tracking-tight",
           size === 'sm' ? "text-xs" : "text-sm"
         )}>
-          {pokemon.name}
+          {formatPokemonName(pokemon.name)}
         </h3>
         <div className="flex gap-1 flex-wrap">
           {pokemon.types.map((type) => (
