@@ -14,6 +14,7 @@ import { DraftService } from '@/lib/draft-service'
 import { LeagueService } from '@/lib/league-service'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { createLogger } from '@/lib/logger'
+import { isDraftLive } from '@/utils/draft'
 import type { League, Team } from '@/types'
 
 const log = createLogger('LobbyPage')
@@ -26,6 +27,7 @@ interface PublicDraft {
   currentTeams: number
   format: string
   createdAt: string
+  updatedAt: string
   description: string | null
   tags: string[] | null
   spectatorCount: number
@@ -175,10 +177,10 @@ export default function LobbyPage() {
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-sm">{draft.name}</span>
                             <Badge
-                              variant={draft.status === 'active' ? 'default' : 'secondary'}
+                              variant={isDraftLive(draft.status, draft.updatedAt) ? 'default' : 'secondary'}
                               className="text-[10px]"
                             >
-                              {draft.status === 'active' ? 'LIVE' : 'Open'}
+                              {isDraftLive(draft.status, draft.updatedAt) ? 'LIVE' : draft.status === 'active' ? 'Idle' : 'Open'}
                             </Badge>
                           </div>
                           <div className="flex items-center gap-3 text-xs text-muted-foreground">
