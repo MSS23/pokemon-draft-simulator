@@ -265,7 +265,7 @@ export default function FreeAgentsPage() {
             <div className="text-right">
               <div className="text-sm font-medium">
                 <Coins className="h-4 w-4 inline mr-1" />
-                {userBudget} pts
+                {userBudget} {userBudget === 1 ? 'pt' : 'pts'}
               </div>
               <div className="text-xs text-muted-foreground">
                 Claims: {claimsUsed}/{maxClaims}

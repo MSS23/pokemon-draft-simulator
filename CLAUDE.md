@@ -17,7 +17,7 @@ A real-time Pokémon drafting platform for competitive tournament play ("Pokémo
 - **Testing**: Vitest
 - **Performance**: PWA support, virtualized lists, optimistic updates
 
-**Product name in UI copy: "DraftPokemon"** (header, footer, metadata, auth, tour). Do not reintroduce "PokeDraft" or "Pokemon Draft League".
+**Product name in UI copy: "DraftPokemon"** (header, footer, metadata, auth, tour). Do not reintroduce "PokeDraft" or "Pokemon Draft League". The Clerk sign-in / sign-up card titles come from the `localization` prop in `src/components/providers/ClerkAppearanceProvider.tsx` (the Clerk application is still named "VGC Draft"; Clerk emails use that name until it is renamed in the Clerk dashboard). The root metadata in `src/app/layout.tsx` still says "Pokémon Champions Draft League" (owner decision pending).
 
 ## Development Commands
 

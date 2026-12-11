@@ -590,7 +590,7 @@ export default function TeamDetailPage() {
                         kills={koStats?.kills}
                         deaths={koStats?.deaths}
                         matchesPlayed={koStats?.matchesPlayed}
-                        subtitle={`Round ${pick.round} · Pick #${pick.pickOrder}`}
+                        subtitle={pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}
                       />
                     )
                   })}
