@@ -21,6 +21,7 @@ import { buildTeamColorMap } from '@/utils/team-colors'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { createLogger } from '@/lib/logger'
 import { TeamSheetService, type TeamSheet } from '@/lib/teamsheet-service'
 import { TeamSheetModal } from '@/components/tournament/TeamSheetModal'
@@ -84,13 +85,20 @@ export default function TournamentPage() {
   const [viewingMatch, setViewingMatch] = useState<(Match & { homeTeam: Team; awayTeam: Team }) | null>(null)
   const loadInFlightRef = useRef(false)
   const hasLoadedRef = useRef(false)
+  const reloadQueuedRef = useRef(false)
+  const loadDataRef = useRef<((showLoading?: boolean) => Promise<void>) | null>(null)
 
   const { user } = useAuth()
 
   const loadData = useCallback(async (showLoading = true) => {
     // Prevent overlapping requests when a slow network crosses the lobby's
     // refresh interval. Overlaps were multiplying Clerk and PostgREST calls.
-    if (loadInFlightRef.current) return
+    if (loadInFlightRef.current) {
+      // A full load skipped here is the one that follows sign-in resolving: it
+      // must still run, or "your team" and commissioner stay unset.
+      if (showLoading) reloadQueuedRef.current = true
+      return
+    }
     loadInFlightRef.current = true
 
     try {
@@ -232,10 +240,17 @@ export default function TournamentPage() {
     } finally {
       loadInFlightRef.current = false
       if (showLoading) setIsLoading(false)
+      if (reloadQueuedRef.current) {
+        reloadQueuedRef.current = false
+        void loadDataRef.current?.(false)
+      }
     }
   }, [tournamentId, user?.id])
 
-  useEffect(() => { void loadData(true) }, [loadData])
+  useEffect(() => {
+    loadDataRef.current = loadData
+    void loadData(true)
+  }, [loadData])
 
   // Poll lobby for new players
   useEffect(() => {
@@ -270,7 +285,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to start tournament:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not start tournament')
+      notify.error('Failed', friendlyError(err, 'Could not start tournament'))
     } finally {
       setIsStarting(false)
     }
@@ -292,7 +307,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to re-sync bracket:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not re-sync bracket')
+      notify.error('Failed', friendlyError(err, 'Could not re-sync bracket'))
     } finally {
       setIsResyncing(false)
     }
@@ -312,7 +327,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to heal bracket match:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not record result')
+      notify.error('Failed', friendlyError(err, 'Could not record result'))
     } finally {
       setHealingMatchId(null)
     }
@@ -572,10 +587,10 @@ export default function TournamentPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{league.name}</h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate max-w-full">{league.name}</h1>
               {tournamentFormat && (
-                <Badge variant="outline">{tournamentFormat.shortName}</Badge>
+                <Badge variant="outline" className="whitespace-nowrap">{tournamentFormat.shortName}</Badge>
               )}
               {tournament?.status === 'completed' && (
                 <Badge variant="default" className="bg-yellow-500 text-yellow-950">Complete</Badge>

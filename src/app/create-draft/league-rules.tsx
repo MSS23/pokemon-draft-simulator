@@ -58,16 +58,16 @@ export const LEAGUE_PRESETS: LeaguePreset[] = [
   {
     id: "league-of-rage",
     name: "League of Rage",
-    description: "14-team points snake, 10 Pokémon, 120 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
+    description: "14-team points snake, 10 Pokémon, 300 points. 4 h per pick, clock paused 00:00-08:00 UK time. Timed out with no queue? Skipped, 2 h next pick, made up at the end.",
     icon: "🔥",
     settings: {
       maxTeams: "14",
       draftType: "points",
       timeLimit: "14400",
       pokemonPerTeam: "10",
-      // 120, not the league's own 100: the 10 cheapest Pokemon of the default
-      // pool cost 106, so 100 failed the feasibility check and blocked "Next".
-      budgetPerTeam: "120",
+      // 300 (owner choice, 2026-12-11). Must stay above 106: the 10 cheapest of the default
+      // pool cost 106, and a lower budget fails feasibility and blocks "Next".
+      budgetPerTeam: "300",
       scoringSystem: "budget",
       createLeague: true,
     },

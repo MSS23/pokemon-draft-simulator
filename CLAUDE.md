@@ -224,6 +224,13 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 - **Read marker:** `markRead` (useDraftChat) only moves `lastReadAt` to the newest message's `created_at`, and does nothing in an empty room. Never fall back to `new Date()` there: it changed on every pass, re-ran the effect forever and, on the React 19 that Next's App Router bundles, crashed every room with error #185 (2026-12-10).
 - Do not revive the legacy chat RPCs (`send_chat_message`, `add_message_reaction`, `remove_message_reaction`, `get_chat_messages`).
 
+### Tournaments (knockout)
+
+`/create-tournament` -> `/api/tournament/create` makes a placeholder draft (`settings.tournamentOnly`), the host's team and a `leagues` row (`league_type = 'knockout'`, room code in `settings.roomCode`). Players join by code on `/join-tournament` (`/api/draft/join`); the host starts it on `/tournament/[id]` (`/api/tournament/start`, 2-32 players, single elimination only). Results go through `MatchRecorderModal` and `/api/tournament/report`, which advances the bracket.
+- **Standings stay 0-0-0 for tournaments**: `recalculate_league_standings` skips matches whose notes hold `bracketMatchId`, and every tournament match is one. The bracket is the result; `/match/[id]` and `/league/[id]` still show the empty record and rank (open, needs SQL).
+- `/tournament/[id]` loads before sign-in resolves. `loadData` queues one rerun when a full load is skipped as in flight; without it "your team" and commissioner stay unset on a direct visit (2026-12-11).
+- Nothing links to `/match/[id]` from the tournament page.
+
 ### League matchup document
 
 `/league/[id]/matchup/[matchId]` shows a base-stat table (`MatchupStatTable`), merged level-50 speed tiers (`MatchupSpeedTiers`) and a damage calculator (`MatchupDamageCalc`), all in `src/components/league/`. Pure maths lives in `src/lib/matchup-calc.ts` (`level50Stat`, `speedBenchmarks`, `damageRange` on `@smogon/calc`; tests in `tests/matchup-calc.test.ts`). Base stats come from the same PokeAPI call the page makes for types. The calculator takes a custom move (power, type, category) and labels results as estimates: no items, abilities, weather or spread reduction. The two calc panels load through `next/dynamic` so `@smogon/calc` stays out of the page chunk.

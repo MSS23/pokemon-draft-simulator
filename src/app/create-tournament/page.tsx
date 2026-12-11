@@ -12,6 +12,7 @@ import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { DEFAULT_FORMAT, POKEMON_FORMATS, getFormatById } from '@/lib/formats'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 import {
@@ -77,7 +78,7 @@ export default function CreateTournamentPage() {
       router.push(`/tournament/${leagueId}`)
     } catch (err) {
       log.error('Failed to create tournament:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not create tournament')
+      notify.error('Failed', friendlyError(err, 'Could not create tournament'))
     } finally {
       setIsCreating(false)
     }
