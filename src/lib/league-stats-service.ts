@@ -779,13 +779,14 @@ export class LeagueStatsService {
         matches_won: number
         death_match_id: string | null
         death_date: string | null
-        picks: { pokemon_id: string; pokemon_name: string; cost: number }
+        // The pick's own team is the current owner; status.team_id goes stale after a trade.
+        picks: { pokemon_id: string; pokemon_name: string; cost: number; team_id: string | null; teams: { name: string } | null }
         teams: { name: string }
       }
 
       const { data, error } = await supabase
         .from('team_pokemon_status')
-        .select('pick_id, team_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, picks!inner(pokemon_id, pokemon_name, cost), teams!inner(name)')
+        .select('pick_id, team_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, picks!inner(pokemon_id, pokemon_name, cost, team_id, teams!inner(name)), teams!inner(name)')
         .eq('league_id', leagueId)
 
       if (error) throw error
@@ -833,8 +834,8 @@ export class LeagueStatsService {
           pickId: record.pick_id,
           pokemonId: record.picks.pokemon_id,
           pokemonName: record.picks.pokemon_name,
-          teamId: record.team_id,
-          teamName: record.teams.name,
+          teamId: record.picks.team_id ?? record.team_id,
+          teamName: record.picks.teams?.name ?? record.teams.name,
           cost: record.picks.cost || 0,
           status: record.status as 'alive' | 'fainted' | 'dead',
           matchesPlayed,
