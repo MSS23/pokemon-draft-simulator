@@ -81,6 +81,8 @@ const currentTeam = useDraftStore(state =>
 - **Polling fallback:** while the draft channel is not `connected`, `/draft/[id]` refetches state every 5 s.
 - **Error toasts:** pass caught errors through `friendlyError(err, fallback)` (src/lib/friendly-error.ts) so database and network text never reaches users.
 - **Display names:** use `deriveDisplayName()` (src/lib/display-name.ts): Clerk username → first + last → email local-part → `Player`. Never build a name from the user id.
+- **Pokemon names in the UI:** render slugs through `formatPokemonName()` (src/utils/pokemon.ts: "mr-mime" → "Mr. Mime", "kommo-o" → "Kommo-o", "basculegion-male" → "Basculegion"), not CSS `capitalize`, which undoes it. Tests: `tests/format-pokemon-name.test.ts`.
+- **League nav:** `LeagueNav` looks up the commissioner itself when `isCommissioner` is not passed, so the Admin tab and settings gear show on every league page. The gear opens the settings modal on the overview page (`/league/[id]?settings=1` from other pages).
 
 **Writes go through RPCs, never table writes.** Clients have no INSERT/UPDATE grant on `picks` and no INSERT on `teams` or `pokemon_tiers`. Make a pick with `makePick()` in [src/lib/draft-picks-service.ts](src/lib/draft-picks-service.ts), which calls the `make_draft_pick` RPC (see "Server-authoritative draft engine" below and "Optimistic Updates Pattern").
 
@@ -203,7 +205,7 @@ Do NOT drive picks/auctions/turn-timeouts purely client-side. The engine is serv
 
 ### League clock rules (all optional `drafts.settings` keys; absent = old behaviour)
 
-Set on create-draft ("League rules" panel, `src/app/create-draft/league-rules.tsx`; "League of Rage" preset) and validated by `createDraftRequestSchema` + `/api/draft/create`. Migration `20261201120000_skip_makeup_price_caps_auto_draft.sql` (056) holds the SQL.
+Set on create-draft ("League rules" panel, `src/app/create-draft/league-rules.tsx`; "League of Rage" preset; `tests/draft-presets-feasibility.test.ts` checks every built-in preset passes the feasibility check) and validated by `createDraftRequestSchema` + `/api/draft/create`. Migration `20261201120000_skip_makeup_price_caps_auto_draft.sql` (056) holds the SQL.
 - **Timer**: `timeLimit` 0 or 15 s-24 h (`PICK_TIMER_PRESETS` in `src/lib/draft-clock.ts`). No host path to change it mid-draft yet.
 - **Night pause**: `quietHours = { start: 'HH:MM', end: 'HH:MM', timeZone }`. `src/lib/draft-clock.ts` (`effectiveElapsedSeconds`, `turnDeadline`, `quietStatus`) excludes those windows (DST-correct via Intl, windows may cross midnight). draft-tick and `useDraftTimers` both use it, so the client countdown freezes overnight. DST: a boundary inside a skipped hour resolves after the jump, inside a repeated hour to its first occurrence. Manual pause/resume: `drafts_server_turn_clock` (056) keeps server-owned `settings.turnClockSegments` / `turnResumedAt` / `turnPausedAt` per turn (clients cannot drop or forge them; cleared on turn change), and `turnElapsedSeconds` sums them quiet-hours-aware, so a resumed turn keeps exactly the time it had (penalty turns too). Pass `turnClock: draft.settings` to `useDraftTimers`. The 053 back-dated `turn_started_at` and `pausedRemainingSeconds` remain for older readers.
 - **Timeout action**: `timeoutAction = 'autopick'` (default: wishlist, else cheapest legal) or `'wishlist_then_skip'`: wishlist, else `system_timeout_skip`, which appends to `draft_owed_picks` and sets `teams.timeout_penalty_pending`. `skipPenaltySeconds` is that team's next limit; any pick clears the flag.

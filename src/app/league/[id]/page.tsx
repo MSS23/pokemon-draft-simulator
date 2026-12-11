@@ -32,6 +32,7 @@ import {
   ArrowLeft, Trophy, TrendingUp, Loader2,
   ChevronLeft, ChevronRight, CalendarDays, Megaphone,
 } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { League, Match, Standing, Team, Pick, ExtendedLeagueSettings } from '@/types'
 import type { PickRow } from '@/types/supabase-helpers'
@@ -63,6 +64,10 @@ export default function LeaguePage() {
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The settings gear on the other league pages links here with ?settings=1.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('settings') === '1') setSettingsOpen(true)
+  }, [])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [canAdvance, setCanAdvance] = useState(false)
@@ -415,7 +420,7 @@ export default function LeaguePage() {
                             rosters.home.map(pick => (
                               <div key={pick.id} className="flex items-center gap-2">
                                 <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
-                                <span className="text-xs font-medium capitalize truncate">{pick.pokemonName}</span>
+                                <span className="text-xs font-medium truncate">{formatPokemonName(pick.pokemonName)}</span>
                               </div>
                             ))
                           ) : (
@@ -432,7 +437,7 @@ export default function LeaguePage() {
                           rosters.away.length > 0 ? (
                             rosters.away.map(pick => (
                               <div key={pick.id} className="flex items-center gap-2 justify-end">
-                                <span className="text-xs font-medium capitalize truncate">{pick.pokemonName}</span>
+                                <span className="text-xs font-medium truncate">{formatPokemonName(pick.pokemonName)}</span>
                                 <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
                               </div>
                             ))
@@ -802,7 +807,7 @@ export default function LeaguePage() {
         )}
 
         {/* Modals */}
-        {settingsOpen && leagueSettings && (
+        {settingsOpen && isCommissioner && leagueSettings && (
           <LeagueSettingsModal
             isOpen={settingsOpen}
             onClose={() => setSettingsOpen(false)}

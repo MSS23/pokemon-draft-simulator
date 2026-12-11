@@ -1363,7 +1363,7 @@ export default function DraftRoomPage() {
                 disabled={actions.isStarting}
                 className={cn(
                   'mt-3 bg-green-600 hover:bg-green-700 w-full',
-                  draftState.teams.length >= draftState.draftSettings.maxTeams && 'animate-pulse'
+                  draftState.teams.length >= draftState.draftSettings.maxTeams && 'ring-2 ring-green-400 ring-offset-2 ring-offset-background'
                 )}
               >
                 {actions.isStarting

@@ -14,6 +14,7 @@ import {
   ArrowLeftRight, Clock, CheckCircle, XCircle, Send, Inbox, History,
   Shield, Activity, Repeat, Swords, UserPlus,
 } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import type { League, Team, Pick, ExtendedLeagueSettings } from '@/types'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
@@ -617,7 +618,7 @@ export default function TradesPage() {
                         <h3 className="text-sm font-medium mb-2 text-red-600 dark:text-red-400">
                           You Give ({myGives.size} selected)
                         </h3>
-                        <div className="space-y-1 max-h-64 overflow-y-auto">
+                        <div className="space-y-1">
                           {myPicks.map(pick => (
                             <PokemonPickRow
                               key={pick.id}
@@ -635,7 +636,7 @@ export default function TradesPage() {
                         <h3 className="text-sm font-medium mb-2 text-green-600 dark:text-green-400">
                           You Receive ({theirGives.size} selected)
                         </h3>
-                        <div className="space-y-1 max-h-64 overflow-y-auto">
+                        <div className="space-y-1">
                           {opponentPicks.map(pick => (
                             <PokemonPickRow
                               key={pick.id}
@@ -1036,7 +1037,7 @@ function PokemonPickRow({ pick, selected, onToggle }: {
         pokemonName={pick.pokemonName}
         className="w-8 h-8 object-contain"
       />
-      <span className="text-sm capitalize flex-1">{pick.pokemonName}</span>
+      <span className="text-sm flex-1">{formatPokemonName(pick.pokemonName)}</span>
       <span className="text-xs text-muted-foreground">{pick.cost} pts</span>
       {selected && <CheckCircle className="h-4 w-4 text-blue-500" />}
     </button>
@@ -1157,7 +1158,7 @@ function PokemonMiniRow({ pokemonId, pokemonName }: { pokemonId: string; pokemon
         pokemonName={pokemonName}
         className="w-6 h-6 object-contain"
       />
-      <span className="text-xs capitalize">{pokemonName}</span>
+      <span className="text-xs">{formatPokemonName(pokemonName)}</span>
     </div>
   )
 }
@@ -1207,7 +1208,7 @@ function ActivityRow({ item, teamColorMap }: {
           <span className="text-muted-foreground">{labelMap[item.type] || item.type}</span>
           {' '}
           {item.type === 'waiver_claim' ? (
-            <span className="font-medium capitalize">{item.pokemonNames?.[0]}</span>
+            <span className="font-medium">{formatPokemonName(item.pokemonNames?.[0] ?? '')}</span>
           ) : (
             <span className={`font-medium px-1 rounded ${colorsB?.badge || ''}`}>
               {item.teamBName}

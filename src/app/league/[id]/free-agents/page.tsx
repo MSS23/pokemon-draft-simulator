@@ -17,7 +17,7 @@ import type { League, Team, Pick, WaiverClaim } from '@/types'
 import type { Pokemon } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { buildTeamColorMap } from '@/utils/team-colors'
-import { getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
+import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -319,7 +319,7 @@ export default function FreeAgentsPage() {
                       lazy={false}
                     />
                     <div>
-                      <div className="font-bold capitalize text-lg">{selectedPokemon.name}</div>
+                      <div className="font-bold text-lg">{formatPokemonName(selectedPokemon.name)}</div>
                       <div className="flex gap-1">
                         {selectedPokemon.types.map(t => (
                           <span
@@ -354,7 +354,7 @@ export default function FreeAgentsPage() {
                           <option value="">Select a Pokemon to drop...</option>
                           {userTeamPicks.map(pick => (
                             <option key={pick.id} value={pick.id}>
-                              {pick.pokemonName} ({pick.cost} pts)
+                              {formatPokemonName(pick.pokemonName)} ({pick.cost} pts)
                             </option>
                           ))}
                         </select>
@@ -426,7 +426,7 @@ export default function FreeAgentsPage() {
                         pokemonName={pokemon.name}
                         className="w-12 h-12 mx-auto object-contain"
                       />
-                      <div className="font-medium text-xs capitalize mt-1 truncate">{pokemon.name}</div>
+                      <div className="font-medium text-xs mt-1 truncate">{formatPokemonName(pokemon.name)}</div>
                       <div className="flex justify-center gap-0.5 mt-1">
                         {pokemon.types.map(t => (
                           <span
@@ -489,7 +489,7 @@ export default function FreeAgentsPage() {
                               className="w-8 h-8 object-contain"
                             />
                             <div>
-                              <div className="text-sm font-medium capitalize">{claim.claimedPokemonName}</div>
+                              <div className="text-sm font-medium">{formatPokemonName(claim.claimedPokemonName)}</div>
                               <div className="text-xs text-muted-foreground">
                                 <span className={colors?.badge ? `px-1 rounded ${colors.badge}` : ''}>
                                   {team?.name || 'Unknown'}

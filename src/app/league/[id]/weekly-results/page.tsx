@@ -24,7 +24,7 @@ import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
 import { getTeamColor } from '@/lib/team-colors'
-import { getPokemonSpriteUrl } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import type { League, Match, Team, Pick } from '@/types'
 import { createLogger } from '@/lib/logger'
@@ -469,8 +469,8 @@ export default function WeeklyResultsPage() {
                                               className="h-5 w-5 object-contain shrink-0"
                                             />
                                           )}
-                                          <span className="truncate capitalize" title={mon.name}>
-                                            {mon.name}
+                                          <span className="truncate" title={formatPokemonName(mon.name)}>
+                                            {formatPokemonName(mon.name)}
                                           </span>
                                           <span className="ml-auto tabular-nums shrink-0">
                                             <span className="text-emerald-600 dark:text-emerald-400">{mon.kills}</span>

@@ -337,14 +337,14 @@ export default function CommissionerPage() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {matches.map(match => (
-                  <div key={match.id} className="flex items-center justify-between p-3 border rounded-lg">
+                  <div key={match.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 border rounded-lg">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0">Wk {match.weekNumber}</span>
                       <span className="text-sm font-medium truncate">{match.homeTeamName}</span>
                       <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.homeScore} - {match.awayScore}</span>
                       <span className="text-sm font-medium truncate">{match.awayTeamName}</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
                       <Badge variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}>
                         {match.status}
                       </Badge>
