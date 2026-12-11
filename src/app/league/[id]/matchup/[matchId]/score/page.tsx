@@ -371,7 +371,7 @@ export default function MatchScorePage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold truncate">Live Score · Week {match.weekNumber}</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Live Score · Week {match.weekNumber}</h1>
             <p className="text-xs sm:text-sm text-muted-foreground truncate">
               {league.name} · Tap a Pokémon on your team, then the opponent it KO&apos;d
             </p>

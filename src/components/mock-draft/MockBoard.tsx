@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
-import { getTypeColor } from '@/utils/pokemon'
+import { getTypeColor, getTypeTextColor } from '@/utils/pokemon'
 import { getPokemonTier } from '@/lib/tier-utils'
 import { applyPick, currentSeat, isComplete, legalPicks, rngForTurn, type MockDraftState, type MockPokemon } from '@/lib/mock-draft/engine'
 import { choosePick } from '@/lib/mock-draft/bot-strategy'
@@ -182,7 +182,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                         <span className="block truncate font-medium">{p.name}</span>
                         <span className="flex gap-1">
                           {p.types.map((t) => (
-                            <span key={t} className="rounded px-1.5 text-[10px] uppercase text-white" style={{ backgroundColor: getTypeColor(t) }}>{t}</span>
+                            <span key={t} className="rounded px-1.5 text-[10px] uppercase" style={{ backgroundColor: getTypeColor(t), color: getTypeTextColor(t) }}>{t}</span>
                           ))}
                         </span>
                       </span>

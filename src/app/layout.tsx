@@ -34,11 +34,11 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL((process.env.NEXT_PUBLIC_SITE_URL || "https://draftpokemon.com").trim()),
   title: {
-    default: "Pokémon Champions Draft League — The #1 Draft Platform for Competitive Pokemon",
-    template: "%s | Pokémon Champions Draft League",
+    default: "DraftPokemon | Pokémon draft league platform",
+    template: "%s | DraftPokemon",
   },
   description: "The go-to draft platform for Pokémon Champions. Run snake drafts, auctions, and full league seasons with real-time picks, budget tracking, and community-driven formats. Free account, sign up in seconds.",
-  applicationName: "Pokémon Champions Draft League",
+  applicationName: "DraftPokemon",
   keywords: [
     "Pokemon Champions", "Pokemon draft league", "Pokemon draft", "competitive Pokemon",
     "VGC draft", "Smogon draft", "Pokemon snake draft", "Pokemon auction draft",
@@ -58,16 +58,16 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    siteName: "Pokémon Champions Draft League",
-    title: "Pokémon Champions Draft League — Draft Like a Champion",
+    siteName: "DraftPokemon",
+    title: "DraftPokemon — Draft Like a Champion",
     description: "The free drafting platform built for Pokémon Champions. Snake drafts, auctions, full league seasons with standings, trades, and playoffs. No spreadsheets, free to use.",
-    images: [{ url: "https://draftpokemon.com/og-image", width: 1200, height: 630, alt: "Pokémon Champions Draft League — Real-time competitive drafting" }],
+    images: [{ url: "https://draftpokemon.com/og-image", width: 1200, height: 630, alt: "DraftPokemon — Real-time competitive drafting" }],
     locale: "en_US",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Pokémon Champions Draft League",
-    description: "The #1 draft platform for competitive Pokémon. Snake drafts, auctions, full leagues — free and real-time.",
+    title: "DraftPokemon",
+    description: "A draft league platform for competitive Pokémon. Snake drafts, auctions, full leagues — free and real-time.",
     images: ["https://draftpokemon.com/og-image"],
   },
   manifest: "/manifest.json",
@@ -115,7 +115,7 @@ export default async function RootLayout({
                       </a>
                       <Header />
                       <TourProvider />
-                      <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)]">{children}</main>
+                      <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)] md:[body:has([data-feedback-fab])_&]:pb-20">{children}</main>
                       <footer className="border-t border-border/50 py-5 text-center text-xs text-slate-600 dark:text-slate-400 px-4">
                         <div className="flex items-center justify-center gap-5 flex-wrap">
                           <a href="/terms" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Terms</a>

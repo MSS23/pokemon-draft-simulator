@@ -169,7 +169,7 @@ export default function Home() {
         <div>
           <Reveal from={{ opacity: 0, y: 8 }} duration={0.4} className="mb-8">
             <p className="text-[11px] font-bold text-primary uppercase tracking-widest mb-2">
-              Trusted by champions
+              Built for draft leagues
             </p>
             <h2 className="text-2xl font-bold tracking-tight">
               Built by the community, for the community

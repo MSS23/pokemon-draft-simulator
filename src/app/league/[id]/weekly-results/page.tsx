@@ -316,7 +316,7 @@ export default function WeeklyResultsPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold truncate">Weekly Results</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Weekly Results</h1>
             <p className="text-xs sm:text-sm text-muted-foreground truncate">
               {league.name} · {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'} · click a row to expand Pokémon-level breakdown
             </p>
@@ -338,7 +338,7 @@ export default function WeeklyResultsPage() {
               <table className="min-w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-muted/60">
-                    <th className="sticky left-0 z-10 bg-muted/80 backdrop-blur-sm px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[200px]">
+                    <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[200px]">
                       Team
                     </th>
                     {weekNumbers.map(w => (
@@ -367,7 +367,7 @@ export default function WeeklyResultsPage() {
                             scope="row"
                             className="sticky left-0 z-10 px-3 py-2 text-left whitespace-nowrap border-r border-border backdrop-blur-sm cursor-pointer"
                             style={{
-                              background: `linear-gradient(90deg, rgb(${c.rgb} / 0.18) 0%, rgb(${c.rgb} / 0.04) 100%)`,
+                              background: `linear-gradient(90deg, rgb(${c.rgb} / 0.18) 0%, rgb(${c.rgb} / 0.04) 100%), hsl(var(--card))`,
                               boxShadow: `inset 4px 0 0 0 ${c.base}`,
                             }}
                             onClick={() => setExpandedTeam(isExpanded ? null : team.id)}
@@ -445,7 +445,7 @@ export default function WeeklyResultsPage() {
                         </tr>
                         {isExpanded && (
                           <tr className="border-t border-border/40 bg-muted/20">
-                            <td className="sticky left-0 z-10 bg-muted/40 px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border">
+                            <td className="sticky left-0 z-10 bg-muted px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border">
                               Pokémon
                             </td>
                             {weekNumbers.map(w => {

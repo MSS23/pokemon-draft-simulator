@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { cn } from '@/lib/utils'
-import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 
 /**
  * Physical trading-card style Pokemon card for league rosters.
@@ -114,27 +114,27 @@ function RosterCardInner({
       {/* Card content */}
       <div className="relative z-10 flex flex-col h-full p-3">
         {/* Top: type pills + cost */}
-        <div className="flex items-start justify-between mb-1">
-          <div className="flex gap-1">
+        <div className="flex items-start justify-between gap-1 mb-1">
+          <div className="flex flex-wrap min-w-0 gap-1">
             {primaryType && (
               <span
-                className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white shadow-sm"
-                style={{ backgroundColor: `${typeColor}cc` }}
+                className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm"
+                style={{ backgroundColor: `${typeColor}cc`, color: getTypeTextColor(primaryType) }}
               >
                 {primaryType}
               </span>
             )}
             {secondaryType && (
               <span
-                className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider text-white shadow-sm"
-                style={{ backgroundColor: `${TYPE_HEX[secondaryType.toLowerCase()] ?? TYPE_HEX.normal}cc` }}
+                className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm"
+                style={{ backgroundColor: `${TYPE_HEX[secondaryType.toLowerCase()] ?? TYPE_HEX.normal}cc`, color: getTypeTextColor(secondaryType) }}
               >
                 {secondaryType}
               </span>
             )}
           </div>
           {showCost && cost !== undefined && (
-            <span className="rounded-full bg-black/25 text-white font-bold backdrop-blur-sm tabular-nums px-2 py-0.5 text-[10px] shadow-sm">
+            <span className="shrink-0 rounded-full bg-black/25 text-white font-bold backdrop-blur-sm tabular-nums px-2 py-0.5 text-[10px] shadow-sm">
               {cost}pts
             </span>
           )}
