@@ -227,7 +227,7 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 ### Tournaments (knockout)
 
 `/create-tournament` -> `/api/tournament/create` makes a placeholder draft (`settings.tournamentOnly`), the host's team and a `leagues` row (`league_type = 'knockout'`, room code in `settings.roomCode`). Players join by code on `/join-tournament` (`/api/draft/join`); the host starts it on `/tournament/[id]` (`/api/tournament/start`, 2-32 players, single elimination only). Results go through `MatchRecorderModal` and `/api/tournament/report`, which advances the bracket.
-- **Standings stay 0-0-0 for tournaments**: `recalculate_league_standings` skips matches whose notes hold `bracketMatchId`, and every tournament match is one. The bracket is the result; `/match/[id]` and `/league/[id]` still show the empty record and rank (open, needs SQL).
+- **Tournament standings**: `recalculate_league_standings` counts bracket matches (notes hold `bracketMatchId`) only when `league_type = 'knockout'`; round-robin leagues still exclude their playoff bracket (migration `20261211091250_knockout_standings.sql`). A tournament's record and rank on `/match/[id]` and `/league/[id]` come from it.
 - `/tournament/[id]` loads before sign-in resolves. `loadData` queues one rerun when a full load is skipped as in flight; without it "your team" and commissioner stay unset on a direct visit (2026-12-11).
 - Nothing links to `/match/[id]` from the tournament page.
 
