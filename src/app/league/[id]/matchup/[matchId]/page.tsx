@@ -27,6 +27,7 @@ import { createLogger } from '@/lib/logger'
 import { MatchupStatTable } from '@/components/league/MatchupStatTable'
 // Type-only here: the two panels below load @smogon/calc in their own chunk.
 import type { BaseStats, MatchupMon, MatchupTeams } from '@/lib/matchup-calc'
+import { usePokemonIndexById } from '@/hooks/usePokemon'
 
 const MatchupSpeedTiers = dynamic(
   () => import('@/components/league/MatchupSpeedTiers').then(m => m.MatchupSpeedTiers),
@@ -301,18 +302,25 @@ export default function MatchupPreviewPage() {
   const awayCoverage = useMemo(() => getTypeCoverage(awayPicks, pokemonTypes), [awayPicks, pokemonTypes])
 
   // Both rosters as one list for the matchup table, speed tiers and calculator.
+  // The static dex (species + forms) fills in Megas and forms PokeAPI does not have.
+  const { data: pokemonById } = usePokemonIndexById()
   const matchupMons = useMemo(() => {
+    const local = (id: string) => pokemonById?.get(id)
+    const localStats = (id: string): BaseStats | null => {
+      const st = local(id)?.stats
+      return st ? { hp: st.hp, atk: st.attack, def: st.defense, spa: st.specialAttack, spd: st.specialDefense, spe: st.speed } : null
+    }
     const toMon = (side: MatchupMon['side']) => (pick: Pick): MatchupMon => ({
       pickId: pick.id,
       pokemonId: pick.pokemonId,
       name: pick.pokemonName,
-      types: pokemonTypes.get(pick.pokemonId) || [],
-      stats: pokemonStats.get(pick.pokemonId) || null,
+      types: pokemonTypes.get(pick.pokemonId) || local(pick.pokemonId)?.types.map(t => t.name) || [],
+      stats: pokemonStats.get(pick.pokemonId) || localStats(pick.pokemonId),
       cost: pick.cost,
       side,
     })
     return [...homePicks.map(toMon('home')), ...awayPicks.map(toMon('away'))]
-  }, [homePicks, awayPicks, pokemonTypes, pokemonStats])
+  }, [homePicks, awayPicks, pokemonTypes, pokemonStats, pokemonById])
 
   const currentUserTeamId = useMemo(() => {
     if (!currentUserId || !match) return undefined
