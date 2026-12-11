@@ -311,6 +311,19 @@ const PokemonCard = ({
             ?
           </div>
         )}
+        {/* Drafted label: on the sprite area's bottom edge, so it never covers the name or type chips */}
+        {isDrafted && (
+          <div className="absolute bottom-1 left-0 right-0 flex justify-center z-20 pointer-events-none">
+            <div className={cn(
+              "flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold shadow",
+              "bg-gray-900/85 text-white border border-gray-700",
+              "max-w-[90%]"
+            )}>
+              <Lock className="h-2.5 w-2.5 flex-shrink-0" />
+              <span className="truncate">{draftedByTeamName || 'DRAFTED'}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom info: name + types — glass footer */}
@@ -320,13 +333,15 @@ const PokemonCard = ({
         "border-t border-black/[0.04] dark:border-white/[0.06]"
       )}>
         <h3 className={cn(
-          // Fixed two-line block (2 x leading-tight 1.25em) so every footer is the same height.
-          "font-bold text-gray-900 dark:text-gray-100 leading-tight line-clamp-2 break-words h-[2.5em] tracking-tight",
+          // Fixed two-line block (2 x leading-snug 1.375em) so every footer is the same height.
+          // Sora's glyph box is about 1.26em: leading-tight (1.25em) cut the descenders.
+          "font-bold text-gray-900 dark:text-gray-100 leading-snug line-clamp-2 break-words h-[2.75em] tracking-tight",
           size === 'sm' ? "text-xs" : "text-sm"
         )} title={displayName}>
           {displayName}
         </h3>
-        <div className="flex gap-1 flex-wrap">
+        {/* Fixed two-row chip area: two chips wrap on narrow cards, and names must start at the same y either way. */}
+        <div className={cn("flex gap-1 flex-wrap content-start overflow-hidden", size === 'sm' ? "h-[31px]" : "h-[34px]")}>
           {pokemon.types.map((type) => (
             <Badge
               key={type.name}
@@ -365,19 +380,6 @@ const PokemonCard = ({
         </div>
       )}
 
-      {/* Drafted label */}
-      {isDrafted && (
-        <div className="absolute bottom-0 left-0 right-0 flex justify-center pb-1 z-20 pointer-events-none">
-          <div className={cn(
-            "flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold shadow",
-            "bg-gray-900/85 text-white border border-gray-700",
-            "max-w-[90%]"
-          )}>
-            <Lock className="h-2.5 w-2.5 flex-shrink-0" />
-            <span className="truncate">{draftedByTeamName || 'DRAFTED'}</span>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

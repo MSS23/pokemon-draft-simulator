@@ -170,7 +170,7 @@ const currentTeam = useDraftStore(state =>
 
 **Performance-Critical Components:**
 - `VirtualizedPokemonGrid` - Uses @tanstack/react-virtual for 1000+ Pokémon
-- `PokemonCard` - Lazy loads images with fallback sprites
+- `PokemonCard` - Lazy loads images with fallback sprites. Fixed outer heights (`CARD_HEIGHTS` 200 / 260 / 340 px, which `VirtualizedPokemonGrid` relies on without measuring). The footer is a fixed two-line name block (`leading-snug`, `h-[2.75em]`; Sora needs more than `leading-tight`) plus a fixed two-row chip area, so names align across a row; the drafted owner pill sits on the sprite area's bottom edge. Extra footer space comes out of the sprite area
 - `WishlistManager` - Drag-and-drop with optimistic updates
 
 ### Key Services
