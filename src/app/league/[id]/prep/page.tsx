@@ -37,6 +37,16 @@ type Schedule = Awaited<ReturnType<typeof LeagueService.getFullSchedule>>
 type PickRow = { id: string; teamId: string; pokemonId: string; pokemonName: string }
 const TABS = ['moves', 'types', 'speed', 'calc'] as const
 
+// Offline: the service worker never caches Supabase rows, so the last league and
+// rosters this browser loaded are kept here and used when the network fails.
+const readSnapshot = <T,>(key: string): T | null => {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as T : null } catch { return null }
+}
+const writeSnapshot = (key: string, value: unknown) => {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* full or blocked storage */ }
+}
+type LeagueSnapshot = { league: League & { teams: Team[] }; schedule: Schedule; userId: string | null }
+
 /** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
 function matchSet(name: string, sets: PokemonSet[]): PokemonSet | undefined {
   const id = toId(name)
@@ -67,6 +77,7 @@ export default function PrepPage() {
   const [userId, setUserId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [picks, setPicks] = useState<PickRow[]>([])
+  const [notFound, setNotFound] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -81,12 +92,24 @@ export default function PrepPage() {
           LeagueService.getFullSchedule(leagueId),
         ])
         if (cancelled) return
-        if (!leagueData) { router.push('/dashboard'); return }
+        // getLeague answers null when offline too: only a real miss leaves the page.
+        if (!leagueData && navigator.onLine) { setNotFound(true); return }
+        if (!leagueData) throw new Error('Offline')
         setUserId(uid ?? null)
         setLeague(leagueData)
         setSchedule(scheduleData)
+        writeSnapshot(`prep:${leagueId}:snapshot`, { league: leagueData, schedule: scheduleData, userId: uid ?? null })
       } catch (err) {
-        log.error('Failed to load league for prep:', err)
+        const snap = readSnapshot<LeagueSnapshot>(`prep:${leagueId}:snapshot`)
+        if (snap && !cancelled) {
+          log.warn('League unavailable; using the copy saved on the last visit', err)
+          setLeague(snap.league)
+          setSchedule(snap.schedule)
+          // Offline, Clerk cannot say who is signed in: reuse the last user so their saved sets load.
+          setUserId(snap.userId)
+        } else {
+          log.error('Failed to load league for prep:', err)
+        }
       } finally {
         if (!cancelled) setIsLoading(false)
       }
@@ -126,11 +149,18 @@ export default function PrepPage() {
       .order('pick_order', { ascending: true })
       .then(({ data, error }) => {
         if (cancelled) return
-        if (error) log.error('Failed to load rosters for prep:', error)
-        setPicks((data ?? []).map(p => ({ id: p.id, teamId: p.team_id, pokemonId: p.pokemon_id, pokemonName: p.pokemon_name })))
+        const key = `prep:${leagueId}:picks:${teamId}:${opponentId}`
+        if (error || !data) {
+          log.error('Failed to load rosters for prep:', error)
+          setPicks(readSnapshot<PickRow[]>(key) ?? [])
+          return
+        }
+        const rows = data.map(p => ({ id: p.id, teamId: p.team_id, pokemonId: p.pokemon_id, pokemonName: p.pokemon_name }))
+        setPicks(rows)
+        writeSnapshot(key, rows)
       })
     return () => { cancelled = true }
-  }, [teamId, opponentId])
+  }, [leagueId, teamId, opponentId])
 
   const { data: pokemonById } = usePokemonIndexById()
   const { data: prep, error: prepError } = useQuery({ queryKey: ['prep-data'], queryFn: loadPrepData, staleTime: Infinity, gcTime: Infinity })
@@ -179,7 +209,17 @@ export default function PrepPage() {
   }, [mine, theirs, sets, prep, pokemonById])
 
   if (isLoading) return <LoadingScreen title="Loading Matchup Prep..." description="Fetching rosters and movepools." />
-  if (!league) return null
+  if (!league) {
+    return (
+      <div className="container mx-auto max-w-md px-4 py-16 text-center space-y-4">
+        <h1 className="text-xl font-bold">{notFound ? 'League not found' : 'Failed to load league'}</h1>
+        <p className="text-sm text-muted-foreground">
+          {notFound ? 'It may have been deleted, or you may need to sign in to see it.' : 'Check your connection and try again.'}
+        </p>
+        <Button onClick={() => router.push('/')}>Go home</Button>
+      </div>
+    )
+  }
 
   const sendToCalc = (pickId: string, moveId: string) => {
     const mon = theirs.find(m => m.pickId === pickId)
