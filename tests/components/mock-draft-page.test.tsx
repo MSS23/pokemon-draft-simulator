@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('@/components/layout/SidebarLayout', () => ({
   SidebarLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -27,11 +28,19 @@ const poolFor = (formatId: string) => Array.from({ length: 100 }, (_, i) => ({
 }))
 vi.mock('@/lib/pokemon-api', () => ({
   fetchPokemonForFormat: vi.fn(async (formatId: string) => poolFor(formatId)),
+  // Recap Team HQ: no movepools in this test (the roles section shows its fallback).
+  loadPrepData: vi.fn(async () => { throw new Error('not in this test') }),
 }))
 
 import MockDraftPage from '@/app/mock-draft/page'
+
 import { suggestedBudget } from '@/lib/seo/format-content'
 import { applyPick, createMockDraft, currentSeat, legalPicks } from '@/lib/mock-draft/engine'
+
+// The recap's Team HQ panel reads the dex index and movepools through React Query.
+const render = (ui: ReactElement) => rtlRender(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>,
+)
 
 const KEY = 'mock-draft:v1'
 const budgetInput = () => screen.getByLabelText('Budget per team') as HTMLInputElement

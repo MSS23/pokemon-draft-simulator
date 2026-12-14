@@ -1,0 +1,275 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, Gauge, NotebookPen, ShieldAlert, Swords, Users, type LucideIcon } from 'lucide-react'
+import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
+import { SPEED_NOTE, SpeedLadder, SpeedToggles, useSpeedRows } from '@/components/league/prep/PrepSpeedTab'
+import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import {
+  APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader, StatTile,
+} from '@/components/team-hq/ui'
+import { useStoredState } from '@/hooks/useStoredState'
+import { docTeamSummary, threatMap, weakSummary } from '@/lib/prep/matchup-doc'
+import type { SpeedOptions } from '@/lib/prep/speed-tiers'
+import type { PrepData, PrepMon } from '@/lib/prep/types'
+import { cn } from '@/lib/utils'
+import { getTeamColor } from '@/utils/team-colors'
+import { DocNotes } from './DocNotes'
+import { MonCard } from './MonCard'
+import { TheirMoveCard } from './TheirMoves'
+import { ThreatsGlance } from './ThreatsGlance'
+
+export interface DocTeam {
+  id: string
+  name: string
+  /** Position in the league / draft team list: picks the team colour (getTeamColor). */
+  colorIndex: number
+}
+
+export interface MatchupDocProps {
+  myTeam: DocTeam
+  opponent: DocTeam
+  mine: PrepMon[]
+  theirs: PrepMon[]
+  /** pickId -> price paid; missing = no cost shown. */
+  costs?: Map<string, number>
+  /** Movepools; null while loading or after an error (rosters, types and speed still render). */
+  data: PrepData | null
+  prepError?: Error | null
+  /** localStorage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
+  storeKey: string | null
+}
+
+export const DOC_SECTIONS = [
+  { id: 'doc-rosters', label: 'Rosters', title: 'Rosters', icon: Users },
+  { id: 'doc-types', label: 'Types', title: 'Types', icon: ShieldAlert },
+  { id: 'doc-speed', label: 'Speed', title: 'Speed', icon: Gauge },
+  { id: 'doc-moves', label: 'Their moves', title: 'Their moves', icon: Swords },
+  { id: 'doc-threats', label: 'Threats', title: 'Threats at a glance', icon: AlertTriangle },
+  { id: 'doc-notes', label: 'Notes', title: 'Notes', icon: NotebookPen },
+] as const satisfies readonly { id: string; label: string; title: string; icon: LucideIcon }[]
+
+/** Gap between the sticky nav and a section heading after a nav tap. */
+const SCROLL_GAP = 8
+
+/**
+ * Where the doc nav sticks: under the app header, or under the league's own sticky LeagueNav
+ * (`data-league-nav`, sticky top-0 behind the header) when the page has one (/league/[id]/prep).
+ * LeagueNav's height changes with its title row, so it is measured, not assumed.
+ */
+export function useDocNavTop(): number {
+  const [top, setTop] = useState(APP_HEADER_PX)
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('[data-league-nav]')
+    if (!el) return
+    const measure = () => setTop(Math.max(APP_HEADER_PX, el.offsetHeight))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return top
+}
+
+function Section({ id, title, icon, hint, offset, children }: { id: string; title: string; icon: LucideIcon; hint?: ReactNode; offset: number; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} data-doc-section className="min-w-0 space-y-3" style={{ scrollMarginTop: offset }}>
+      <SectionHeader id={`${id}-h`} as="h3" icon={icon} title={title} hint={hint} />
+      {children}
+    </section>
+  )
+}
+
+function TeamBadge({ team }: { team: DocTeam }) {
+  return (
+    <span className={cn('inline-block max-w-full rounded-full px-2.5 py-0.5 align-middle text-sm font-semibold break-words', getTeamColor(team.colorIndex).badge)}>
+      {team.name}
+    </span>
+  )
+}
+
+/** The section whose heading was passed last, given the nav's bottom edge; the first one before any. */
+function useActiveSection(ids: readonly string[], offset: number): [string, (id: string) => void] {
+  const [active, setActive] = useState<string>(ids[0])
+  useEffect(() => {
+    let frame = 0
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        let current = ids[0]
+        for (const id of ids) {
+          const el = document.getElementById(id)
+          if (el && el.getBoundingClientRect().top <= offset + 1) current = id
+        }
+        // At the very bottom the last short sections can never reach the line: pick the last.
+        const doc = document.scrollingElement
+        if (doc && doc.scrollTop > 0 && doc.scrollTop + window.innerHeight >= doc.scrollHeight - 2) current = ids[ids.length - 1]
+        setActive(current)
+      })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame) }
+  }, [ids, offset])
+  return [active, setActive]
+}
+
+/** Summary tiles for one team: Avg Speed, Avg BST, type holes. */
+function TeamTiles({ team, mons }: { team: DocTeam; mons: PrepMon[] }) {
+  const s = docTeamSummary(mons)
+  return (
+    <div data-team-summary={team.id} className="min-w-0 space-y-2">
+      <TeamBadge team={team} />
+      <dl className="grid grid-cols-3 gap-2">
+        <StatTile label="Avg Speed" value={s.avgSpeed ?? '–'} />
+        <StatTile label="Avg BST" value={s.avgBst ?? '–'} />
+        <StatTile label="Type holes" value={s.holes} tone={s.holes >= 3 ? 'bad' : s.holes > 0 ? 'warn' : 'good'} />
+      </dl>
+    </div>
+  )
+}
+
+/** A team's sprites in one strip: the collapsed roster summary. */
+function SpriteStrip({ mons }: { mons: PrepMon[] }) {
+  return (
+    <span className="mt-1 flex flex-wrap gap-0.5" aria-hidden>
+      {mons.map(m => <PokemonSprite key={m.pickId} pokemonId={m.pokemonId} pokemonName={m.name} className="h-7 w-7 object-contain" />)}
+    </span>
+  )
+}
+
+/** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
+export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey }: MatchupDocProps) {
+  const [speedOpts, setSpeedOpts] = useStoredState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
+  const both = mine.length > 0 && theirs.length > 0
+  const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
+  const speedRows = useSpeedRows(mine, theirs, speedOpts)
+  const ids = useMemo(() => DOC_SECTIONS.map(s => s.id), [])
+  const navTop = useDocNavTop()
+  const scrollOffset = navTop + SECTION_NAV_PX + SCROLL_GAP
+  const [active, setActive] = useActiveSection(ids, scrollOffset)
+  const navList = useRef<HTMLUListElement>(null)
+
+  // Keep the active chip in view in the sideways-scrolling nav (phones), without moving the page.
+  useEffect(() => {
+    const list = navList.current
+    const chip = list?.querySelector<HTMLElement>(`[data-nav="${active}"]`)
+    if (list && chip && list.scrollWidth > list.clientWidth) {
+      list.scrollLeft = chip.offsetLeft - (list.clientWidth - chip.offsetWidth) / 2
+    }
+  }, [active])
+
+  const needBoth = (
+    <EmptyState
+      icon={Users}
+      text={!mine.length ? `${myTeam.name} has no drafted Pokémon yet.` : `${opponent.name} has no drafted Pokémon yet.`}
+      hint="This part needs both teams."
+    />
+  )
+  const section = (id: typeof DOC_SECTIONS[number]['id']) => ({ ...DOC_SECTIONS.find(s => s.id === id)!, offset: scrollOffset })
+
+  return (
+    <article data-matchup-doc className="min-w-0 space-y-6">
+      <HQCard as="header" className="space-y-3">
+        <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight">
+          <TeamBadge team={myTeam} /> <span className="text-sm font-medium text-muted-foreground">vs</span> <TeamBadge team={opponent} />
+        </h2>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 sm:gap-4">
+          <TeamTiles team={myTeam} mons={mine} />
+          <TeamTiles team={opponent} mons={theirs} />
+        </div>
+        <p className="text-xs text-muted-foreground">Level 50, Champions Stat Points, no Tera.</p>
+      </HQCard>
+
+      <nav
+        aria-label="Matchup doc sections"
+        className="sticky z-40 -mx-4 h-11 border-b bg-background px-4 sm:mx-0 sm:px-0"
+        style={{ top: navTop }}
+      >
+        <ul ref={navList} className="flex h-full items-center gap-1 overflow-x-auto snap-x [scrollbar-width:none]">
+          {DOC_SECTIONS.map(s => (
+            <li key={s.id} className="shrink-0 snap-start">
+              <a
+                href={`#${s.id}`}
+                data-nav={s.id}
+                aria-current={active === s.id ? 'location' : undefined}
+                onClick={() => setActive(s.id)}
+                className="group inline-flex h-11 items-center rounded-full focus-visible:outline-none"
+              >
+                <span className={cn(
+                  'inline-flex h-8 items-center rounded-full px-3 text-sm font-medium transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                  active === s.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
+                )}>
+                  {s.label}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <Section {...section('doc-rosters')}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+          {[{ team: myTeam, mons: mine }, { team: opponent, mons: theirs }].map(({ team, mons }) => (
+            <HQCard key={team.id} data-roster={team.id} className="py-1 sm:py-2">
+              <CollapsibleBlock
+                title={<TeamBadge team={team} />}
+                badge={<span className="shrink-0 text-xs text-muted-foreground tabular-nums">{mons.length} Pokémon</span>}
+                summary={mons.length ? <SpriteStrip mons={mons} /> : undefined}
+                defaultOpenDesktop
+                headingLevel="h4"
+                bodyClassName="pb-2"
+              >
+                {mons.length
+                  ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">{mons.map(m => <MonCard key={m.pickId} mon={m} cost={costs?.get(m.pickId)} />)}</ul>
+                  : <EmptyState icon={Users} text={`${team.name} has no drafted Pokémon yet.`} />}
+              </CollapsibleBlock>
+            </HQCard>
+          ))}
+        </div>
+      </Section>
+
+      <Section {...section('doc-types')} hint={STAR_NOTE}>
+        {both ? (
+          <>
+            <p data-weak-summary className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+              <span className="font-semibold">They are weak to: </span>{weakSummary(theirs)}
+            </p>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
+              <TeamChart title={`${opponent.name}'s weaknesses`} side="them" mons={theirs} />
+              <TeamChart title="Your weaknesses" side="you" mons={mine} collapsible />
+            </div>
+          </>
+        ) : needBoth}
+      </Section>
+
+      <Section {...section('doc-speed')} hint={`${SPEED_NOTE}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
+        {both ? (
+          <HQCard className="space-y-3">
+            <SpeedToggles opts={speedOpts} setOpts={setSpeedOpts} />
+            <SpeedLadder rows={speedRows} mine={mine} theirs={theirs} tintTheirs />
+          </HQCard>
+        ) : needBoth}
+      </Section>
+
+      <Section {...section('doc-moves')}>
+        {prepError
+          ? <p role="status" className="text-sm text-muted-foreground">Movepools could not load, so moves are missing and the lines below use types only. Rosters, types and speed still work.</p>
+          : !data && <LoadingLine text="Loading movepools…" />}
+        {theirs.length ? (
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-2 md:gap-3 xl:grid-cols-3">
+            {theirs.map(m => <TheirMoveCard key={m.pickId} mon={m} mine={mine} data={data} />)}
+          </ul>
+        ) : <EmptyState icon={Users} text={`${opponent.name} has no drafted Pokémon yet.`} />}
+      </Section>
+
+      <Section {...section('doc-threats')}>
+        {both ? <ThreatsGlance mine={mine} theirs={theirs} map={map} /> : needBoth}
+      </Section>
+
+      <Section {...section('doc-notes')}>
+        <DocNotes storeKey={storeKey} myTeamId={myTeam.id} opponentId={opponent.id} theirs={theirs} />
+      </Section>
+    </article>
+  )
+}

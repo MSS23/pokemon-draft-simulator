@@ -1,0 +1,301 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import { ClipboardCopy, ClipboardPaste, Hammer, Star, Users } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  CollapsibleBlock, EmptyState, HQ_SELECT, HQCard, LoadingLine, MonChip, MoveChip, SectionHeader, StatusPill,
+} from '@/components/team-hq/ui'
+import { CHAMPIONS, championsStat, NATURE_NAMES, natureMod } from '@/lib/prep/champions-stats'
+import {
+  defaultBuildSet, exportTeamPaste, importTeamPaste, ITEM_NAMES, MAX_BRING, MAX_CHOSEN, natureLabel, STAT_KEYS, STAT_LABEL,
+  setWarnings, toggleBring4, toggleChosen, validateSet, type BuildSet, type BuildState, type ImportResult,
+} from '@/lib/prep/team-builder'
+import type { PrepData, PrepMon } from '@/lib/prep/types'
+import { cn } from '@/lib/utils'
+import { formatPokemonName } from '@/utils/pokemon'
+
+interface Props {
+  /** My drafted Pokemon (catalogue data; their own pasted sets are ignored here). */
+  roster: PrepMon[]
+  data: PrepData | null
+  prepError?: Error | null
+  build: BuildState
+  setBuild: (fn: (prev: BuildState) => BuildState) => void
+}
+
+const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
+
+/** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
+export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props) {
+  const [notice, setNotice] = useState<string | null>(null)
+  const itemListId = 'prep-build-items' // one Build tab per page; a useId value (with colons) breaks happy-dom's list lookup
+  const chosen = build.chosen.map(id => roster.find(m => m.pickId === id)).filter((m): m is PrepMon => !!m)
+
+  const apply = (r: { state: BuildState; error?: string }) => { setNotice(r.error ?? null); if (!r.error) setBuild(() => r.state) }
+  const setSet = (mon: PrepMon, fn: (s: BuildSet) => BuildSet) =>
+    setBuild(b => ({ ...b, sets: { ...b.sets, [mon.pickId]: fn(b.sets[mon.pickId] ?? defaultBuildSet(mon)) } }))
+
+  if (!roster.length) return <EmptyState icon={Users} text="Your team has no drafted Pokémon yet." />
+
+  return (
+    <div data-build-tab className="space-y-4">
+      <HQCard className="space-y-3">
+        <SectionHeader
+          icon={Users}
+          title="Who you bring"
+          hint={`Choose up to ${MAX_CHOSEN}, then star your likely ${MAX_BRING}. Saved in this browser for this matchup.`}
+          action={<span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{build.chosen.length}/{MAX_CHOSEN} chosen · {build.bring4.length}/{MAX_BRING} likely</span>}
+        />
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {roster.map(m => {
+            const on = build.chosen.includes(m.pickId)
+            const starred = build.bring4.includes(m.pickId)
+            const name = formatPokemonName(m.name)
+            return (
+              <li key={m.pickId} className={cn('flex min-w-0 items-center gap-1 rounded-lg border', on ? 'border-primary bg-primary/5' : 'bg-background')}>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`Bring ${name}`}
+                  onClick={() => apply(toggleChosen(build, m.pickId))}
+                  className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <MonChip id={m.pokemonId} name={m.name} className="border-0 bg-transparent px-0" />
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{on ? 'Bringing' : 'Bench'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={starred}
+                  aria-label={`Likely bring: ${name}`}
+                  disabled={!on}
+                  onClick={() => apply(toggleBring4(build, m.pickId))}
+                  className="inline-flex h-11 w-11 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Star className={cn('h-4 w-4', starred && 'fill-amber-400 text-amber-500')} aria-hidden />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+        {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
+      </HQCard>
+
+      <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} />
+
+      {chosen.length === 0 ? (
+        <EmptyState icon={Hammer} text="Choose who you bring to set them up." hint="Each one gets item, ability, nature, Stat Points and moves." />
+      ) : (
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+          {chosen.map(m => (
+            <SetEditor
+              key={m.pickId}
+              mon={m}
+              set={build.sets[m.pickId] ?? defaultBuildSet(m)}
+              starred={build.bring4.includes(m.pickId)}
+              data={data}
+              prepError={prepError}
+              itemListId={itemListId}
+              onChange={fn => setSet(m, fn)}
+            />
+          ))}
+        </ul>
+      )}
+      <datalist id={itemListId}>{ITEM_NAMES.map(i => <option key={i} value={i} />)}</datalist>
+    </div>
+  )
+}
+
+function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }: {
+  mon: PrepMon
+  set: BuildSet
+  starred: boolean
+  data: PrepData | null
+  prepError?: Error | null
+  itemListId: string
+  onChange: (fn: (s: BuildSet) => BuildSet) => void
+}) {
+  const used = Object.values(set.sp).reduce((n, v) => n + (v ?? 0), 0)
+  const errors = validateSet(set, mon, data)
+  const warnings = setWarnings(set, mon, data)
+  const nature = set.nature ?? 'Serious'
+  const pool = data?.learnsets[mon.name]?.moves
+  const poolSorted = pool ? [...pool].filter(id => data!.moves[id]).sort((a, b) => data!.moves[a].name.localeCompare(data!.moves[b].name)) : []
+  const setSp = (stat: typeof STAT_KEYS[number], raw: string) => {
+    const v = Math.max(0, Math.min(CHAMPIONS.spPerStat, Math.floor(Number(raw)) || 0))
+    onChange(s => ({ ...s, sp: { ...s.sp, [stat]: v } }))
+  }
+  const setMove = (slot: number, id: string) => onChange(s => {
+    const next = [...s.moves]
+    next[slot] = id
+    return { ...s, moves: next.filter(Boolean) }
+  })
+  const abilities = [...new Set([...mon.abilities, set.ability])].filter(Boolean)
+  const name = formatPokemonName(mon.name)
+
+  return (
+    <HQCard as="li" data-set-editor={mon.name} className="min-w-0">
+      <CollapsibleBlock
+        defaultOpenDesktop
+        headingLevel="h3"
+        title={<span className="flex flex-wrap items-center gap-2"><MonChip id={mon.pokemonId} name={mon.name} />{starred && <StatusPill tone="warn">Likely 4</StatusPill>}</span>}
+        summary={errors[0] ?? warnings[0] ?? `${set.ability || 'No ability'} · ${nature} · ${used}/${CHAMPIONS.spTotal} SP · ${set.moves.length}/4 moves`}
+        badge={errors.length || warnings.length ? (
+          <span className="flex shrink-0 flex-wrap justify-end gap-1">
+            {errors.length > 0 && <StatusPill tone="bad">{errors.length} to fix</StatusPill>}
+            {warnings.length > 0 && <StatusPill tone="warn">{warnings.length} to check</StatusPill>}
+          </span>
+        ) : undefined}
+        bodyClassName="space-y-3"
+      >
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-3">
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Item
+            <input className={INPUT} list={itemListId} value={set.item} placeholder="None" onChange={e => onChange(s => ({ ...s, item: e.target.value }))} />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Ability
+            <select className={cn(HQ_SELECT, 'w-full')} value={set.ability} onChange={e => onChange(s => ({ ...s, ability: e.target.value }))}>
+              {!abilities.length && <option value="">Unknown</option>}
+              {abilities.map(a => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Nature
+            <select className={cn(HQ_SELECT, 'w-full')} value={nature} onChange={e => onChange(s => ({ ...s, nature: e.target.value }))}>
+              {NATURE_NAMES.map(n => <option key={n} value={n}>{natureLabel(n)}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <fieldset className="min-w-0 space-y-1">
+          <legend className="flex w-full items-center justify-between text-xs text-muted-foreground">
+            <span>Stat Points (0-{CHAMPIONS.spPerStat} each)</span>
+            <span data-sp-total className={cn('tabular-nums', used > CHAMPIONS.spTotal && 'font-semibold text-destructive')}>{used}/{CHAMPIONS.spTotal}</span>
+          </legend>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {STAT_KEYS.map(k => (
+              <label key={k} className="flex min-w-0 flex-col items-center gap-0.5 text-xs">
+                <span className="text-muted-foreground">{STAT_LABEL[k]}</span>
+                <input
+                  type="number" min={0} max={CHAMPIONS.spPerStat} inputMode="numeric"
+                  aria-label={`${name} ${STAT_LABEL[k]} Stat Points`}
+                  value={set.sp[k] ?? 0}
+                  onChange={e => setSp(k, e.target.value)}
+                  className={cn(INPUT, 'px-0.5 text-center tabular-nums')}
+                />
+                <span className={cn('text-sm font-bold tabular-nums', k === 'spe' && 'text-amber-700 dark:text-amber-400')}>
+                  {mon.stats ? championsStat(k, mon.stats[k], set.sp[k] ?? 0, natureMod(nature, k)) : '–'}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="min-w-0 space-y-2">
+          <p className="text-xs text-muted-foreground">Moves</p>
+          {prepError ? <p className="text-sm text-destructive">Movepools could not load: {prepError.message}</p>
+            : !data ? <LoadingLine text="Loading movepools…" />
+              : !pool ? <EmptyState text="No movepool data for this Pokémon." />
+                : (
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+                    {[0, 1, 2, 3].map(slot => (
+                      <select
+                        key={slot}
+                        aria-label={`${name} move ${slot + 1}`}
+                        className={cn(HQ_SELECT, 'w-full min-w-0')}
+                        value={set.moves[slot] ?? ''}
+                        disabled={slot > set.moves.length}
+                        onChange={e => setMove(slot, e.target.value)}
+                      >
+                        <option value="">{slot > set.moves.length ? 'Pick the one above first' : 'No move'}</option>
+                        {set.moves[slot] && !poolSorted.includes(set.moves[slot]) && <option value={set.moves[slot]}>{data.moves[set.moves[slot]]?.name ?? set.moves[slot]}</option>}
+                        {poolSorted.map(id => (
+                          <option key={id} value={id} disabled={set.moves.includes(id) && set.moves[slot] !== id}>{data.moves[id].name}</option>
+                        ))}
+                      </select>
+                    ))}
+                  </div>
+                )}
+          {data && set.moves.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {set.moves.map(id => <MoveChip key={id} name={data.moves[id]?.name ?? id} type={data.moves[id]?.type} />)}
+            </div>
+          )}
+        </div>
+
+        {errors.length > 0 && (
+          <div data-set-errors className="text-sm text-destructive">
+            <p className="font-semibold">To fix{used > CHAMPIONS.spTotal ? ' (the calc and speed tiers ignore this set until then)' : ''}:</p>
+            <ul className="list-disc space-y-0.5 pl-5">{errors.map(e => <li key={e} className="break-words">{e}</li>)}</ul>
+          </div>
+        )}
+        {warnings.length > 0 && (
+          <div data-set-warnings role="note" className="text-sm text-amber-800 dark:text-amber-300">
+            <p className="font-semibold">To check:</p>
+            <ul className="list-disc space-y-0.5 pl-5">{warnings.map(w => <li key={w} className="break-words">{w}</li>)}</ul>
+          </div>
+        )}
+      </CollapsibleBlock>
+    </HQCard>
+  )
+}
+
+function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'data' | 'build' | 'setBuild'>) {
+  const [text, setText] = useState('')
+  const [result, setResult] = useState<ImportResult | null>(null)
+  const [copyMsg, setCopyMsg] = useState<string | null>(null)
+  const exportRef = useRef<HTMLTextAreaElement>(null)
+  const exported = exportTeamPaste(build, roster, data)
+
+  const runImport = () => {
+    const r = importTeamPaste(text, roster, build)
+    setResult(r)
+    if (r.imported.length) setBuild(() => r.state)
+  }
+  const copy = () => {
+    const fallback = () => { exportRef.current?.select(); setCopyMsg('Copy did not work here: the text is selected below, copy it yourself.') }
+    if (!navigator.clipboard?.writeText) return fallback()
+    navigator.clipboard.writeText(exported).then(() => setCopyMsg('Copied.'), fallback)
+  }
+
+  return (
+    <HQCard className="space-y-1">
+      <CollapsibleBlock title="Import paste" icon={ClipboardPaste} headingLevel="h3" summary="Paste a Showdown or PokePaste team to fill your sets." bodyClassName="space-y-2 pb-2">
+        <label className="block text-xs text-muted-foreground">Showdown team
+          <textarea
+            value={text}
+            onChange={e => setText(e.target.value)}
+            rows={8}
+            placeholder={'Incineroar @ Sitrus Berry\nAbility: Intimidate\nEVs: 252 HP / 252 Spe\nCareful Nature\n- Fake Out'}
+            className="mt-1 w-full min-w-0 rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">EVs over 32 (or over 66 in total) are read as Showdown EVs: Stat Points = (EV + 4) ÷ 8 rounded down, so 252 = 32 and 4 = 1. Smaller numbers are read as Stat Points. Over 66 SP is imported but flagged.</p>
+        <Button type="button" size="sm" className="h-11 md:h-8" disabled={!text.trim()} onClick={runImport}>Import</Button>
+        {result && (
+          <div role="status" className="space-y-1 text-sm">
+            <p>{result.imported.length ? `Imported ${result.imported.length}: ${result.imported.map(i => formatPokemonName(i.name)).join(', ')}.` : 'Nothing imported.'}</p>
+            {result.imported.filter(i => i.note).map(i => <p key={i.pickId} className="text-xs text-muted-foreground">{formatPokemonName(i.name)}: {i.note}.</p>)}
+            {result.skipped.length > 0 && (
+              <ul className="list-disc pl-5 text-xs text-amber-800 dark:text-amber-300">
+                {result.skipped.map((s, i) => <li key={`${s.name}-${i}`} className="break-words">Skipped {s.name}: {s.reason}.</li>)}
+              </ul>
+            )}
+          </div>
+        )}
+      </CollapsibleBlock>
+      <div className="border-t pt-1">
+        <CollapsibleBlock title="Export paste" icon={ClipboardCopy} headingLevel="h3" summary="Showdown text for the Pokémon you bring (Level 50; 32 SP = 252 EVs, other SP = SP × 8 − 4, so it imports back exactly)." bodyClassName="space-y-2 pb-2">
+          {exported ? (
+            <>
+              <textarea ref={exportRef} readOnly value={exported} rows={8} aria-label="Exported team"
+                className="w-full min-w-0 rounded-md border border-input bg-muted/40 p-2 font-mono text-xs text-foreground" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" className="h-11 md:h-8" onClick={copy}>Copy to clipboard</Button>
+                {copyMsg && <span role="status" className="text-xs text-muted-foreground">{copyMsg}</span>}
+              </div>
+            </>
+          ) : <EmptyState text="Choose who you bring first." />}
+        </CollapsibleBlock>
+      </div>
+    </HQCard>
+  )
+}

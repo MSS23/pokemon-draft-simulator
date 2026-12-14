@@ -14,7 +14,7 @@ import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { Input } from '@/components/ui/input'
 import { notify } from '@/lib/notifications'
-import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X } from 'lucide-react'
+import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X, Crosshair } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
@@ -25,6 +25,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { createLogger } from '@/lib/logger'
 import { MatchupStatTable } from '@/components/league/MatchupStatTable'
+import { MatchupTypeChart } from '@/components/league/MatchupTypeChart'
 // Type-only here: the two panels below load @smogon/calc in their own chunk.
 import type { BaseStats, MatchupMon, MatchupTeams } from '@/lib/matchup-calc'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
@@ -322,6 +323,12 @@ export default function MatchupPreviewPage() {
     return [...homePicks.map(toMon('home')), ...awayPicks.map(toMon('away'))]
   }, [homePicks, awayPicks, pokemonTypes, pokemonStats, pokemonById])
 
+  // Abilities from the static dex make the type chart ability-aware (Levitate, Flash Fire...).
+  const typeChartMons = useMemo(
+    () => matchupMons.map(m => ({ ...m, abilities: pokemonById?.get(m.pokemonId)?.abilities ?? [] })),
+    [matchupMons, pokemonById],
+  )
+
   const currentUserTeamId = useMemo(() => {
     if (!currentUserId || !match) return undefined
     if (match.homeTeam.ownerId === currentUserId) return match.homeTeamId
@@ -398,6 +405,20 @@ export default function MatchupPreviewPage() {
                 Record Final
               </Button>
             </div>
+          )}
+          {(currentUserTeamId || isCommissioner) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                // Your side of the match is "your team"; a commissioner without a team preps home vs away.
+                const team = currentUserTeamId ?? match.homeTeamId
+                const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
+                router.push(`/league/${leagueId}/prep?team=${team}&opponent=${opponent}`)
+              }}
+            >
+              <Crosshair className="h-4 w-4 mr-2" />
+              Prep this matchup
+            </Button>
           )}
           {!canRecord && match.status !== 'completed' && match.status !== 'cancelled' && (
             <Button
@@ -632,6 +653,8 @@ export default function MatchupPreviewPage() {
         <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
         <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
         <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
+
+        <MatchupTypeChart mons={typeChartMons} teams={matchupTeams} mySide={currentUserTeamId === match.awayTeamId ? 'away' : 'home'} />
 
         {/* Type Coverage Comparison */}
         <Card className="mb-6">

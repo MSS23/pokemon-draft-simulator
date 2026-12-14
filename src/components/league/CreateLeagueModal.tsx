@@ -10,14 +10,17 @@
  * - Free agent picks configuration
  */
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { LeagueService } from '@/lib/league-service'
+import { parseScheduleImport, type ImportTeam } from '@/lib/league-schedule-import'
+import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { Loader2, Trophy, Users, Calendar, Swords, UserPlus } from 'lucide-react'
 
@@ -51,6 +54,22 @@ export function CreateLeagueModal({
   const [isCreating, setIsCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const createInFlightRef = useRef(false)
+  const [useFixedSchedule, setUseFixedSchedule] = useState(false)
+  const [scheduleText, setScheduleText] = useState('')
+  const [draftTeams, setDraftTeams] = useState<ImportTeam[]>([])
+
+  // Team names and abbreviations to match the pasted schedule against.
+  useEffect(() => {
+    if (!useFixedSchedule || draftTeams.length > 0 || !supabase) return
+    supabase.from('teams').select('id, name, abbreviation').eq('draft_id', draftId)
+      .then(({ data }) => setDraftTeams((data ?? []) as ImportTeam[]))
+  }, [useFixedSchedule, draftTeams.length, draftId])
+
+  const schedule = useMemo(
+    () => (useFixedSchedule && scheduleText.trim() && draftTeams.length > 0 ? parseScheduleImport(scheduleText, draftTeams) : null),
+    [useFixedSchedule, scheduleText, draftTeams]
+  )
+  const scheduleBlocked = useFixedSchedule && (!schedule || schedule.errors.length > 0)
 
   const canSplitConferences = teamCount >= 4
   const weekOptions = Array.from(
@@ -70,8 +89,9 @@ export function CreateLeagueModal({
         leagueName,
         totalWeeks,
         matchFormat,
-        splitIntoConferences: splitConferences && canSplitConferences,
+        splitIntoConferences: !useFixedSchedule && splitConferences && canSplitConferences,
         startDate: new Date(),
+        fixedSchedule: useFixedSchedule && schedule ? schedule.fixtures : undefined,
       })
 
       const leagueId = leagues[0].id
@@ -187,6 +207,45 @@ export function CreateLeagueModal({
             </div>
           )}
 
+          {/* Fixed schedule */}
+          <div className="space-y-3 p-4 border rounded-lg">
+            <div className="flex items-center justify-between">
+              <div className="space-y-1">
+                <Label htmlFor="fixed-schedule" className="flex items-center gap-2">
+                  <Calendar className="h-4 w-4" />
+                  Use a Fixed Schedule
+                </Label>
+                <p className="text-sm text-muted-foreground">
+                  Paste your own fixtures instead of a random round robin. Sets the number of weeks.
+                </p>
+              </div>
+              <Switch id="fixed-schedule" checked={useFixedSchedule} onCheckedChange={setUseFixedSchedule} />
+            </div>
+            {useFixedSchedule && (
+              <>
+                <Textarea
+                  aria-label="Fixed schedule"
+                  value={scheduleText}
+                  onChange={(e) => setScheduleText(e.target.value)}
+                  rows={6}
+                  className="font-mono text-xs"
+                  placeholder={'week,home,away\n1,ATA,BOS\n\nor\n\nWeek 1\nATA v BOS'}
+                />
+                {schedule && schedule.errors.length > 0 ? (
+                  <ul className="list-disc pl-4 text-xs text-destructive" role="alert">
+                    {schedule.errors.slice(0, 8).map((e, i) => (
+                      <li key={i}>{e.line ? `Line ${e.line}: ` : ''}{e.message}</li>
+                    ))}
+                  </ul>
+                ) : schedule ? (
+                  <p className="text-xs text-muted-foreground">
+                    {schedule.fixtures.length} fixtures over {schedule.totalWeeks} weeks. Conferences are not split with a fixed schedule.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+
           {/* Free Agent Picks */}
           <div className="space-y-2">
             <Label htmlFor="free-agent-picks" className="flex items-center gap-2">
@@ -222,7 +281,7 @@ export function CreateLeagueModal({
           <Button variant="outline" onClick={onClose} disabled={isCreating}>
             Cancel
           </Button>
-          <Button onClick={handleCreate} disabled={isCreating || !leagueName.trim()}>
+          <Button onClick={handleCreate} disabled={isCreating || !leagueName.trim() || scheduleBlocked}>
             {isCreating ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

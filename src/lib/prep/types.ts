@@ -40,3 +40,18 @@ export interface PrepData {
   /** Moves in a movepool that Showdown's move table does not have (dropped). */
   unknownMoves: string[]
 }
+
+/** One rostered Pokemon on the prep page: catalogue data plus the coach's pasted set, if any. */
+export interface PrepMon {
+  pickId: string
+  pokemonId: string
+  /** Catalogue name, lower case: the learnsets key ("charizard-mega-y"). */
+  name: string
+  types: string[]
+  stats: import('@/lib/matchup-calc').BaseStats | null
+  /** Display names ("Sand Stream"). */
+  abilities: string[]
+  set?: import('@/lib/pokepaste-parser').PokemonSet
+  /** The set comes from the Build tab (wins over a pasted set); the tabs tag it "From your Build". */
+  fromBuild?: true
+}

@@ -1,15 +1,16 @@
 'use client'
 
 import { memo } from 'react'
-import { LayoutGrid, Table2, Users, ListOrdered, Rss, MessageSquare } from 'lucide-react'
+import { LayoutGrid, Table2, Users, ListOrdered, Rss, MessageSquare, ClipboardList } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type RoomTab = 'pool' | 'board' | 'teams' | 'feed'
+export type RoomTab = 'pool' | 'board' | 'teams' | 'hq' | 'feed'
 
 const TABS: Array<{ id: RoomTab; label: string; Icon: typeof LayoutGrid }> = [
   { id: 'pool', label: 'Pool', Icon: LayoutGrid },
   { id: 'board', label: 'Board', Icon: Table2 },
   { id: 'teams', label: 'Teams', Icon: Users },
+  { id: 'hq', label: 'HQ', Icon: ClipboardList },
   { id: 'feed', label: 'Feed', Icon: Rss },
 ]
 
@@ -42,7 +43,7 @@ export const MobileTabBar = memo(function MobileTabBar({
             aria-selected={active === id}
             onClick={() => onChange(id)}
             className={cn(
-              'flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium',
+              'flex-1 min-w-0 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium',
               active === id ? 'text-primary' : 'text-muted-foreground'
             )}
           >
@@ -54,7 +55,7 @@ export const MobileTabBar = memo(function MobileTabBar({
           <button
             type="button"
             onClick={onChat}
-            className="relative flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
+            className="relative flex-1 min-w-0 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
             aria-label={chatUnread > 0 ? `Open chat (${chatUnread} unread)` : 'Open chat'}
           >
             <MessageSquare className="h-5 w-5" aria-hidden="true" />
@@ -70,7 +71,7 @@ export const MobileTabBar = memo(function MobileTabBar({
           <button
             type="button"
             onClick={onQueue}
-            className="relative flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
+            className="relative flex-1 min-w-0 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground"
             aria-label={`Open pick queue (${queueCount})`}
           >
             <ListOrdered className="h-5 w-5" aria-hidden="true" />

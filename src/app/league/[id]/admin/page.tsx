@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -16,17 +16,20 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { supabase } from '@/lib/supabase'
 import {
   Swords, Megaphone, Trophy, AlertTriangle,
   Check, X, Pin, PinOff, Trash2, Edit2, SkipForward,
-  Lock, Unlock, CalendarX2, Timer, ShieldX, Settings
+  Lock, Unlock, CalendarX2, Timer, ShieldX, Settings, ListOrdered, CalendarDays
 } from 'lucide-react'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { overrideWinnerId } from '@/lib/league-schedule-view'
+import { STANDINGS_TIEBREAK_OPTIONS, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
+import { fixtureDate, parseScheduleImport, planScheduleReplacement } from '@/lib/league-schedule-import'
 import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
@@ -65,6 +68,30 @@ export default function CommissionerPage() {
   const [savingRosterLock, setSavingRosterLock] = useState(false)
   const [savingWaiverDeadline, setSavingWaiverDeadline] = useState(false)
   const [savingInSeasonWaivers, setSavingInSeasonWaivers] = useState(false)
+  const [tiebreak, setTiebreak] = useState<StandingsTiebreak>('ko_diff')
+  const [savingTiebreak, setSavingTiebreak] = useState(false)
+  const [scheduleText, setScheduleText] = useState('')
+  const [importing, setImporting] = useState(false)
+
+  const teamNameOf = useCallback(
+    (id: string) => league?.teams.find(t => t.id === id)?.name ?? 'Unknown team',
+    [league]
+  )
+  const schedulePreview = useMemo(
+    () => (league && scheduleText.trim() ? parseScheduleImport(scheduleText, league.teams) : null),
+    [league, scheduleText]
+  )
+  const schedulePlan = useMemo(
+    () => schedulePreview && schedulePreview.errors.length === 0
+      ? planScheduleReplacement(
+          matches.map(m => ({ id: m.id, weekNumber: m.weekNumber, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, status: m.status, scheduledDate: null })),
+          schedulePreview.fixtures,
+          teamNameOf
+        )
+      : null,
+    [schedulePreview, matches, teamNameOf]
+  )
+  const importErrors = [...(schedulePreview?.errors ?? []), ...(schedulePlan?.errors ?? [])]
 
   const loadData = useCallback(async () => {
     try {
@@ -97,6 +124,7 @@ export default function CommissionerPage() {
       setRosterLocked(!!settings.rosterLocked)
       setWaiverDeadline(waiverDeadlineToLocalInput(settings.waiverDeadline as string | undefined))
       setAllowInSeasonWaivers(!!settings.allowInSeasonWaivers)
+      setTiebreak(readStandingsTiebreak(settings))
       setMatches(matchesData)
       setStandings(standingsData)
       setPendingTrades(tradesData)
@@ -275,6 +303,45 @@ export default function CommissionerPage() {
       notify.error('Failed', err instanceof Error ? err.message : 'Unknown error')
     } finally {
       setSavingInSeasonWaivers(false)
+    }
+  }
+
+  const handleSaveTiebreak = async () => {
+    if (!supabase || !leagueId || !league) return
+    setSavingTiebreak(true)
+    try {
+      const updatedSettings = { ...league.settings, standingsTiebreak: tiebreak }
+      const { error } = await supabase
+        .from('leagues')
+        .update({ settings: updatedSettings })
+        .eq('id', leagueId)
+      if (error) throw error
+      setLeague(prev => prev ? { ...prev, settings: updatedSettings } : prev)
+      notify.success('Saved', 'Standings order updated')
+    } catch (err) {
+      log.error('Failed to save standings order:', err)
+      notify.error('Save Failed', err instanceof Error ? err.message : 'Unknown error')
+    } finally {
+      setSavingTiebreak(false)
+    }
+  }
+
+  const handleImportSchedule = async () => {
+    if (!schedulePreview || importErrors.length > 0) return
+    setImporting(true)
+    try {
+      const result = await LeagueService.importFixedSchedule(leagueId, schedulePreview.fixtures, teamNameOf)
+      notify.success(
+        'Schedule Imported',
+        `${result.inserted} new, ${result.kept} unchanged, ${result.deleted} removed. ${result.totalWeeks} weeks.`
+      )
+      setScheduleText('')
+      loadData()
+    } catch (err) {
+      log.error('Failed to import schedule:', err)
+      notify.error('Import Failed', err instanceof Error ? err.message : 'Unknown error')
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -690,6 +757,148 @@ export default function CommissionerPage() {
                     )}
                   </Button>
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Standings order */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ListOrdered className="h-5 w-5" />
+                  Standings Order
+                </CardTitle>
+                <CardDescription>How tied teams are separated in the standings</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-2" role="radiogroup" aria-label="Standings order">
+                  {STANDINGS_TIEBREAK_OPTIONS.map(option => (
+                    <label
+                      key={option.value}
+                      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${tiebreak === option.value ? 'border-primary bg-primary/5' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="standings-tiebreak"
+                        value={option.value}
+                        checked={tiebreak === option.value}
+                        onChange={() => setTiebreak(option.value)}
+                        className="mt-1"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium">{option.label}</span>
+                        <span className="block text-xs text-muted-foreground">{option.order}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <Button
+                  size="sm"
+                  className="h-11 md:h-8"
+                  onClick={handleSaveTiebreak}
+                  disabled={savingTiebreak || tiebreak === readStandingsTiebreak(league.settings)}
+                >
+                  {savingTiebreak ? 'Saving...' : 'Save order'}
+                </Button>
+              </CardContent>
+            </Card>
+
+            {/* Fixed schedule import */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CalendarDays className="h-5 w-5" />
+                  Import Schedule
+                </CardTitle>
+                <CardDescription>
+                  Paste a fixed schedule to replace the unplayed matches. Played matches are kept.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <Label htmlFor="schedule-import" className="text-xs text-muted-foreground">
+                  One fixture per line as <code>week,home,away</code> (optional 4th column <code>YYYY-MM-DD</code>),
+                  or a <code>Week 1</code> line followed by <code>Home v Away</code> lines. Team names or abbreviations,
+                  any case. Without a date, week N is played {league.startDate ? 'on league start + (N - 1) weeks' : 'with no date (the league has no start date)'}.
+                </Label>
+                <Textarea
+                  id="schedule-import"
+                  value={scheduleText}
+                  onChange={e => setScheduleText(e.target.value)}
+                  rows={8}
+                  className="font-mono text-xs"
+                  placeholder={'Week 1\nATA v BOS\nCHI v DEN\n\nWeek 2\nBOS, CHI'}
+                />
+                {scheduleText.trim() && importErrors.length > 0 && (
+                  <div className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 text-xs" role="alert">
+                    <p className="mb-1 font-semibold text-destructive">Fix these before importing:</p>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      {importErrors.slice(0, 20).map((e, i) => (
+                        <li key={i}>{e.line ? `Line ${e.line}: ` : ''}{e.message}</li>
+                      ))}
+                      {importErrors.length > 20 && <li>…and {importErrors.length - 20} more</li>}
+                    </ul>
+                  </div>
+                )}
+                {schedulePreview && schedulePreview.fixtures.length > 0 && (
+                  <div className="space-y-2">
+                    {schedulePlan && (
+                      <p className="text-xs text-muted-foreground">
+                        {schedulePreview.totalWeeks} weeks, {schedulePreview.fixtures.length} fixtures:{' '}
+                        {schedulePlan.insert.length} new, {schedulePlan.keep.length} unchanged,{' '}
+                        {schedulePlan.alreadyPlayed.length} already played, {schedulePlan.deleteIds.length} unplayed removed.
+                      </p>
+                    )}
+                    <div className="max-h-72 overflow-auto rounded-lg border">
+                      <table className="w-full text-xs">
+                        <thead className="sticky top-0 bg-muted">
+                          <tr>
+                            <th className="px-2 py-1.5 text-left font-medium">Week</th>
+                            <th className="px-2 py-1.5 text-left font-medium">Home</th>
+                            <th className="px-2 py-1.5 text-left font-medium">Away</th>
+                            <th className="px-2 py-1.5 text-left font-medium">Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {schedulePreview.fixtures.map((f, i) => {
+                            const date = fixtureDate(f, league.startDate)
+                            return (
+                              <tr key={i} className="border-t">
+                                <td className="px-2 py-1 tabular-nums">{f.week}</td>
+                                <td className="px-2 py-1">{teamNameOf(f.homeTeamId)}</td>
+                                <td className="px-2 py-1">{teamNameOf(f.awayTeamId)}</td>
+                                <td className="px-2 py-1 text-muted-foreground">{date ? new Date(date).toLocaleDateString() : '-'}</td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      size="sm"
+                      className="h-11 md:h-8"
+                      disabled={importing || !schedulePreview || schedulePreview.fixtures.length === 0 || importErrors.length > 0}
+                    >
+                      {importing ? 'Importing...' : 'Import schedule'}
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Replace the schedule?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {schedulePlan?.deleteIds.length ?? 0} unplayed matches will be removed and{' '}
+                        {schedulePlan?.insert.length ?? 0} new ones added. The season becomes{' '}
+                        {schedulePreview?.totalWeeks ?? 0} weeks. Played matches and their results stay.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={handleImportSchedule}>Replace schedule</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </CardContent>
             </Card>
 

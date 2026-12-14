@@ -9,8 +9,10 @@
  */
 
 import type { PrepData, PrepLearnset, PrepMove } from '../../src/lib/prep/types'
+import { toId } from '../../src/lib/prep/ids'
 
 export type { PrepData, PrepLearnset, PrepMove }
+export { toId }
 
 /** Showdown pokedex.json entry (only the fields used here). */
 export interface SdSpecies {
@@ -39,9 +41,6 @@ export type SdLearnsets = Record<string, { learnset?: SdLearnset }>
 
 /** Scalar fields the Champions mod changes on a move (e.g. Apple Acid 80 -> 90 BP). */
 export type MoveOverrides = Record<string, Partial<Pick<SdMove, 'basePower' | 'accuracy' | 'priority'>>>
-
-/** Showdown id: lower case, letters and digits only. */
-export const toId = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 /** PokeAPI form names that Showdown spells differently. */
 const RENAMES: [RegExp, string][] = [
