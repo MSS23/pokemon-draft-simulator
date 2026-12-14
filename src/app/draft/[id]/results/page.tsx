@@ -16,7 +16,7 @@ import { CreateTournamentModal } from '@/components/league/CreateTournamentModal
 import { notify } from '@/lib/notifications'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { PokePasteExportButton } from '@/components/draft/PokePasteExport'
 import { createLogger } from '@/lib/logger'
 
@@ -179,7 +179,7 @@ export default function DraftResultsPage() {
         {/* Breadcrumb Navigation */}
         <div className="mb-4">
           <nav className="flex items-center text-sm text-muted-foreground">
-            <Link href="/" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+            <Link href="/" aria-label="Home" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
               <Home className="h-4 w-4" />
             </Link>
             <ChevronRight className="h-4 w-4 mx-2" />
@@ -195,7 +195,7 @@ export default function DraftResultsPage() {
 
         {/* Header */}
         <div className="relative text-center mb-6">
-          <div className="absolute top-0 left-0">
+          <div className="mb-3 flex justify-start lg:mb-0 lg:absolute lg:top-0 lg:left-0">
             <Button
               variant="outline"
               onClick={() => router.push('/history')}
@@ -329,15 +329,9 @@ export default function DraftResultsPage() {
                         alt={pick.pokemon_name}
                         className="w-16 h-16 drop-shadow-md"
                         loading="lazy"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement
-                          if (!target.dataset.fallback) {
-                            target.dataset.fallback = '1'
-                            target.src = getPokemonAnimatedBackupUrl(pick.pokemon_id)
-                          }
-                        }}
+                        onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemon_id, pick.pokemon_name) }}
                       />
-                      <span className="text-xs font-semibold text-center truncate w-full capitalize">
+                      <span className="text-xs font-semibold text-center truncate w-full">
                         {formatPokemonName(pick.pokemon_name)}
                       </span>
                       <Badge variant="secondary" size="sm" className="h-4">

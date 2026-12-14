@@ -575,3 +575,11 @@ export function importTournament(json: string): Tournament {
     completedAt: data.completedAt ? new Date(data.completedAt) : undefined,
   }
 }
+
+/**
+ * Whether /tournament/[id] should keep refetching: in the lobby (new players) and while the
+ * bracket is being played (results recorded by other people), until there is a champion.
+ */
+export function shouldPollTournament(isLobby: boolean, leagueStatus: string | null | undefined, hasChampion: boolean): boolean {
+  return isLobby || (leagueStatus === 'active' && !hasChampion)
+}

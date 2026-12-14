@@ -12,11 +12,11 @@ import { Copy, Check } from 'lucide-react'
 import { useState } from 'react'
 
 const TERA_COLORS: Record<string, string> = {
-  Normal: 'bg-gray-400', Fire: 'bg-red-500', Water: 'bg-blue-500', Electric: 'bg-yellow-400',
-  Grass: 'bg-green-500', Ice: 'bg-cyan-400', Fighting: 'bg-orange-600', Poison: 'bg-purple-500',
-  Ground: 'bg-amber-600', Flying: 'bg-indigo-400', Psychic: 'bg-pink-500', Bug: 'bg-lime-500',
-  Rock: 'bg-stone-500', Ghost: 'bg-violet-600', Dragon: 'bg-indigo-600', Dark: 'bg-zinc-700',
-  Steel: 'bg-slate-400', Fairy: 'bg-pink-400', Stellar: 'bg-gradient-to-r from-blue-400 to-purple-400',
+  Normal: 'bg-gray-400 text-gray-900', Fire: 'bg-red-500 text-white', Water: 'bg-blue-500 text-white', Electric: 'bg-yellow-400 text-gray-900',
+  Grass: 'bg-green-500 text-gray-900', Ice: 'bg-cyan-400 text-gray-900', Fighting: 'bg-orange-600 text-white', Poison: 'bg-purple-500 text-white',
+  Ground: 'bg-amber-600 text-gray-900', Flying: 'bg-indigo-400 text-gray-900', Psychic: 'bg-pink-500 text-white', Bug: 'bg-lime-500 text-gray-900',
+  Rock: 'bg-stone-500 text-white', Ghost: 'bg-violet-600 text-white', Dragon: 'bg-indigo-600 text-white', Dark: 'bg-zinc-700 text-white',
+  Steel: 'bg-slate-400 text-gray-900', Fairy: 'bg-pink-400 text-gray-900', Stellar: 'bg-gradient-to-r from-blue-400 to-purple-400 text-white',
 }
 
 interface TeamSheetViewProps {
@@ -69,7 +69,7 @@ export function TeamSheetView({ isOpen, onClose, playerName, sheet, isOwner = fa
                     <span className="font-medium text-foreground">{mon.ability}</span>
                   </span>
                   {mon.teraType && (
-                    <Badge className={`text-[10px] text-white ${TERA_COLORS[mon.teraType] || 'bg-gray-500'}`}>
+                    <Badge className={`text-[10px] ${TERA_COLORS[mon.teraType] || 'bg-gray-500 text-white'}`}>
                       Tera {mon.teraType}
                     </Badge>
                   )}

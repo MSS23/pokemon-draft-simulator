@@ -41,7 +41,12 @@ export function getMaxAffordableCost(
     reservedCost += availableCosts[i]
   }
 
-  return Math.max(0, budgetRemaining - reservedCost)
+  const max = Math.max(0, budgetRemaining - reservedCost)
+  // The roster can no longer be filled, so the reserve would lock every card
+  // while the server (make_draft_pick) still accepts a pick: the draft then
+  // never ended. Stop reserving and let the team take what it can afford.
+  if (max < availableCosts[0]) return budgetRemaining
+  return max
 }
 
 /**

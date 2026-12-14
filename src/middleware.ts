@@ -34,6 +34,13 @@ function buildCSP(nonce: string): string {
     ? `https://${process.env.NEXT_PUBLIC_CLERK_DOMAIN}`
     : ''
 
+  // The configured Supabase origin (local stack or a custom domain is not *.supabase.co).
+  let supabaseOrigins = ''
+  try {
+    const origin = new URL((process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim()).origin
+    supabaseOrigins = `${origin} ${origin.replace(/^http/, 'ws')}`
+  } catch { /* unset: *.supabase.co below still applies */ }
+
   const scriptSrc = [
     "'self'",
     `'nonce-${nonce}'`,
@@ -61,6 +68,7 @@ function buildCSP(nonce: string): string {
     [
       "connect-src 'self'",
       "https://*.supabase.co wss://*.supabase.co",
+      supabaseOrigins,
       "https://pokeapi.co",
       "https://raw.githubusercontent.com",
       "https://*.sentry.io https://*.ingest.sentry.io",

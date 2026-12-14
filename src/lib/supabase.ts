@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
 import { CLERK_SUPABASE_JWT_TEMPLATE } from './clerk-supabase-template'
+import { createRealtimeTokenRefresher } from './realtime-token-refresh'
 import type { DraftSettings, LeagueSettings, SpectatorEventMetadata } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
 
@@ -1836,7 +1837,8 @@ export const supabase = (() => {
  * short-lived Clerk JWT expires every rejoin goes out with a dead token (401 /
  * CHANNEL_ERROR, badge stuck Offline). `setAuth()` with no argument switches
  * back to the accessToken callback, which re-mints the Clerk template token now
- * and on every heartbeat.
+ * and on every heartbeat. It also starts the timer that sends the next token
+ * before this one expires.
  *
  * `signedIn && !token` means the Clerk session exists but the mint failed: the
  * private channel would join as anon and be refused, so callers should retry
@@ -1847,8 +1849,16 @@ export async function prepareRealtimeAuth(): Promise<{ token: string | null; sig
   const signedIn = typeof window !== 'undefined' &&
     !!(window as unknown as { Clerk?: { session?: unknown } }).Clerk?.session
   if (supabaseInstance) await supabaseInstance.realtime.setAuth()
+  // The heartbeat alone refreshes too late (see realtime-token-refresh.ts).
+  armRealtimeRefresh(token)
   return { token, signedIn }
 }
+
+const armRealtimeRefresh = createRealtimeTokenRefresher({
+  getToken: getClerkSupabaseToken,
+  setAuth: async () => { await supabaseInstance?.realtime.setAuth() },
+  hasChannels: () => (supabaseInstance?.realtime.getChannels().length ?? 0) > 0,
+})
 
 // Helper to check if Supabase is configured
 export const isSupabaseConfigured = supabaseConfigured

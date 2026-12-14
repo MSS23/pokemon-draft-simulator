@@ -218,7 +218,7 @@ function SortableQueueRow({ item, index, verdict, isNext, isDragging, touch, onM
       <span
         className={cn(
           'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums',
-          isNext ? 'bg-green-500 text-white' : 'bg-muted text-muted-foreground'
+          isNext ? 'bg-green-600 text-white' : 'bg-muted text-muted-foreground'
         )}
         aria-hidden
       >

@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Trophy, Loader2 } from 'lucide-react'
 import { MatchKOService } from '@/lib/match-ko-service'
-import { getPokemonSpriteUrl } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { getTeamColor } from '@/lib/team-colors'
 
 interface KillLeader {
@@ -105,8 +105,8 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
                       className="h-8 w-8 object-contain shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm capitalize truncate">
-                        {l.pokemonName}
+                      <div className="font-semibold text-sm truncate">
+                        {formatPokemonName(l.pokemonName)}
                       </div>
                       <div className="text-[10px] text-muted-foreground truncate flex items-center gap-1.5">
                         <span

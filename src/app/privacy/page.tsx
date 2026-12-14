@@ -8,7 +8,7 @@ export const metadata = { title: 'Privacy Policy' }
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-12 max-w-3xl prose dark:prose-invert">
+      <div className="container mx-auto px-4 py-12 max-w-3xl text-sm leading-relaxed [&_h1]:text-xl sm:[&_h1]:text-2xl [&_h1]:font-bold [&_h1]:tracking-tight [&_h1]:mb-1 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-8 [&_h2]:mb-2 [&_h3]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1 [&_p]:mb-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3 [&_ul]:space-y-1">
         <h1>Privacy Policy</h1>
         <p className="text-muted-foreground">Last updated: November 2026</p>
 

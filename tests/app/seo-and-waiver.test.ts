@@ -68,11 +68,14 @@ describe('draft/[id] metadata', () => {
     expect(query.eq).toHaveBeenCalledWith('room_code', 'abcdef')
   })
 
-  it('404s an unknown room code', async () => {
+  // Anon cannot read private drafts, so "no row" also means "private room". A 404 here
+  // locked hosts and players out of every private draft.
+  it('does not 404 a room the anonymous lookup cannot see', async () => {
     draftResult = { data: null, error: null }
-    await expect(
-      generateMetadata({ params: Promise.resolve({ id: 'zzzzzz' }), children: null })
-    ).rejects.toThrow('NEXT_NOT_FOUND')
+    const meta = await generateMetadata({ params: Promise.resolve({ id: 'zzzzzz' }), children: null })
+    expect(notFound).not.toHaveBeenCalled()
+    expect(meta.robots).toEqual({ index: false, follow: false })
+    expect(JSON.stringify(meta.openGraph)).not.toContain('status=')
   })
 
   it('does not 404 when the lookup itself fails', async () => {

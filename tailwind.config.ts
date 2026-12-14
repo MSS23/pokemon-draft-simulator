@@ -7,6 +7,10 @@ const config: Config = {
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    // Class strings also live in helpers (team-colors.ts); unscanned, their
+    // dark: variants were never generated and team pills were unreadable.
+    "./src/utils/**/*.{js,ts,jsx,tsx}",
+    "./src/lib/**/*.{js,ts,jsx,tsx}",
   ],
   prefix: "",
   theme: {

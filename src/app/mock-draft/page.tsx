@@ -172,6 +172,7 @@ export default function MockDraftPage() {
   return (
     <SidebarLayout>
       <main className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-4">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Mock Draft</h1>
         {!ready ? null : !saved ? (
           <MockSetup
             onStart={start}

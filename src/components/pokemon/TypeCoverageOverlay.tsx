@@ -30,24 +30,24 @@ interface TypeCoverageCell {
 const ALL_TYPES: PokemonTypeName[] = Object.keys(TYPE_CHART) as PokemonTypeName[]
 
 const TYPE_DISPLAY_COLORS: Record<PokemonTypeName, string> = {
-  normal: 'bg-stone-400 dark:bg-stone-500',
-  fire: 'bg-orange-500',
+  normal: 'bg-stone-400 text-gray-900 dark:bg-stone-500 dark:text-white',
+  fire: 'bg-orange-500 text-gray-900',
   water: 'bg-blue-500',
-  electric: 'bg-yellow-400',
-  grass: 'bg-green-500',
-  ice: 'bg-cyan-300 dark:bg-cyan-400',
+  electric: 'bg-yellow-400 text-gray-900',
+  grass: 'bg-green-500 text-gray-900',
+  ice: 'bg-cyan-300 dark:bg-cyan-400 text-gray-900',
   fighting: 'bg-red-700',
   poison: 'bg-purple-500',
-  ground: 'bg-amber-600',
-  flying: 'bg-indigo-300 dark:bg-indigo-400',
+  ground: 'bg-amber-600 text-gray-900',
+  flying: 'bg-indigo-300 dark:bg-indigo-400 text-gray-900',
   psychic: 'bg-pink-500',
-  bug: 'bg-lime-500',
+  bug: 'bg-lime-500 text-gray-900',
   rock: 'bg-yellow-700',
   ghost: 'bg-purple-700',
   dragon: 'bg-violet-600',
   dark: 'bg-gray-700 dark:bg-gray-600',
-  steel: 'bg-gray-400 dark:bg-gray-500',
-  fairy: 'bg-pink-300 dark:bg-pink-400',
+  steel: 'bg-gray-400 text-gray-900 dark:bg-gray-500 dark:text-white',
+  fairy: 'bg-pink-300 dark:bg-pink-400 text-gray-900',
 }
 
 // ─── Coverage Calculation ─────────────────────────────────────────────────────

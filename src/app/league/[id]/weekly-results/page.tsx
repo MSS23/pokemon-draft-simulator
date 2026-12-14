@@ -23,8 +23,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
-import { getTeamColor } from '@/lib/team-colors'
-import { getPokemonSpriteUrl } from '@/utils/pokemon'
+import { getTeamColor, readableTextColor } from '@/utils/team-colors'
+import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import type { League, Match, Team, Pick } from '@/types'
 import { createLogger } from '@/lib/logger'
@@ -48,6 +48,7 @@ interface WeekCell {
   isHome: boolean
   oppTeamId: string
   result: 'W' | 'L' | 'D' | null
+  cancelled: boolean
   scoreFor: number
   scoreAgainst: number
   diff: number
@@ -217,6 +218,7 @@ export default function WeeklyResultsPage() {
         isHome: true,
         oppTeamId: m.awayTeamId,
         result: !isCompleted ? null : homeWin ? 'W' : awayWin ? 'L' : 'D',
+        cancelled: m.status === 'cancelled',
         scoreFor: m.homeScore ?? 0,
         scoreAgainst: m.awayScore ?? 0,
         diff: (m.homeScore ?? 0) - (m.awayScore ?? 0),
@@ -227,6 +229,7 @@ export default function WeeklyResultsPage() {
         isHome: false,
         oppTeamId: m.homeTeamId,
         result: !isCompleted ? null : awayWin ? 'W' : homeWin ? 'L' : draw ? 'D' : null,
+        cancelled: m.status === 'cancelled',
         scoreFor: m.awayScore ?? 0,
         scoreAgainst: m.homeScore ?? 0,
         diff: (m.awayScore ?? 0) - (m.homeScore ?? 0),
@@ -312,11 +315,11 @@ export default function WeeklyResultsPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-[1600px]">
         <div className="flex items-center gap-2 mb-4">
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold truncate">Weekly Results</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Weekly Results</h1>
             <p className="text-xs sm:text-sm text-muted-foreground truncate">
               {league.name} · {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'} · click a row to expand Pokémon-level breakdown
             </p>
@@ -338,7 +341,7 @@ export default function WeeklyResultsPage() {
               <table className="min-w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-muted/60">
-                    <th className="sticky left-0 z-10 bg-muted/80 backdrop-blur-sm px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[200px]">
+                    <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[200px]">
                       Team
                     </th>
                     {weekNumbers.map(w => (
@@ -349,14 +352,16 @@ export default function WeeklyResultsPage() {
                         Week {w}
                       </th>
                     ))}
-                    <th className="px-2 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold whitespace-nowrap border-l border-border bg-muted/60 sticky right-0">
+                    <th className="px-2 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold whitespace-nowrap border-l border-border bg-muted sticky right-0 z-10">
                       Total
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {teamsSorted.map(team => {
-                    const c = getTeamColor(team)
+                    // Same colour as the hub: by position in the league's team list.
+                    const hex = getTeamColor(league?.teams.findIndex(t => t.id === team.id) ?? 0).hex
+                    const c = { base: hex, fg: readableTextColor(hex), rgb: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ') }
                     const totals = teamTotals.get(team.id) ?? { w: 0, l: 0, d: 0, pf: 0, pa: 0, diff: 0 }
                     const cells: Map<number, WeekCell> = teamWeekGrid.get(team.id) ?? new Map<number, WeekCell>()
                     const isExpanded = expandedTeam === team.id
@@ -367,7 +372,7 @@ export default function WeeklyResultsPage() {
                             scope="row"
                             className="sticky left-0 z-10 px-3 py-2 text-left whitespace-nowrap border-r border-border backdrop-blur-sm cursor-pointer"
                             style={{
-                              background: `linear-gradient(90deg, rgb(${c.rgb} / 0.18) 0%, rgb(${c.rgb} / 0.04) 100%)`,
+                              background: `linear-gradient(90deg, rgb(${c.rgb} / 0.18) 0%, rgb(${c.rgb} / 0.04) 100%), hsl(var(--card))`,
                               boxShadow: `inset 4px 0 0 0 ${c.base}`,
                             }}
                             onClick={() => setExpandedTeam(isExpanded ? null : team.id)}
@@ -410,7 +415,7 @@ export default function WeeklyResultsPage() {
                                       {cell.result ?? '—'}
                                     </div>
                                     <div className="text-[10px] text-muted-foreground tabular-nums">
-                                      {cell.scoreFor}-{cell.scoreAgainst}
+                                      {cell.cancelled ? 'Cancelled' : cell.result ? `${cell.scoreFor}-${cell.scoreAgainst}` : 'Not played'}
                                     </div>
                                     <div
                                       className={cn(
@@ -428,7 +433,7 @@ export default function WeeklyResultsPage() {
                               </td>
                             )
                           })}
-                          <td className="border-l border-border bg-muted/40 px-2 py-1 text-center sticky right-0">
+                          <td className="border-l border-border bg-muted px-2 py-1 text-center sticky right-0 z-10">
                             <div className="font-bold text-xs tabular-nums">
                               {totals.w}-{totals.l}{totals.d > 0 ? `-${totals.d}` : ''}
                             </div>
@@ -445,7 +450,7 @@ export default function WeeklyResultsPage() {
                         </tr>
                         {isExpanded && (
                           <tr className="border-t border-border/40 bg-muted/20">
-                            <td className="sticky left-0 z-10 bg-muted/40 px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border">
+                            <td className="sticky left-0 z-10 bg-muted px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border">
                               Pokémon
                             </td>
                             {weekNumbers.map(w => {
@@ -469,8 +474,8 @@ export default function WeeklyResultsPage() {
                                               className="h-5 w-5 object-contain shrink-0"
                                             />
                                           )}
-                                          <span className="truncate capitalize" title={mon.name}>
-                                            {mon.name}
+                                          <span className="truncate" title={formatPokemonName(mon.name)}>
+                                            {formatPokemonName(mon.name)}
                                           </span>
                                           <span className="ml-auto tabular-nums shrink-0">
                                             <span className="text-emerald-600 dark:text-emerald-400">{mon.kills}</span>
@@ -484,7 +489,7 @@ export default function WeeklyResultsPage() {
                                 </td>
                               )
                             })}
-                            <td className="border-l border-border bg-muted/40 sticky right-0 px-2 py-2 text-[10px] text-muted-foreground">
+                            <td className="border-l border-border bg-muted sticky right-0 z-10 px-2 py-2 text-[10px] text-muted-foreground">
                               <div>PF: <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">{totals.pf}</span></div>
                               <div>PA: <span className="text-red-600 dark:text-red-400 tabular-nums">{totals.pa}</span></div>
                             </td>

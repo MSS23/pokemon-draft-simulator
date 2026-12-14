@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createTournament,
   reportMatchResult,
+  shouldPollTournament,
   startTournament,
   type Tournament,
 } from '@/lib/tournament-service'
@@ -91,5 +92,16 @@ describe('single-elimination tournament brackets', () => {
     ])
 
     expect(() => startTournament(tournament)).toThrow('Double-elimination tournaments are not available yet')
+  })
+})
+
+// An active bracket never refetched, so a result confirmed by the opponent never reached the host's screen.
+describe('shouldPollTournament', () => {
+  it('polls in the lobby and while the bracket is live, and stops at a champion', () => {
+    expect(shouldPollTournament(true, 'upcoming', false)).toBe(true)
+    expect(shouldPollTournament(false, 'active', false)).toBe(true)
+    expect(shouldPollTournament(false, 'active', true)).toBe(false)
+    expect(shouldPollTournament(false, 'completed', false)).toBe(false)
+    expect(shouldPollTournament(false, undefined, false)).toBe(false)
   })
 })

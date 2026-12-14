@@ -1,5 +1,6 @@
 'use client'
 
+import { noPrefetch } from '@/components/layout/SidebarLink'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { LayoutDashboard, Plus, Trophy, Globe } from 'lucide-react'
@@ -23,9 +24,10 @@ export function MobileBottomNav() {
 
   return (
     <nav
+      data-mobile-bottom-bar
       role="navigation"
       aria-label="Mobile navigation"
-      className="fixed bottom-0 inset-x-0 z-50 flex md:hidden items-center justify-around border-t border-border/50 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60 h-16 pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 inset-x-0 z-50 flex md:hidden items-center justify-around border-t border-border/50 bg-background/95 backdrop-blur-xl supports-[backdrop-filter]:bg-background/90 h-16 pb-[env(safe-area-inset-bottom)]"
     >
       {navItems.map(({ href, label, icon: Icon, ...rest }) => {
         const isAction = 'isAction' in rest && rest.isAction
@@ -39,6 +41,7 @@ export function MobileBottomNav() {
             <Link
               key={label}
               href={href}
+            prefetch={noPrefetch(href)}
               aria-label={label}
               aria-current={isActive ? 'page' : undefined}
               className="flex flex-col items-center justify-center gap-1 flex-1 h-full"
@@ -54,6 +57,7 @@ export function MobileBottomNav() {
           <Link
             key={label}
             href={href}
+            prefetch={noPrefetch(href)}
             aria-current={isActive ? 'page' : undefined}
             className={cn(
               'flex flex-col items-center justify-center gap-1 flex-1 h-full text-[10px] font-semibold transition-colors',

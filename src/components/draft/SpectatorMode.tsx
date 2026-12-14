@@ -23,7 +23,7 @@ import { notificationService } from '@/lib/notification-service'
 
 interface SpectatorModeProps {
   draftId: string
-  currentPhase: 'setup' | 'drafting' | 'auction' | 'completed'
+  currentPhase: 'setup' | 'drafting' | 'auction' | 'paused' | 'completed'
   participantCount: number
   currentAction?: {
     type: 'pick' | 'bid' | 'nominate'
@@ -133,6 +133,8 @@ export default function SpectatorMode({
         return { text: 'Snake Draft', color: 'bg-blue-100 text-blue-800' }
       case 'auction':
         return { text: 'Auction Draft', color: 'bg-orange-100 text-orange-800' }
+      case 'paused':
+        return { text: 'Paused', color: 'bg-amber-100 text-amber-800' }
       case 'completed':
         return { text: 'Completed', color: 'bg-green-100 text-green-800' }
       default:

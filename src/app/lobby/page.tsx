@@ -14,6 +14,7 @@ import { DraftService } from '@/lib/draft-service'
 import { LeagueService } from '@/lib/league-service'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { createLogger } from '@/lib/logger'
+import { isDraftLive } from '@/utils/draft'
 import type { League, Team } from '@/types'
 
 const log = createLogger('LobbyPage')
@@ -26,6 +27,7 @@ interface PublicDraft {
   currentTeams: number
   format: string
   createdAt: string
+  updatedAt: string
   description: string | null
   tags: string[] | null
   spectatorCount: number
@@ -128,7 +130,7 @@ export default function LobbyPage() {
                 {f}
               </Button>
             ))}
-            <Button size="sm" variant="ghost" onClick={loadData} disabled={isLoading}>
+            <Button size="sm" variant="ghost" aria-label="Refresh" onClick={loadData} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
@@ -139,7 +141,7 @@ export default function LobbyPage() {
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-yellow-500" />
-              <h2 className="font-semibold">Live Drafts</h2>
+              <h2 className="font-semibold">Public Drafts</h2>
               <Badge variant="outline" className="text-xs">{filteredDrafts.length}</Badge>
             </div>
 
@@ -164,7 +166,7 @@ export default function LobbyPage() {
                     key={draft.roomCode}
                     className="hover:border-primary/50 transition-colors cursor-pointer"
                     onClick={() => router.push(
-                      draft.status === 'setup'
+                      draft.status === 'setup' && draft.currentTeams < draft.maxTeams
                         ? `/join-draft?code=${draft.roomCode}`
                         : `/spectate/${draft.roomCode}`
                     )}
@@ -175,10 +177,10 @@ export default function LobbyPage() {
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-sm">{draft.name}</span>
                             <Badge
-                              variant={draft.status === 'active' ? 'default' : 'secondary'}
+                              variant={isDraftLive(draft.status, draft.updatedAt) ? 'default' : 'secondary'}
                               className="text-[10px]"
                             >
-                              {draft.status === 'active' ? 'LIVE' : 'Open'}
+                              {isDraftLive(draft.status, draft.updatedAt) ? 'LIVE' : draft.status === 'active' ? 'Idle' : draft.currentTeams >= draft.maxTeams ? 'Full' : 'Open'}
                             </Badge>
                           </div>
                           <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -198,7 +200,7 @@ export default function LobbyPage() {
                           </div>
                         </div>
                         <Button size="sm" variant="outline">
-                          {draft.status === 'setup' ? 'Join' : 'Watch'}
+                          {draft.status === 'setup' && draft.currentTeams < draft.maxTeams ? 'Join' : 'Watch'}
                           <ArrowRight className="h-3 w-3 ml-1" />
                         </Button>
                       </div>

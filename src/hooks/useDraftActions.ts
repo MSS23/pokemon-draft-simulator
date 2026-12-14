@@ -487,7 +487,7 @@ export function useDraftActions({
 
       if (errorMessage.includes('not part of this draft') || errorMessage.includes('not found')) {
         notify.error('Session Error', 'Your session may have expired. Please refresh the page and rejoin the draft.', { duration: 8000 })
-      } else if (errorMessage.includes('not your turn')) {
+      } else if (errorMessage.toLowerCase().includes('not your turn')) {
         notify.warning('Turn Changed', 'The turn has advanced. Refreshing your view...', { duration: 3000 })
       } else if (errorMessage.includes('Insufficient budget')) {
         notify.error('Insufficient Budget', errorMessage, { duration: 5000 })
@@ -728,7 +728,7 @@ export function useDraftActions({
 
       // private: true — gated by realtime.messages RLS (migration 029):
       // only participants of the draft owning this room code may broadcast.
-      await supabase
+      const sent = await supabase
         .channel(`ping:${roomCode.toLowerCase()}`, { config: { private: true } })
         .send({
           type: 'broadcast',
@@ -736,6 +736,11 @@ export function useDraftActions({
           payload: { from: userId, timestamp: now }
         })
 
+      // send() resolves 'ok' | 'timed out' | 'error'; only 'ok' left this browser.
+      if (sent !== 'ok') {
+        notify.warning('Ping not sent', 'Could not reach the draft room. Try again.')
+        return
+      }
       const team = draftState?.teams.find(t => t.id === draftState?.currentTeam)
       notify.info('Ping Sent', `Notified ${team?.userName || 'current player'}`)
     } catch (err) {

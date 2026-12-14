@@ -198,7 +198,10 @@ export function useDraftChat({ draftId, userId, senderName, enabled, isOpen }: U
 
   const markRead = useCallback(() => {
     if (!draftId) return
-    const latest = messages[messages.length - 1]?.created_at ?? new Date().toISOString()
+    // No messages: nothing to mark. A `now` fallback here changed lastReadAt on
+    // every pass, re-ran this effect forever and crashed the room (React #185).
+    const latest = messages[messages.length - 1]?.created_at
+    if (!latest) return
     setLastRead(prev => (ts(prev) >= ts(latest) ? prev : latest))
     if (ts(lastReadAt) < ts(latest)) setLastReadAt(draftId, latest)
   }, [draftId, messages, lastReadAt])

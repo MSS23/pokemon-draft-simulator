@@ -144,7 +144,7 @@ export default function TeamBuilderView({
     switch (quality) {
       case 'excellent': return 'bg-green-500'
       case 'good': return 'bg-blue-500'
-      case 'poor': return 'bg-yellow-500'
+      case 'poor': return 'bg-yellow-500 text-gray-900'
       case 'none': return 'bg-red-500'
     }
   }

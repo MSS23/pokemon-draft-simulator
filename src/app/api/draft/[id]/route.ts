@@ -29,6 +29,16 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   if (!draft || draft.deleted_at) return NextResponse.json({ error: 'Draft not found.' }, { status: 404 })
   if (draft.host_id !== userId) return NextResponse.json({ error: 'Only the host can delete this draft.' }, { status: 403 })
 
+  // A league reads its format and Pokemon pool from its draft; deleting the draft
+  // left the league's Free Agents page empty (2026-12-10).
+  const { count: leagueCount } = await db
+    .from('leagues')
+    .select('id', { count: 'exact', head: true })
+    .eq('draft_id', draft.id)
+  if (leagueCount) {
+    return NextResponse.json({ error: "This draft has a league, so it can't be deleted." }, { status: 409 })
+  }
+
   const now = new Date().toISOString()
   const { error } = await db
     .from('drafts')

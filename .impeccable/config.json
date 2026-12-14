@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/app/page.tsx"
+        ],
+        "createdAt": "2026-12-10T21:05:04.160Z",
+        "reason": "user confirmed 2026-12-10: existing brand gradient and purple accents are kept"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "src/app/page.tsx"
+        ],
+        "createdAt": "2026-12-10T21:05:04.286Z",
+        "reason": "user confirmed 2026-12-10: existing brand gradient and purple accents are kept"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "src/components/draft/DraftConfirmationModal.tsx"
+        ],
+        "createdAt": "2026-12-10T21:05:04.420Z",
+        "reason": "user confirmed 2026-12-10: existing brand gradient and purple accents are kept"
+      }
+    ]
+  }
+}

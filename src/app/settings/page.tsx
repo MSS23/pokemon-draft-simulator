@@ -234,22 +234,22 @@ export default function SettingsPage() {
         </div>
 
         <Tabs defaultValue="profile">
-          <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full">
+          <TabsList className="grid grid-cols-4 w-full">
             <TabsTrigger value="profile" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <User className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Profile</span>
+              <span className="sr-only sm:not-sr-only">Profile</span>
             </TabsTrigger>
             <TabsTrigger value="account" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Shield className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Account</span>
+              <span className="sr-only sm:not-sr-only">Account</span>
             </TabsTrigger>
             <TabsTrigger value="notifications" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Bell className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Alerts</span>
+              <span className="sr-only sm:not-sr-only">Alerts</span>
             </TabsTrigger>
             <TabsTrigger value="privacy" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Eye className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Privacy</span>
+              <span className="sr-only sm:not-sr-only">Privacy</span>
             </TabsTrigger>
           </TabsList>
 

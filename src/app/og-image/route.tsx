@@ -4,7 +4,7 @@ export const runtime = 'edge'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const title = searchParams.get('title') || 'Pokemon Draft League'
+  const title = searchParams.get('title') || 'DraftPokemon'
   const subtitle = searchParams.get('subtitle') || 'Real-time competitive drafting platform'
   const status = searchParams.get('status') || null
   const teams = searchParams.get('teams') || null

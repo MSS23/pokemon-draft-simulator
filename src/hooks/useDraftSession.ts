@@ -94,7 +94,9 @@ export function useDraftSession({
 
   return {
     userId,
-    isHost: isHostParam || viewerRole === 'host',
+    // ?isHost=true is only a hint until the participants load. After that the
+    // database row decides, so a shared host URL shows no host controls to others.
+    isHost: (participants?.length ?? 0) === 0 ? isHostParam : viewerRole === 'host',
     isSpectator: isSpectatorParam,
     isAdmin,
     showJoinAuthModal,

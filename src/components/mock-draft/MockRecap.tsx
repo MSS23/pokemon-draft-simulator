@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
-import { generateShowdownPaste } from '@/utils/pokemon'
+import { formatPokemonName, generateShowdownPaste } from '@/utils/pokemon'
 import { notify } from '@/lib/notifications'
 import type { MockDraftState, MockPokemon } from '@/lib/mock-draft/engine'
 import { cn } from '@/lib/utils'
@@ -47,7 +47,7 @@ export function MockRecap({ state, onTryAgain, onRunForReal }: MockRecapProps) {
             {userRoster.map((p) => (
               <li key={p.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm">
                 <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 object-contain" />
-                <span className="truncate">{p.name}</span>
+                <span className="truncate">{formatPokemonName(p.name)}</span>
               </li>
             ))}
           </ul>
@@ -70,7 +70,7 @@ export function MockRecap({ state, onTryAgain, onRunForReal }: MockRecapProps) {
             {state.teams.map((t) => (
               <li key={t.seat} className={cn('text-sm', t.isUser && 'font-semibold')}>
                 <p>{t.name} <span className="text-muted-foreground font-normal">· pick {t.seat + 1}</span></p>
-                <p className="text-muted-foreground font-normal">{rosterOf(t.picks).map((p) => p.name).join(', ')}</p>
+                <p className="text-muted-foreground font-normal">{rosterOf(t.picks).map((p) => formatPokemonName(p.name)).join(', ')}</p>
               </li>
             ))}
           </ul>

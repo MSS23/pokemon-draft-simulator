@@ -59,7 +59,8 @@ enable_confirmations = false
 
 [auth.third_party.clerk]
 enabled = true
-domain = "clerk.draftpokemon.com"
+# Clerk DEVELOPMENT instance of "VGC Draft " (pk_test_). Local stack and staging use it; production is registered in the dashboard.
+domain = "on-glider-89.clerk.accounts.dev"
 
 [functions]
 # No edge functions today. Add per-function tables here when we do.

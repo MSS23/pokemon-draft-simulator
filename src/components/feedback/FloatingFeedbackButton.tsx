@@ -21,6 +21,7 @@ export function FloatingFeedbackButton() {
     <Link
       href="/feedback"
       className="fixed bottom-6 right-6 z-50 hidden md:flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg transition-all hover:bg-primary/90 hover:shadow-xl hover:scale-105 active:scale-95 print:hidden"
+      data-feedback-fab
       aria-label="Send feedback"
     >
       <MessageSquare className="h-4 w-4" />

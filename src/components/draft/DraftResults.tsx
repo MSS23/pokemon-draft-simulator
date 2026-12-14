@@ -46,6 +46,11 @@ interface Pick {
   created_at: string
 }
 
+/** Recap heading: picks made after the last regular round (make-up or post-skip) are not "Round 7" of 6. */
+export function recapRoundLabel(round: number, regularRounds: number): string {
+  return regularRounds > 0 && round > regularRounds ? 'Extra picks' : `Round ${round}`
+}
+
 interface DraftResultsProps {
   draftName: string
   teams: Team[]
@@ -132,7 +137,10 @@ export default function DraftResults({
       return acc
     }, {} as Record<number, Pick[]>)
 
-    return { totalPicks, draftDuration, teamStats, picksByRound }
+    // No team has more picks than there were regular rounds; later "rounds" are make-up or post-skip picks.
+    const regularRounds = Math.max(0, ...teamStats.map(t => t.picks.length))
+
+    return { totalPicks, draftDuration, teamStats, picksByRound, regularRounds }
   }, [teams, picks, startTime, endTime])
 
   return (
@@ -161,7 +169,7 @@ export default function DraftResults({
             </Badge>
             <Badge variant="outline" className="flex items-center gap-1">
               <Clock className="h-4 w-4" />
-              {analytics.draftDuration}m Duration
+              {analytics.draftDuration >= 60 ? `${Math.floor(analytics.draftDuration / 60)}h ${analytics.draftDuration % 60}m` : `${analytics.draftDuration}m`} Duration
             </Badge>
             <Badge variant="outline" className="flex items-center gap-1 capitalize">
               <BarChart3 className="h-4 w-4" />
@@ -169,7 +177,7 @@ export default function DraftResults({
             </Badge>
           </div>
 
-          <div className="flex justify-center gap-2 mt-4">
+          <div className="flex flex-wrap justify-center gap-2 mt-4">
             {onShare && (
               <Button variant="outline" onClick={onShare}>
                 <Share2 className="h-4 w-4 mr-2" />
@@ -224,7 +232,7 @@ export default function DraftResults({
                   <div className="flex items-center gap-3 mb-3">
                     <div className="h-px flex-1 bg-border" />
                     <Badge variant="secondary" className="text-sm font-semibold px-4 py-1">
-                      Round {roundNum}
+                      {recapRoundLabel(Number(roundNum), analytics.regularRounds)}
                     </Badge>
                     <div className="h-px flex-1 bg-border" />
                   </div>
@@ -278,7 +286,7 @@ export default function DraftResults({
                               'text-xs',
                               pick.cost >= 20 ? 'bg-purple-500 hover:bg-purple-600' :
                               pick.cost >= 15 ? 'bg-blue-500 hover:bg-blue-600' :
-                              pick.cost >= 10 ? 'bg-green-500 hover:bg-green-600' : 'bg-gray-500 hover:bg-gray-600'
+                              pick.cost >= 10 ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-500 hover:bg-gray-600'
                             )}>
                               {pick.cost} pts
                             </Badge>
@@ -407,7 +415,7 @@ export default function DraftResults({
                                 'text-xs',
                                 pick.cost >= 20 ? 'bg-purple-500 hover:bg-purple-600' :
                                 pick.cost >= 15 ? 'bg-blue-500 hover:bg-blue-600' :
-                                pick.cost >= 10 ? 'bg-green-500 hover:bg-green-600' : 'bg-gray-500 hover:bg-gray-600'
+                                pick.cost >= 10 ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-500 hover:bg-gray-600'
                               )}>
                                 {pick.cost} pts
                               </Badge>

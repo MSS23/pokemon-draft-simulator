@@ -21,6 +21,7 @@ import { buildTeamColorMap } from '@/utils/team-colors'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { createLogger } from '@/lib/logger'
 import { TeamSheetService, type TeamSheet } from '@/lib/teamsheet-service'
 import { TeamSheetModal } from '@/components/tournament/TeamSheetModal'
@@ -31,7 +32,7 @@ import {
   AlertCircle, RefreshCw,
 } from 'lucide-react'
 import type { League, Match, Team, Pick } from '@/types'
-import type { Tournament } from '@/lib/tournament-service'
+import { shouldPollTournament, type Tournament } from '@/lib/tournament-service'
 
 const log = createLogger('TournamentPage')
 const TOURNAMENT_REQUEST_TIMEOUT_MS = 12_000
@@ -84,13 +85,20 @@ export default function TournamentPage() {
   const [viewingMatch, setViewingMatch] = useState<(Match & { homeTeam: Team; awayTeam: Team }) | null>(null)
   const loadInFlightRef = useRef(false)
   const hasLoadedRef = useRef(false)
+  const reloadQueuedRef = useRef(false)
+  const loadDataRef = useRef<((showLoading?: boolean) => Promise<void>) | null>(null)
 
   const { user } = useAuth()
 
   const loadData = useCallback(async (showLoading = true) => {
     // Prevent overlapping requests when a slow network crosses the lobby's
     // refresh interval. Overlaps were multiplying Clerk and PostgREST calls.
-    if (loadInFlightRef.current) return
+    if (loadInFlightRef.current) {
+      // A full load skipped here is the one that follows sign-in resolving: it
+      // must still run, or "your team" and commissioner stay unset.
+      if (showLoading) reloadQueuedRef.current = true
+      return
+    }
     loadInFlightRef.current = true
 
     try {
@@ -232,17 +240,25 @@ export default function TournamentPage() {
     } finally {
       loadInFlightRef.current = false
       if (showLoading) setIsLoading(false)
+      if (reloadQueuedRef.current) {
+        reloadQueuedRef.current = false
+        void loadDataRef.current?.(false)
+      }
     }
   }, [tournamentId, user?.id])
 
-  useEffect(() => { void loadData(true) }, [loadData])
-
-  // Poll lobby for new players
   useEffect(() => {
-    if (!isLobby) return
+    loadDataRef.current = loadData
+    void loadData(true)
+  }, [loadData])
+
+  // Poll the lobby for new players and the live bracket for results other people record
+  const shouldPoll = shouldPollTournament(isLobby, league?.status, !!tournament?.winner)
+  useEffect(() => {
+    if (!shouldPoll) return
     const interval = setInterval(() => { void loadData(false) }, 5000)
     return () => clearInterval(interval)
-  }, [isLobby, loadData])
+  }, [shouldPoll, loadData])
 
   const handleCopyCode = async () => {
     if (!roomCode) return
@@ -270,7 +286,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to start tournament:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not start tournament')
+      notify.error('Failed', friendlyError(err, 'Could not start tournament'))
     } finally {
       setIsStarting(false)
     }
@@ -292,7 +308,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to re-sync bracket:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not re-sync bracket')
+      notify.error('Failed', friendlyError(err, 'Could not re-sync bracket'))
     } finally {
       setIsResyncing(false)
     }
@@ -312,7 +328,7 @@ export default function TournamentPage() {
       await loadData(false)
     } catch (err) {
       log.error('Failed to heal bracket match:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Could not record result')
+      notify.error('Failed', friendlyError(err, 'Could not record result'))
     } finally {
       setHealingMatchId(null)
     }
@@ -400,7 +416,7 @@ export default function TournamentPage() {
         <div className="container mx-auto px-4 py-6 max-w-2xl">
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
-            <Button variant="ghost" size="icon" className="shrink-0" onClick={() => router.push('/dashboard')}>
+            <Button variant="ghost" size="icon" aria-label="Back to dashboard" className="shrink-0" onClick={() => router.push('/dashboard')}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="flex-1 min-w-0">
@@ -423,7 +439,7 @@ export default function TournamentPage() {
               <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Room Code</p>
               <button
                 onClick={handleCopyCode}
-                className="text-4xl font-mono font-bold tracking-[0.3em] hover:text-primary transition-colors"
+                className="text-4xl font-mono slashed-zero font-bold tracking-[0.3em] hover:text-primary transition-colors"
               >
                 {roomCode}
               </button>
@@ -568,14 +584,14 @@ export default function TournamentPage() {
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" className="shrink-0" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" aria-label="Back to dashboard" className="shrink-0" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{league.name}</h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate max-w-full">{league.name}</h1>
               {tournamentFormat && (
-                <Badge variant="outline">{tournamentFormat.shortName}</Badge>
+                <Badge variant="outline" className="whitespace-nowrap">{tournamentFormat.shortName}</Badge>
               )}
               {tournament?.status === 'completed' && (
                 <Badge variant="default" className="bg-yellow-500 text-yellow-950">Complete</Badge>
@@ -592,7 +608,7 @@ export default function TournamentPage() {
             </Button>
           )}
           {roomCode && (
-            <Button variant="ghost" size="sm" className="shrink-0 font-mono text-xs" onClick={handleCopyCode}>
+            <Button variant="ghost" size="sm" className="shrink-0 font-mono slashed-zero text-xs" onClick={handleCopyCode}>
               {copiedCode ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5 mr-1" />}
               {roomCode}
             </Button>
@@ -603,16 +619,18 @@ export default function TournamentPage() {
         {tournament?.winner && (
           <Card className="mb-6 border-2 border-yellow-500/50 bg-gradient-to-r from-yellow-50 to-amber-50 dark:from-yellow-950/20 dark:to-amber-950/20">
             <CardContent className="py-4 flex items-center justify-center gap-3">
-              <Crown className="h-6 w-6 text-yellow-500" />
-              <span className="text-lg font-bold">{tournament.winner.name}</span>
-              <span className="text-muted-foreground">wins the tournament!</span>
-              <Trophy className="h-6 w-6 text-yellow-500" />
+              <Crown className="h-6 w-6 shrink-0 text-yellow-500" />
+              <p className="min-w-0 text-center text-muted-foreground">
+                <span className="text-lg font-bold text-foreground break-words">{tournament.winner.name}</span>{' '}
+                wins the tournament!
+              </p>
+              <Trophy className="h-6 w-6 shrink-0 text-yellow-500" />
             </CardContent>
           </Card>
         )}
 
         {/* Submit Team Sheet (active tournament) */}
-        {userTeamId && !teamSheets[userTeamId] && (
+        {userTeamId && !teamSheets[userTeamId] && !tournament?.winner && (
           <Card className="mb-4 border-primary/30">
             <CardContent className="py-3 flex items-center justify-between">
               <p className="text-sm"><ClipboardList className="h-4 w-4 inline mr-1.5 text-primary" />Submit your open team sheet</p>
@@ -802,26 +820,29 @@ export default function TournamentPage() {
                   <div key={match.id} className="flex items-center justify-between p-2.5 border rounded-lg">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <div className={`w-1.5 h-5 rounded-full shrink-0 ${homeColors?.bg || 'bg-muted'}`} />
-                      <span className={`text-sm truncate ${match.winnerTeamId === match.homeTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
+                      <span className={`text-sm line-clamp-2 break-words ${match.winnerTeamId === match.homeTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
                         {match.homeTeam.name}
                       </span>
                     </div>
-                    <div className="px-3 text-center shrink-0 flex items-center gap-2">
-                      <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : ''}`}>
-                        {match.homeScore}
-                      </span>
-                      <span className="text-xs text-muted-foreground">-</span>
-                      <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : ''}`}>
-                        {match.awayScore}
+                    {/* Phones: the round badge sits under the score, so the names keep their width. */}
+                    <div className="px-2 sm:px-3 text-center shrink-0 flex flex-col sm:flex-row items-center gap-1 sm:gap-2">
+                      <span className="flex items-center gap-2">
+                        <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : ''}`}>
+                          {match.homeScore}
+                        </span>
+                        <span className="text-xs text-muted-foreground">-</span>
+                        <span className={`text-sm font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : ''}`}>
+                          {match.awayScore}
+                        </span>
                       </span>
                       {roundInfo && (
-                        <Badge variant="outline" size="sm" className="text-[10px] ml-1">
+                        <Badge variant="outline" size="sm" className="text-[10px] sm:ml-1">
                           {roundInfo.name}
                         </Badge>
                       )}
                     </div>
                     <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
-                      <span className={`text-sm truncate ${match.winnerTeamId === match.awayTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
+                      <span className={`text-sm line-clamp-2 break-words text-right ${match.winnerTeamId === match.awayTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
                         {match.awayTeam.name}
                       </span>
                       <div className={`w-1.5 h-5 rounded-full shrink-0 ${awayColors?.bg || 'bg-muted'}`} />

@@ -131,7 +131,7 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
             <div key={idx} className="border rounded-lg p-3 space-y-3 relative">
               <div className="flex items-center justify-between">
                 <Badge variant="outline" className="text-xs">{idx + 1}/6</Badge>
-                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => removeMon(idx)} disabled={team.length <= 1}>
+                <Button variant="ghost" size="icon" aria-label="Remove Pokemon" className="h-6 w-6" onClick={() => removeMon(idx)} disabled={team.length <= 1}>
                   <Trash2 className="h-3 w-3" />
                 </Button>
               </div>

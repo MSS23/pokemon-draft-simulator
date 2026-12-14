@@ -3,7 +3,7 @@
 import { useState, useCallback, memo, useRef } from 'react'
 import { Pokemon } from '@/types'
 import { cn } from '@/lib/utils'
-import { getTypeColor, getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
+import { getTypeColor, getTypeTextColor, getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 /**
@@ -164,8 +164,8 @@ const RosterCardStack = memo(function RosterCardStack({ pokemon, className }: Ro
                 {/* Cost badge top-right */}
                 <div className="absolute top-2 right-2 z-10">
                   <span
-                    className="inline-flex items-center justify-center min-w-[22px] h-[22px] rounded-full text-[10px] font-bold text-white px-1.5 shadow-sm"
-                    style={{ backgroundColor: typeColor }}
+                    className="inline-flex items-center justify-center min-w-[22px] h-[22px] rounded-full text-[10px] font-bold px-1.5 shadow-sm"
+                    style={{ backgroundColor: typeColor, color: getTypeTextColor(primaryType) }}
                   >
                     {mon.cost}
                   </span>
@@ -192,8 +192,8 @@ const RosterCardStack = memo(function RosterCardStack({ pokemon, className }: Ro
                     {mon.types.map(t => (
                       <span
                         key={t.name}
-                        className="text-[8px] sm:text-[9px] font-semibold text-white px-1.5 py-[1px] rounded-full uppercase tracking-wide"
-                        style={{ backgroundColor: t.color }}
+                        className="text-[8px] sm:text-[9px] font-semibold px-1.5 py-[1px] rounded-full uppercase tracking-wide"
+                        style={{ backgroundColor: t.color, color: getTypeTextColor(t.name) }}
                       >
                         {t.name}
                       </span>

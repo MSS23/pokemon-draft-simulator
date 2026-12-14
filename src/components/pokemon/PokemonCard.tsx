@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { Pokemon } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { getPokemonCardClass, getTypeTextColor } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonCardClass, getTypeTextColor } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import { usePendingActionFeedback } from '@/hooks/useOptimisticUpdates'
 import { usePokemonImage } from '@/hooks/usePokemonImage'
@@ -120,7 +120,8 @@ const PokemonCard = ({
     }
   }
 
-  const cardAriaLabel = `${pokemon.name}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in wishlist' : ''}`
+  const displayName = formatPokemonName(pokemon.name)
+  const cardAriaLabel = `${displayName}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in wishlist' : ''}`
 
   return (
     <div
@@ -191,7 +192,7 @@ const PokemonCard = ({
             variant={isInWishlist ? "default" : "ghost"}
             size="sm"
             onClick={handleWishlistToggle}
-            aria-label={isInWishlist ? `Remove ${pokemon.name} from wishlist` : `Add ${pokemon.name} to wishlist`}
+            aria-label={isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
             aria-pressed={isInWishlist}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
@@ -205,7 +206,7 @@ const PokemonCard = ({
           >
             <Heart className={cn("h-3.5 w-3.5", isInWishlist && "fill-current")} />
             <span className="sr-only">
-              {isInWishlist ? `Remove ${pokemon.name} from wishlist` : `Add ${pokemon.name} to wishlist`}
+              {isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
             </span>
           </Button>
         </div>
@@ -218,7 +219,7 @@ const PokemonCard = ({
             variant={isPreDrafted ? "default" : "ghost"}
             size="sm"
             onClick={handlePreDraftToggle}
-            aria-label={isPreDrafted ? `Remove ${pokemon.name} from pre-draft` : `Pre-draft ${pokemon.name}`}
+            aria-label={isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
             aria-pressed={isPreDrafted}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
@@ -232,7 +233,7 @@ const PokemonCard = ({
           >
             <Bookmark className={cn("h-3.5 w-3.5", isPreDrafted && "fill-current")} />
             <span className="sr-only">
-              {isPreDrafted ? `Remove ${pokemon.name} from pre-draft` : `Pre-draft ${pokemon.name}`}
+              {isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
             </span>
           </Button>
         </div>
@@ -310,6 +311,19 @@ const PokemonCard = ({
             ?
           </div>
         )}
+        {/* Drafted label: on the sprite area's bottom edge, so it never covers the name or type chips */}
+        {isDrafted && (
+          <div className="absolute bottom-1 left-0 right-0 flex justify-center z-20 pointer-events-none">
+            <div className={cn(
+              "flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold shadow",
+              "bg-gray-900/85 text-white border border-gray-700",
+              "max-w-[90%]"
+            )}>
+              <Lock className="h-2.5 w-2.5 flex-shrink-0" />
+              <span className="truncate">{draftedByTeamName || 'DRAFTED'}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bottom info: name + types — glass footer */}
@@ -319,12 +333,15 @@ const PokemonCard = ({
         "border-t border-black/[0.04] dark:border-white/[0.06]"
       )}>
         <h3 className={cn(
-          "font-bold text-gray-900 dark:text-gray-100 leading-tight truncate tracking-tight",
+          // Fixed two-line block (2 x leading-snug 1.375em) so every footer is the same height.
+          // Sora's glyph box is about 1.26em: leading-tight (1.25em) cut the descenders.
+          "font-bold text-gray-900 dark:text-gray-100 leading-snug line-clamp-2 break-words h-[2.75em] tracking-tight",
           size === 'sm' ? "text-xs" : "text-sm"
-        )}>
-          {pokemon.name}
+        )} title={displayName}>
+          {displayName}
         </h3>
-        <div className="flex gap-1 flex-wrap">
+        {/* Fixed two-row chip area: two chips wrap on narrow cards, and names must start at the same y either way. */}
+        <div className={cn("flex gap-1 flex-wrap content-start overflow-hidden", size === 'sm' ? "h-[31px]" : "h-[34px]")}>
           {pokemon.types.map((type) => (
             <Badge
               key={type.name}
@@ -363,19 +380,6 @@ const PokemonCard = ({
         </div>
       )}
 
-      {/* Drafted label */}
-      {isDrafted && (
-        <div className="absolute bottom-0 left-0 right-0 flex justify-center pb-1 z-20 pointer-events-none">
-          <div className={cn(
-            "flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold shadow",
-            "bg-gray-900/85 text-white border border-gray-700",
-            "max-w-[90%]"
-          )}>
-            <Lock className="h-2.5 w-2.5 flex-shrink-0" />
-            <span className="truncate">{draftedByTeamName || 'DRAFTED'}</span>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

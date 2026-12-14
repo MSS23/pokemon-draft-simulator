@@ -1,10 +1,11 @@
 import { Pokemon, PokemonType, PokemonStats, Move } from '@/types'
-import { getTypeColor } from '@/utils/pokemon'
+import { getTypeColor, NO_GIF_IDS } from '@/utils/pokemon'
 import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { normalizePokemonName } from '@/lib/csv-parser'
+import type { PrepData } from '@/lib/prep/types'
 import {
   buildPokemonNameIndex,
   canonicalPokemonKey,
@@ -540,7 +541,11 @@ const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sp
 
 /** Showdown gif when PokeAPI has one, else official artwork for the form, else the base species gif. */
 function catalogueSprite(entry: PokemonCatalogueEntry): string {
-  if (!isFormEntry(entry)) return `${SPRITE_BASE}/showdown/${entry.nationalDex}.gif`
+  if (!isFormEntry(entry)) {
+    return NO_GIF_IDS.has(entry.nationalDex)
+      ? `${SPRITE_BASE}/official-artwork/${entry.nationalDex}.png`
+      : `${SPRITE_BASE}/showdown/${entry.nationalDex}.gif`
+  }
   if (entry.sprites.showdown) return `${SPRITE_BASE}/showdown/${entry.pokeapiId}.gif`
   if (entry.sprites.artwork) return `${SPRITE_BASE}/official-artwork/${entry.pokeapiId}.png`
   return `${SPRITE_BASE}/showdown/${entry.nationalDex}.gif`
@@ -776,6 +781,20 @@ export const loadPokemonForms = async (): Promise<PokemonFormEntry[]> => {
   const formsResponse = await fetch(`/data/pokemon_forms_${manifest.pokemonFormsHash}.json`)
   if (!formsResponse.ok) throw new Error('Pokemon forms catalogue unavailable')
   return await formsResponse.json() as PokemonFormEntry[]
+}
+
+/**
+ * Matchup Prep movepools and move table from prep_<hash>.json
+ * (scripts/build-prep-data.ts). Only the prep page loads it.
+ */
+export const loadPrepData = async (): Promise<PrepData> => {
+  const manifestResponse = await fetch('/data/format-manifest.json')
+  if (!manifestResponse.ok) throw new Error('Pokemon catalogue manifest unavailable')
+  const manifest = await manifestResponse.json() as { prepDataHash?: string }
+  if (!manifest.prepDataHash) throw new Error('Matchup prep data has not been built')
+  const prepResponse = await fetch(`/data/prep_${manifest.prepDataHash}.json`)
+  if (!prepResponse.ok) throw new Error('Matchup prep data unavailable')
+  return await prepResponse.json() as PrepData
 }
 
 /** Form Pokemon keyed by id (PokeAPI id), for rosters that hold drafted form ids. */

@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { X, Search, Sparkles, Loader2 } from 'lucide-react'
-import { getPokemonAnimatedUrl, getPokemonAnimatedBackupUrl, formatPokemonName } from '@/utils/pokemon'
+import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 
 // ─── Tour event ───────────────────────────────────────────────────────────────
 
@@ -274,7 +274,6 @@ function PokemonSprite({
   className?: string
 }) {
   const src = getPokemonAnimatedUrl(String(pokemon.id), pokemon.name)
-  const backup = getPokemonAnimatedBackupUrl(String(pokemon.id))
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -284,13 +283,7 @@ function PokemonSprite({
       height={size}
       className={`pixelated ${className}`}
       style={{ imageRendering: 'pixelated' }}
-      onError={(e) => {
-        const t = e.target as HTMLImageElement
-        if (!t.dataset.fallback) {
-          t.dataset.fallback = '1'
-          t.src = backup
-        }
-      }}
+      onError={(e) => { advancePokemonImage(e.currentTarget, String(pokemon.id), pokemon.name) }}
     />
   )
 }

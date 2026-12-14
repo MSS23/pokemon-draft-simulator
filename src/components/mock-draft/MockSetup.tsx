@@ -116,7 +116,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
         <div className="space-y-1.5">
           <Label htmlFor="mock-format">Format</Label>
           <Select value={formatId} onValueChange={(id) => { setLocalFormat(id); setBudgetInput(null); onFormatChange?.(id) }}>
-            <SelectTrigger id="mock-format"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="mock-format" className="h-auto min-h-10 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue /></SelectTrigger>
             <SelectContent>
               {formats.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
             </SelectContent>
@@ -130,7 +130,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
           options={[{ value: 'points', label: 'Points' }, { value: 'tiered', label: 'Tiered' }]}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="mock-teams">Teams ({MOCK_LIMITS.teams.min}-{MOCK_LIMITS.teams.max})</Label>
             <Input id="mock-teams" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}

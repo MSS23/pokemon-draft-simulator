@@ -1,0 +1,56 @@
+import type { Match, Team } from '@/types'
+
+type ScheduledMatch = Match & { homeTeam: Team; awayTeam: Team }
+export interface ScheduleWeek { weekNumber: number; matches: ScheduledMatch[] }
+
+export type FixtureOutcome = 'W' | 'L' | 'D' | 'upcoming' | 'cancelled'
+
+export interface TeamFixture {
+  matchId: string
+  weekNumber: number
+  opponentId: string
+  opponentName: string
+  isHome: boolean
+  outcome: FixtureOutcome
+  scoreFor: number
+  scoreAgainst: number
+}
+
+/**
+ * One team's season, week by week, for the schedule shown inside the
+ * standings table. The winner comes from winnerTeamId, never from the score:
+ * scores are KO totals and a best-of-3 winner can have the lower total.
+ */
+export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixture[] {
+  const fixtures: TeamFixture[] = []
+  for (const week of schedule) {
+    for (const match of week.matches) {
+      const isHome = match.homeTeamId === teamId
+      if (!isHome && match.awayTeamId !== teamId) continue
+      const outcome: FixtureOutcome =
+        match.status === 'cancelled' ? 'cancelled'
+          : match.status !== 'completed' ? 'upcoming'
+            : !match.winnerTeamId ? 'D'
+              : match.winnerTeamId === teamId ? 'W' : 'L'
+      fixtures.push({
+        matchId: match.id,
+        weekNumber: week.weekNumber,
+        opponentId: isHome ? match.awayTeamId : match.homeTeamId,
+        opponentName: (isHome ? match.awayTeam : match.homeTeam).name,
+        isHome,
+        outcome,
+        scoreFor: isHome ? match.homeScore : match.awayScore,
+        scoreAgainst: isHome ? match.awayScore : match.homeScore,
+      })
+    }
+  }
+  return fixtures
+}
+
+/** Winner id for a commissioner override. The commissioner names the winner; the score never decides it. */
+export function overrideWinnerId(
+  match: { homeTeamId: string; awayTeamId: string },
+  winner: 'home' | 'away' | 'draw',
+): string | null {
+  return winner === 'home' ? match.homeTeamId : winner === 'away' ? match.awayTeamId : null
+}

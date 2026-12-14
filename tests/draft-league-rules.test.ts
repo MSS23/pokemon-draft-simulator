@@ -74,7 +74,7 @@ describe('create-draft league rules', () => {
 
   it('League of Rage preset: 4 h, night pause, skip + 2 h penalty', () => {
     const preset = LEAGUE_PRESETS.find((p) => p.id === 'league-of-rage')!
-    expect(preset.settings).toMatchObject({ maxTeams: '14', draftType: 'points', timeLimit: '14400', pokemonPerTeam: '10', budgetPerTeam: '100' })
+    expect(preset.settings).toMatchObject({ maxTeams: '14', draftType: 'points', timeLimit: '14400', pokemonPerTeam: '10', budgetPerTeam: '300' })
     const rules = { ...DEFAULT_LEAGUE_RULES, ...preset.leagueRules }
     expect(leagueRulesPayload(rules, 14400, false)).toEqual({
       quietHours: { start: '00:00', end: '08:00', timeZone: 'Europe/London' },

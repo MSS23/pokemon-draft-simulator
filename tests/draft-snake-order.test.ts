@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { snakeOrderForTurn, upcomingSnakeTurns, getNextTeamTurn, isDraftComplete, generateSnakeDraftOrder } from '@/utils/draft'
+import { snakeOrderForTurn, upcomingSnakeTurns, getNextTeamTurn, isDraftComplete, generateSnakeDraftOrder, isDraftLive } from '@/utils/draft'
 import type { Draft, Team } from '@/types'
 
 describe('snakeOrderForTurn', () => {
@@ -51,5 +51,15 @@ describe('isDraftComplete (snake)', () => {
   it('follows draft.status, not the turn count', () => {
     expect(isDraftComplete(draft('active', 99), [], [1, 2, 2, 1])).toBe(false)
     expect(isDraftComplete(draft('completed', 3), [], [1, 2, 2, 1])).toBe(true)
+  })
+})
+
+describe('isDraftLive', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z')
+  it('is live only when active with activity in the last 24 hours', () => {
+    expect(isDraftLive('active', '2026-12-11T11:00:00Z', now)).toBe(true)
+    expect(isDraftLive('active', '2026-12-10T11:59:00Z', now)).toBe(false)
+    expect(isDraftLive('active', null, now)).toBe(false)
+    expect(isDraftLive('setup', '2026-12-11T11:00:00Z', now)).toBe(false)
   })
 })

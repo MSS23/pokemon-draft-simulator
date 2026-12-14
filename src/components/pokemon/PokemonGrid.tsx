@@ -611,19 +611,19 @@ export default function PokemonGrid({
         )}
       </div>
 
-      {/* Budget Feasibility Warning */}
+      {/* Budget reserve: guidance while a pick is possible (the reserve exists from pick one), a warning only when locked */}
       {maxAffordableCost !== undefined && remainingSlots !== undefined && remainingSlots > 0 && budgetRemaining !== undefined && maxAffordableCost < budgetRemaining && (
         <div className={cn(
           "flex items-center gap-2 px-3 py-2 rounded-lg text-sm border",
           maxAffordableCost <= 0
             ? "bg-red-50 border-red-200 text-red-800 dark:bg-red-950/50 dark:border-red-800 dark:text-red-300"
-            : "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-300"
+            : "bg-muted/50 border-border text-muted-foreground"
         )}>
-          <AlertTriangle className="h-4 w-4 flex-shrink-0" />
+          {maxAffordableCost <= 0 && <AlertTriangle className="h-4 w-4 flex-shrink-0" />}
           <span>
             {maxAffordableCost <= 0
               ? `Budget locked — you can't afford to fill your remaining ${remainingSlots} slots`
-              : `Budget tight — pick Pokemon costing ${maxAffordableCost} or less to fill your remaining ${remainingSlots} slots`
+              : `You can spend up to ${maxAffordableCost} on this pick. The rest is kept back so you can fill your other ${remainingSlots - 1} ${remainingSlots === 2 ? 'slot' : 'slots'}.`
             }
           </span>
         </div>

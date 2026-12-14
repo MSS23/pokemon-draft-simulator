@@ -10,6 +10,7 @@ import { LeagueStatsService, type LeaguePokemonStat } from '@/lib/league-stats-s
 import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { ArrowUpDown, Trophy, Skull, Target, Crown } from 'lucide-react'
+import { formatPokemonName } from '@/utils/pokemon'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team } from '@/types'
 import { buildTeamColorMap } from '@/utils/team-colors'
@@ -176,7 +177,7 @@ export default function StatsPage() {
                       <Crown className="h-4 w-4 text-yellow-500" />
                       <span className="text-xs font-medium text-yellow-600 dark:text-yellow-400">KO Leader</span>
                     </div>
-                    <div className="font-bold capitalize">{mvpKO.pokemonName}</div>
+                    <div className="font-bold">{formatPokemonName(mvpKO.pokemonName)}</div>
                     <div className="text-xs text-muted-foreground">{mvpKO.teamName} &middot; {mvpKO.totalKOs} KOs</div>
                     <p className="text-[10px] text-muted-foreground mt-0.5">(min. 3 matches)</p>
                   </div>
@@ -197,7 +198,7 @@ export default function StatsPage() {
                       <Trophy className="h-4 w-4 text-green-500" />
                       <span className="text-xs font-medium text-green-600 dark:text-green-400">Best Win Rate</span>
                     </div>
-                    <div className="font-bold capitalize">{mvpWinRate.pokemonName}</div>
+                    <div className="font-bold">{formatPokemonName(mvpWinRate.pokemonName)}</div>
                     <div className="text-xs text-muted-foreground">
                       {mvpWinRate.teamName} &middot; {(mvpWinRate.winRate * 100).toFixed(0)}% ({mvpWinRate.matchesWon}W-{mvpWinRate.matchesLost}L)
                     </div>
@@ -309,8 +310,8 @@ export default function StatsPage() {
                               className="w-8 h-8 object-contain shrink-0"
                             />
                             <div>
-                              <div className="font-medium capitalize flex items-center gap-1">
-                                {stat.pokemonName}
+                              <div className="font-medium flex items-center gap-1">
+                                {formatPokemonName(stat.pokemonName)}
                                 {isMvpKO && <Crown className="h-3 w-3 text-yellow-500" />}
                                 {isMvpWR && <Trophy className="h-3 w-3 text-green-500" />}
                               </div>

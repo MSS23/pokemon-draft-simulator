@@ -131,6 +131,7 @@ export async function getPublicDrafts(options?: {
   currentTeams: number
   format: string
   createdAt: string
+  updatedAt: string
   description: string | null
   tags: string[] | null
   spectatorCount: number
@@ -166,6 +167,7 @@ export async function getPublicDrafts(options?: {
     currentTeams: (draft.teams as unknown as { count: number }[])?.[0]?.count || 0,
     format: draft.format,
     createdAt: draft.created_at,
+    updatedAt: draft.updated_at,
     description: draft.description,
     tags: draft.tags,
     spectatorCount: draft.spectator_count || 0

@@ -264,6 +264,10 @@ export async function endDraft(draftId: string): Promise<void> {
   }
   // 0 rows: the last pick already completed it, or it never started. Nothing to end.
   if (!ended || ended.length === 0) {
+    // 0 rows is fine when the last pick already completed the draft. Read the
+    // live status: if it is still running, the write was refused (not the host).
+    const fresh = await getDraftStateLazy(draftId)
+    if (fresh && ['active', 'paused'].includes(fresh.draft.status)) throw new Error('Failed to end draft')
     log.info('endDraft: draft was not active or paused; no change', { draftId })
   }
 }
@@ -523,7 +527,7 @@ export async function updateTimerSetting(draftId: string, timerSeconds: number):
   }
   const now = new Date().toISOString()
 
-  const { error } = await (supabase
+  const { data: updated, error } = await (supabase
     .from('drafts'))
     .update({
       settings: updatedSettings,
@@ -531,10 +535,12 @@ export async function updateTimerSetting(draftId: string, timerSeconds: number):
       updated_at: now
     })
     .eq('id', internalId)
+    .select('id')
 
   await invalidateCacheLazy()
 
-  if (error) {
+  // 0 rows means the database refused the write (not the host): never report success.
+  if (error || !updated || updated.length === 0) {
     log.error('Error updating timer setting:', error)
     throw new Error('Failed to update timer setting')
   }

@@ -10,6 +10,7 @@ Terms as this codebase uses them.
 | Participant | A user (Clerk id or guest id) attached to a draft, optionally to a team. A team can have more than one participant (co-owned team). |
 | Pick | One Pokémon taken by a team (`picks` row). Created only by `make_draft_pick` or the `system_*` RPCs. |
 | Turn | `drafts.current_turn`, 1-indexed. Snake order reverses each round. |
+| Movepool | The moves a Pokémon can learn in Pokémon Champions, from `prep_<hash>.json` (Matchup Prep). |
 | Format | A legality and cost rule set (`src/lib/formats.ts`). Default: Pokémon Champions Regulation M-D (`vgc-reg-md`); M-C (`vgc-reg-mc`) stays selectable. |
 | Cost | Points a Pokémon costs. For built-in formats the server-authoritative cost is the `pokemon_tiers` row written at draft creation. |
 | Tiered draft | Snake draft where each tier has a per-team slot cap (`tierConfig.tiers[].slotsPerTeam`). |

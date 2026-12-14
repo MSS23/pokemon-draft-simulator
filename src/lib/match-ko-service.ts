@@ -270,10 +270,21 @@ export class MatchKOService {
       throw new Error('Supabase client not initialized')
     }
 
+    // Key on the roster's picks, not team_pokemon_status.team_id: a trade moves
+    // picks.team_id but leaves the status row naming the old team.
+    const { data: picks, error: picksError } = await supabase
+      .from('picks')
+      .select('id')
+      .eq('team_id', teamId)
+    if (picksError) {
+      throw new Error(`Failed to get team Pokemon statuses: ${picksError.message || 'Unknown error'}`)
+    }
+    if (!picks || picks.length === 0) return []
+
     const { data, error } = await supabase
       .from('team_pokemon_status')
       .select('id, pick_id, pokemon_id, pokemon_name, team_id, league_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, death_details, notes, created_at, updated_at')
-      .eq('team_id', teamId)
+      .in('pick_id', picks.map(p => p.id))
       .eq('league_id', leagueId)
       .order('created_at', { ascending: true })
 
@@ -281,7 +292,7 @@ export class MatchKOService {
       throw new Error(`Failed to get team Pokemon statuses: ${error?.message || 'Unknown error'}`)
     }
 
-    return (data ?? []).map(this.mapToTeamPokemonStatus)
+    return (data ?? []).map(row => this.mapToTeamPokemonStatus({ ...row, team_id: teamId }))
   }
 
   /**

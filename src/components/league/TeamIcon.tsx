@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { TEAM_COLORS } from '@/utils/team-colors'
+import { TEAM_COLORS, readableTextColor } from '@/utils/team-colors'
 
 interface TeamIconProps {
   teamName: string
@@ -27,8 +27,8 @@ export const TeamIcon = memo(function TeamIcon({ teamName, teamIndex, size = 'md
 
   return (
     <div
-      className={`${SIZES[size]} rounded-full flex items-center justify-center font-bold text-white shrink-0`}
-      style={{ backgroundColor: color.hex }}
+      className={`${SIZES[size]} rounded-full flex items-center justify-center font-bold shrink-0`}
+      style={{ backgroundColor: color.hex, color: readableTextColor(color.hex) }}
     >
       {initials}
     </div>

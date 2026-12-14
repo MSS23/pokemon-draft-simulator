@@ -22,10 +22,10 @@ export default async function SignUpPage({
       <div className="w-full max-w-md flex flex-col items-center gap-6">
         <Link href="/" className="flex flex-col items-center gap-2 group">
           <div className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Pokémon <span className="text-[#dc2855]">Champions</span>
+            Draft<span className="text-[#dc2855]">Pokemon</span>
           </div>
           <p className="text-sm text-slate-600 dark:text-[#b6bdc7] group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
-            Draft League
+            Draft leagues for competitive Pokémon
           </p>
         </Link>
 

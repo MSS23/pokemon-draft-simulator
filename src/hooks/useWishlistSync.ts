@@ -214,6 +214,8 @@ export function useWishlistSync({
         .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
             log.info(`Subscribed to wishlist changes for draft ${draftId}`)
+            // Also runs after a rejoin: changes made while the channel was down sent no event here.
+            void refetchWishlist()
           } else if (status === 'CHANNEL_ERROR') {
             // realtime-js rejoins errored channels itself; no manual retry.
             log.error(`Wishlist subscription error for draft ${draftId}`)

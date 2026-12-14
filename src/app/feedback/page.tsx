@@ -107,7 +107,7 @@ export default function FeedbackPage() {
           </Link>
           <h1 className="text-2xl font-bold tracking-tight">Send Feedback</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Help us make Pokemon Draft better. Report bugs, request features, or suggest improvements.
+            Help us make DraftPokemon better. Report bugs, request features, or suggest improvements.
           </p>
         </div>
 

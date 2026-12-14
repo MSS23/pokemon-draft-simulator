@@ -121,13 +121,20 @@ export default function SchedulePage() {
     )
   }
 
-  if (!league) return null
+  if (!league) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-medium">{error || 'Schedule unavailable'}</p>
+        <Button variant="outline" size="sm" onClick={loadData}>Try Again</Button>
+      </div>
+    )
+  }
 
   const currentWeek = league.currentWeek || 1
 
   const getWeekStatus = (week: WeekGroup) => {
     if (week.weekNumber < currentWeek) {
-      const allDone = week.matches.every(m => m.status === 'completed')
+      const allDone = week.matches.every(m => m.status === 'completed' || m.status === 'cancelled')
       return allDone ? 'completed' : 'partial'
     }
     if (week.weekNumber === currentWeek) return 'current'
@@ -179,7 +186,11 @@ export default function SchedulePage() {
           {/* Quick counts */}
           <span className="text-xs text-muted-foreground ml-auto">
             {filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)} matches
-            {filterWeek !== 'all' || myGamesOnly ? ` (filtered from ${schedule.reduce((sum, w) => sum + w.matches.length, 0)} total)` : ''}
+            {(() => {
+              const total = schedule.reduce((sum, w) => sum + w.matches.length, 0)
+              const shown = filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)
+              return shown !== total ? ` (filtered from ${total} total)` : ''
+            })()}
           </span>
         </div>
 
@@ -275,29 +286,33 @@ export default function SchedulePage() {
                         onClick={() => router.push(`/league/${leagueId}/matchup/${match.id}`)}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/matchup/${match.id}`) } }}
                       >
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                          <div className={`w-1 h-8 rounded-full ${homeColors.bg}`} />
-                          <span className="font-medium text-sm truncate">{match.homeTeam.name}</span>
+                        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+                          <div className={`w-1 h-8 shrink-0 rounded-full ${homeColors.bg}`} />
+                          <span className="font-medium text-sm leading-tight line-clamp-2 break-words min-w-0">{match.homeTeam.name}</span>
                         </div>
 
-                        <div className="px-3 text-center shrink-0">
+                        <div className="px-2 sm:px-3 text-center shrink-0">
                           {match.status === 'completed' ? (
                             <div className="flex items-center gap-2">
+                              {/* The trophy sits on the winner's side: winnerTeamId decides, never the score. */}
+                              {match.winnerTeamId === match.homeTeamId && (
+                                <Trophy className="h-3 w-3 text-yellow-500 mr-1" aria-label="Winner" />
+                              )}
                               <span className="text-lg font-bold tabular-nums">{match.homeScore}</span>
                               <span className="text-xs text-muted-foreground">-</span>
                               <span className="text-lg font-bold tabular-nums">{match.awayScore}</span>
-                              {match.winnerTeamId && (
-                                <Trophy className="h-3 w-3 text-yellow-500 ml-1" />
+                              {match.winnerTeamId === match.awayTeamId && (
+                                <Trophy className="h-3 w-3 text-yellow-500 ml-1" aria-label="Winner" />
                               )}
                             </div>
                           ) : (
-                            <span className="text-xs text-muted-foreground font-medium">vs</span>
+                            <span className="text-xs text-muted-foreground font-medium">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-3 flex-1 min-w-0 justify-end">
-                          <span className="font-medium text-sm truncate">{match.awayTeam.name}</span>
-                          <div className={`w-1 h-8 rounded-full ${awayColors.bg}`} />
+                        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 justify-end">
+                          <span className="font-medium text-sm leading-tight line-clamp-2 break-words min-w-0 text-right">{match.awayTeam.name}</span>
+                          <div className={`w-1 h-8 shrink-0 rounded-full ${awayColors.bg}`} />
                         </div>
                       </div>
                     )

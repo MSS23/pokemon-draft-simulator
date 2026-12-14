@@ -32,13 +32,70 @@ export const getTypeTextColor = (typeName: string): string => {
   return whiteTextTypes.has(typeName.toLowerCase()) ? '#ffffff' : '#111827'
 }
 
+// Official spellings the generic rule below gets wrong (keys: catalogue slugs).
+const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
+  farfetchd: "Farfetch'd",
+  sirfetchd: "Sirfetch'd",
+  'mr-mime': 'Mr. Mime',
+  'mr-rime': 'Mr. Rime',
+  'mime-jr': 'Mime Jr.',
+  'type-null': 'Type: Null',
+  'jangmo-o': 'Jangmo-o',
+  'hakamo-o': 'Hakamo-o',
+  'kommo-o': 'Kommo-o',
+  'nidoran-f': 'Nidoran\u2640',
+  'nidoran-m': 'Nidoran\u2642',
+  flabebe: 'Flab\u00e9b\u00e9',
+}
+// Two-word species (Great Tusk, Tapu Koko, Iron Valiant) are written with a space.
+const HYPHEN_KEPT = new Set(['ho-oh', 'porygon-z', 'wo-chien', 'chien-pao', 'ting-lu', 'chi-yu'])
+
+const titleCase = (name: string): string =>
+  name.toLowerCase().replace(/(^|[-\s])([a-z])/g, (_, sep: string, letter: string) => sep + letter.toUpperCase())
+
+const REGIONAL_PREFIX: Record<string, string> = { alola: 'Alolan', galar: 'Galarian', hisui: 'Hisuian', paldea: 'Paldean' }
+// Form parts that name the default form, so they are not shown.
+const SILENT_FORM_PARTS = new Set(['male', 'standard', 'combat', 'breed', 'shield'])
+
+// PokeAPI names the default form of these species ("mimikyu-disguised"); players just say the species.
+const DEFAULT_FORM_SPECIES: Record<string, string> = Object.fromEntries(
+  [
+    'mimikyu-disguised', 'toxtricity-amped', 'gourgeist-average', 'pumpkaboo-average', 'morpeko-full-belly',
+    'palafin-zero', 'tatsugiri-curly', 'squawkabilly-green-plumage', 'maushold-family-of-four', 'lycanroc-midday',
+    'eiscue-ice', 'wishiwashi-solo', 'minior-red-meteor', 'dudunsparce-two-segment', 'basculin-red-striped',
+    'oricorio-baile', 'wormadam-plant', 'shaymin-land', 'keldeo-ordinary', 'meloetta-aria', 'deoxys-normal',
+    'giratina-altered', 'zygarde-50', 'urshifu-single-strike', 'enamorus-incarnate', 'landorus-incarnate',
+    'thundurus-incarnate', 'tornadus-incarnate',
+  ].map((slug) => [slug, slug.split('-')[0]]),
+)
+
+/**
+ * Display name for a catalogue slug or a stored pick name: "mr-mime" ->
+ * "Mr. Mime", "kommo-o" -> "Kommo-o", "great-tusk" -> "Great Tusk",
+ * "basculegion-male" -> "Basculegion", "indeedee-female" -> "Indeedee (F)",
+ * "charizard-mega-y" -> "Mega Charizard Y", "zoroark-hisui" -> "Hisuian Zoroark",
+ * "rotom-wash" -> "Rotom-Wash". Do not also apply CSS `capitalize`
+ * (it turns "Kommo-o" back into "Kommo-O").
+ */
 export const formatPokemonName = (name: string): string => {
   if (!name) return 'Unknown'
-  // Handle special cases like Nidoran♂/♀
-  return name
-    .split('-')
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join('-')
+  const raw = name.trim().toLowerCase()
+  const slug = DEFAULT_FORM_SPECIES[raw] ?? raw
+  const species = HYPHENATED_SPECIES.find((s) => slug === s || slug.startsWith(s + '-'))
+  const [first, ...parts] = species ? [species, ...slug.slice(species.length + 1).split('-')] : slug.split('-')
+  const base = DISPLAY_NAME_OVERRIDES[first] ?? titleCase(species && !HYPHEN_KEPT.has(species) ? first.replace(/-/g, ' ') : first)
+  let prefix = ''
+  let suffix = ''
+  let female = ''
+  for (const part of parts) {
+    if (part === 'mega' || part === 'primal') prefix = titleCase(part) + ' ' + prefix
+    else if (REGIONAL_PREFIX[part]) prefix += REGIONAL_PREFIX[part] + ' '
+    else if (part === 'female') female = ' (F)'
+    else if (part && !SILENT_FORM_PARTS.has(part)) suffix += '-' + titleCase(part)
+  }
+  // "charizard-mega-y": the letter belongs to the Mega, not to a form.
+  if (prefix.startsWith('Mega ')) suffix = suffix.replace(/^-([XYZ])$/, ' $1')
+  return prefix + base + suffix + female
 }
 
 export const calculateStatTotal = (stats: Pokemon['stats']): number => {
@@ -70,6 +127,46 @@ export const HYPHENATED_SPECIES = [
   'gouging-fire', 'raging-bolt', 'iron-boulder', 'iron-crown',
 ]
 
+// PokeAPI names whose Showdown sprite id is not the mechanical conversion:
+// PokeAPI suffixes the default form ("mimikyu-disguised"), Showdown does not.
+// Every value was checked against play.pokemonshowdown.com/sprites/ani on
+// 2026-12-11; recheck with scripts/check-sprites.ts when the dex files change.
+const SHOWDOWN_SPRITE_NAMES: Record<string, string> = {
+  'aegislash-shield': 'aegislash', 'basculegion-male': 'basculegion', 'basculegion-female': 'basculegion-f',
+  'basculin-red-striped': 'basculin', 'darmanitan-standard': 'darmanitan', 'darmanitan-galar-standard': 'darmanitan-galar',
+  'deoxys-normal': 'deoxys', 'dudunsparce-two-segment': 'dudunsparce', 'eiscue-ice': 'eiscue',
+  'enamorus-incarnate': 'enamorus', 'giratina-altered': 'giratina', 'gourgeist-average': 'gourgeist',
+  'greninja-battle-bond': 'greninja', 'indeedee-male': 'indeedee', 'indeedee-female': 'indeedee-f',
+  'keldeo-ordinary': 'keldeo', 'landorus-incarnate': 'landorus', 'lycanroc-midday': 'lycanroc',
+  'maushold-family-of-four': 'maushold-four', 'meloetta-aria': 'meloetta', 'meowstic-male': 'meowstic',
+  'meowstic-female': 'meowstic-f', 'mimikyu-disguised': 'mimikyu', 'minior-red-meteor': 'minior-meteor',
+  'minior-red': 'minior', 'morpeko-full-belly': 'morpeko', 'oinkologne-male': 'oinkologne',
+  'oinkologne-female': 'oinkologne-f', 'oricorio-baile': 'oricorio', 'palafin-zero': 'palafin',
+  'pumpkaboo-average': 'pumpkaboo', 'rockruff-own-tempo': 'rockruff', 'shaymin-land': 'shaymin',
+  'squawkabilly-green-plumage': 'squawkabilly', 'squawkabilly-blue-plumage': 'squawkabilly-blue',
+  'squawkabilly-white-plumage': 'squawkabilly-white', 'squawkabilly-yellow-plumage': 'squawkabilly-yellow',
+  'tatsugiri-curly': 'tatsugiri', 'thundurus-incarnate': 'thundurus', 'tornadus-incarnate': 'tornadus',
+  'toxtricity-amped': 'toxtricity', 'urshifu-single-strike': 'urshifu', 'wishiwashi-solo': 'wishiwashi',
+  'wormadam-plant': 'wormadam', 'zygarde-50': 'zygarde', 'zygarde-10-power-construct': 'zygarde-10',
+  'zygarde-50-power-construct': 'zygarde', 'tauros-paldea-combat-breed': 'tauros-paldeacombat',
+  'tauros-paldea-blaze-breed': 'tauros-paldeablaze', 'tauros-paldea-aqua-breed': 'tauros-paldeaaqua',
+  'necrozma-dawn': 'necrozma-dawnwings', 'necrozma-dusk': 'necrozma-duskmane',
+}
+
+/**
+ * Ids (dex number, or PokeAPI id for forms) with no animated gif on Showdown
+ * or in the PokeAPI sprite repo: late Gen 9 species and the Champions Megas.
+ * Their image chain starts at official artwork so no request 404s. Measured
+ * with scripts/check-sprites.ts on 2026-12-11.
+ */
+export const NO_GIF_IDS: ReadonlySet<number> = new Set([
+  990, 991, 992, 993, 994, 995, 1006, 1008, 1010, 1017, 1022, 1023, 1024, 1025,
+  10273, 10274, 10275, 10276, 10277, 10301, 10307, 10309, 10310, 10311, 10312,
+  10314, 10316, 10317, 10319, 10322, 10323, 10324, 10325, 10326,
+])
+/** No Showdown gif, but the PokeAPI gif exists (Dialga and Palkia Origin). */
+const NO_SHOWDOWN_GIF_IDS: ReadonlySet<number> = new Set([10245, 10246])
+
 // Convert a Pokemon name to Pokemon Showdown's sprite naming convention.
 // Verified against live sprite URLs: greattusk.gif, hooh.gif, mrmime.gif,
 // urshifu-rapidstrike.gif all 200; the hyphenated variants 404.
@@ -82,6 +179,7 @@ export const toShowdownName = (pokemonName: string): string => {
     .replace(/é/g, 'e')             // Flabébé -> flabebe
 
   if (!name.includes('-')) return name
+  if (SHOWDOWN_SPRITE_NAMES[name]) return SHOWDOWN_SPRITE_NAMES[name]
 
   // Species-internal hyphens collapse fully; a trailing forme keeps one dash
   for (const species of HYPHENATED_SPECIES) {
@@ -99,14 +197,10 @@ export const toShowdownName = (pokemonName: string): string => {
 }
 
 // Pokemon GIF and sprite URL functions with fallback chain
-export const getPokemonAnimatedUrl = (pokemonId: string, pokemonName?: string): string => {
-  const formattedName = pokemonName
-    ? toShowdownName(pokemonName)
-    : parseInt(pokemonId).toString()
-
-  // Primary: Pokemon Showdown animated sprites (best quality GIFs)
-  return `https://play.pokemonshowdown.com/sprites/ani/${formattedName}.gif`
-}
+/** The first image worth requesting: chain[0] of getPokemonImageChain. */
+export const getPokemonAnimatedUrl = (pokemonId: string, pokemonName?: string): string =>
+  getPokemonImageChain(pokemonId, pokemonName)[0]
+    ?? `https://play.pokemonshowdown.com/sprites/ani/${pokemonName ? toShowdownName(pokemonName) : pokemonId}.gif`
 
 export const getPokemonAnimatedBackupUrl = (pokemonId: string): string => {
   const id = parseInt(pokemonId)
@@ -138,7 +232,8 @@ export const getBestPokemonImageUrl = (pokemonId: string, pokemonName?: string, 
 /**
  * Every image URL worth trying for a Pokémon, best first. Works for species
  * (id = dex number) and forms (id = PokeAPI id > 10000, name "Charizard-Mega-Y"):
- * Showdown gif by name -> PokeAPI showdown gif -> official artwork -> static
+ * Showdown gif by name -> PokeAPI showdown gif (both skipped for NO_GIF_IDS,
+ * so chain[0] always exists) -> official artwork -> static
  * sprite -> base species Showdown gif -> Showdown dex png. Some Champions Megas
  * have no gif at all, so artwork and the base species keep them from breaking.
  */
@@ -146,9 +241,14 @@ export const getPokemonImageChain = (pokemonId: string, pokemonName?: string): s
   const chain: string[] = []
   const hasId = /^\d+$/.test(pokemonId) && Number(pokemonId) > 0
   const showdownName = pokemonName ? toShowdownName(pokemonName) : ''
-  if (showdownName) chain.push(`https://play.pokemonshowdown.com/sprites/ani/${showdownName}.gif`)
+  const id = hasId ? Number(pokemonId) : 0
+  const noGif = NO_GIF_IDS.has(id)
+  if (showdownName && !noGif && !NO_SHOWDOWN_GIF_IDS.has(id)) {
+    chain.push(`https://play.pokemonshowdown.com/sprites/ani/${showdownName}.gif`)
+  }
   if (hasId) {
-    chain.push(getPokemonAnimatedBackupUrl(pokemonId), getOfficialArtworkUrl(pokemonId), getPokemonSpriteUrl(pokemonId))
+    if (!noGif) chain.push(getPokemonAnimatedBackupUrl(pokemonId))
+    chain.push(getOfficialArtworkUrl(pokemonId), getPokemonSpriteUrl(pokemonId))
   }
   if (showdownName.includes('-')) {
     chain.push(`https://play.pokemonshowdown.com/sprites/ani/${showdownName.split('-')[0]}.gif`)
