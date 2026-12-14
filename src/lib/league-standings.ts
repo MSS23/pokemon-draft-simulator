@@ -1,0 +1,242 @@
+/**
+ * League standings: tiebreak modes and division grouping (pure, no I/O).
+ *
+ * 'ko_diff' keeps the server order from recalculate_league_standings
+ * (points, then KO differential, then wins).
+ * 'record_game_diff_h2h' is the draft-sheet order: record, then game
+ * differential, then head-to-head among the tied teams, then KO
+ * differential, then name. It is computed here from the league's matches
+ * and match_games rows, so no RPC change is needed.
+ */
+
+export type StandingsTiebreak = 'ko_diff' | 'record_game_diff_h2h'
+
+export const DEFAULT_STANDINGS_TIEBREAK: StandingsTiebreak = 'ko_diff'
+
+export const STANDINGS_TIEBREAK_OPTIONS: { value: StandingsTiebreak; label: string; order: string }[] = [
+  {
+    value: 'ko_diff',
+    label: 'Points, then KO difference',
+    order: 'Ranked by points (win = 3), then KO difference, then wins.',
+  },
+  {
+    value: 'record_game_diff_h2h',
+    label: 'Record, game difference, head-to-head',
+    order:
+      'Ranked by record (win %, then wins), then game difference (games won minus games lost), ' +
+      'then head-to-head record among the tied teams, then KO difference, then team name.',
+  },
+]
+
+export function standingsTiebreakOrder(tiebreak: StandingsTiebreak): string {
+  return STANDINGS_TIEBREAK_OPTIONS.find(o => o.value === tiebreak)!.order
+}
+
+/** Reads `standingsTiebreak` from a league settings object; anything else means the default. */
+export function readStandingsTiebreak(settings: unknown): StandingsTiebreak {
+  const v = (settings as { standingsTiebreak?: unknown } | null | undefined)?.standingsTiebreak
+  return v === 'record_game_diff_h2h' ? v : DEFAULT_STANDINGS_TIEBREAK
+}
+
+export interface StandingsMatch {
+  id: string
+  homeTeamId: string
+  awayTeamId: string
+  status: string
+  winnerTeamId: string | null
+  /** Total KOs (see match-score.ts). */
+  homeScore: number | null
+  awayScore: number | null
+  notes?: string | null
+}
+
+export interface StandingsGame {
+  matchId: string
+  winnerTeamId: string | null
+}
+
+/**
+ * match_games rows as standings games. A failed query returns no games and
+ * gamesUnavailable, so the page says standings may be estimated instead of
+ * silently counting every result as 1-0.
+ */
+export function toStandingsGames(
+  rows: { match_id: string; winner_team_id: string | null }[] | null,
+  error: { message: string } | null,
+): { games: StandingsGame[]; gamesUnavailable: boolean } {
+  if (error) return { games: [], gamesUnavailable: true }
+  return { games: (rows ?? []).map(g => ({ matchId: g.match_id, winnerTeamId: g.winner_team_id })), gamesUnavailable: false }
+}
+
+export interface TeamRecord {
+  teamId: string
+  played: number
+  wins: number
+  losses: number
+  draws: number
+  gamesWon: number
+  gamesLost: number
+  gameDiff: number
+  koFor: number
+  koAgainst: number
+  koDiff: number
+  /** True when at least one counted match had no per-game rows (a win then counts as 1-0 in games). */
+  gameDiffEstimated: boolean
+}
+
+const emptyRecord = (teamId: string): TeamRecord => ({
+  teamId, played: 0, wins: 0, losses: 0, draws: 0,
+  gamesWon: 0, gamesLost: 0, gameDiff: 0, koFor: 0, koAgainst: 0, koDiff: 0,
+  gameDiffEstimated: false,
+})
+
+/** Completed matches that count for standings (playoff bracket rows excluded, as in the RPC). */
+function countedMatches(matches: StandingsMatch[]): StandingsMatch[] {
+  return matches.filter(m => m.status === 'completed' && !(m.notes ?? '').includes('bracketMatchId'))
+}
+
+/**
+ * Per-team record from completed matches. Game difference comes from
+ * match_games winners; a completed match with no game rows counts as a 1-0
+ * series for the winner (0-0 for a draw) and sets gameDiffEstimated.
+ */
+export function computeTeamRecords(
+  teamIds: string[],
+  matches: StandingsMatch[],
+  games: StandingsGame[] = []
+): Map<string, TeamRecord> {
+  const records = new Map(teamIds.map(id => [id, emptyRecord(id)]))
+  const gamesByMatch = new Map<string, StandingsGame[]>()
+  for (const g of games) {
+    if (!g.winnerTeamId) continue
+    const list = gamesByMatch.get(g.matchId) ?? []
+    list.push(g)
+    gamesByMatch.set(g.matchId, list)
+  }
+
+  for (const m of countedMatches(matches)) {
+    const home = records.get(m.homeTeamId)
+    const away = records.get(m.awayTeamId)
+    const matchGames = gamesByMatch.get(m.id)
+    let homeGames: number
+    let awayGames: number
+    if (matchGames && matchGames.length > 0) {
+      homeGames = matchGames.filter(g => g.winnerTeamId === m.homeTeamId).length
+      awayGames = matchGames.filter(g => g.winnerTeamId === m.awayTeamId).length
+    } else {
+      homeGames = m.winnerTeamId === m.homeTeamId ? 1 : 0
+      awayGames = m.winnerTeamId === m.awayTeamId ? 1 : 0
+    }
+    const sides: [TeamRecord | undefined, string, number, number, number, number][] = [
+      [home, m.homeTeamId, homeGames, awayGames, m.homeScore ?? 0, m.awayScore ?? 0],
+      [away, m.awayTeamId, awayGames, homeGames, m.awayScore ?? 0, m.homeScore ?? 0],
+    ]
+    for (const [r, id, gw, gl, kf, ka] of sides) {
+      if (!r) continue // cross-conference opponent: only this league's teams are ranked
+      r.played++
+      if (m.winnerTeamId === id) r.wins++
+      else if (m.winnerTeamId) r.losses++
+      else r.draws++
+      r.gamesWon += gw
+      r.gamesLost += gl
+      r.koFor += kf
+      r.koAgainst += ka
+      if (!matchGames?.length) r.gameDiffEstimated = true
+    }
+  }
+  for (const r of records.values()) {
+    r.gameDiff = r.gamesWon - r.gamesLost
+    r.koDiff = r.koFor - r.koAgainst
+  }
+  return records
+}
+
+const winPct = (r: TeamRecord) => (r.played > 0 ? (r.wins + r.draws * 0.5) / r.played : 0)
+
+/** Net head-to-head wins for each team, counting only matches between teams in `group`. */
+function headToHead(group: string[], matches: StandingsMatch[]): Map<string, number> {
+  const inGroup = new Set(group)
+  const net = new Map(group.map(id => [id, 0]))
+  for (const m of countedMatches(matches)) {
+    if (!inGroup.has(m.homeTeamId) || !inGroup.has(m.awayTeamId) || !m.winnerTeamId) continue
+    const loser = m.winnerTeamId === m.homeTeamId ? m.awayTeamId : m.homeTeamId
+    net.set(m.winnerTeamId, (net.get(m.winnerTeamId) ?? 0) + 1)
+    net.set(loser, (net.get(loser) ?? 0) - 1)
+  }
+  return net
+}
+
+export interface RankedRow<T> {
+  row: T
+  record: TeamRecord
+}
+
+/**
+ * Orders standings rows. 'ko_diff' keeps the input order (the server rank);
+ * 'record_game_diff_h2h' sorts by record, game difference, head-to-head, KO
+ * difference, name. Every row gets its computed record either way.
+ */
+export function rankStandings<T extends { teamId: string; team?: { name: string } | null }>(
+  rows: T[],
+  matches: StandingsMatch[],
+  tiebreak: StandingsTiebreak,
+  games: StandingsGame[] = []
+): RankedRow<T>[] {
+  const records = computeTeamRecords(rows.map(r => r.teamId), matches, games)
+  const ranked = rows.map(row => ({ row, record: records.get(row.teamId)! }))
+  if (tiebreak === 'ko_diff') return ranked
+
+  const name = (x: RankedRow<T>) => x.row.team?.name ?? ''
+  const primary = (a: RankedRow<T>, b: RankedRow<T>) =>
+    winPct(b.record) - winPct(a.record) ||
+    b.record.wins - a.record.wins ||
+    a.record.losses - b.record.losses ||
+    b.record.gameDiff - a.record.gameDiff
+
+  ranked.sort(primary)
+  const out: RankedRow<T>[] = []
+  for (let i = 0; i < ranked.length; ) {
+    let j = i + 1
+    while (j < ranked.length && primary(ranked[i], ranked[j]) === 0) j++
+    const tied = ranked.slice(i, j)
+    if (tied.length > 1) {
+      const h2h = headToHead(tied.map(t => t.row.teamId), matches)
+      tied.sort((a, b) =>
+        (h2h.get(b.row.teamId) ?? 0) - (h2h.get(a.row.teamId) ?? 0) ||
+        b.record.koDiff - a.record.koDiff ||
+        name(a).localeCompare(name(b))
+      )
+    }
+    out.push(...tied)
+    i = j
+  }
+  return out
+}
+
+export interface DivisionGroup<T> {
+  /** null = teams without a division. */
+  division: string | null
+  rows: T[]
+}
+
+/**
+ * Splits already-ranked rows into divisions, keeping their order (so the
+ * in-division rank is index + 1). Divisions are sorted by name, unassigned
+ * last. Returns null when no row has a division: show the single table.
+ */
+export function groupByDivision<T>(
+  rows: T[],
+  divisionOf: (row: T) => string | null | undefined
+): DivisionGroup<T>[] | null {
+  const groups = new Map<string | null, T[]>()
+  for (const row of rows) {
+    const d = divisionOf(row)?.trim() || null
+    const list = groups.get(d) ?? []
+    list.push(row)
+    groups.set(d, list)
+  }
+  if (![...groups.keys()].some(k => k !== null)) return null
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b, undefined, { sensitivity: 'base' })))
+    .map(([division, list]) => ({ division, rows: list }))
+}

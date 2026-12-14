@@ -1,11 +1,17 @@
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MockSetup, MOCK_DEFAULTS } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { MockRecap } from '@/components/mock-draft/MockRecap'
 import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
 import { createMockDraft, isComplete, type MockDraftState, type MockPokemon } from '@/lib/mock-draft/engine'
+
+// MockRecap's Team HQ panel reads the dex index and movepools through React Query.
+const render = (ui: ReactElement) => rtlRender(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>,
+)
 
 const TYPES = ['fire', 'water', 'grass', 'electric']
 const pool: MockPokemon[] = Array.from({ length: 50 }, (_, i) => ({

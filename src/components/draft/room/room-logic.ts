@@ -325,19 +325,27 @@ export interface PoolFilters {
   forms: 'all' | 'only' | 'hide'
   affordableOnly: boolean
   hideDrafted: boolean
+  /** Showdown move id ("fakeout", "uturn"): only Pokemon that learn it. */
+  learns: string | null
 }
 
 export const DEFAULT_POOL_FILTERS: PoolFilters = {
-  query: '', type: null, minCost: null, maxCost: null, forms: 'all', affordableOnly: false, hideDrafted: false,
+  query: '', type: null, minCost: null, maxCost: null, forms: 'all', affordableOnly: false, hideDrafted: false, learns: null,
 }
 
 export function filterPool(
   pool: Pokemon[],
   f: PoolFilters,
-  ctx: { maxAffordableCost?: number | null; draftedIds?: ReadonlySet<string> }
+  ctx: {
+    maxAffordableCost?: number | null
+    draftedIds?: ReadonlySet<string>
+    /** Move ids a Pokemon learns (prep data); undefined = unknown, excluded while "learns" is on. */
+    learnsetFor?: (p: Pokemon) => readonly string[] | undefined
+  }
 ): Pokemon[] {
   return pool.filter(p => {
     if (f.hideDrafted && ctx.draftedIds?.has(p.id)) return false
+    if (f.learns && !ctx.learnsetFor?.(p)?.includes(f.learns)) return false
     if (f.type && !p.types.some(t => t.name.toLowerCase() === f.type)) return false
     if (f.minCost != null && p.cost < f.minCost) return false
     if (f.maxCost != null && p.cost > f.maxCost) return false

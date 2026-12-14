@@ -17,6 +17,13 @@ import type {
   TeamRow,
 } from '@/types/supabase-helpers'
 import { MatchKOService } from './match-ko-service'
+import { toStandingsGames, type StandingsGame, type StandingsMatch } from './league-standings'
+import {
+  fixtureDate,
+  planScheduleReplacement,
+  type ExistingMatch,
+  type ImportedFixture,
+} from './league-schedule-import'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('LeagueService')
@@ -128,9 +135,14 @@ export class LeagueService {
       startDate?: Date
       matchFormat?: 'best_of_1' | 'best_of_3'
       maxMatchesPerWeek?: number
+      /** Fixed fixtures (from parseScheduleImport) instead of the random round robin. Single league only. */
+      fixedSchedule?: Pick<ImportedFixture, 'week' | 'homeTeamId' | 'awayTeamId' | 'date'>[]
     }
   ): Promise<{ leagues: League[]; matches: Match[] }> {
     if (!supabase) throw new Error('Supabase not configured')
+    if (leagueConfig.fixedSchedule && leagueConfig.splitIntoConferences) {
+      throw new Error('A fixed schedule cannot be used with split conferences')
+    }
 
     // Guard: prevent duplicate leagues for the same draft
     const { data: existingLeague } = await supabase
@@ -169,6 +181,16 @@ export class LeagueService {
       picks: [],
     }))
     if (teams.length < 2) throw new Error('Need at least 2 teams to create league')
+
+    const fixed = leagueConfig.fixedSchedule
+    if (fixed) {
+      const ids = new Set(teams.map(t => t.id))
+      if (fixed.length === 0) throw new Error('The fixed schedule has no fixtures')
+      if (fixed.some(f => !ids.has(f.homeTeamId) || !ids.has(f.awayTeamId))) {
+        throw new Error('The fixed schedule names a team that is not in this draft')
+      }
+      leagueConfig = { ...leagueConfig, totalWeeks: Math.max(...fixed.map(f => f.week)) }
+    }
 
     const leagues: League[] = []
     const allMatches: Match[] = []
@@ -231,8 +253,13 @@ export class LeagueService {
       )
       leagues.push(league)
 
-      // Generate schedule
-      const matches = await this.generateSchedule(league.id, teams, leagueConfig)
+      const matches = fixed
+        ? await this.insertFixtures(league.id, fixed, {
+            leagueStart: leagueConfig.startDate ?? null,
+            battleFormat: leagueConfig.matchFormat || 'best_of_3',
+            firstMatchNumber: 1,
+          })
+        : await this.generateSchedule(league.id, teams, leagueConfig)
       allMatches.push(...matches)
     }
 
@@ -392,6 +419,153 @@ export class LeagueService {
     if (error || !insertedMatches) throw new Error('Failed to create schedule')
 
     return insertedMatches.map((m: MatchRow) => mapMatchRow(m))
+  }
+
+  /** Insert fixed fixtures as scheduled matches, numbered in week order. */
+  private static async insertFixtures(
+    leagueId: string,
+    fixtures: Pick<ImportedFixture, 'week' | 'homeTeamId' | 'awayTeamId' | 'date'>[],
+    opts: { leagueStart: string | Date | null; battleFormat: string; firstMatchNumber: number }
+  ): Promise<Match[]> {
+    if (!supabase) throw new Error('Supabase not configured')
+    if (fixtures.length === 0) return []
+    const ordered = [...fixtures].sort((a, b) => a.week - b.week)
+    const { data, error } = await supabase
+      .from('matches')
+      .insert(ordered.map((f, i) => ({
+        league_id: leagueId,
+        week_number: f.week,
+        match_number: opts.firstMatchNumber + i,
+        home_team_id: f.homeTeamId,
+        away_team_id: f.awayTeamId,
+        scheduled_date: fixtureDate(f, opts.leagueStart),
+        status: 'scheduled' as const,
+        home_score: 0,
+        away_score: 0,
+        winner_team_id: null,
+        battle_format: opts.battleFormat,
+        notes: null,
+      })))
+      .select()
+    if (error || !data) throw new Error(`Failed to save the schedule: ${error?.message ?? 'no rows returned'}`)
+    return data.map((m: MatchRow) => mapMatchRow(m))
+  }
+
+  /**
+   * Replace a league's unplayed schedule with fixed fixtures (commissioner;
+   * RLS lets the commissioner or draft host insert, update and delete
+   * matches). Completed and in-progress matches are kept; the call refuses
+   * when a fixture would replace one with different teams. New rows are
+   * inserted before old ones are deleted, so a failed insert loses nothing.
+   */
+  static async importFixedSchedule(
+    leagueId: string,
+    fixtures: ImportedFixture[],
+    teamName: (id: string) => string = id => id
+  ): Promise<{ inserted: number; deleted: number; kept: number; alreadyPlayed: number; totalWeeks: number }> {
+    if (!supabase) throw new Error('Supabase not configured')
+    if (fixtures.length === 0) throw new Error('No fixtures to import')
+
+    const { data: league, error: leagueError } = await supabase
+      .from('leagues')
+      .select('start_date, settings')
+      .eq('id', leagueId)
+      .single()
+    if (leagueError || !league) throw new Error('League not found')
+
+    const { data: rows, error: matchesError } = await supabase
+      .from('matches')
+      .select('id, week_number, match_number, home_team_id, away_team_id, status, scheduled_date')
+      .eq('league_id', leagueId)
+    if (matchesError) throw new Error(`Failed to read the current schedule: ${matchesError.message}`)
+
+    const existing: ExistingMatch[] = (rows ?? []).map(m => ({
+      id: m.id,
+      weekNumber: m.week_number,
+      homeTeamId: m.home_team_id,
+      awayTeamId: m.away_team_id,
+      status: m.status,
+      scheduledDate: m.scheduled_date,
+    }))
+    const plan = planScheduleReplacement(existing, fixtures, teamName)
+    if (plan.errors.length > 0) throw new Error(plan.errors.map(e => e.message).join('; '))
+
+    const settings = (league.settings ?? {}) as { matchFormat?: string }
+    const maxNumber = (rows ?? []).reduce((max, m) => Math.max(max, m.match_number ?? 0), 0)
+    await this.insertFixtures(leagueId, plan.insert, {
+      leagueStart: league.start_date,
+      battleFormat: settings.matchFormat || 'best_of_3',
+      firstMatchNumber: maxNumber + 1,
+    })
+
+    // Kept rows take the imported date (or the recomputed week date).
+    for (const { id, fixture } of plan.keep) {
+      const date = fixtureDate(fixture, league.start_date)
+      const current = existing.find(m => m.id === id)?.scheduledDate ?? null
+      if (date && (!current || new Date(current).getTime() !== new Date(date).getTime())) {
+        const { error } = await supabase.from('matches').update({ scheduled_date: date }).eq('id', id)
+        if (error) throw new Error(`Failed to update a match date: ${error.message}`)
+      }
+    }
+
+    if (plan.deleteIds.length > 0) {
+      const { error } = await supabase.from('matches').delete().in('id', plan.deleteIds)
+      if (error) throw new Error(`New fixtures saved, but old ones could not be removed: ${error.message}`)
+    }
+
+    const totalWeeks = Math.max(
+      ...fixtures.map(f => f.week),
+      ...existing.filter(m => m.status === 'completed' || m.status === 'in_progress').map(m => m.weekNumber)
+    )
+    const { error: weeksError } = await supabase
+      .from('leagues')
+      .update({ total_weeks: totalWeeks, updated_at: new Date().toISOString() })
+      .eq('id', leagueId)
+    if (weeksError) throw new Error(`Schedule saved, but the week count was not updated: ${weeksError.message}`)
+
+    return {
+      inserted: plan.insert.length,
+      deleted: plan.deleteIds.length,
+      kept: plan.keep.length,
+      alreadyPlayed: plan.alreadyPlayed.length,
+      totalWeeks,
+    }
+  }
+
+  /**
+   * Completed matches (cross-conference ones included) and per-game winners
+   * for client-side standings (rankStandings in league-standings.ts).
+   */
+  static async getStandingsMatchData(
+    leagueId: string
+  ): Promise<{ matches: StandingsMatch[]; games: StandingsGame[]; gamesUnavailable: boolean }> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    const cols = 'id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score, notes'
+    const ownQuery = supabase.from('matches').select(cols).eq('league_id', leagueId).eq('status', 'completed')
+    const crossQuery = crossSourceId
+      ? supabase.from('matches').select(cols).eq('league_id', crossSourceId).eq('status', 'completed')
+          .like('notes', '%Cross-conference%')
+      : null
+    const [own, cross] = await Promise.all([ownQuery, crossQuery])
+    if (own.error) throw new Error(`Failed to load matches: ${own.error.message}`)
+    const matches: StandingsMatch[] = [...(own.data ?? []), ...(cross?.data ?? [])].map(m => ({
+      id: m.id,
+      homeTeamId: m.home_team_id,
+      awayTeamId: m.away_team_id,
+      status: m.status,
+      winnerTeamId: m.winner_team_id,
+      homeScore: m.home_score,
+      awayScore: m.away_score,
+      notes: m.notes,
+    }))
+    if (matches.length === 0) return { matches, games: [], gamesUnavailable: false }
+    const { data: gameRows, error: gamesError } = await supabase
+      .from('match_games')
+      .select('match_id, winner_team_id')
+      .in('match_id', matches.map(m => m.id))
+    if (gamesError) log.warn('match_games unavailable; standings fall back to 1-0 per result:', gamesError.message)
+    return { matches, ...toStandingsGames(gameRows, gamesError) }
   }
 
   /**

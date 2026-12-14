@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import type { AdvancedTeamStats, TeamFormIndicator } from '@/lib/league-stats-service'
 import type { Team } from '@/types'
+import { groupByDivision } from '@/lib/league-standings'
 import { createLogger } from '@/lib/logger'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
@@ -63,6 +64,7 @@ export default function PowerRankingsPage() {
   const [teamOrder, setTeamOrder] = useState<string[]>([])
   const [totalWeeks, setTotalWeeks] = useState(0)
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
+  const [view, setView] = useState<'division' | 'overall'>('division')
 
   const { user } = useAuth()
 
@@ -223,6 +225,9 @@ export default function PowerRankingsPage() {
     )
   }
 
+  // league_teams returns raw rows, so the division is snake_case here.
+  const divisionGroups = groupByDivision(rankings, r => (r.team as unknown as { division_name?: string | null }).division_name)
+
   const getTrendIcon = (trend: 'up' | 'down' | 'same') => {
     if (trend === 'up') return <TrendingUp className="h-4 w-4 text-green-500" />
     if (trend === 'down') return <TrendingDown className="h-4 w-4 text-red-500" />
@@ -233,6 +238,105 @@ export default function PowerRankingsPage() {
     if (formType === 'hot') return <Flame className="h-4 w-4 text-red-500" />
     if (formType === 'cold') return <Snowflake className="h-4 w-4 text-blue-400" />
     return <Target className="h-4 w-4 text-gray-400" />
+  }
+
+  const renderRanking = (ranking: PowerRanking, index: number) => {
+    const isFirst = index === 0
+    return (
+      <div
+        key={ranking.team.id}
+        className={`flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer ${
+          isFirst ? 'border-yellow-500/50 bg-yellow-500/5' : ''
+        }`}
+        onClick={() => router.push(`/league/${leagueId}/team/${ranking.team.id}`)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/team/${ranking.team.id}`) } }}
+      >
+        {/* Rank */}
+        <div className={`text-xl font-bold w-8 text-center shrink-0 ${
+          index === 0 ? 'text-yellow-500' :
+          index === 1 ? 'text-gray-400 dark:text-gray-500' :
+          index === 2 ? 'text-orange-600 dark:text-orange-400' :
+          'text-muted-foreground'
+        }`}>
+          {index + 1}
+        </div>
+
+        {/* Trend */}
+        <div className="shrink-0">
+          {getTrendIcon(ranking.trend)}
+        </div>
+
+        {/* Vote input */}
+        {showVoting && (
+          <div onClick={(e) => e.stopPropagation()}>
+            <Input
+              type="number"
+              min={1}
+              max={rankings.length}
+              value={userVotes[ranking.team.id] || index + 1}
+              onChange={(e) => setUserVotes(prev => ({
+                ...prev,
+                [ranking.team.id]: parseInt(e.target.value) || index + 1
+              }))}
+              className="w-12 h-7 text-xs text-center"
+              aria-label={`Your rank for ${ranking.team.name}`}
+            />
+          </div>
+        )}
+
+        {/* Team icon + name */}
+        <TeamIcon teamName={ranking.team.name} teamIndex={Math.max(0, teamOrder.indexOf(ranking.team.id))} size="md" />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-sm truncate">{ranking.team.name}</span>
+            {isFirst && <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />}
+            {getFormIcon(ranking.form.formType)}
+          </div>
+          <div className="flex items-center gap-2 mt-0.5">
+            <span className="text-xs text-muted-foreground">
+              {ranking.stats.wins}-{ranking.stats.losses}-{ranking.stats.draws}
+            </span>
+            <div className="hidden sm:flex gap-0.5">
+              {ranking.form.form.map((result, idx) => (
+                <Badge
+                  key={idx}
+                  variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
+                  className="text-[10px] px-1.5 py-0 h-4"
+                >
+                  {result}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Stats -- desktop only */}
+        <div className="hidden md:flex items-center gap-4 text-xs text-muted-foreground shrink-0">
+          <div className="text-center">
+            <div className="font-semibold text-foreground">{ranking.powerScore.toFixed(0)}</div>
+            <div>PWR</div>
+          </div>
+          <div className="text-center">
+            <div className="font-semibold text-foreground">{ranking.stats.offensiveRating.toFixed(1)}</div>
+            <div>OFF</div>
+          </div>
+          <div className="text-center">
+            <div className="font-semibold text-foreground">{ranking.stats.defensiveRating.toFixed(1)}</div>
+            <div>DEF</div>
+          </div>
+          <div className="text-center">
+            <div className={`font-semibold ${
+              ranking.stats.pointDifferential >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+            }`}>
+              {ranking.stats.pointDifferential > 0 ? '+' : ''}{ranking.stats.pointDifferential}
+            </div>
+            <div>DIFF</div>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -276,107 +380,36 @@ export default function PowerRankingsPage() {
           </div>
         )}
 
-        {/* Rankings */}
-        <div className="space-y-1.5">
-          {rankings.map((ranking, index) => {
-            const isFirst = index === 0
-            return (
-              <div
-                key={ranking.team.id}
-                className={`flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer ${
-                  isFirst ? 'border-yellow-500/50 bg-yellow-500/5' : ''
-                }`}
-                onClick={() => router.push(`/league/${leagueId}/team/${ranking.team.id}`)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/team/${ranking.team.id}`) } }}
-              >
-                {/* Rank */}
-                <div className={`text-xl font-bold w-8 text-center shrink-0 ${
-                  index === 0 ? 'text-yellow-500' :
-                  index === 1 ? 'text-gray-400 dark:text-gray-500' :
-                  index === 2 ? 'text-orange-600 dark:text-orange-400' :
-                  'text-muted-foreground'
-                }`}>
-                  {ranking.rank}
-                </div>
-
-                {/* Trend */}
-                <div className="shrink-0">
-                  {getTrendIcon(ranking.trend)}
-                </div>
-
-                {/* Vote input */}
-                {showVoting && (
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={rankings.length}
-                      value={userVotes[ranking.team.id] || index + 1}
-                      onChange={(e) => setUserVotes(prev => ({
-                        ...prev,
-                        [ranking.team.id]: parseInt(e.target.value) || index + 1
-                      }))}
-                      className="w-12 h-7 text-xs text-center"
-                      aria-label={`Your rank for ${ranking.team.name}`}
-                    />
-                  </div>
-                )}
-
-                {/* Team icon + name */}
-                <TeamIcon teamName={ranking.team.name} teamIndex={Math.max(0, teamOrder.indexOf(ranking.team.id))} size="md" />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm truncate">{ranking.team.name}</span>
-                    {isFirst && <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />}
-                    {getFormIcon(ranking.form.formType)}
-                  </div>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="text-xs text-muted-foreground">
-                      {ranking.stats.wins}-{ranking.stats.losses}-{ranking.stats.draws}
-                    </span>
-                    <div className="hidden sm:flex gap-0.5">
-                      {ranking.form.form.map((result, idx) => (
-                        <Badge
-                          key={idx}
-                          variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
-                          className="text-[10px] px-1.5 py-0 h-4"
-                        >
-                          {result}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Stats -- desktop only */}
-                <div className="hidden md:flex items-center gap-4 text-xs text-muted-foreground shrink-0">
-                  <div className="text-center">
-                    <div className="font-semibold text-foreground">{ranking.powerScore.toFixed(0)}</div>
-                    <div>PWR</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="font-semibold text-foreground">{ranking.stats.offensiveRating.toFixed(1)}</div>
-                    <div>OFF</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="font-semibold text-foreground">{ranking.stats.defensiveRating.toFixed(1)}</div>
-                    <div>DEF</div>
-                  </div>
-                  <div className="text-center">
-                    <div className={`font-semibold ${
-                      ranking.stats.pointDifferential >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
-                    }`}>
-                      {ranking.stats.pointDifferential > 0 ? '+' : ''}{ranking.stats.pointDifferential}
-                    </div>
-                    <div>DIFF</div>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        {/* Rankings: one list per division when teams have divisions */}
+        {divisionGroups && !showVoting && (
+          <div className="mb-3 flex justify-end">
+            <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label="Rankings view">
+              {(['division', 'overall'] as const).map(v => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => setView(v)}
+                  className={`h-11 md:h-8 rounded px-3 font-medium transition-colors ${view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  {v === 'division' ? 'Divisions' : 'Overall'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {divisionGroups && view === 'division' && !showVoting ? (
+          <div className="space-y-4">
+            {divisionGroups.map(group => (
+              <section key={group.division ?? 'none'} aria-label={group.division ?? 'No division'}>
+                <h3 className="mb-1.5 text-sm font-semibold">{group.division ?? 'No division'}</h3>
+                <div className="space-y-1.5">{group.rows.map(renderRanking)}</div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-1.5">{rankings.map(renderRanking)}</div>
+        )}
 
         {/* Submit vote panel */}
         {showVoting && rankings.length > 0 && (

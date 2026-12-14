@@ -11,6 +11,17 @@ Terms as this codebase uses them.
 | Pick | One Pokémon taken by a team (`picks` row). Created only by `make_draft_pick` or the `system_*` RPCs. |
 | Turn | `drafts.current_turn`, 1-indexed. Snake order reverses each round. |
 | Movepool | The moves a Pokémon can learn in Pokémon Champions, from `prep_<hash>.json` (Matchup Prep). |
+| Stat Points (SP) | Champions' replacement for EVs: 0-32 per stat, 66 in total, level 50, IVs 31. n SP gives the same stat as 8n EVs (`src/lib/prep/champions-stats.ts`). |
+| Matchup Prep | The `/league/[id]/prep` and `/draft/[id]/prep` pages (shared `PrepWorkspace`): movepools and flagged moves, type weaknesses, speed tiers and a damage calc for your team against an opponent. Your pasted sets stay in the browser (ADR 0002). |
+| Build (prep team builder) | The second Matchup Prep tab: the up-to-6 Pokemon you bring to one matchup (a starred likely 4) and each one's item, ability, nature, Stat Points and moves, with Showdown paste import and export. Feeds the Calc and Speed tabs. Logic in `src/lib/prep/team-builder.ts`. |
+| Matchup doc | The first Matchup Prep tab: one scrolling page of your team against one opponent (summary tiles, rosters, types, speed, their moves, threats, private notes) with a sticky section nav. Logic in `src/lib/prep/matchup-doc.ts`. |
+| Hole | A type that 3 or more of a team's Pokémon are weak to, with more weak than resist (`teamTypeChart` in `src/lib/prep/type-matchups.ts`). |
+| Verdict | Per attacking type, the sheet's OVR. WEAK rule: resist when the team's resists (immunities included) outnumber its weaknesses, ntrl when equal, weak when fewer. Only certain multipliers count; a possible ability (`*`) does not. |
+| Team HQ | Analysis of one drafted team: points, stats, defence matrix with verdicts, role coverage and private notes (`TeamHQPanel`). In the draft room (`hq` view) and read-only on the results page. |
+| Team HQ design system | The shared card, header, chip, stat bar, stat tile and collapsible block in `src/components/team-hq/ui.tsx` that every Team HQ and Matchup Prep surface uses. |
+| Game differential | Games won minus games lost across a team's completed league matches, from `match_games`. A match with no game rows counts as a 1-0 series for the winner (marked estimated). Second key of the `record_game_diff_h2h` tiebreak. |
+| Fixed schedule | A league schedule pasted or imported by the commissioner (`parseScheduleImport`) instead of the random round robin. Re-importing replaces unplayed matches only. |
+| Flagged move | A move or ability (`ab:Name`) in one of the categories coaches always check, such as speed control or Fake Out (`FLAG_CATEGORIES` in `src/lib/prep/flags.ts`). |
 | Format | A legality and cost rule set (`src/lib/formats.ts`). Default: Pokémon Champions Regulation M-D (`vgc-reg-md`); M-C (`vgc-reg-mc`) stays selectable. |
 | Cost | Points a Pokémon costs. For built-in formats the server-authoritative cost is the `pokemon_tiers` row written at draft creation. |
 | Tiered draft | Snake draft where each tier has a per-team slot cap (`tierConfig.tiers[].slotsPerTeam`). |

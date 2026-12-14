@@ -395,3 +395,28 @@ test.describe('Smoke: API', () => {
     expect(cookie?.value).toMatch(/;\s*SameSite=Lax/i)
   })
 })
+
+test.describe('Smoke: Matchup Prep', () => {
+  const NIL_UUID = '00000000-0000-0000-0000-000000000000'
+
+  test('the prep data the page and service worker cache is served', async ({ request }) => {
+    const manifest = await request.get('/data/format-manifest.json')
+    expect(manifest.ok()).toBe(true)
+    const { prepDataHash } = await manifest.json() as { prepDataHash?: string }
+    expect(prepDataHash).toMatch(/^[0-9a-f]{8}$/)
+    const prep = await request.get(`/data/prep_${prepDataHash}.json`)
+    expect(prep.ok()).toBe(true)
+    const data = await prep.json() as { learnsets: Record<string, { moves: string[] }>; moves: Record<string, unknown> }
+    expect(data.learnsets.toxapex?.moves).toContain('haze')
+    expect(Object.keys(data.moves).length).toBeGreaterThan(400)
+  })
+
+  test(`/league/${NIL_UUID}/prep does not crash for a signed-out visitor`, async ({ page }) => {
+    const errors = attachErrorListeners(page)
+    const { status } = await gotoAndCollect(page, `/league/${NIL_UUID}/prep`)
+    expect(status).toBeGreaterThanOrEqual(200)
+    expect(status).toBeLessThan(500)
+    await expect(page.locator('body')).toContainText(/league not found|failed to load league|go home/i, { timeout: 15_000 })
+    await assertNoFatalErrors(page, errors, 'league/nil/prep')
+  })
+})

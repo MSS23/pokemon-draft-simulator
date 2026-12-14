@@ -1,6 +1,6 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ATTACK_TYPES, DEFAULT_POOL_FILTERS, type PoolFilters } from './room-logic'
@@ -12,8 +12,14 @@ interface PoolQuickFiltersProps {
   totalCount: number
   /** Hide "Affordable for me" when the viewer has no team / tiered draft. */
   canFilterAffordable: boolean
+  /** Move names for the "Learns move" box (prep data); empty until loaded. */
+  moveOptions?: ReadonlyArray<{ id: string; name: string }>
+  /** Focus on the "Learns move" box: the page loads the movepools then. Omit to hide the box. */
+  onLearnsFocus?: () => void
   className?: string
 }
+
+const moveId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 const chip = (on: boolean) => cn(
   'h-11 md:h-8 px-3 rounded-full border text-xs font-semibold whitespace-nowrap transition-colors',
@@ -25,9 +31,22 @@ const chip = (on: boolean) => cn(
  * (which keeps its own search, type, cost and sort controls).
  */
 export const PoolQuickFilters = memo(function PoolQuickFilters({
-  value, onChange, matchCount, totalCount, canFilterAffordable, className,
+  value, onChange, matchCount, totalCount, canFilterAffordable, moveOptions, onLearnsFocus, className,
 }: PoolQuickFiltersProps) {
   const set = (patch: Partial<PoolFilters>) => onChange({ ...value, ...patch })
+  // Typed text; the filter turns on only once it names a known move.
+  const [learnsText, setLearnsText] = useState('')
+  const onLearnsText = (text: string) => {
+    setLearnsText(text)
+    const id = moveId(text)
+    const known = id && moveOptions?.some(m => m.id === id) ? id : null
+    if (known !== value.learns) set({ learns: known })
+  }
+  // Movepools load after the first focus: apply a name typed before they arrived.
+  useEffect(() => {
+    if (learnsText && !value.learns) onLearnsText(learnsText)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moveOptions])
   const active = JSON.stringify(value) !== JSON.stringify(DEFAULT_POOL_FILTERS)
   const num = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? null : Number(s))
 
@@ -48,6 +67,40 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         </span>
       </div>
       <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        {onLearnsFocus && (
+          <div className="relative shrink-0">
+            <input
+              type="text"
+              list="pool-learns-moves"
+              value={learnsText}
+              onFocus={onLearnsFocus}
+              onChange={e => onLearnsText(e.target.value)}
+              placeholder="Learns move"
+              aria-label="Learns move"
+              aria-describedby={learnsText && !value.learns ? 'pool-learns-hint' : undefined}
+              className={cn(
+                'h-11 md:h-8 w-44 md:w-40 rounded-full border bg-background pl-3 pr-11 md:pr-8 text-xs',
+                value.learns && 'border-primary ring-1 ring-primary'
+              )}
+            />
+            {learnsText && (
+              <button
+                type="button"
+                aria-label="Clear move filter"
+                onClick={() => onLearnsText('')}
+                className="absolute right-0 top-0 h-11 md:h-8 w-11 md:w-8 inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+            <datalist id="pool-learns-moves">
+              {moveOptions?.map(m => <option key={m.id} value={m.name} />)}
+            </datalist>
+            {learnsText && !value.learns && (
+              <span id="pool-learns-hint" className="sr-only">Pick a move from the list to filter.</span>
+            )}
+          </div>
+        )}
         <label className="sr-only" htmlFor="pool-type">Type</label>
         <select
           id="pool-type"
@@ -85,7 +138,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         <button type="button" className={chip(value.hideDrafted)} aria-pressed={value.hideDrafted}
           onClick={() => set({ hideDrafted: !value.hideDrafted })}>Hide drafted</button>
         {active && (
-          <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1')} onClick={() => onChange(DEFAULT_POOL_FILTERS)}>
+          <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1')} onClick={() => { setLearnsText(''); onChange(DEFAULT_POOL_FILTERS) }}>
             <X className="h-3 w-3" aria-hidden="true" /> Clear
           </button>
         )}

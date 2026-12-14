@@ -76,6 +76,9 @@ import { PickFeed } from '@/components/draft/room/PickFeed'
 import { TypeChart } from '@/components/draft/room/TypeChart'
 import { PoolQuickFilters } from '@/components/draft/room/PoolQuickFilters'
 import { MobileTabBar, type RoomTab } from '@/components/draft/room/MobileTabBar'
+import { TeamHQPanel } from '@/components/draft/hq/TeamHQPanel'
+import { usePrepData } from '@/hooks/usePrepData'
+import { learnsetKey } from '@/lib/team-analysis'
 import { useJustPicked } from '@/components/draft/room/useJustPicked'
 import {
   buildFeed,
@@ -214,12 +217,12 @@ export default function DraftRoomPage() {
 
   // Mobile tab state (bottom tab bar under 768 px) and Board/Teams view toggle
   const [activeTab, setActiveTab] = useState<RoomTab>('pool')
-  const [boardView, setBoardView] = useState<'board' | 'teams'>('board')
+  const [boardView, setBoardView] = useState<'board' | 'teams' | 'hq'>('board')
   const [isQueueSheetOpen, setIsQueueSheetOpen] = useState(false)
   const [poolFilters, setPoolFilters] = useState<PoolFilters>(DEFAULT_POOL_FILTERS)
   const handleTabChange = useCallback((tab: RoomTab) => {
     setActiveTab(tab)
-    if (tab === 'board' || tab === 'teams') setBoardView(tab)
+    if (tab === 'board' || tab === 'teams' || tab === 'hq') setBoardView(tab)
   }, [])
   // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
   const makeupQueueRef = useRef<string[] | null>(null)
@@ -966,15 +969,41 @@ export default function DraftRoomPage() {
   }, [feedEntries, justPicked, pokemonById])
 
   const draftedIdSet = useMemo(() => new Set(allDraftedIds), [allDraftedIds])
+  // "Learns move" filter: movepools load on first focus of the box (about 410 KB).
+  const [learnsWanted, setLearnsWanted] = useState(false)
+  const wantLearns = useCallback(() => setLearnsWanted(true), [])
+  const { data: prepData } = usePrepData(learnsWanted || poolFilters.learns != null)
+  const moveOptions = useMemo(
+    () => (prepData ? Object.entries(prepData.moves).map(([id, m]) => ({ id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)) : undefined),
+    [prepData]
+  )
+  const learnsetFor = useMemo(
+    () => (prepData ? (p: Pokemon) => prepData.learnsets[learnsetKey(p.name)]?.moves : undefined),
+    [prepData]
+  )
   const poolForGrid = useMemo(
-    () => filterPool(legalPokemon, poolFilters, { maxAffordableCost: budgetFeasibility?.maxAffordableCost, draftedIds: draftedIdSet }),
-    [legalPokemon, poolFilters, budgetFeasibility?.maxAffordableCost, draftedIdSet]
+    () => filterPool(legalPokemon, poolFilters, { maxAffordableCost: budgetFeasibility?.maxAffordableCost, draftedIds: draftedIdSet, learnsetFor }),
+    [legalPokemon, poolFilters, budgetFeasibility?.maxAffordableCost, draftedIdSet, learnsetFor]
   )
   const minPokemonCost = useMemo(
     () => (availablePokemon.length ? Math.min(...availablePokemon.map(p => p.cost)) : undefined),
     [availablePokemon]
   )
   const showBudget = draftState?.draftSettings?.scoringSystem !== 'tiered'
+
+  // --- Team HQ: any team's roster (price paid as cost), the viewer's team by default ---
+  const [hqTeamId, setHqTeamId] = useState<string | null>(null)
+  const hqTeam = roomTeams.find(t => t.id === (hqTeamId ?? draftState?.userTeamId)) ?? roomTeams[0]
+  const rosterOf = useCallback(
+    (team: (typeof roomTeams)[number] | null | undefined): Pokemon[] => (team?.picks ?? []).flatMap((id, i) => {
+      const p = pokemonById.get(id)
+      return p ? [{ ...p, cost: team?.pickCosts?.[i] ?? p.cost }] : []
+    }),
+    [pokemonById]
+  )
+  const hqRoster = useMemo(() => rosterOf(hqTeam), [rosterOf, hqTeam])
+  const viewerRoster = useMemo(() => rosterOf(userTeam), [rosterOf, userTeam])
+  const hqTeamOptions = useMemo(() => roomTeams.map(t => ({ id: t.id, name: t.name })), [roomTeams])
 
   // --- Auto-draft from queue (participants.auto_draft via set_auto_draft) ---
   const draftUuid = draftState?.draft.id
@@ -1661,24 +1690,39 @@ export default function DraftRoomPage() {
 
         {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
         {draftState && isLive && (
-          <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && 'hidden md:block')} id="tour-team-rosters">
+          <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && activeTab !== 'hq' && 'hidden md:block')} id="tour-team-rosters">
             <div className="flex justify-end mb-2" role="group" aria-label="Board view">
-              {(['board', 'teams'] as const).map(view => (
+              {(['board', 'teams', 'hq'] as const).map(view => (
                 <button
                   key={view}
                   type="button"
                   aria-pressed={boardView === view}
-                  onClick={() => { setBoardView(view); if (activeTab === 'board' || activeTab === 'teams') setActiveTab(view) }}
+                  onClick={() => { setBoardView(view); if (activeTab === 'board' || activeTab === 'teams' || activeTab === 'hq') setActiveTab(view) }}
                   className={cn(
                     'h-11 md:h-8 px-4 text-xs font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
                     boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
                   )}
                 >
-                  {view === 'board' ? 'Board' : 'Teams'}
+                  {view === 'board' ? 'Board' : view === 'teams' ? 'Teams' : 'HQ'}
                 </button>
               ))}
             </div>
-            {boardView === 'board' ? (
+            {boardView === 'hq' ? (
+              hqTeam ? (
+                <EnhancedErrorBoundary>
+                  <TeamHQPanel
+                    teamName={hqTeam.name}
+                    roster={hqRoster}
+                    budget={showBudget ? { total: hqTeam.budgetRemaining + hqTeam.pickCosts.reduce((s, c) => s + (Number(c) || 0), 0), left: hqTeam.budgetRemaining } : null}
+                    maxPicks={maxPicks}
+                    notesKey={hqTeam.id === draftState.userTeamId ? `teamhq:${draftState.draft.id}:${hqTeam.id}` : null}
+                    teams={hqTeamOptions}
+                    selectedTeamId={hqTeam.id}
+                    onSelectTeam={setHqTeamId}
+                  />
+                </EnhancedErrorBoundary>
+              ) : null
+            ) : boardView === 'board' ? (
               <DraftBoard
                 teams={roomTeams}
                 pokemon={pokemon || []}
@@ -1737,6 +1781,8 @@ export default function DraftRoomPage() {
             matchCount={poolForGrid.length}
             totalCount={legalPokemon.length}
             canFilterAffordable={!!userTeam && showBudget && budgetFeasibility != null}
+            moveOptions={moveOptions}
+            onLearnsFocus={wantLearns}
           />
           <EnhancedErrorBoundary>
             <PokemonGrid
@@ -1796,6 +1842,8 @@ export default function DraftRoomPage() {
           maxDrafts={draftState?.draftSettings?.pokemonPerTeam || 6}
           priceCaps={draftState?.draftSettings?.priceCaps}
           rosterCosts={userTeam?.pickCosts}
+          roster={userTeam ? viewerRoster : undefined}
+          budgetLeft={showBudget ? userTeam?.budgetRemaining ?? null : null}
         />
 
         {/* Draft chat drawer (desktop) / bottom sheet (mobile) */}

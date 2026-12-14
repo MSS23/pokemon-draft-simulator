@@ -7,7 +7,7 @@
  * Deep features (stats, trades, free agents) live on dedicated sub-pages.
  */
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
@@ -25,16 +25,26 @@ const PlayoffBracket = dynamic(
   { ssr: false }
 )
 import { TeamIcon } from '@/components/league/TeamIcon'
+import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
+import { SectionHeader } from '@/components/team-hq/ui'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 import { teamFixtures } from '@/lib/league-schedule-view'
+import {
+  groupByDivision,
+  rankStandings,
+  readStandingsTiebreak,
+  standingsTiebreakOrder,
+  type RankedRow,
+  type StandingsGame,
+  type StandingsMatch,
+} from '@/lib/league-standings'
 import { importTournament, type Tournament } from '@/lib/tournament-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { KillLeadersCard } from '@/components/league/KillLeadersCard'
 import {
-  ChevronDown,
   ArrowLeft, Trophy, TrendingUp, Loader2,
-  ChevronLeft, ChevronRight, CalendarDays, Megaphone,
+  ChevronLeft, ChevronRight, CalendarDays, Megaphone, Info, Users,
 } from 'lucide-react'
 import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
@@ -87,8 +97,20 @@ export default function LeaguePage() {
   // Standings row whose schedule is open. undefined = default (the viewer's own team).
   const [openScheduleTeamId, setOpenScheduleTeamId] = useState<string | null | undefined>(undefined)
   const [ownerFlags, setOwnerFlags] = useState<Map<string, string>>(new Map())
+  const [standingsData, setStandingsData] = useState<{ matches: StandingsMatch[]; games: StandingsGame[]; gamesUnavailable: boolean }>({ matches: [], games: [], gamesUnavailable: false })
+  const [standingsView, setStandingsView] = useState<'division' | 'overall'>('division')
 
   const { user } = useAuth()
+
+  const tiebreak = readStandingsTiebreak(leagueSettings)
+  const rankedStandings = useMemo(
+    () => rankStandings(standings, standingsData.matches, tiebreak, standingsData.games),
+    [standings, standingsData, tiebreak]
+  )
+  const divisionGroups = useMemo(
+    () => groupByDivision(rankedStandings, r => r.row.team?.divisionName),
+    [rankedStandings]
+  )
 
   // Owner nationality flags for the standings tables (best-effort)
   useEffect(() => {
@@ -195,6 +217,16 @@ export default function LeaguePage() {
 
       const settings = await LeagueService.getLeagueSettings(leagueId)
       setLeagueSettings(settings)
+
+      // Record / game difference / head-to-head ordering is computed client-side.
+      if (readStandingsTiebreak(settings) !== 'ko_diff') {
+        try {
+          setStandingsData(await LeagueService.getStandingsMatchData(leagueId))
+        } catch (err) {
+          log.warn('Standings match data unavailable:', err)
+          setStandingsData({ matches: [], games: [], gamesUnavailable: true })
+        }
+      }
 
       const canAdvanceWeek = await LeagueService.canAdvanceWeek(leagueId, leagueData.currentWeek || 1)
       setCanAdvance(canAdvanceWeek)
@@ -316,6 +348,82 @@ export default function LeaguePage() {
   const allTeamIds = [...league.teams.map(t => t.id), ...(siblingLeague?.teams.map(t => t.id) || [])]
   const teamColorMap = buildTeamColorMap(allTeamIds)
   const isConference = league.leagueType !== 'single'
+  const recordMode = tiebreak === 'record_game_diff_h2h'
+  // sm and up only: phones get stacked rows (StandingsRow).
+  const standingsGrid = recordMode
+    ? 'grid-cols-[2rem_minmax(0,1fr)_2.5rem_2.5rem_3.5rem_4rem_1.75rem]'
+    : 'grid-cols-[2rem_minmax(0,1fr)_5.5rem_4rem_4.5rem_4rem_1.75rem]'
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`
+  const signColour = (n: number) =>
+    n > 0 ? 'text-green-700 dark:text-green-400' : n < 0 ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground'
+  const standingStats = (entry: RankedRow<Standing & { team: Team }>): StandingStat[] => {
+    const standing = entry.row
+    const record = entry.record
+    if (recordMode) {
+      return [
+        { key: 'wl', label: 'W-L', value: `${record.wins}-${record.losses}`, title: 'Wins-Losses', desktop: false },
+        { key: 'w', label: 'W', value: record.wins, title: 'Wins', mobile: false },
+        { key: 'l', label: 'L', value: record.losses, title: 'Losses', mobile: false },
+        {
+          key: 'gd', label: 'GD', className: signColour(record.gameDiff),
+          title: record.gameDiffEstimated ? 'Some results have no game scores: each of those wins counts as +1' : `${record.gamesWon} won, ${record.gamesLost} lost`,
+          value: <>{signed(record.gameDiff)}{record.gameDiffEstimated && <span aria-hidden>*</span>}</>,
+        },
+        { key: 'ko', label: 'KO +/-', value: signed(record.koDiff), className: signColour(record.koDiff), title: 'KO difference' },
+      ]
+    }
+    return [
+      { key: 'record', label: 'Record', value: `${standing.wins}-${standing.losses}-${standing.draws}` },
+      { key: 'pf', label: 'PF', value: standing.pointsFor, title: 'Points for' },
+      { key: 'diff', label: '+/-', value: signed(standing.pointDifferential), className: signColour(standing.pointDifferential) },
+      {
+        key: 'sos', label: 'SoS', mobile: false, className: 'text-xs font-mono text-muted-foreground',
+        title: typeof standing.strengthOfSchedule === 'number'
+          ? `Average opponent winning %: ${(standing.strengthOfSchedule * 100).toFixed(1)}%`
+          : 'Not enough data',
+        value: typeof standing.strengthOfSchedule === 'number' ? standing.strengthOfSchedule.toFixed(3) : '—',
+      },
+    ]
+  }
+  const renderStandingRow = (entry: RankedRow<Standing & { team: Team }>, index: number, isLast: boolean) => {
+    const standing = entry.row
+    const colors = teamColorMap.get(standing.teamId)
+    const teamIndex = allTeamIds.indexOf(standing.teamId)
+    const scheduleOpen = (openScheduleTeamId === undefined ? userTeamId : openScheduleTeamId) === standing.teamId
+    const flag = standing.team.ownerId ? ownerFlags.get(standing.team.ownerId) : null
+    return (
+      <StandingsRow
+        key={standing.id}
+        rank={index + 1}
+        name={standing.team.name}
+        flag={flag ? countryFlag(flag) : null}
+        icon={<TeamIcon teamName={standing.team.name} teamIndex={teamIndex >= 0 ? teamIndex : index} size="md" />}
+        streak={standing.currentStreak && (
+          <Badge
+            variant={standing.currentStreak.startsWith('W') ? 'default' : 'destructive'}
+            className="text-[10px] px-1.5 py-0 h-4 mt-0.5"
+          >
+            {standing.currentStreak}
+          </Badge>
+        )}
+        borderClass={colors?.border}
+        gridClass={standingsGrid}
+        stats={standingStats(entry)}
+        scheduleOpen={scheduleOpen}
+        onOpen={() => router.push(`/league/${leagueId}/team/${standing.teamId}`)}
+        onToggleSchedule={() => setOpenScheduleTeamId(scheduleOpen ? null : standing.teamId)}
+        isLast={isLast}
+      >
+        <div className="border-t bg-muted/20">
+          <TeamFixtureList
+            leagueId={leagueId}
+            fixtures={teamFixtures(fullSchedule, standing.teamId)}
+            currentWeek={league.currentWeek || 1}
+          />
+        </div>
+      </StandingsRow>
+    )
+  }
   const conferenceName = league.leagueType === 'split_conference_a' ? 'Conference A' : 'Conference B'
   const siblingConferenceName = league.leagueType === 'split_conference_a' ? 'Conference B' : 'Conference A'
   const completedThisWeek = weekFixtures.filter(m => m.status === 'completed').length
@@ -335,7 +443,7 @@ export default function LeaguePage() {
         onSettingsClick={() => setSettingsOpen(true)}
       />
 
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
+      <div className="container mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-6xl">
 
         {/* Announcements */}
         {announcements.filter(a => a.pinned).length > 0 && (
@@ -393,11 +501,11 @@ export default function LeaguePage() {
                         <div className="flex items-center gap-2.5 flex-1 min-w-0">
                           <div className={`w-2 h-8 rounded-full shrink-0 ${homeColors?.bg || 'bg-muted'}`} />
                           <div className="min-w-0">
-                            <div className="font-semibold text-sm truncate">{match.homeTeam.name}</div>
+                            <div className="font-semibold text-sm break-words sm:truncate">{match.homeTeam.name}</div>
                             <div className="text-[11px] text-muted-foreground">Home</div>
                           </div>
                         </div>
-                        <div className="px-4 text-center shrink-0">
+                        <div className="px-2 sm:px-4 text-center shrink-0">
                           {match.status === 'completed' ? (
                             <div className="flex items-center gap-2">
                               <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.homeScore}</span>
@@ -412,7 +520,7 @@ export default function LeaguePage() {
                         </div>
                         <div className="flex items-center gap-2.5 flex-1 min-w-0 justify-end">
                           <div className="min-w-0 text-right">
-                            <div className="font-semibold text-sm truncate">{match.awayTeam.name}</div>
+                            <div className="font-semibold text-sm break-words sm:truncate">{match.awayTeam.name}</div>
                             <div className="text-[11px] text-muted-foreground">Away</div>
                           </div>
                           <div className={`w-2 h-8 rounded-full shrink-0 ${awayColors?.bg || 'bg-muted'}`} />
@@ -428,7 +536,7 @@ export default function LeaguePage() {
                             rosters.home.map(pick => (
                               <div key={pick.id} className="flex items-center gap-2">
                                 <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
-                                <span className="text-xs font-medium truncate">{formatPokemonName(pick.pokemonName)}</span>
+                                <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
                               </div>
                             ))
                           ) : (
@@ -445,7 +553,7 @@ export default function LeaguePage() {
                           rosters.away.length > 0 ? (
                             rosters.away.map(pick => (
                               <div key={pick.id} className="flex items-center gap-2 justify-end">
-                                <span className="text-xs font-medium truncate">{formatPokemonName(pick.pokemonName)}</span>
+                                <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
                                 <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
                               </div>
                             ))
@@ -547,7 +655,7 @@ export default function LeaguePage() {
                             href={`/league/${leagueId}/matchup/${match.id}`}
                             className="flex items-center text-sm py-1 hover:bg-muted/50 rounded px-2 -mx-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <span className={`flex-1 truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
+                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {match.homeTeam.name}
                             </span>
                             <span className="px-3 text-center shrink-0 tabular-nums text-xs">
@@ -556,7 +664,7 @@ export default function LeaguePage() {
                                 : <span className="text-muted-foreground">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                               }
                             </span>
-                            <span className={`flex-1 truncate font-medium text-right ${match.winnerTeamId === match.awayTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
+                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium text-right ${match.winnerTeamId === match.awayTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {match.awayTeam.name}
                             </span>
                             <span className="ml-2 w-12 shrink-0 text-right text-xs font-medium text-primary">
@@ -575,10 +683,39 @@ export default function LeaguePage() {
 
         {/* Standings */}
         <div className="mb-6">
-          <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
-            <TrendingUp className="h-4 w-4" />
-            {isConference ? conferenceName : 'Standings'}
-          </h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <TrendingUp className="h-4 w-4" />
+                {isConference ? conferenceName : 'Standings'}
+                <span title={standingsTiebreakOrder(tiebreak)} className="text-muted-foreground">
+                  <Info className="h-3.5 w-3.5" aria-hidden />
+                  <span className="sr-only">{standingsTiebreakOrder(tiebreak)}</span>
+                </span>
+              </h2>
+              {tiebreak === 'record_game_diff_h2h' && (
+                <p className="text-xs text-muted-foreground">Record, then game difference, then head-to-head</p>
+              )}
+              {tiebreak !== 'ko_diff' && standingsData.gamesUnavailable && (
+                <p role="status" className="text-xs text-amber-700 dark:text-amber-400">Game data unavailable: standings may be estimated.</p>
+              )}
+            </div>
+            {divisionGroups && standings.length > 0 && (
+              <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label="Standings view">
+                {(['division', 'overall'] as const).map(view => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={standingsView === view}
+                    onClick={() => setStandingsView(view)}
+                    className={`h-11 md:h-8 rounded px-3 font-medium transition-colors ${standingsView === view ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {view === 'division' ? 'Divisions' : 'Overall'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {standings.length === 0 ? (
             <Card>
@@ -593,103 +730,43 @@ export default function LeaguePage() {
           ) : (
             <Card>
               <CardContent className="p-0">
-                {/* Table header */}
-                <div className="grid grid-cols-[1.5rem_1fr_4.5rem_3rem_1.75rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem_1.75rem] items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-                  <div>#</div>
+                {/* Table header (sm and up; phone rows carry their own labels) */}
+                <div className={`hidden sm:grid ${standingsGrid} items-center gap-3 px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider`}>
+                  <div className="text-center">#</div>
                   <div>Team</div>
-                  <div className="text-center">Record</div>
-                  <div className="text-right hidden sm:block">PF</div>
-                  <div className="text-right">+/-</div>
-                  <div className="text-right hidden sm:block" title="Strength of Schedule (avg opponent winning %)">SoS</div>
+                  {recordMode ? (
+                    <>
+                      <div className="text-right" title="Wins">W</div>
+                      <div className="text-right" title="Losses">L</div>
+                      <div className="text-right" title="Game difference: games won minus games lost">GD</div>
+                      <div className="text-right" title="KO difference">KO +/-</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-right">Record</div>
+                      <div className="text-right">PF</div>
+                      <div className="text-right">+/-</div>
+                      <div className="text-right" title="Strength of Schedule (avg opponent winning %)">SoS</div>
+                    </>
+                  )}
                   <div><span className="sr-only">Schedule</span></div>
                 </div>
 
-                {standings.map((standing, index) => {
-                  const colors = teamColorMap.get(standing.teamId)
-                  const teamIndex = allTeamIds.indexOf(standing.teamId)
-                  const scheduleOpen = (openScheduleTeamId === undefined ? userTeamId : openScheduleTeamId) === standing.teamId
-                  return (
-                    <div key={standing.id} className={index < standings.length - 1 ? 'border-b' : ''}>
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      className={`grid grid-cols-[1.5rem_1fr_4.5rem_3rem_1.75rem] sm:grid-cols-[2rem_1fr_6rem_5rem_5rem_4rem_1.75rem] items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer border-l-[3px] ${colors?.border || 'border-transparent'}`}
-                      onClick={() => router.push(`/league/${leagueId}/team/${standing.teamId}`)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/team/${standing.teamId}`) } }}
-                    >
-                      <div className={`text-sm font-bold text-center ${
-                        index === 0 ? 'text-yellow-500' :
-                        index === 1 ? 'text-gray-400 dark:text-gray-500' :
-                        index === 2 ? 'text-orange-600 dark:text-orange-400' :
-                        'text-muted-foreground'
-                      }`}>
-                        {index + 1}
-                      </div>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <TeamIcon teamName={standing.team.name} teamIndex={teamIndex >= 0 ? teamIndex : index} size="md" />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-sm truncate">
-                            {standing.team.name}
-                            {standing.team.ownerId && ownerFlags.get(standing.team.ownerId) && (
-                              <span className="ml-1.5">{countryFlag(ownerFlags.get(standing.team.ownerId))}</span>
-                            )}
-                          </div>
-                          {standing.currentStreak && (
-                            <Badge
-                              variant={standing.currentStreak.startsWith('W') ? 'default' : 'destructive'}
-                              className="text-[10px] px-1.5 py-0 h-4 mt-0.5"
-                            >
-                              {standing.currentStreak}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                      <div className="text-center text-sm font-medium tabular-nums">
-                        {standing.wins}-{standing.losses}-{standing.draws}
-                      </div>
-                      <div className="text-right text-sm font-medium tabular-nums hidden sm:block">
-                        {standing.pointsFor}
-                      </div>
-                      <div className={`text-right text-sm font-medium tabular-nums ${
-                        standing.pointDifferential > 0 ? 'text-green-600 dark:text-green-400' :
-                        standing.pointDifferential < 0 ? 'text-red-600 dark:text-red-400' :
-                        'text-muted-foreground'
-                      }`}>
-                        {standing.pointDifferential > 0 ? '+' : ''}{standing.pointDifferential}
-                      </div>
-                      <div
-                        className="text-right text-xs font-mono tabular-nums text-muted-foreground hidden sm:block"
-                        title={typeof standing.strengthOfSchedule === 'number'
-                          ? `Average opponent winning %: ${(standing.strengthOfSchedule * 100).toFixed(1)}%`
-                          : 'Not enough data'}
-                      >
-                        {typeof standing.strengthOfSchedule === 'number'
-                          ? standing.strengthOfSchedule.toFixed(3)
-                          : '—'}
-                      </div>
-                      <button
-                        type="button"
-                        aria-expanded={scheduleOpen}
-                        aria-label={`${scheduleOpen ? 'Hide' : 'Show'} schedule for ${standing.team.name}`}
-                        className="flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={(e) => { e.stopPropagation(); setOpenScheduleTeamId(scheduleOpen ? null : standing.teamId) }}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
-                        <ChevronDown className={`h-4 w-4 transition-transform ${scheduleOpen ? 'rotate-180' : ''}`} aria-hidden />
-                      </button>
-                    </div>
-                    {scheduleOpen && (
-                      <div className="border-t bg-muted/20">
-                        <TeamFixtureList
-                          leagueId={leagueId}
-                          fixtures={teamFixtures(fullSchedule, standing.teamId)}
-                          currentWeek={league.currentWeek || 1}
+                {divisionGroups && standingsView === 'division'
+                  ? divisionGroups.map((group, g) => (
+                      <div key={group.division ?? 'none'}>
+                        <SectionHeader
+                          as="h3"
+                          icon={Users}
+                          title={group.division ?? 'No division'}
+                          action={<span className="text-xs text-muted-foreground tabular-nums">{group.rows.length} {group.rows.length === 1 ? 'team' : 'teams'}</span>}
+                          className="px-3 sm:px-4 py-2 border-b bg-muted/40"
                         />
+                        {group.rows.map((entry, i) =>
+                          renderStandingRow(entry, i, g === divisionGroups.length - 1 && i === group.rows.length - 1))}
                       </div>
-                    )}
-                    </div>
-                  )
-                })}
+                    ))
+                  : rankedStandings.map((entry, i) => renderStandingRow(entry, i, i === rankedStandings.length - 1))}
               </CardContent>
             </Card>
           )}
@@ -747,25 +824,19 @@ export default function LeaguePage() {
                 {siblingStandings.map((standing, index) => {
                   const colors = teamColorMap.get(standing.teamId)
                   const teamIndex = allTeamIds.indexOf(standing.teamId)
+                  // Same row as the main standings: stacked with the full name on phones, never truncated.
                   return (
-                    <div
+                    <StandingsRow
                       key={standing.id}
-                      className={`flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 cursor-pointer border-l-[3px] ${colors?.border || 'border-transparent'} ${index < siblingStandings.length - 1 ? 'border-b' : ''}`}
-                      onClick={() => router.push(`/league/${siblingLeague.id}/team/${standing.teamId}`)}
-                    >
-                      <div className={`text-sm font-bold w-6 text-center ${
-                        index === 0 ? 'text-yellow-500' : 'text-muted-foreground'
-                      }`}>
-                        {index + 1}
-                      </div>
-                      <TeamIcon teamName={standing.team.name} teamIndex={teamIndex >= 0 ? teamIndex : index} size="md" />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-sm truncate">{standing.team.name}</div>
-                        <span className="text-xs text-muted-foreground">
-                          {standing.wins}W-{standing.losses}L-{standing.draws}D
-                        </span>
-                      </div>
-                    </div>
+                      rank={index + 1}
+                      name={standing.team.name}
+                      icon={<TeamIcon teamName={standing.team.name} teamIndex={teamIndex >= 0 ? teamIndex : index} size="md" />}
+                      borderClass={colors?.border}
+                      gridClass="grid-cols-[2rem_minmax(0,1fr)_6rem]"
+                      stats={[{ key: 'record', label: 'W-L-D', value: `${standing.wins}-${standing.losses}-${standing.draws}`, title: 'Wins-Losses-Draws' }]}
+                      onOpen={() => router.push(`/league/${siblingLeague.id}/team/${standing.teamId}`)}
+                      isLast={index === siblingStandings.length - 1}
+                    />
                   )
                 })}
               </CardContent>
@@ -781,14 +852,14 @@ export default function LeaguePage() {
               <CardContent className="p-0">
                 {siblingFixtures.map((match, index) => (
                   <div key={match.id} className={`flex items-center justify-between px-4 py-2.5 text-sm ${index < siblingFixtures.length - 1 ? 'border-b' : ''}`}>
-                    <span className="font-medium truncate flex-1">{match.homeTeam.name}</span>
+                    <span className="min-w-0 font-medium break-words sm:truncate flex-1">{match.homeTeam.name}</span>
                     <span className="px-3 text-center shrink-0">
                       {match.status === 'completed'
                         ? <span className="font-bold tabular-nums">{match.homeScore} - {match.awayScore}</span>
                         : <span className="text-xs text-muted-foreground">vs</span>
                       }
                     </span>
-                    <span className="font-medium truncate flex-1 text-right">{match.awayTeam.name}</span>
+                    <span className="min-w-0 font-medium break-words sm:truncate flex-1 text-right">{match.awayTeam.name}</span>
                   </div>
                 ))}
               </CardContent>

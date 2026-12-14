@@ -203,6 +203,31 @@ const pwaConfig = withPWA({
         },
       },
     },
+    // Matchup Prep works offline after one visit: coaches prep right before a
+    // match. Hashed data files never change, so cache-first; the manifest
+    // (names the current hashes) and the prep page itself are network-first
+    // with a short timeout so a fresh deploy still wins when online.
+    {
+      urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
+        sameOrigin && /^\/data\/(prep|pokemon_index|pokemon_forms)_[0-9a-f]+\.json$/.test(url.pathname),
+      handler: 'CacheFirst',
+      options: {
+        cacheName: 'prep-data',
+        expiration: { maxEntries: 12, maxAgeSeconds: 30 * 24 * 60 * 60 },
+        cacheableResponse: { statuses: [200] },
+      },
+    },
+    {
+      urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
+        sameOrigin && (url.pathname === '/data/format-manifest.json' || /^\/league\/[^/]+\/prep\/?$/.test(url.pathname)),
+      handler: 'NetworkFirst',
+      options: {
+        cacheName: 'prep-pages',
+        expiration: { maxEntries: 30, maxAgeSeconds: 30 * 24 * 60 * 60 },
+        networkTimeoutSeconds: 3,
+        cacheableResponse: { statuses: [200] },
+      },
+    },
     // SEC-AUDIT (vibe-security): never cache /api/* in the service worker.
     // The catch-all `^https?.*` rule below would otherwise stash auth-bearing
     // JSON responses (draft creation, AI analysis) in offlineCache — which is

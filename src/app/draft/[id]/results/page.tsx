@@ -18,6 +18,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
 import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { PokePasteExportButton } from '@/components/draft/PokePasteExport'
+import { ResultsAnalysis } from '@/components/draft/ResultsAnalysis'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('DraftResultsPage')
@@ -161,6 +162,15 @@ export default function DraftResultsPage() {
       budgetRemaining: team.budget_remaining
     }
   })
+
+  const draftType = (() => {
+    const dt = (draftState.draft.settings as { draftType?: string })?.draftType
+    if (dt === 'tiered' || dt === 'points' || dt === 'auction') return dt
+    return draftState.draft.format === 'auction' ? 'auction'
+      : (draftState.draft.settings as { scoringSystem?: string })?.scoringSystem === 'tiered' ? 'tiered'
+      : 'points'
+  })()
+  const pokemonPerTeam = draftState.draft.settings?.pokemonPerTeam || 6
 
   const picks = draftState.picks.map(pick => ({
     id: pick.id,
@@ -380,20 +390,25 @@ export default function DraftResultsPage() {
           </CardContent>
         </Card>
 
+        {/* Read-only Team HQ for any team, and the way into Matchup Prep */}
+        <ResultsAnalysis
+          teams={teams}
+          picks={picks}
+          viewerTeamId={userTeamId}
+          maxPicks={pokemonPerTeam}
+          budgetPerTeam={draftType === 'tiered' ? null : draftState.draft.budget_per_team}
+          leagueId={existingLeagueType === 'knockout' ? null : existingLeagueId}
+          draftKey={roomCode}
+        />
+
         <DraftResults
           draftName={draftState.draft.name}
           teams={teams}
           picks={picks}
           draftSettings={{
             maxTeams: draftState.draft.max_teams,
-            pokemonPerTeam: draftState.draft.settings?.pokemonPerTeam || 6,
-            draftType: (() => {
-              const dt = (draftState.draft.settings as { draftType?: string })?.draftType
-              if (dt === 'tiered' || dt === 'points' || dt === 'auction') return dt
-              return draftState.draft.format === 'auction' ? 'auction'
-                : (draftState.draft.settings as { scoringSystem?: string })?.scoringSystem === 'tiered' ? 'tiered'
-                : 'points'
-            })(),
+            pokemonPerTeam,
+            draftType,
             timeLimit: draftState.draft.settings?.timeLimit || 60,
             budgetPerTeam: draftState.draft.budget_per_team
           }}
