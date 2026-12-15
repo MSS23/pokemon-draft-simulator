@@ -67,6 +67,7 @@ staging: [`docs/STAGING_SETUP.md`](docs/STAGING_SETUP.md).
 | `npm run build` | Production build (also regenerates `public/sw.js`) |
 | `npm run lint` / `npm run typecheck` | ESLint / `tsc --noEmit` |
 | `npm run test:run` | Vitest unit tests (no DB needed) |
+| `npm run check` | Local gate: run before every push. See [`AGENTS.md`](AGENTS.md#local-gate) |
 | `npm run e2e` | Playwright smoke tests (needs a running app) |
 | `npm run build:formats` | Recompile format packs from `data/formats/*.json` |
 | `make help` | Supabase staging/prod/local helpers |

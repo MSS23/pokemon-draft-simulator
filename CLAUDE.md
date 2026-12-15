@@ -30,6 +30,7 @@ npm run build            # Production build + type checking
 npm run lint             # Run ESLint
 npm test                 # Run Vitest tests in watch mode
 npm run build:formats    # Compile format packs from data/formats/*.json
+npm run check            # Local gate, run before every push (see AGENTS.md "Local gate")
 ```
 
 ### Testing

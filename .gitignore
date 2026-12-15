@@ -100,6 +100,7 @@ cleanup-*.bat
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+/gate-artifacts/
 
 # agent tooling (local, not app code)
 .agents/

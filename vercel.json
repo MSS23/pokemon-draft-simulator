@@ -1,12 +1,6 @@
 {
   "git": {
-    "deploymentEnabled": {
-      "main": true,
-      "*": false,
-      "*/*": false,
-      "*/*/*": false,
-      "**": false
-    }
+    "deploymentEnabled": false
   },
   "crons": [
     {

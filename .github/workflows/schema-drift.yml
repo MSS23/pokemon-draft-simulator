@@ -1,3 +1,4 @@
+# Manual only (15 Dec 2026): checks run locally via the local gate. See AGENTS.md ## Local gate.
 name: Schema Drift Check
 
 # Detects unauthorized schema changes (e.g. a hand-edit in Supabase Studio

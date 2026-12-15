@@ -14,11 +14,10 @@ that actually runs. The CI workflows described in older docs do not.
   not live until someone applies it. That gap is how `20261029120000` sat
   unapplied for weeks and how the `auctions.current_bidder` drift reached prod.
 - Both workflows are **manual-only** (`workflow_dispatch`); no push or
-  schedule trigger fires them. To re-enable: set `SUPABASE_ACCESS_TOKEN`,
+  schedule trigger fires them. To make them runnable: set `SUPABASE_ACCESS_TOKEN`,
   `PROD_PROJECT_REF`, `PROD_DB_PASSWORD`, `STAGING_PROJECT_REF` and
   `STAGING_DB_PASSWORD`, create a reviewer-gated `production` environment,
-  then restore the push/schedule triggers as the comments at the top of each
-  workflow describe, and update step 2 below. Read
+  then start them by hand. `migrate.yml` must never get a push trigger. Read
   [`docs/ops/migration-ledger.md`](ops/migration-ledger.md) first.
 
 ## Rules for a migration file
