@@ -10,5 +10,10 @@
   ],
   "builtAt": "2026-07-17T11:33:54.913Z",
   "pokemonFormsHash": "bc7b3f08",
-  "prepDataHash": "57419b45"
+  "prepDataHash": "57419b45",
+  "prepData": {
+    "champions": "57419b45",
+    "gen9": "46180a44",
+    "gen6": "ed67ae6a"
+  }
 }

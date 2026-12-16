@@ -204,8 +204,7 @@ After all of the above:
 - [ ] `make staging` → applies migrations to staging without errors.
 - [ ] `make seed` → resets + reseeds; you see the two fixture drafts in
       the staging Supabase Studio.
-- [ ] Push a commit that touches `supabase/migrations/**` → the
-      `Migrate / staging` workflow run goes green.
+- [ ] Manually dispatch `Migrate / staging` → the workflow run goes green.
 - [ ] Manually dispatch `Migrate / production` → workflow blocks on
       approval.
 - [ ] Open the latest Vercel preview, sign in → no CSP/JWT errors and
@@ -224,7 +223,7 @@ After all of the above:
 - The `production` GitHub Environment also gates anything else you
   later add with `environment: production` in `.github/workflows/`.
 - The `Schema Drift Check` workflow (`.github/workflows/schema-drift.yml`)
-  is scheduled daily at 11:00 UTC but cannot succeed until the
+  runs only when started by hand and cannot succeed until the
   `PROD_*` secrets in section 4 exist; it has never run green. Until then,
   run `make schema-diff` by hand after applying SQL. See
   [MIGRATIONS.md](MIGRATIONS.md).

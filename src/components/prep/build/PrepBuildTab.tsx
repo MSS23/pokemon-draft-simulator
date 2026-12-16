@@ -1,14 +1,16 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ClipboardCopy, ClipboardPaste, Hammer, Star, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   CollapsibleBlock, EmptyState, HQ_SELECT, HQCard, LoadingLine, MonChip, MoveChip, SectionHeader, StatusPill,
 } from '@/components/team-hq/ui'
-import { CHAMPIONS, championsStat, NATURE_NAMES, natureMod } from '@/lib/prep/champions-stats'
+import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import { expandHiddenPower } from '@/lib/prep/flags'
+import { computeStat, investedTotal, NATURE_NAMES, natureMod, TERA_TYPES } from '@/lib/prep/stats'
 import {
-  defaultBuildSet, exportTeamPaste, importTeamPaste, ITEM_NAMES, MAX_BRING, MAX_CHOSEN, natureLabel, STAT_KEYS, STAT_LABEL,
+  defaultBuildSet, exportTeamPaste, importTeamPaste, itemNames, MAX_BRING, MAX_CHOSEN, natureLabel, STAT_KEYS, STAT_LABEL,
   setWarnings, toggleBring4, toggleChosen, validateSet, type BuildSet, type BuildState, type ImportResult,
 } from '@/lib/prep/team-builder'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
@@ -28,6 +30,8 @@ const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-back
 
 /** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
 export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props) {
+  const rules = usePrepRules()
+  const items = useMemo(() => itemNames(rules), [rules])
   const [notice, setNotice] = useState<string | null>(null)
   const itemListId = 'prep-build-items' // one Build tab per page; a useId value (with colons) breaks happy-dom's list lookup
   const chosen = build.chosen.map(id => roster.find(m => m.pickId === id)).filter((m): m is PrepMon => !!m)
@@ -84,7 +88,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
       <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} />
 
       {chosen.length === 0 ? (
-        <EmptyState icon={Hammer} text="Choose who you bring to set them up." hint="Each one gets item, ability, nature, Stat Points and moves." />
+        <EmptyState icon={Hammer} text="Choose who you bring to set them up." hint={`Each one gets item, ability, nature, ${rules.statName}${rules.tera ? ', Tera Type' : ''} and moves.`} />
       ) : (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
           {chosen.map(m => (
@@ -101,7 +105,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
           ))}
         </ul>
       )}
-      <datalist id={itemListId}>{ITEM_NAMES.map(i => <option key={i} value={i} />)}</datalist>
+      <datalist id={itemListId}>{items.map(i => <option key={i} value={i} />)}</datalist>
     </div>
   )
 }
@@ -115,15 +119,16 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
   itemListId: string
   onChange: (fn: (s: BuildSet) => BuildSet) => void
 }) {
-  const used = Object.values(set.sp).reduce((n, v) => n + (v ?? 0), 0)
-  const errors = validateSet(set, mon, data)
+  const rules = usePrepRules()
+  const used = investedTotal(set.invest)
+  const errors = validateSet(set, mon, data, rules)
   const warnings = setWarnings(set, mon, data)
   const nature = set.nature ?? 'Serious'
   const pool = data?.learnsets[mon.name]?.moves
-  const poolSorted = pool ? [...pool].filter(id => data!.moves[id]).sort((a, b) => data!.moves[a].name.localeCompare(data!.moves[b].name)) : []
-  const setSp = (stat: typeof STAT_KEYS[number], raw: string) => {
-    const v = Math.max(0, Math.min(CHAMPIONS.spPerStat, Math.floor(Number(raw)) || 0))
-    onChange(s => ({ ...s, sp: { ...s.sp, [stat]: v } }))
+  const poolSorted = pool ? expandHiddenPower(pool, data!).filter(id => data!.moves[id]).sort((a, b) => data!.moves[a].name.localeCompare(data!.moves[b].name)) : []
+  const setInvest = (stat: typeof STAT_KEYS[number], raw: string) => {
+    const v = Math.max(0, Math.min(rules.perStat, Math.floor(Number(raw)) || 0))
+    onChange(s => ({ ...s, invest: { ...s.invest, [stat]: v }, original: undefined }))
   }
   const setMove = (slot: number, id: string) => onChange(s => {
     const next = [...s.moves]
@@ -139,7 +144,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
         defaultOpenDesktop
         headingLevel="h3"
         title={<span className="flex flex-wrap items-center gap-2"><MonChip id={mon.pokemonId} name={mon.name} />{starred && <StatusPill tone="warn">Likely 4</StatusPill>}</span>}
-        summary={errors[0] ?? warnings[0] ?? `${set.ability || 'No ability'} · ${nature} · ${used}/${CHAMPIONS.spTotal} SP · ${set.moves.length}/4 moves`}
+        summary={errors[0] ?? warnings[0] ?? `${set.ability || 'No ability'} · ${nature} · ${rules.tera && set.tera ? `Tera ${set.tera} · ` : ''}${used}/${rules.total} ${rules.units} · ${set.moves.length}/4 moves`}
         badge={errors.length || warnings.length ? (
           <span className="flex shrink-0 flex-wrap justify-end gap-1">
             {errors.length > 0 && <StatusPill tone="bad">{errors.length} to fix</StatusPill>}
@@ -148,7 +153,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
         ) : undefined}
         bodyClassName="space-y-3"
       >
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-3">
+        <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-2', rules.tera ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
           <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Item
             <input className={INPUT} list={itemListId} value={set.item} placeholder="None" onChange={e => onChange(s => ({ ...s, item: e.target.value }))} />
           </label>
@@ -163,26 +168,34 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
               {NATURE_NAMES.map(n => <option key={n} value={n}>{natureLabel(n)}</option>)}
             </select>
           </label>
+          {rules.tera && (
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Tera Type
+              <select className={cn(HQ_SELECT, 'w-full')} value={set.tera ?? ''} onChange={e => onChange(s => ({ ...s, tera: e.target.value || undefined }))}>
+                <option value="">Not chosen</option>
+                {TERA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </label>
+          )}
         </div>
 
         <fieldset className="min-w-0 space-y-1">
           <legend className="flex w-full items-center justify-between text-xs text-muted-foreground">
-            <span>Stat Points (0-{CHAMPIONS.spPerStat} each)</span>
-            <span data-sp-total className={cn('tabular-nums', used > CHAMPIONS.spTotal && 'font-semibold text-destructive')}>{used}/{CHAMPIONS.spTotal}</span>
+            <span>{rules.statName} (0-{rules.perStat} each)</span>
+            <span data-invest-total className={cn('tabular-nums', used > rules.total && 'font-semibold text-destructive')}>{used}/{rules.total}</span>
           </legend>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
             {STAT_KEYS.map(k => (
               <label key={k} className="flex min-w-0 flex-col items-center gap-0.5 text-xs">
                 <span className="text-muted-foreground">{STAT_LABEL[k]}</span>
                 <input
-                  type="number" min={0} max={CHAMPIONS.spPerStat} inputMode="numeric"
-                  aria-label={`${name} ${STAT_LABEL[k]} Stat Points`}
-                  value={set.sp[k] ?? 0}
-                  onChange={e => setSp(k, e.target.value)}
+                  type="number" min={0} max={rules.perStat} step={rules.step} inputMode="numeric"
+                  aria-label={`${name} ${STAT_LABEL[k]} ${rules.statName}`}
+                  value={set.invest[k] ?? 0}
+                  onChange={e => setInvest(k, e.target.value)}
                   className={cn(INPUT, 'px-0.5 text-center tabular-nums')}
                 />
                 <span className={cn('text-sm font-bold tabular-nums', k === 'spe' && 'text-amber-700 dark:text-amber-400')}>
-                  {mon.stats ? championsStat(k, mon.stats[k], set.sp[k] ?? 0, natureMod(nature, k)) : '–'}
+                  {mon.stats ? computeStat(rules, k, mon.stats[k], set.invest[k] ?? 0, natureMod(nature, k)) : '–'}
                 </span>
               </label>
             ))}
@@ -223,7 +236,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
 
         {errors.length > 0 && (
           <div data-set-errors className="text-sm text-destructive">
-            <p className="font-semibold">To fix{used > CHAMPIONS.spTotal ? ' (the calc and speed tiers ignore this set until then)' : ''}:</p>
+            <p className="font-semibold">To fix{used > rules.total ? ' (the calc and speed tiers ignore this set until then)' : ''}:</p>
             <ul className="list-disc space-y-0.5 pl-5">{errors.map(e => <li key={e} className="break-words">{e}</li>)}</ul>
           </div>
         )}
@@ -239,14 +252,15 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
 }
 
 function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'data' | 'build' | 'setBuild'>) {
+  const rules = usePrepRules()
   const [text, setText] = useState('')
   const [result, setResult] = useState<ImportResult | null>(null)
   const [copyMsg, setCopyMsg] = useState<string | null>(null)
   const exportRef = useRef<HTMLTextAreaElement>(null)
-  const exported = exportTeamPaste(build, roster, data)
+  const exported = exportTeamPaste(build, roster, data, rules)
 
   const runImport = () => {
-    const r = importTeamPaste(text, roster, build)
+    const r = importTeamPaste(text, roster, build, rules)
     setResult(r)
     if (r.imported.length) setBuild(() => r.state)
   }
@@ -264,11 +278,11 @@ function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'd
             value={text}
             onChange={e => setText(e.target.value)}
             rows={8}
-            placeholder={'Incineroar @ Sitrus Berry\nAbility: Intimidate\nEVs: 252 HP / 252 Spe\nCareful Nature\n- Fake Out'}
+            placeholder={`Incineroar @ Sitrus Berry\nAbility: Intimidate\n${rules.tera ? 'Tera Type: Ghost\n' : ''}EVs: 252 HP / 252 Spe\nCareful Nature\n- Fake Out`}
             className="mt-1 w-full min-w-0 rounded-md border border-input bg-background p-2 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </label>
-        <p className="text-xs text-muted-foreground">EVs over 32 (or over 66 in total) are read as Showdown EVs: Stat Points = (EV + 4) ÷ 8 rounded down, so 252 = 32 and 4 = 1. Smaller numbers are read as Stat Points. Over 66 SP is imported but flagged.</p>
+        <p className="text-xs text-muted-foreground">{rules.hints.import}</p>
         <Button type="button" size="sm" className="h-11 md:h-8" disabled={!text.trim()} onClick={runImport}>Import</Button>
         {result && (
           <div role="status" className="space-y-1 text-sm">
@@ -283,7 +297,7 @@ function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'd
         )}
       </CollapsibleBlock>
       <div className="border-t pt-1">
-        <CollapsibleBlock title="Export paste" icon={ClipboardCopy} headingLevel="h3" summary="Showdown text for the Pokémon you bring (Level 50; 32 SP = 252 EVs, other SP = SP × 8 − 4, so it imports back exactly)." bodyClassName="space-y-2 pb-2">
+        <CollapsibleBlock title="Export paste" icon={ClipboardCopy} headingLevel="h3" summary={`Showdown text for the Pokémon you bring (${rules.hints.export}).`} bodyClassName="space-y-2 pb-2">
           {exported ? (
             <>
               <textarea ref={exportRef} readOnly value={exported} rows={8} aria-label="Exported team"

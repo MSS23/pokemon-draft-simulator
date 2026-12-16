@@ -3,7 +3,8 @@
  * matchup and the set each one runs. Pure, no React. Stored in localStorage only
  * (`<store>:build:<myTeam>:<opponent>`), never in the database.
  *
- * Paste conversion (Champions, level 50):
+ * Spreads are in the format's unit (PrepRules: Stat Points or EVs). EV formats read and
+ * write the EVs: line as it is. Paste conversion for Champions (level 50):
  * - Import: an EVs: line whose values are all 0-32 and sum to 66 or less is read as Stat Points
  *   (Champions-style paste, same convention as the "Import sets" block). Anything else is
  *   Showdown EVs: SP = min(32, floor((EV + 4) / 8)), so 252 -> 32, 4 -> 1, 0 -> 0. A spread that
@@ -17,8 +18,10 @@ import { Generations } from '@smogon/calc'
 import type { StatKey } from '@/lib/matchup-calc'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { parsePokePaste, toPokePaste } from '@/lib/pokepaste-parser'
-import { CHAMPIONS, NATURE_NAMES, spreadError, type StatPoints } from './champions-stats'
+import { expandHiddenPower } from './flags'
+import type { Investment, PrepRules, StatSystem } from './format-rules'
 import { toId } from './ids'
+import { convertInvestment, evToSp, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
 import type { PrepData, PrepMon } from './types'
 
 export const MAX_CHOSEN = 6
@@ -26,20 +29,30 @@ export const MAX_BRING = 4
 export const STAT_KEYS: StatKey[] = ['hp', 'atk', 'def', 'spa', 'spd', 'spe']
 export const STAT_LABEL: Record<StatKey, string> = { hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe' }
 
-export interface BuildSet {
+/** A spread in the format's unit, plus the one it was converted from. */
+export interface Spread {
+  /** Stat Points or EVs, by the format's stat system. */
+  invest: Investment
+  /** Set only while `invest` is a conversion: the spread as entered. Clear it when `invest` is edited. */
+  original?: { statSystem: StatSystem; invest: Investment }
+}
+
+export interface BuildSet extends Spread {
   item: string
   /** Display name ("Intimidate"); empty = not chosen. */
   ability: string
   /** One of NATURE_NAMES; undefined = not chosen (neutral). */
   nature?: string
-  sp: StatPoints
+  /** 'Fire'. Kept in storage under every format; shown and exported only in formats with Tera. */
+  tera?: string
   /** Showdown move ids ("fakeout"), at most 4. */
   moves: string[]
 }
 
-/** Stored shape, versioned. Sets are keyed by pick id. */
+/** Stored shape, versioned (v1 had no statSystem and kept Stat Points in `sp`). Sets are keyed by pick id. */
 export interface BuildState {
-  v: 1
+  v: 2
+  statSystem: StatSystem
   /** Pick ids in bring order, at most 6. */
   chosen: string[]
   /** Pick ids of the likely bring 4, a subset of chosen. */
@@ -47,20 +60,45 @@ export interface BuildState {
   sets: Record<string, BuildSet>
 }
 
-export const EMPTY_BUILD: BuildState = { v: 1, chosen: [], bring4: [], sets: {} }
+export const emptyBuild = (rules: PrepRules): BuildState => ({ v: 2, statSystem: rules.statSystem, chosen: [], bring4: [], sets: {} })
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
-/** Showdown EVs -> Stat Points: floor((EV + 4) / 8), 0-32. 252 -> 32, 4 -> 1. */
-export const evToSp = (ev: number): number => Math.max(0, Math.min(CHAMPIONS.spPerStat, Math.floor((Math.max(0, ev) + 4) / 8)))
-/** Stat Points -> Showdown EVs: 0 -> 0, 32 -> 252, else SP x 8 - 4. evToSp(spToEv(n)) === n for 0-32. */
-export const spToEv = (sp: number): number => (sp <= 0 ? 0 : sp >= CHAMPIONS.spPerStat ? 252 : sp * 8 - 4)
+const teraType = (v: unknown): string | undefined =>
+  typeof v === 'string' ? TERA_TYPES.find(t => t.toLowerCase() === v.trim().toLowerCase()) : undefined
 
-/** Any stored value -> a valid BuildState; corrupt, old or foreign data falls back to empty. */
-export function readBuild(raw: unknown): BuildState {
-  if (!raw || typeof raw !== 'object') return EMPTY_BUILD
+/** A stored or typed spread -> whole numbers from 0 to the cap of the system it was saved in; unknown keys dropped. */
+function readInvestment(raw: unknown, from: StatSystem): Investment {
+  const out: Investment = {}
+  const cap = from === 'sp' ? 32 : 252
+  if (raw && typeof raw === 'object') {
+    for (const k of STAT_KEYS) {
+      const v = (raw as Record<string, unknown>)[k]
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(cap, Math.floor(v)))
+    }
+  }
+  return out
+}
+
+/**
+ * A stored spread under these rules. Always converted from the spread as entered, never from an
+ * earlier conversion, so switching formats back and forth loses nothing. `sp` is the old key for Stat Points.
+ */
+export function readSpread(raw: { invest?: unknown; sp?: unknown; original?: unknown }, from: StatSystem, rules: PrepRules): Spread {
+  const o = raw.original as Partial<NonNullable<Spread['original']>> | null | undefined
+  const kept = (o?.statSystem === 'sp' || o?.statSystem === 'ev') && o.invest && typeof o.invest === 'object'
+  const statSystem = kept ? o.statSystem! : from
+  const invest = readInvestment(kept ? o.invest : raw.invest ?? raw.sp, statSystem)
+  if (statSystem === rules.statSystem) return { invest }
+  return { invest: convertInvestment(invest, statSystem, rules), original: { statSystem, invest } }
+}
+
+/** Any stored value -> a valid BuildState under these rules; corrupt or foreign data falls back to empty. */
+export function readBuild(raw: unknown, rules: PrepRules): BuildState {
+  if (!raw || typeof raw !== 'object') return emptyBuild(rules)
   const r = raw as Record<string, unknown>
-  if (r.v !== 1) return EMPTY_BUILD
+  if (r.v !== 1 && r.v !== 2) return emptyBuild(rules)
+  const from: StatSystem = r.v === 2 && r.statSystem === 'ev' ? 'ev' : 'sp'
   const chosen = [...new Set(strings(r.chosen))].slice(0, MAX_CHOSEN)
   const bring4 = [...new Set(strings(r.bring4))].filter(id => chosen.includes(id)).slice(0, MAX_BRING)
   const sets: Record<string, BuildSet> = {}
@@ -68,29 +106,24 @@ export function readBuild(raw: unknown): BuildState {
     for (const [id, s] of Object.entries(r.sets as Record<string, unknown>)) {
       if (!s || typeof s !== 'object') continue
       const o = s as Record<string, unknown>
-      // Each stat clamped to a whole 0-32; a total over 66 is kept (validateSet flags it, the tabs ignore it).
-      const sp: StatPoints = {}
-      if (o.sp && typeof o.sp === 'object') {
-        for (const k of STAT_KEYS) {
-          const v = (o.sp as Record<string, unknown>)[k]
-          if (typeof v === 'number' && Number.isFinite(v)) sp[k] = Math.max(0, Math.min(CHAMPIONS.spPerStat, Math.floor(v)))
-        }
-      }
+      const tera = teraType(o.tera)
       sets[id] = {
         item: typeof o.item === 'string' ? o.item.slice(0, 60) : '',
         ability: typeof o.ability === 'string' ? o.ability.slice(0, 60) : '',
         nature: typeof o.nature === 'string' && NATURE_NAMES.includes(o.nature) ? o.nature : undefined,
-        sp,
+        // A total over the cap is kept (validateSet flags it, the tabs ignore it).
+        ...readSpread(o, from, rules),
+        ...(tera && { tera }),
         moves: [...new Set(strings(o.moves))].slice(0, MAX_BRING),
       }
     }
   }
-  return { v: 1, chosen, bring4, sets }
+  return { v: 2, statSystem: rules.statSystem, chosen, bring4, sets }
 }
 
-/** A blank set: first ability, neutral nature, no SP or moves. */
+/** A blank set: first ability, neutral nature, nothing invested, no moves. */
 export const defaultBuildSet = (mon: Pick<PrepMon, 'abilities'>): BuildSet =>
-  ({ item: '', ability: mon.abilities[0] ?? '', nature: 'Serious', sp: {}, moves: [] })
+  ({ item: '', ability: mon.abilities[0] ?? '', nature: 'Serious', invest: {}, moves: [] })
 
 /** Drop chosen / starred / set entries whose pick is no longer on my roster (traded, dropped, other draft). Same object when nothing changed. */
 export function reconcileBuild(state: BuildState, rosterIds: string[]): BuildState {
@@ -98,15 +131,15 @@ export function reconcileBuild(state: BuildState, rosterIds: string[]): BuildSta
   const stale = (id: string) => !on.has(id)
   if (!state.chosen.some(stale) && !state.bring4.some(stale) && !Object.keys(state.sets).some(stale)) return state
   return {
-    v: 1,
+    ...state,
     chosen: state.chosen.filter(id => on.has(id)),
     bring4: state.bring4.filter(id => on.has(id)),
     sets: Object.fromEntries(Object.entries(state.sets).filter(([id]) => on.has(id))),
   }
 }
 
-/** The tabs may use a Build set only when its spread is legal (never feed an over-66 spread to Calc or Speed). */
-export const usableSet = (set: BuildSet | undefined): set is BuildSet => !!set && !spreadError(set.sp)
+/** The tabs may use a Build set only when its spread is legal (never feed an over-cap spread to Calc or Speed). */
+export const usableSet = (set: BuildSet | undefined, rules: PrepRules): set is BuildSet => !!set && !spreadError(rules, set.invest)
 
 /** Choose or drop a Pokemon. A 7th is refused with a message; dropping one also drops its star. */
 export function toggleChosen(state: BuildState, pickId: string): { state: BuildState; error?: string } {
@@ -125,13 +158,12 @@ export function toggleBring4(state: BuildState, pickId: string): { state: BuildS
   return { state: { ...state, bring4: [...state.bring4, pickId] } }
 }
 
-const spTotal = (sp: StatPoints) => Object.values(sp).reduce((n, v) => n + (v ?? 0), 0)
-
-/** Every hard problem with a set, as user-facing lines; empty = legal. Under 66 SP is fine; only over is an error. */
-export function validateSet(set: BuildSet, mon: Pick<PrepMon, 'name' | 'abilities'>, data: PrepData | null): string[] {
+/** Every hard problem with a set, as user-facing lines; empty = legal. Under the total is fine; only over is an error. */
+export function validateSet(set: BuildSet, mon: Pick<PrepMon, 'name' | 'abilities'>, data: PrepData | null, rules: PrepRules): string[] {
   const out: string[] = []
-  const spErr = spreadError(set.sp)
-  if (spErr) out.push(spTotal(set.sp) > CHAMPIONS.spTotal ? `Over 66 SP: ${spErr}` : spErr)
+  const spreadErr = spreadError(rules, set.invest)
+  if (spreadErr) out.push(investedTotal(set.invest) > rules.total ? `Over ${rules.total} ${rules.units}: ${spreadErr}` : spreadErr)
+  if (!rules.megas && MEGA_STONES.has(toId(set.item))) out.push(`${set.item} is a Mega Stone; this format has no Mega Evolution`)
   if (set.ability && mon.abilities.length && !mon.abilities.some(a => toId(a) === toId(set.ability))) {
     out.push(`${set.ability} is not one of its abilities (${mon.abilities.join(', ')})`)
   }
@@ -147,21 +179,31 @@ export function validateSet(set: BuildSet, mon: Pick<PrepMon, 'name' | 'abilitie
 
 /** Soft checks: a known move missing from our movepool data. The data may be incomplete, so it is not an error. */
 export function setWarnings(set: BuildSet, mon: Pick<PrepMon, 'name'>, data: PrepData | null): string[] {
-  const pool = data?.learnsets[mon.name]?.moves
-  if (!data || !pool) return []
+  const learned = data?.learnsets[mon.name]?.moves
+  if (!data || !learned) return []
+  const pool = expandHiddenPower(learned, data)
   return set.moves.filter(id => data.moves[id] && !pool.includes(id))
     .map(id => `${data.moves[id].name} isn't in its known movepool; check it's legal`)
 }
 
-/** EVs: line -> Stat Points, with a note when the line was read as Showdown EVs or comes to more than 66 SP. */
-export function evsToSp(evs: Record<string, number>): { sp: StatPoints; note?: string } {
+/** EVs: line -> the format's unit, with a note when numbers were converted, are over the cap, or IVs were dropped. */
+export function pastedInvestment({ evs, ivs }: Pick<PokemonSet, 'evs' | 'ivs'>, rules: PrepRules): { invest: Investment; note?: string } {
   const entries = STAT_KEYS.map(k => [k, Math.max(0, Math.floor(evs[k] ?? 0))] as const).filter(([, v]) => v > 0)
-  const isSp = entries.every(([, v]) => v <= CHAMPIONS.spPerStat) && entries.reduce((n, [, v]) => n + v, 0) <= CHAMPIONS.spTotal
-  if (isSp) return { sp: Object.fromEntries(entries) }
-  const sp: StatPoints = Object.fromEntries(entries.map(([k, v]) => [k, evToSp(v)]))
-  const total = spTotal(sp)
-  if (total <= CHAMPIONS.spTotal) return { sp, note: 'EVs converted to Stat Points ((EV + 4) / 8)' }
-  return { sp, note: `EVs converted to Stat Points ((EV + 4) / 8): ${total} SP, over 66, fix it before the calc uses it` }
+  if (rules.statSystem === 'ev') {
+    const invest: Investment = Object.fromEntries(entries.map(([k, v]) => [k, Math.min(rules.perStat, v)]))
+    const total = investedTotal(invest)
+    const notes = [
+      total > rules.total && `${total} EVs, over ${rules.total}, fix it before the calc uses it`,
+      Object.values(ivs).some(v => v < rules.iv) && `IVs are read as ${rules.iv}, so lowered IVs are not kept`,
+    ].filter(Boolean)
+    return { invest, ...(notes.length && { note: notes.join('; ') }) }
+  }
+  const isSp = entries.every(([, v]) => v <= rules.perStat) && entries.reduce((n, [, v]) => n + v, 0) <= rules.total
+  if (isSp) return { invest: Object.fromEntries(entries) }
+  const invest: Investment = Object.fromEntries(entries.map(([k, v]) => [k, evToSp(v)]))
+  const total = investedTotal(invest)
+  if (total <= rules.total) return { invest, note: 'EVs converted to Stat Points ((EV + 4) / 8)' }
+  return { invest, note: `EVs converted to Stat Points ((EV + 4) / 8): ${total} SP, over ${rules.total}, fix it before the calc uses it` }
 }
 
 /** Roster Pokemon a pasted species name refers to: same id, else one id starting with the other. */
@@ -177,7 +219,7 @@ export interface ImportResult {
 }
 
 /** Read a whole Showdown / PokePaste team into the build: matched sets replace those Pokemon's sets and become the chosen 6. */
-export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState): ImportResult {
+export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState, rules: PrepRules): ImportResult {
   const imported: ImportResult['imported'] = []
   const skipped: ImportResult['skipped'] = []
   const sets = { ...state.sets }
@@ -186,46 +228,48 @@ export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState
     if (!mon) { skipped.push({ name: p.name, reason: 'not on your roster' }); continue }
     if (imported.some(i => i.pickId === mon.pickId)) { skipped.push({ name: p.name, reason: 'already in this paste' }); continue }
     if (imported.length >= MAX_CHOSEN) { skipped.push({ name: p.name, reason: `only ${MAX_CHOSEN} can be brought` }); continue }
-    const { sp, note } = evsToSp(p.evs)
+    const { invest, note } = pastedInvestment(p, rules)
+    const tera = rules.tera ? teraType(p.teraType) : undefined
     sets[mon.pickId] = {
       item: p.item ?? '',
       ability: p.ability ?? mon.abilities[0] ?? '',
       nature: p.nature ?? 'Serious',
-      sp,
+      invest,
+      ...(tera && { tera }),
       moves: [...new Set(p.moves.map(toId))].slice(0, MAX_BRING),
     }
     imported.push({ pickId: mon.pickId, name: mon.name, note })
   }
   if (!imported.length) return { state, imported, skipped }
   const chosen = imported.map(i => i.pickId)
-  return { state: { v: 1, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped }
+  return { state: { ...state, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped }
 }
 
 /** "charizard-mega-y" -> "Charizard-Mega-Y": Showdown spelling that re-imports to the same Pokemon. */
 export const showdownName = (name: string) => name.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('-')
 
-/** The build set as a PokemonSet for the other tabs. evs holds Stat Points, the prep convention. */
-export function buildToPokemonSet(mon: Pick<PrepMon, 'name'>, set: BuildSet, data: PrepData | null): PokemonSet {
+/** The build set as a PokemonSet for the other tabs. evs holds the format's unit (Stat Points in Champions), the prep convention. */
+export function buildToPokemonSet(mon: Pick<PrepMon, 'name'>, set: BuildSet, data: PrepData | null, rules: PrepRules): PokemonSet {
   return {
     name: showdownName(mon.name),
     item: set.item || undefined,
     ability: set.ability || undefined,
     nature: set.nature ?? 'Serious',
-    evs: Object.fromEntries(Object.entries(set.sp).filter(([, v]) => (v ?? 0) > 0)) as Record<string, number>,
+    ...(rules.tera && set.tera && { teraType: set.tera }),
+    evs: Object.fromEntries(Object.entries(set.invest).filter(([, v]) => (v ?? 0) > 0)) as Record<string, number>,
     ivs: {},
     moves: set.moves.map(id => data?.moves[id]?.name ?? id),
-    level: CHAMPIONS.level,
+    level: rules.level,
   }
 }
 
-/** Showdown text for the chosen team, in bring order. Level 50, EVs from spToEv (lossless). */
-export function exportTeamPaste(state: BuildState, mons: PrepMon[], data: PrepData | null): string {
+/** Showdown text for the chosen team, in bring order, at the format's level with real EVs (no Level line at 100, Showdown's default). */
+export function exportTeamPaste(state: BuildState, mons: PrepMon[], data: PrepData | null, rules: PrepRules): string {
   return state.chosen.flatMap(id => {
     const mon = mons.find(m => m.pickId === id)
     if (!mon) return []
-    const set = buildToPokemonSet(mon, state.sets[id] ?? defaultBuildSet(mon), data)
-    const evs = Object.fromEntries(Object.entries(set.evs).map(([k, v]) => [k, spToEv(v)]))
-    return [toPokePaste({ ...set, evs })]
+    const set = buildToPokemonSet(mon, state.sets[id] ?? defaultBuildSet(mon), data, rules)
+    return [toPokePaste({ ...set, evs: toEvs(rules, set.evs) as Record<string, number> })]
   }).join('\n\n')
 }
 
@@ -236,5 +280,8 @@ export function natureLabel(name: string): string {
   return `${name} (+${STAT_LABEL[n.plus as StatKey]}, -${STAT_LABEL[n.minus as StatKey]})`
 }
 
-/** Every held item @smogon/calc knows (Gen 9), for the item box's suggestions. */
-export const ITEM_NAMES: string[] = [...Generations.get(9).items].map(i => i.name).sort()
+const MEGA_STONES = new Set<string>(([6, 9] as const).flatMap(g => [...Generations.get(g).items].filter(i => i.megaStone).map(i => i.id)))
+
+/** Held items @smogon/calc knows in the format's generation, for the item box's suggestions; Mega Stones only where Megas are allowed. */
+export const itemNames = (rules: PrepRules): string[] =>
+  [...Generations.get(rules.gen).items].filter(i => rules.megas || !MEGA_STONES.has(i.id)).map(i => i.name).sort()

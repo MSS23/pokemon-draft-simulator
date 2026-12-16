@@ -42,7 +42,7 @@ const team = (id: string, name: string, order: number, owner: string) => ({ id, 
 const pick = (id: string, teamId: string, pokemonId: string, name: string, order: number) =>
   ({ id, team_id: teamId, pokemon_id: pokemonId, pokemon_name: name, pick_order: order })
 const getDraftState = vi.fn(async (_id: string) => ({
-  draft: { id: '11111111-2222-3333-4444-555555555555', name: 'Friday draft', status: 'completed' },
+  draft: { id: '11111111-2222-3333-4444-555555555555', name: 'Friday draft', status: 'completed', settings: { formatId: 'vgc-reg-mc' } },
   teams: [team('t1', 'Alpha', 1, 'user-a'), team('t2', 'Bravo', 2, 'user-b'), team('t3', 'Charlie', 3, 'user-c')],
   participants: [],
   picks: [
@@ -72,6 +72,7 @@ describe('/draft/[id]/prep (no league)', () => {
     expect(screen.getByRole('heading', { name: 'Matchup Prep' })).toBeTruthy()
     expect(selected('Your team')).toBe('Bravo (you)')
     expect(selected('Opponent')).toBe('Alpha')
+    expect(screen.getByText('Pokemon Champions Regulation M-C')).toBeTruthy()
     expect(screen.queryByText('Both teams need drafted Pokémon.')).toBeNull()
   })
 

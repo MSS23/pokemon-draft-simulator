@@ -1,3 +1,4 @@
+# Manual only (15 Dec 2026): checks run locally via the local gate. See AGENTS.md ## Local gate.
 name: Migrate
 
 # BEFORE adding any secrets or running this against a project whose
@@ -7,13 +8,10 @@ name: Migrate
 # does not list. Never "fix" remote-only versions with
 # `migration repair --status reverted`.
 
-# Manual-only until the repo secrets (SUPABASE_ACCESS_TOKEN,
-# STAGING_PROJECT_REF/STAGING_DB_PASSWORD, PROD_PROJECT_REF/PROD_DB_PASSWORD)
-# and the reviewer-gated `production` environment exist. To re-enable the
-# staging auto-run, restore this trigger under `on:`:
-#   push:
-#     branches: [main]
-#     paths: ['supabase/migrations/**', '.github/workflows/migrate.yml']
+# Migrations must never run automatically. A manual run needs the repo secrets
+# (SUPABASE_ACCESS_TOKEN, STAGING_PROJECT_REF/STAGING_DB_PASSWORD,
+# PROD_PROJECT_REF/PROD_DB_PASSWORD) and the reviewer-gated `production`
+# environment.
 on:
   workflow_dispatch:
     inputs:
@@ -37,12 +35,12 @@ concurrency:
 
 jobs:
   # =====================================================================
-  # Staging — manual dispatch (push trigger disabled, see `on:` above).
+  # Staging — manual dispatch only.
   # =====================================================================
   staging:
     if: |
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'staging')
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.target == 'staging'
     runs-on: ubuntu-latest
     environment: staging
     steps:

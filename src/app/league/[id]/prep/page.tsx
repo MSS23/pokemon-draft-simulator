@@ -25,7 +25,16 @@ const readSnapshot = <T,>(key: string): T | null => {
 const writeSnapshot = (key: string, value: unknown) => {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* full or blocked storage */ }
 }
-type LeagueSnapshot = { league: League & { teams: Team[] }; schedule: Schedule; userId: string | null }
+type LeagueSnapshot = { league: League & { teams: Team[] }; schedule: Schedule; userId: string | null; formatId?: string | null }
+
+/** The format of the league's draft. An error throws, so the page never preps under the wrong rules. */
+async function loadFormatId(league: League): Promise<string | null> {
+  const own = (league.settings as { formatId?: string } | undefined)?.formatId ?? null
+  if (!supabase || !league.draftId) return own
+  const { data, error } = await supabase.from('drafts').select('settings, ruleset').eq('id', league.draftId).maybeSingle()
+  if (error) throw error
+  return (data?.settings as { formatId?: string } | null)?.formatId || data?.ruleset || own
+}
 
 /** The first unfinished match of this team, in week order: its opponent. */
 function nextOpponent(schedule: Schedule, teamId: string): string | undefined {
@@ -47,6 +56,7 @@ export default function PrepPage() {
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [schedule, setSchedule] = useState<Schedule>([])
+  const [formatId, setFormatId] = useState<string | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -68,16 +78,20 @@ export default function PrepPage() {
         // getLeague answers null when offline too: only a real miss leaves the page.
         if (!leagueData && navigator.onLine) { setNotFound(true); return }
         if (!leagueData) throw new Error('Offline')
+        const draftFormat = await loadFormatId(leagueData)
+        if (cancelled) return
         setUserId(uid ?? null)
         setLeague(leagueData)
         setSchedule(scheduleData)
-        writeSnapshot(`prep:${leagueId}:snapshot`, { league: leagueData, schedule: scheduleData, userId: uid ?? null })
+        setFormatId(draftFormat)
+        writeSnapshot(`prep:${leagueId}:snapshot`, { league: leagueData, schedule: scheduleData, userId: uid ?? null, formatId: draftFormat })
       } catch (err) {
         const snap = readSnapshot<LeagueSnapshot>(`prep:${leagueId}:snapshot`)
         if (snap && !cancelled) {
           log.warn('League unavailable; using the copy saved on the last visit', err)
           setLeague(snap.league)
           setSchedule(snap.schedule)
+          setFormatId(snap.formatId ?? null)
           // Offline, Clerk cannot say who is signed in: reuse the last user so their saved sets load.
           setUserId(snap.userId)
         } else {
@@ -138,6 +152,7 @@ export default function PrepPage() {
         isMember={!!myTeam}
       />
       <PrepWorkspace
+        formatId={formatId}
         teams={league.teams}
         myTeamId={myTeam?.id}
         storeKey={`prep:${leagueId}:${userId ?? 'guest'}`}

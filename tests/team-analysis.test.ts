@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FLAG_CATEGORIES } from '@/lib/prep/flags'
 import type { Pokemon, PokemonStats } from '@/types'
@@ -154,8 +154,8 @@ describe('learnsetKey', () => {
 
 describe('with real prep data', () => {
   const dir = join(process.cwd(), 'public', 'data')
-  const file = readdirSync(dir).find(f => /^prep_[0-9a-f]+\.json$/.test(f))!
-  const data = JSON.parse(readFileSync(join(dir, file), 'utf8')) as PrepData
+  const { prepDataHash } = JSON.parse(readFileSync(join(dir, 'format-manifest.json'), 'utf8'))
+  const data = JSON.parse(readFileSync(join(dir, `prep_${prepDataHash}.json`), 'utf8')) as PrepData
 
   it('has movepools under the keys learnsetKey produces', () => {
     for (const name of ['Charizard-Mega-Y', 'Rotom-Wash', 'Incineroar']) expect(data.learnsets[learnsetKey(name)]).toBeDefined()

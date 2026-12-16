@@ -2,11 +2,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  buildMainlinePrepData,
   buildPrepData,
   candidateIds,
   parseChampionsLearnsets,
-  parseChampionsMoveOverrides,
+  parseMoveOverrides,
   parseMoveShortDescs,
+  parseSpeciesOverrides,
   type SdMove,
 } from '../scripts/lib/prep-data'
 import { loadPrepData } from '@/lib/pokemon-api'
@@ -49,7 +51,7 @@ describe('Showdown text parsers', () => {
   })
 
   it('reads Champions move power changes and move descriptions', () => {
-    expect(parseChampionsMoveOverrides('\tappleacid: {\n\t\tinherit: true,\n\t\tbasePower: 90,\n\t},\n\tswift: {\n\t\taccuracy: true,\n\t},'))
+    expect(parseMoveOverrides('\tappleacid: {\n\t\tinherit: true,\n\t\tbasePower: 90,\n\t},\n\tswift: {\n\t\taccuracy: true,\n\t},'))
       .toEqual({ appleacid: { basePower: 90 }, swift: { accuracy: true } })
     expect(parseMoveShortDescs('\thaze: {\n\t\tname: "Haze",\n\t\tshortDesc: "Eliminates all stat changes.",\n\t},'))
       .toEqual({ haze: 'Eliminates all stat changes.' })
@@ -110,6 +112,50 @@ describe('buildPrepData', () => {
   it('reports names with no movepool and moves missing from the move table', () => {
     expect(data.unresolved).toEqual(['missingno'])
     expect(data.unknownMoves).toEqual(['notamove'])
+  })
+})
+
+describe('buildMainlinePrepData', () => {
+  const input = {
+    appNames: ['pikachu', 'gengar', 'charizard-mega-y', 'ninetales-alola'],
+    dex: {
+      pikachu: { name: 'Pikachu' },
+      gengar: { name: 'Gengar' },
+      charizard: { name: 'Charizard' },
+      charizardmegay: { name: 'Charizard-Mega-Y', baseSpecies: 'Charizard', forme: 'Mega-Y' },
+      ninetales: { name: 'Ninetales' },
+      ninetalesalola: { name: 'Ninetales-Alola', baseSpecies: 'Ninetales', forme: 'Alola' },
+    },
+    learnsets: {
+      pikachu: { learnset: { protect: ['9M', '6M'], surf: ['8M', '6S1'], oldmove: ['5T'] } },
+      gengar: { learnset: { shadowball: ['7M', '4M'], oldmove: ['2M'] } },
+      charizard: { learnset: { protect: ['6M'] } },
+      ninetalesalola: { learnset: { protect: ['9M'] } },
+    },
+    moves: {
+      protect: move('Protect', 'Status'), surf: move('Surf', 'Special'), shadowball: move('Shadow Ball', 'Special'), oldmove: move('Old Move', 'Physical'),
+    },
+    moveOverrides: {},
+    shortDescs: {},
+  }
+
+  it('gen 9 takes the newest generation each species has', () => {
+    const { learnsets, species } = buildMainlinePrepData({ ...input, gen: 9 })
+    expect(learnsets.pikachu).toEqual({ from: 'gen9', sdId: 'pikachu', moves: ['protect'] })
+    expect(learnsets.gengar).toMatchObject({ from: 'gen7', moves: ['shadowball'] })
+    expect(learnsets['charizard-mega-y']).toMatchObject({ from: 'gen6', moves: ['protect'] })
+    expect(species).toBeUndefined()
+  })
+
+  it('gen 6 takes moves from gens 3 to 6, skips later forms and records what differed', () => {
+    const { learnsets, species } = buildMainlinePrepData({
+      ...input, gen: 6, existsIn: (id) => id !== 'ninetalesalola',
+      speciesOverrides: parseSpeciesOverrides('\tgengar: {\n\t\tinherit: true,\n\t\tabilities: { 0: "Levitate" },\n\t},'),
+    })
+    expect(learnsets.pikachu).toEqual({ from: 'gen6', sdId: 'pikachu', moves: ['oldmove', 'protect', 'surf'] })
+    expect(learnsets.gengar.moves).toEqual(['shadowball'])
+    expect(learnsets['ninetales-alola']).toBeUndefined()
+    expect(species).toEqual({ gengar: { abilities: ['Levitate'] } })
   })
 })
 

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Gauge, NotebookPen, ShieldAlert, Swords, Users, type LucideIcon } from 'lucide-react'
 import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
-import { SPEED_NOTE, SpeedLadder, SpeedToggles, useSpeedRows } from '@/components/league/prep/PrepSpeedTab'
+import { SpeedLadder, SpeedToggles, useSpeedRows } from '@/components/league/prep/PrepSpeedTab'
+import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
   APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader, StatTile,
@@ -140,6 +141,7 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
 export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey }: MatchupDocProps) {
+  const rules = usePrepRules()
   const [speedOpts, setSpeedOpts] = useStoredState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
   const both = mine.length > 0 && theirs.length > 0
   const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
@@ -178,7 +180,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
           <TeamTiles team={myTeam} mons={mine} />
           <TeamTiles team={opponent} mons={theirs} />
         </div>
-        <p className="text-xs text-muted-foreground">Level 50, Champions Stat Points, no Tera.</p>
+        <p className="text-xs text-muted-foreground">{rules.hints.summary}.</p>
       </HQCard>
 
       <nav
@@ -243,7 +245,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         ) : needBoth}
       </Section>
 
-      <Section {...section('doc-speed')} hint={`${SPEED_NOTE}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
+      <Section {...section('doc-speed')} hint={`${rules.hints.speed}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
         {both ? (
           <HQCard className="space-y-3">
             <SpeedToggles opts={speedOpts} setOpts={setSpeedOpts} />
