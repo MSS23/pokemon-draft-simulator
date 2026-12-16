@@ -259,6 +259,9 @@ One room per draft on `/draft/[id]`, gated by `isFeatureEnabled('teamChat')`. Mi
 - `/tournament/[id]` refetches every 5 s in the lobby and while the bracket is live (`shouldPollTournament` in `src/lib/tournament-service.ts`), until there is a champion. It has no Realtime channel. A match the commissioner plays in needs both players to submit the same result; other matches the commissioner records alone.
 - Multi-player e2e: `e2e/tournament.spec.ts` and `e2e/auction-draft.spec.ts` (see docs/LOCAL_E2E.md).
 - Nothing links to `/match/[id]` from the tournament page.
+- **Results need both players**: a host who plays in the match submits one side through `MatchRecorderModal` (`confirm_match_side`); the match stays `scheduled` until the opponent submits the same score from View Matchup (`TournamentMatchView`), which then calls `/api/tournament/report`. The host dialog takes a winner per game but only submits a whole series; a commissioner who is not in the match records it directly. The tournament page shows no "waiting for opponent" state yet.
+- **Team sheets** live in `drafts.settings.teamSheets[teamId]` (`TeamSheetService`). The `submit_team_sheet` RPC writes nothing, and returns success, while `settings.teamSheets` does not exist (`jsonb_set` does not create the parent key; needs a SQL fix). Until then: `/api/tournament/create` seeds `teamSheets: {}`, and `submitTeamSheet` reads the sheet back and falls back to the host-only direct write, so the host submitting first repairs an older tournament (2026-12-11).
+- `TournamentMatchView` is styled white-on-dark throughout; its `DialogContent` carries the `dark` class so it is readable in the light theme. Keep it or restyle every colour.
 
 ### League hub table and schedule
 

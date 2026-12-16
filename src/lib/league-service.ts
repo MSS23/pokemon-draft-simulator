@@ -1188,7 +1188,7 @@ export class LeagueService {
       `)
       .eq('draft_id', currentLeague.draftId)
       .eq('league_type', siblingType)
-      .single()
+      .maybeSingle()
 
     if (!rawSibling) return null
 
