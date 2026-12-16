@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { calculate, Field, Generations, Move, Pokemon } from '@smogon/calc'
 import { damageRange, level50Stat, type BaseStats, type DamageInput } from '@/lib/matchup-calc'
-import { championsStat, natureMod, spreadError, spToEvs } from '@/lib/prep/champions-stats'
+import { getPrepRules } from '@/lib/prep/format-rules'
+import { computeStat, natureMod, spreadError, toEvs } from '@/lib/prep/stats'
 import { autoWeather, commanderBoosts } from '@/lib/prep/field'
 import { speedTiers } from '@/lib/prep/speed-tiers'
 import { maybeText, teamTypeChart, typeCell } from '@/lib/prep/type-matchups'
@@ -21,13 +22,15 @@ const manifest = JSON.parse(readFileSync(join(dataDir, 'format-manifest.json'), 
 const prep: PrepData = JSON.parse(readFileSync(join(dataDir, `prep_${manifest.prepDataHash}.json`), 'utf8'))
 
 const GEN = Generations.get(9)
+const CHAMPIONS = getPrepRules('vgc-reg-md')
+const championsStat = (stat: keyof BaseStats, base: number, sp = 0, nature: 0.9 | 1 | 1.1 = 1) => computeStat(CHAMPIONS, stat, base, sp, nature)
 const stats = (hp: number, atk: number, def: number, spa: number, spd: number, spe: number): BaseStats =>
   ({ hp, atk, def, spa, spd, spe })
 const SYLVEON = stats(95, 65, 65, 110, 130, 60)
 const GARCHOMP = stats(108, 130, 95, 80, 85, 102)
 const DONDOZO = stats(150, 100, 115, 65, 65, 35)
 
-describe('champions-stats', () => {
+describe('Champions stats', () => {
   it('follows the spec formulas at level 50', () => {
     // Base 100: core floor(231 * 0.5) = 115.
     expect(championsStat('hp', 100, 0)).toBe(175)
@@ -55,12 +58,12 @@ describe('champions-stats', () => {
 
   // Spec test 5.
   it('rejects more than 32 in one stat or 66 in total', () => {
-    expect(spreadError({ hp: 32, spe: 32, atk: 2 })).toBeNull()
-    expect(spreadError({ spe: 33 })).toMatch(/most per stat is 32/)
-    expect(spreadError({ hp: 32, spe: 32, atk: 3 })).toMatch(/67 SP used/)
-    expect(spreadError({ atk: -1 })).not.toBeNull()
-    expect(spreadError({ atk: 1.5 })).not.toBeNull()
-    expect(spToEvs({ spa: 32, hp: 2 })).toEqual({ spa: 256, hp: 16 })
+    expect(spreadError(CHAMPIONS, { hp: 32, spe: 32, atk: 2 })).toBeNull()
+    expect(spreadError(CHAMPIONS, { spe: 33 })).toMatch(/most per stat is 32/)
+    expect(spreadError(CHAMPIONS, { hp: 32, spe: 32, atk: 3 })).toMatch(/67 SP used/)
+    expect(spreadError(CHAMPIONS, { atk: -1 })).not.toBeNull()
+    expect(spreadError(CHAMPIONS, { atk: 1.5 })).not.toBeNull()
+    expect(toEvs(CHAMPIONS, { spa: 32, hp: 2 })).toEqual({ spa: 252, hp: 12 })
   })
 })
 
@@ -70,14 +73,14 @@ describe('damage calc (matchup-calc)', () => {
     const atkSp = { hp: 32, spa: 32, spd: 2 }
     const defSp = { hp: 32, def: 2, spd: 32 }
     const ours = damageRange({
-      attacker: { types: ['fairy'], stats: SYLVEON, ability: 'Pixilate', sp: atkSp, nature: 'Modest' },
-      defender: { types: ['dragon', 'ground'], stats: GARCHOMP, sp: defSp, nature: 'Careful' },
+      attacker: { types: ['fairy'], stats: SYLVEON, ability: 'Pixilate', evs: toEvs(CHAMPIONS, atkSp), nature: 'Modest' },
+      defender: { types: ['dragon', 'ground'], stats: GARCHOMP, evs: toEvs(CHAMPIONS, defSp), nature: 'Careful' },
       power: 90, category: 'Special', moveType: 'normal', spread: true, maxOffence: false, maxBulk: false,
     })
     const real = calculate(
       GEN,
-      new Pokemon(GEN, 'Sylveon', { level: 50, ability: 'Pixilate', nature: 'Modest', evs: spToEvs(atkSp) }),
-      new Pokemon(GEN, 'Garchomp', { level: 50, ability: 'Rough Skin', nature: 'Careful', evs: spToEvs(defSp) }),
+      new Pokemon(GEN, 'Sylveon', { level: 50, ability: 'Pixilate', nature: 'Modest', evs: toEvs(CHAMPIONS, atkSp) }),
+      new Pokemon(GEN, 'Garchomp', { level: 50, ability: 'Rough Skin', nature: 'Careful', evs: toEvs(CHAMPIONS, defSp) }),
       new Move(GEN, 'Hyper Voice'),
       new Field({ gameType: 'Doubles' }),
     ).range()
@@ -85,8 +88,8 @@ describe('damage calc (matchup-calc)', () => {
     expect(ours.max).toBeGreaterThan(0)
 
     const single = damageRange({
-      attacker: { types: ['fairy'], stats: SYLVEON, ability: 'Pixilate', sp: atkSp, nature: 'Modest' },
-      defender: { types: ['dragon', 'ground'], stats: GARCHOMP, sp: defSp, nature: 'Careful' },
+      attacker: { types: ['fairy'], stats: SYLVEON, ability: 'Pixilate', evs: toEvs(CHAMPIONS, atkSp), nature: 'Modest' },
+      defender: { types: ['dragon', 'ground'], stats: GARCHOMP, evs: toEvs(CHAMPIONS, defSp), nature: 'Careful' },
       power: 90, category: 'Special', moveType: 'normal', maxOffence: false, maxBulk: false,
     })
     expect(single.max).toBeGreaterThan(ours.max)
@@ -118,11 +121,11 @@ describe('field', () => {
     const zardY = { ability: 'Drought', speed: championsStat('spe', 100, 32, 1.1) }
     const ttar = { ability: 'Sand Stream', speed: championsStat('spe', 61, 0) }
     const excadrill = { ability: 'Sand Rush', speed: championsStat('spe', 88, 32) }
-    expect(autoWeather([zardY, ttar])).toBe('Sand')
-    expect(autoWeather([ttar, zardY])).toBe('Sand')
-    expect(autoWeather([zardY, excadrill])).toBe('Sun')
-    expect(autoWeather([excadrill])).toBeUndefined()
-    expect(autoWeather([{ ability: 'sand-stream', speed: 1 }])).toBe('Sand')
+    expect(autoWeather([zardY, ttar], CHAMPIONS)).toBe('Sand')
+    expect(autoWeather([ttar, zardY], CHAMPIONS)).toBe('Sand')
+    expect(autoWeather([zardY, excadrill], CHAMPIONS)).toBe('Sun')
+    expect(autoWeather([excadrill], CHAMPIONS)).toBeUndefined()
+    expect(autoWeather([{ ability: 'sand-stream', speed: 1 }], CHAMPIONS)).toBe('Sand')
   })
 
   // Spec test 4.
@@ -148,14 +151,14 @@ describe('field', () => {
 
 describe('speed tiers', () => {
   const mons = [
-    { name: 'garchomp', side: 'you' as const, baseSpe: 102, sp: 32, nature: 'Jolly' },
+    { name: 'garchomp', side: 'you' as const, baseSpe: 102, invest: 32, nature: 'Jolly' },
     { name: 'dondozo', side: 'them' as const, baseSpe: 35 },
     { name: 'tatsugiri-curly', side: 'them' as const, baseSpe: 82 },
     { name: 'excadrill', side: 'them' as const, baseSpe: 88, abilities: ['Sand Rush', 'Sand Force', 'Mold Breaker'] },
   ]
 
   it('lists your set and opponent benchmarks, fastest first, with ability and Commander rows', () => {
-    const rows = speedTiers(mons)
+    const rows = speedTiers(mons, CHAMPIONS)
     const find = (name: string, label: string) => rows.find(r => r.name === name && r.label === label)?.speed
     expect(find('garchomp', 'Your set')).toBe(169)
     expect(find('excadrill', 'Max+')).toBe(154)
@@ -167,12 +170,12 @@ describe('speed tiers', () => {
   })
 
   it('show all, Tailwind and Trick Room', () => {
-    expect(speedTiers(mons, { showAll: true }).find(r => r.name === 'dondozo' && r.label === 'Min-')?.speed)
+    expect(speedTiers(mons, CHAMPIONS, { showAll: true }).find(r => r.name === 'dondozo' && r.label === 'Min-')?.speed)
       .toBe(championsStat('spe', 35, 0, 0.9))
-    const tw = speedTiers(mons, { myTailwind: true })
+    const tw = speedTiers(mons, CHAMPIONS, { myTailwind: true })
     expect(tw.find(r => r.name === 'garchomp')?.speed).toBe(338)
     expect(tw.find(r => r.name === 'excadrill' && r.label === 'Max+')?.speed).toBe(154)
-    const tr = speedTiers(mons, { trickRoom: true })
+    const tr = speedTiers(mons, CHAMPIONS, { trickRoom: true })
     expect(tr[0].speed).toBeLessThanOrEqual(tr[tr.length - 1].speed)
   })
 })

@@ -77,6 +77,10 @@ export function flagMatrix(team: FlagMon[], data: PrepData, opts: { categories?:
   return rows
 }
 
+/** A movepool with Hidden Power replaced by its typed versions (Gen 6 lists only the untyped one). */
+export const expandHiddenPower = (ids: string[], data: PrepData): string[] =>
+  ids.flatMap(id => (id === 'hiddenpower' ? Object.keys(data.moves).filter(m => m.startsWith('hiddenpower') && m !== id) : [id]))
+
 /** Pasted move names to move ids; names not in the move table come back in unresolved. */
 export function resolveMoves(names: string[], data: PrepData): { ids: string[]; unresolved: string[] } {
   const ids: string[] = []

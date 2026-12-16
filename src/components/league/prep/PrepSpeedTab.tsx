@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Gauge } from 'lucide-react'
 import { DESKTOP_QUERY, HQCard, SectionHeader, ShowMoreButton } from '@/components/team-hq/ui'
+import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useStoredState } from '@/hooks/useStoredState'
 import { speedTiers, type SpeedMon, type SpeedOptions, type SpeedRow } from '@/lib/prep/speed-tiers'
@@ -27,7 +28,7 @@ export const toSpeedMon = (side: SpeedMon['side']) => (m: PrepMon): SpeedMon => 
   baseSpe: m.stats!.spe,
   // A pasted set has one ability; otherwise every possible one gets its row.
   abilities: m.set?.ability ? [m.set.ability] : m.abilities,
-  sp: m.set ? m.set.evs.spe ?? 0 : undefined,
+  invest: m.set ? m.set.evs.spe ?? 0 : undefined,
   nature: m.set?.nature,
   item: m.set?.item,
   fromBuild: m.fromBuild,
@@ -35,10 +36,12 @@ export const toSpeedMon = (side: SpeedMon['side']) => (m: PrepMon): SpeedMon => 
 
 /** Both teams' speed rows, fastest first (slowest first under Trick Room). */
 export function useSpeedRows(mine: PrepMon[], theirs: PrepMon[], opts: SpeedOptions): SpeedRow[] {
+  const rules = usePrepRules()
   return useMemo(() => speedTiers(
     [...mine.filter(m => m.stats).map(toSpeedMon('you')), ...theirs.filter(m => m.stats).map(toSpeedMon('them'))],
+    rules,
     opts,
-  ), [mine, theirs, opts])
+  ), [mine, theirs, rules, opts])
 }
 
 /** The benchmark toggles (Tailwind, Trick Room...) as one segmented control of on / off buttons. */
@@ -114,15 +117,14 @@ export function SpeedLadder({ rows, mine, theirs, tintTheirs = false }: { rows: 
   )
 }
 
-export const SPEED_NOTE = 'Level 50. Their Pokémon show Max+ (32 SP, +Spe nature) and Max neutral (32 SP). Yours use your Build set, then your pasted spread, or the same benchmarks.'
-
 /** View 3: both teams in one speed list. Your pasted sets use their real spread. */
 export function PrepSpeedTab({ mine, theirs, storageKey }: { mine: PrepMon[]; theirs: PrepMon[]; storageKey: string | null }) {
   const [opts, setOpts] = useStoredState<SpeedOptions>(storageKey && `${storageKey}:speed`, {})
   const rows = useSpeedRows(mine, theirs, opts)
+  const { hints } = usePrepRules()
   return (
     <HQCard className="space-y-3">
-      <SectionHeader icon={Gauge} as="h3" title="Speed tiers" hint={`${SPEED_NOTE}${opts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`} />
+      <SectionHeader icon={Gauge} as="h3" title="Speed tiers" hint={`${hints.speed}${opts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`} />
       <SpeedToggles opts={opts} setOpts={setOpts} />
       <SpeedLadder rows={rows} mine={mine} theirs={theirs} />
     </HQCard>

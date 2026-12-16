@@ -1,7 +1,8 @@
 /**
- * Pure helpers for the league matchup document: level-50 stats and a damage
- * range. The maths is @smogon/calc (Gen 9 mechanics); base stats and types
- * come from the caller, so forms and Megas the library does not know still work.
+ * Pure helpers for the league matchup document and Matchup Prep: level-50 stats
+ * and a damage range. The maths is @smogon/calc (Gen 9, level 50 unless the input
+ * says otherwise); base stats and types come from the caller, so forms and Megas
+ * the library does not know still work.
  */
 import { calcStat, calculate, Field, Generations, Move, Pokemon } from '@smogon/calc'
 
@@ -65,10 +66,12 @@ export interface CalcSide {
   stats: BaseStats
   /** Display name, e.g. 'Pixilate'. */
   ability?: string
-  /** A Champions spread (Stat Points). When set, it replaces maxOffence / maxBulk for this side. */
-  sp?: Partial<BaseStats>
-  /** Used with sp; defaults to neutral. */
+  /** A full spread. When set, it replaces maxOffence / maxBulk for this side. */
+  evs?: Partial<BaseStats>
+  /** Used with evs; defaults to neutral. */
   nature?: string
+  /** Set when Terastallized, e.g. 'Fire' (Gen 9 only). */
+  teraType?: string
   /** -6 to +6 stages, e.g. Commander's +2. */
   boosts?: Partial<Omit<BaseStats, 'hp'>>
 }
@@ -86,7 +89,11 @@ export interface DamageInput {
   maxBulk: boolean
   /** Hits both foes in doubles (x0.75). */
   spread?: boolean
-  weather?: 'Sun' | 'Rain' | 'Sand' | 'Snow'
+  weather?: 'Sun' | 'Rain' | 'Sand' | 'Snow' | 'Hail'
+  /** Mechanics generation; default 9. */
+  gen?: 6 | 9
+  /** Default 50. */
+  level?: number
 }
 
 export interface DamageResult {
@@ -105,25 +112,26 @@ const toCalcType = (t: string) => (t.charAt(0).toUpperCase() + t.slice(1).toLowe
 // types are overridden, and its ability (Synchronize) never changes damage
 // unless the side names another ability.
 function carrier(
+  gen: typeof GEN,
+  level: number,
   mon: CalcSide,
   evs: Partial<BaseStats>,
   nature: string
 ): Pokemon {
-  // n Stat Points = 8n EVs at level 50; the library does not cap EVs at 252.
-  const spEvs = mon.sp && Object.fromEntries(Object.entries(mon.sp).map(([k, v]) => [k, (v ?? 0) * 8]))
-  return new Pokemon(GEN, 'Mew', {
-    level: LEVEL,
-    nature: mon.sp ? mon.nature ?? 'Serious' : nature,
-    evs: spEvs ?? evs,
+  return new Pokemon(gen, 'Mew', {
+    level,
+    nature: mon.evs ? mon.nature ?? 'Serious' : nature,
+    evs: mon.evs ?? evs,
     ability: mon.ability,
+    teraType: mon.teraType ? toCalcType(mon.teraType) : undefined,
     boosts: mon.boosts,
     overrides: { baseStats: mon.stats, types: mon.types.map(toCalcType) as Pokemon['types'] },
   })
 }
 
 /**
- * Damage range at level 50, no crit. Includes STAB and type effectiveness, plus
- * the side's ability, boosts, the doubles spread reduction and weather when given;
+ * Damage range, no crit. Includes STAB and type effectiveness, plus
+ * the side's ability, boosts, Tera type, the doubles spread reduction and weather when given;
  * ignores items, terrain and screens.
  * shortcut: the move is a contact-less carrier with no flags, so contact, sound and
  * punch abilities (Tough Claws, Iron Fist) are not applied; pass the real move when the prep calc needs them.
@@ -132,12 +140,19 @@ export function damageRange(input: DamageInput): DamageResult {
   const atkStat = input.category === 'Physical' ? 'atk' : 'spa'
   const defStat = input.category === 'Physical' ? 'def' : 'spd'
 
+  const gen = Generations.get(input.gen ?? 9)
+  const level = input.level ?? LEVEL
+
   const attacker = carrier(
+    gen,
+    level,
     input.attacker,
     input.maxOffence ? { [atkStat]: 252 } : {},
     input.maxOffence ? BOOSTING_NATURE[atkStat] : 'Serious'
   )
   const defender = carrier(
+    gen,
+    level,
     input.defender,
     input.maxBulk ? { hp: 252, [defStat]: 252 } : {},
     input.maxBulk ? BOOSTING_NATURE[defStat] : 'Serious'
@@ -148,14 +163,15 @@ export function damageRange(input: DamageInput): DamageResult {
   if (power === 0) return { min: 0, max: 0, defenderHp, minPercent: 0, maxPercent: 0 }
 
   // Tackle is only a carrier too: power, type, category and target are overridden.
-  const move = new Move(GEN, 'Tackle', {
+  const move = new Move(gen, 'Tackle', {
+    isStellarFirstUse: true,
     overrides: {
       basePower: power, type: toCalcType(input.moveType), category: input.category,
       flags: {}, target: input.spread ? 'allAdjacentFoes' : 'normal',
     },
   })
   const field = new Field({ gameType: input.spread ? 'Doubles' : 'Singles', weather: input.weather })
-  const [min, max] = calculate(GEN, attacker, defender, move, field).range()
+  const [min, max] = calculate(gen, attacker, defender, move, field).range()
   const percent = (n: number) => Math.round((n / defenderHp) * 1000) / 10
   return { min, max, defenderHp, minPercent: percent(min), maxPercent: percent(max) }
 }

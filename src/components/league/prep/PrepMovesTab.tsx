@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { BookOpen, Flag, Search } from 'lucide-react'
+import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { Input } from '@/components/ui/input'
 import { CollapsibleBlock, HQCard, MoveChip, SectionHeader, STATUS_FILL } from '@/components/team-hq/ui'
 import { FLAG_CATEGORIES, flagLabel, flagMatrix, whoLearns, type FlagMon } from '@/lib/prep/flags'
@@ -20,6 +21,7 @@ interface Props {
 export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
   const team: FlagMon[] = useMemo(() => mons.map(m => ({ name: m.name, abilities: m.abilities })), [mons])
   const allRows = useMemo(() => flagMatrix(team, data), [team, data])
+  const rules = usePrepRules()
   const [picked, setPicked] = useState('')
   const [category, setCategory] = useState('all')
   const [hideEmpty, setHideEmpty] = useState(true)
@@ -146,7 +148,7 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
               .map(id => ({ id, move: data.moves[id] }))
               .filter(({ move }) => move && (!q || move.name.toLowerCase().includes(q)))
               .sort((a, b) => a.move.name.localeCompare(b.move.name))
-            const count = pool ? `${q ? `${moves.length} of ` : ''}${pool.moves.length} moves${pool.from === 'champions' ? '' : ` (${pool.from})`}` : 'No movepool data'
+            const count = pool ? `${q ? `${moves.length} of ` : ''}${pool.moves.length} moves${pool.from === rules.dataSource ? '' : ` (${pool.from})`}` : 'No movepool data'
             return (
               <div key={m.pickId} data-movepool={m.name} className="rounded-lg border px-3 py-1">
                 {/* Closed on phones until you search; a search opens every pool so the matches show. */}

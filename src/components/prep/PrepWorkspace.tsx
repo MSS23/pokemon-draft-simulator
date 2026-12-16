@@ -2,27 +2,28 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ClipboardPaste, Users } from 'lucide-react'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine } from '@/components/team-hq/ui'
+import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine, StatusPill } from '@/components/team-hq/ui'
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { defaultSide, EMPTY_CALC, PrepCalcTab, type CalcState } from '@/components/league/prep/PrepCalcTab'
+import { defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
+import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
+import { usePrepData } from '@/hooks/usePrepData'
 import { useStoredState } from '@/hooks/useStoredState'
 import { createLogger } from '@/lib/logger'
-import { loadPrepData } from '@/lib/pokemon-api'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
-import { spreadError } from '@/lib/prep/champions-stats'
 import { resolveMoves } from '@/lib/prep/flags'
+import { getPrepRules } from '@/lib/prep/format-rules'
 import { toId } from '@/lib/prep/ids'
-import { buildToPokemonSet, EMPTY_BUILD, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
+import { spreadError } from '@/lib/prep/stats'
+import { buildToPokemonSet, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -46,6 +47,8 @@ function matchSet(name: string, sets: PokemonSet[]): PokemonSet | undefined {
 }
 
 export interface PrepWorkspaceProps {
+  /** The league's or draft's format: decides movepools, stats, level, Tera and Megas (getPrepRules). Missing = the default format. */
+  formatId?: string | null
   teams: PrepTeam[]
   /** The viewer's own team, marked "(you)" and chosen by default. */
   myTeamId?: string
@@ -61,10 +64,11 @@ export interface PrepWorkspaceProps {
   needTeamsText: string
 }
 
-/** Matchup Prep body: team pickers, pasted sets, and the four tabs. Used by league and draft prep pages. */
-export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
+/** Matchup Prep body: team pickers, pasted sets, and the tabs. Used by league and draft prep pages. */
+export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const rules = useMemo(() => getPrepRules(formatId), [formatId])
   const [picks, setPicks] = useState<PrepPick[]>([])
 
   // Team: the URL, then the saved choice, then your own team, then the first team.
@@ -98,47 +102,53 @@ export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponen
   }, [loadPicks, teamId, opponentId])
 
   const { data: pokemonById } = usePokemonIndexById()
-  const { data: prep, error: prepError } = useQuery({ queryKey: ['prep-data'], queryFn: loadPrepData, staleTime: Infinity, gcTime: Infinity })
+  const { data: prep, error: prepError } = usePrepData(true, rules.dataSource)
   const [sets, setSets] = useStoredState<PokemonSet[]>(store && teamId ? `${store}:sets:${teamId}` : null, [])
   // ?tab= opens a deep dive; otherwise the Matchup doc. Not stored, so the doc is what a visit starts on.
   const [tab, setTab] = useState<Tab>(() => { const t = searchParams.get('tab'); return isTab(t) ? t : 'doc' })
-  const [calc, setCalc] = useStoredState<CalcState>(store && teamId && opponentId ? `${store}:calc:${teamId}:${opponentId}` : null, EMPTY_CALC)
+  // Calc and Build state are read through readCalc / readBuild: corrupt storage falls back to empty,
+  // and a spread saved under another stat system is converted.
+  const [rawCalc, setRawCalc] = useStoredState<unknown>(store && teamId && opponentId ? `${store}:calc:${teamId}:${opponentId}` : null, null)
+  const calc = useMemo(() => readCalc(rawCalc, rules), [rawCalc, rules])
+  const setCalc = (next: CalcState | ((prev: CalcState) => CalcState)) =>
+    setRawCalc((prev: unknown) => (typeof next === 'function' ? next(readCalc(prev, rules)) : next))
 
-  // Build tab state, per my team + opponent. Read through readBuild so corrupt or old storage falls back to empty.
-  const [rawBuild, setRawBuild] = useStoredState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, EMPTY_BUILD)
+  // Build tab state, per my team + opponent.
+  const [rawBuild, setRawBuild] = useStoredState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, null)
 
   const toMon = (p: PrepPick, withSets: PokemonSet[]): PrepMon => {
     const entry = pokemonById?.get(p.pokemonId)
     const name = (entry?.name ?? p.pokemonName).toLowerCase()
     const st = entry?.stats
+    const older = prep?.species?.[name]
     return {
       pickId: p.id,
       pokemonId: p.pokemonId,
       name,
       types: entry?.types.map(t => t.name) ?? [],
-      stats: st ? { hp: st.hp, atk: st.attack, def: st.defense, spa: st.specialAttack, spd: st.specialDefense, spe: st.speed } : null,
-      abilities: entry?.abilities ?? [],
+      stats: older?.stats ? older.stats : st ? { hp: st.hp, atk: st.attack, def: st.defense, spa: st.specialAttack, spd: st.specialDefense, spe: st.speed } : null,
+      abilities: older?.abilities ?? entry?.abilities ?? [],
       set: matchSet(name, withSets),
     }
   }
   // My roster as drafted (pasted sets only): the Build tab edits from this.
   const roster = useMemo(() => picks.filter(p => p.teamId === teamId).map(p => toMon(p, sets)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [picks, teamId, sets, pokemonById])
+    [picks, teamId, sets, pokemonById, prep])
   // Stale pick ids (traded, dropped) are filtered out here; the cleaned state is written only on the next edit (no write loop).
   const rosterIds = useMemo(() => roster.map(m => m.pickId), [roster])
-  const build = useMemo(() => reconcileBuild(readBuild(rawBuild), rosterIds), [rawBuild, rosterIds])
+  const build = useMemo(() => reconcileBuild(readBuild(rawBuild, rules), rosterIds), [rawBuild, rosterIds, rules])
   const setBuild = (fn: (prev: BuildState) => BuildState) =>
-    setRawBuild((prev: unknown) => fn(reconcileBuild(readBuild(prev), rosterIds)))
+    setRawBuild((prev: unknown) => fn(reconcileBuild(readBuild(prev, rules), rosterIds)))
   // What the other tabs see: a chosen Build set wins over a pasted set, which wins over the defaults.
   const mine = useMemo(() => roster.map(m => {
     const b = build.chosen.includes(m.pickId) ? build.sets[m.pickId] : undefined
-    // An over-66 spread never reaches Calc or Speed: the pasted set or defaults stay.
-    return usableSet(b) ? { ...m, set: buildToPokemonSet(m, b, prep ?? null), fromBuild: true as const } : m
-  }), [roster, build, prep])
+    // An over-cap spread never reaches Calc or Speed: the pasted set or defaults stay.
+    return usableSet(b, rules) ? { ...m, set: buildToPokemonSet(m, b, prep, rules), fromBuild: true as const } : m
+  }), [roster, build, prep, rules])
   const theirs = useMemo(() => picks.filter(p => p.teamId === opponentId).map(p => toMon(p, [])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [picks, opponentId, pokemonById])
+    [picks, opponentId, pokemonById, prep])
 
   // Never drop a roster entry silently: list what could not be matched or resolved.
   const warnings = useMemo(() => {
@@ -153,18 +163,18 @@ export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponen
       if (!used.has(s)) out.push(`Pasted ${s.name} matches no Pokémon on this team.`)
       const { unresolved } = resolveMoves(s.moves, prep)
       if (unresolved.length) out.push(`${s.name}: unknown moves ${unresolved.join(', ')}.`)
-      const err = spreadError(s.evs)
-      if (err) out.push(`${s.name}: ${err} (the EVs: line is read as Stat Points).`)
+      const err = spreadError(rules, s.evs)
+      if (err) out.push(`${s.name}: ${err} (the EVs: line is read as ${rules.statName}).`)
     }
     return out
-  }, [mine, roster, theirs, sets, prep, pokemonById])
+  }, [mine, roster, theirs, sets, prep, pokemonById, rules])
 
   const sendToCalc = (pickId: string, moveId: string) => {
     const mon = theirs.find(m => m.pickId === pickId)
     if (!mon) return
     setCalc(s => ({
       ...s,
-      attacker: defaultSide(mon, 'attacker'),
+      attacker: defaultSide(mon, 'attacker', rules),
       moveId,
       spread: undefined,
       defender: s.defender && theirs.some(m => m.pickId === s.defender!.pickId) ? undefined : s.defender,
@@ -179,8 +189,12 @@ export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponen
 
   // md:pb-24: the last notes and controls scroll clear of the floating Feedback button (shown from md).
   return (
+    <PrepRulesProvider value={rules}>
     <div className="container mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-6xl space-y-4">
       <HQCard data-prep-toolbar className="space-y-3">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Format</span><StatusPill tone="neutral"><span data-prep-format={rules.formatId}>{rules.label}</span></StatusPill>
+        </p>
         <div className="grid grid-cols-[minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
           <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">Your team
             <select className={`${HQ_SELECT} w-full`} value={teamId ?? ''} onChange={e => choose('team', e.target.value)}>
@@ -249,12 +263,12 @@ export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponen
           <TabsContent value="doc" className="mt-4">
             {pokemonById
               ? <MatchupDoc myTeam={docTeam(teamId)} opponent={docTeam(opponentId)} mine={mine} theirs={theirs} costs={costs}
-                  data={prep ?? null} prepError={prepError} storeKey={store} />
+                  data={prep} prepError={prepError} storeKey={store} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById
-              ? <PrepBuildTab roster={roster} data={prep ?? null} prepError={prepError} build={build} setBuild={setBuild} />
+              ? <PrepBuildTab roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           {tab !== 'doc' && tab !== 'build' && !ready && (
@@ -287,5 +301,6 @@ export function PrepWorkspace({ teams, myTeamId, storeKey: store, defaultOpponen
 
       <p className="text-xs text-muted-foreground">Inspired by TeamBirb / ScicleX&apos;s Master Prep Doc.</p>
     </div>
+    </PrepRulesProvider>
   )
 }

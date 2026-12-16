@@ -99,8 +99,8 @@ describe('Prep Build tab', () => {
     fireEvent.change(within(editor).getByLabelText('Ability'), { target: { value: 'Intimidate' } })
     fireEvent.change(within(editor).getByLabelText('Nature'), { target: { value: 'Adamant' } })
     expect((within(editor).getByLabelText('Incineroar Atk Stat Points') as HTMLInputElement).value).toBe('32') // capped
-    expect(editor.querySelector('[data-sp-total]')!.textContent).toBe('52/66')
-    await waitFor(() => expect(stored().sets.m0).toMatchObject({ sp: { atk: 32, hp: 20 }, ability: 'Intimidate', nature: 'Adamant' }))
+    expect(editor.querySelector('[data-invest-total]')!.textContent).toBe('52/66')
+    await waitFor(() => expect(stored().sets.m0).toMatchObject({ invest: { atk: 32, hp: 20 }, ability: 'Intimidate', nature: 'Adamant' }))
     first.unmount()
 
     renderTab('calc')

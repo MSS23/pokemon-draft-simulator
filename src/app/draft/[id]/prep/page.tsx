@@ -111,6 +111,7 @@ export default function DraftPrepPage() {
         </Button>
       </div>
       <PrepWorkspace
+        formatId={state.draft.settings?.formatId || state.draft.ruleset}
         teams={teams}
         myTeamId={myTeam?.id}
         storeKey={`prep:draft:${state.draft.id}:${userId ?? 'guest'}`}

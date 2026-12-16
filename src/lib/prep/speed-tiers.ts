@@ -2,17 +2,18 @@
  * Speed tiers for both teams in one sorted list. Your Pokemon use their pasted
  * spread; the opponent's show benchmarks.
  */
-import { championsStat, CHAMPIONS, natureMod } from './champions-stats'
 import { commanderBoosts } from './field'
+import type { PrepRules } from './format-rules'
 import { toId } from './ids'
+import { computeStat, natureMod } from './stats'
 
 export interface SpeedMon {
   name: string
   side: 'you' | 'them'
   baseSpe: number
   abilities?: string[]
-  /** Your pasted set. Leave sp undefined for benchmarks. */
-  sp?: number
+  /** Speed SP or EVs of your set. Leave undefined for benchmarks. */
+  invest?: number
   nature?: string
   item?: string
   /** The set is from the Build tab: its row is labelled "From your Build". */
@@ -27,7 +28,7 @@ export interface SpeedRow {
 }
 
 export interface SpeedOptions {
-  /** Adds 0 SP neutral, min- (Trick Room) and Choice Scarf rows for the opponent. */
+  /** Adds uninvested neutral, min- (Trick Room) and Choice Scarf rows for the opponent. */
   showAll?: boolean
   myTailwind?: boolean
   theirTailwind?: boolean
@@ -41,22 +42,22 @@ const WEATHER_SPEED: Record<string, string> = {
 
 const scarf = (s: number) => Math.floor(s * 1.5)
 
-export function speedTiers(mons: SpeedMon[], opts: SpeedOptions = {}): SpeedRow[] {
+export function speedTiers(mons: SpeedMon[], rules: PrepRules, opts: SpeedOptions = {}): SpeedRow[] {
   const rows: SpeedRow[] = []
   for (const m of mons) {
     const own: Omit<SpeedRow, 'name' | 'side'>[] = []
-    const max = CHAMPIONS.spPerStat
-    if (m.sp !== undefined) {
-      const s = championsStat('spe', m.baseSpe, m.sp, natureMod(m.nature, 'spe'))
+    const spe = (invest: number, nature?: 0.9 | 1 | 1.1) => computeStat(rules, 'spe', m.baseSpe, invest, nature)
+    if (m.invest !== undefined) {
+      const s = spe(m.invest, natureMod(m.nature, 'spe'))
       const label = m.fromBuild ? 'From your Build' : 'Your set'
       own.push(toId(m.item ?? '') === 'choicescarf' ? { label: `${label}, Scarf`, speed: scarf(s) } : { label, speed: s })
     } else {
-      const maxPlus = championsStat('spe', m.baseSpe, max, 1.1)
-      own.push({ label: 'Max+', speed: maxPlus }, { label: 'Max neutral', speed: championsStat('spe', m.baseSpe, max) })
+      const maxPlus = spe(rules.perStat, 1.1)
+      own.push({ label: 'Max+', speed: maxPlus }, { label: 'Max neutral', speed: spe(rules.perStat) })
       if (opts.showAll) {
         own.push(
-          { label: '0 SP neutral', speed: championsStat('spe', m.baseSpe, 0) },
-          { label: 'Min-', speed: championsStat('spe', m.baseSpe, 0, 0.9) },
+          { label: `0 ${rules.unit} neutral`, speed: spe(0) },
+          { label: 'Min-', speed: spe(0, 0.9) },
           { label: 'Max+ Scarf', speed: scarf(maxPlus) },
         )
       }
@@ -67,7 +68,7 @@ export function speedTiers(mons: SpeedMon[], opts: SpeedOptions = {}): SpeedRow[
       if (weather) own.push({ label: `${a} in ${weather}`, speed: top * 2 })
     }
     const team = mons.filter(o => o.side === m.side).map(o => o.name)
-    if (commanderBoosts(m.name, team)) own.push({ label: 'Commander +2', speed: top * 2 })
+    if (rules.doubles && commanderBoosts(m.name, team)) own.push({ label: 'Commander +2', speed: top * 2 })
 
     const tailwind = m.side === 'you' ? opts.myTailwind : opts.theirTailwind
     for (const r of own) rows.push({ name: m.name, side: m.side, label: r.label, speed: tailwind ? r.speed * 2 : r.speed })

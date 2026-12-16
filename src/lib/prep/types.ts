@@ -3,6 +3,15 @@
  * scripts/build-prep-data.ts and loaded with loadPrepData() (src/lib/pokemon-api.ts).
  */
 
+/** One movepool file per source; a format's rules pick which (format-rules.ts). Manifest: prepData[source]. */
+export type PrepDataSource = 'champions' | 'gen9' | 'gen6'
+
+/** What an older generation had different from the catalogue (Gen 6 Gengar: Levitate). */
+export interface PrepSpeciesOverride {
+  stats?: import('@/lib/matchup-calc').BaseStats
+  abilities?: string[]
+}
+
 export interface PrepMove {
   name: string
   type: string
@@ -35,6 +44,8 @@ export interface PrepData {
   moves: Record<string, PrepMove>
   /** Keyed by the app's catalogue name (pokemon_index key or forms `name`, e.g. "charizard-mega-y"). */
   learnsets: Record<string, PrepLearnset>
+  /** Gen 6 only: stats and abilities that differ from the catalogue, by app name. */
+  species?: Record<string, PrepSpeciesOverride>
   /** App names with no movepool at all. */
   unresolved: string[]
   /** Moves in a movepool that Showdown's move table does not have (dropped). */

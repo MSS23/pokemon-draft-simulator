@@ -9,7 +9,8 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { PrepCalcTab, EMPTY_CALC } from '@/components/league/prep/PrepCalcTab'
+import { PrepCalcTab, readCalc } from '@/components/league/prep/PrepCalcTab'
+import { getPrepRules } from '@/lib/prep/format-rules'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 
 vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
@@ -65,7 +66,7 @@ describe('Matchup Prep tabs', () => {
   })
 
   it('the calc shows a damage range, KO text and Commander for Dondozo', () => {
-    render(<PrepCalcTab mine={mine} theirs={theirs} data={prep} state={EMPTY_CALC} setState={() => {}} />)
+    render(<PrepCalcTab mine={mine} theirs={theirs} data={prep} state={readCalc(null, getPrepRules())} setState={() => {}} />)
     expect(screen.getAllByText(/\d+(\.\d)?% – \d+(\.\d)?%/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/(Guaranteed|Possible) (OHKO|\d+HKO)/).length).toBeGreaterThan(0)
     expect(screen.getByText(/Quick sheet: Sylveon into their team/)).toBeTruthy()
