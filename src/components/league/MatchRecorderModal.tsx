@@ -25,6 +25,7 @@ import { MatchKOService } from '@/lib/match-ko-service'
 import { computeCanonicalScore, buildMatchGameRows } from '@/lib/match-score'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 
 const log = createLogger('MatchRecorderModal')
 import { Loader2, Trophy, AlertTriangle, Clock, CheckCircle2, XCircle, Plus, Minus, Swords, Skull } from 'lucide-react'
@@ -373,7 +374,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
       }
     } catch (err) {
       log.error('Failed to record match:', err)
-      setError(err instanceof Error ? err.message : 'Failed to record match')
+      setError(friendlyError(err, 'Failed to record match'))
     } finally {
       setIsSubmitting(false)
     }
@@ -768,7 +769,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
                 </Card>
               ))}
 
-              {matchWinner && (
+              {matchWinner && canProceedToKOs && (
                 <Alert>
                   <Trophy className="h-4 w-4" />
                   <AlertDescription>
