@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { notify } from '@/lib/notifications'
 import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X, Crosshair } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
-import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
 import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
@@ -581,7 +581,7 @@ export default function MatchupPreviewPage() {
                 const types = pokemonTypes.get(pick.pokemonId) || []
                 return (
                   <div key={pick.id} className="flex items-center gap-3 p-2 rounded-lg border">
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={pick.pokemonId}
                       pokemonName={pick.pokemonName}
                       className="w-10 h-10 object-contain"
@@ -627,7 +627,7 @@ export default function MatchupPreviewPage() {
                 const types = pokemonTypes.get(pick.pokemonId) || []
                 return (
                   <div key={pick.id} className="flex items-center gap-3 p-2 rounded-lg border">
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={pick.pokemonId}
                       pokemonName={pick.pokemonName}
                       className="w-10 h-10 object-contain"
@@ -959,7 +959,7 @@ function KOBreakdownCard({
                     {idx + 1}.
                   </span>
                   {scorer && (
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={scorer.pokemonId}
                       pokemonName={scorer.pokemonName}
                       className="w-7 h-7 object-contain shrink-0"
@@ -970,7 +970,7 @@ function KOBreakdownCard({
                   </span>
                   <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
                   {victim && (
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={victim.pokemonId}
                       pokemonName={victim.pokemonName}
                       className="w-7 h-7 object-contain shrink-0"

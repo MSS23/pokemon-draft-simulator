@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useRef, useState } from 'react'
-import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -64,9 +64,9 @@ export function GameSide({ title, mons, entries, onChange, items, setItem, itemL
               const max = 4 - total + (entry?.kos ?? 0)
               return (
                 <div key={index} className="min-w-0 rounded-xl border bg-muted/30 p-2 space-y-1">
-                  <button type="button" aria-label={'Choose ' + slot} aria-haspopup="dialog" className="flex min-h-20 w-full items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  <button type="button" aria-label={'Choose ' + slot} aria-haspopup="dialog" className="flex min-h-16 w-full items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => { choose({role,index,id}); dialog.current?.showModal() }}>
-                    {mon ? <PokemonSprite pokemonId={mon.pokemonId} pokemonName={mon.name} className="h-20 w-20 object-contain" /> :
+                    {mon ? <LeagueIcon pokemonId={mon.pokemonId} pokemonName={mon.name} className="h-16 w-16 object-contain" /> :
                       <span className="text-sm font-medium text-primary">+ {label} {index + 1}</span>}
                   </button>
                   <select aria-label={slot} className={control + ' px-0 text-sm font-semibold'} value={id} onChange={e => pick(role,index,id,e.target.value)}>
@@ -97,7 +97,7 @@ export function GameSide({ title, mons, entries, onChange, items, setItem, itemL
         {slotChoice && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {mons.map(m => <button key={m.pickId} type="button" disabled={!!entries[m.pickId]} className="min-w-0 rounded-xl border p-2 hover:border-primary disabled:opacity-50"
             onClick={() => { pick(slotChoice.role,slotChoice.index,slotChoice.id,m.pickId); dialog.current?.close() }}>
-            <PokemonSprite pokemonId={m.pokemonId} pokemonName={m.name} className="mx-auto h-16 w-16 object-contain" />
+            <LeagueIcon pokemonId={m.pokemonId} pokemonName={m.name} className="mx-auto h-16 w-16 object-contain" />
             <span className="block break-words text-sm font-semibold">{formatPokemonName(m.name)}</span>
             <span className="block break-words text-xs text-muted-foreground">{entries[m.pickId] ? 'Selected' : items?.[m.pickId] ?? m.set?.item}</span>
           </button>)}

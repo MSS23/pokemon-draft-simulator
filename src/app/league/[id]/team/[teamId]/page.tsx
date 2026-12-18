@@ -14,6 +14,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useParams, useRouter } from 'next/navigation'
+import { reportedSeries } from '@/lib/league-standings'
 import { TeamBrings, type Fixture } from '@/components/league/TeamBrings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -90,6 +91,7 @@ export default function TeamDetailPage() {
     weekNumber: number
     opponentId: string
     opponentName: string
+    games: string | null
     myScore: number
     theirScore: number
     result: 'W' | 'L' | 'D'
@@ -219,10 +221,14 @@ export default function TeamDetailPage() {
           setMatchHistory(matchRows.filter(m => m.status === "completed").map(m => {
             const isHome = m.home_team_id === teamId
             const opponentId = isHome ? m.away_team_id : m.home_team_id
+            const series = reportedSeries({ id: m.id, notes: m.notes, status: m.status,
+              homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
+              winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })
+            const games = series ? (isHome ? series : [...series].reverse()).join('–') : null
             const myScore = (isHome ? m.home_score : m.away_score) ?? 0
             const theirScore = (isHome ? m.away_score : m.home_score) ?? 0
             const result = m.winner_team_id === null ? 'D' : m.winner_team_id === teamId ? 'W' : 'L'
-            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || 'Unknown', myScore, theirScore, result }
+            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || 'Unknown', games, myScore, theirScore, result }
           }))
         }
       } catch (err) {
@@ -817,13 +823,13 @@ export default function TeamDetailPage() {
                 <CardContent>
                   <div className="space-y-2">
                     {matchHistory.map(m => (
-                      <div
+                      <button type="button"
                         key={m.matchId}
-                        className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
+                        className="flex items-center justify-between w-full text-left gap-3 p-3 border rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
                         onClick={() => router.push(`/league/${leagueId}/matchup/${m.matchId}`)}
                       >
                         <div className="flex items-center gap-3">
-                          <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
+                          <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${
                             m.result === 'W' ? 'bg-green-600 text-white' :
                             m.result === 'L' ? 'bg-red-500 text-white' :
                             'bg-muted text-muted-foreground'
@@ -833,10 +839,11 @@ export default function TeamDetailPage() {
                             <div className="text-xs text-muted-foreground">Week {m.weekNumber}</div>
                           </div>
                         </div>
-                        <div className="text-right font-bold tabular-nums text-sm">
-                          {m.myScore} – {m.theirScore}
+                        <div className="shrink-0 text-right tabular-nums">
+                          {m.games && <div className="font-bold">{m.games}</div>}
+                          <div className="text-xs text-muted-foreground">{m.myScore}–{m.theirScore} KOs</div>
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </CardContent>
