@@ -895,7 +895,7 @@ export default function LeaguePage() {
                               {match.awayTeam.name}
                             </span>
                             <span className="ml-2 w-12 shrink-0 text-right text-xs font-medium text-primary">
-                              {match.status === 'completed' ? 'Recap' : match.status === 'cancelled' ? 'View' : 'Prep'}
+                              {match.status === 'completed' ? 'Recap' : match.status !== 'cancelled' && (myTeam?.id === match.homeTeamId || myTeam?.id === match.awayTeamId) ? 'Prep' : 'View'}
                             </span>
                           </Link>
                         ))}

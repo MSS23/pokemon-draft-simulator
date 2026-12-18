@@ -25,7 +25,7 @@ import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
 import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { UserSessionService } from '@/lib/user-session'
+import { SpectatorMatch } from '@/components/league/SpectatorMatch'
 import { createLogger } from '@/lib/logger'
 import { MatchupStatTable } from '@/components/league/MatchupStatTable'
 import { MatchupTypeChart } from '@/components/league/MatchupTypeChart'
@@ -146,7 +146,7 @@ export default function MatchupPreviewPage() {
   const [pokemonTypes, setPokemonTypes] = useState<Map<string, string[]>>(new Map())
   const [pokemonStats, setPokemonStats] = useState<Map<string, BaseStats>>(new Map())
   const [showRecorder, setShowRecorder] = useState(false)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  const currentUserId = user?.id
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
@@ -157,15 +157,11 @@ export default function MatchupPreviewPage() {
   useEffect(() => {
     const load = async () => {
       try {
+        setIsLoading(true)
         // Get current user
-        let userId = user?.id
-        if (!userId) {
-          try {
-            const session = await UserSessionService.getOrCreateSession()
-            userId = session.userId
-          } catch { /* guest */ }
-        }
-        setCurrentUserId(userId || null)
+        const userId = user?.id
+        setIsCommissioner(false)
+        setMatchGames([])
 
         // Check commissioner status
         if (userId) {
@@ -249,6 +245,8 @@ export default function MatchupPreviewPage() {
 
         setHomePicks(allPicks.filter(p => p.teamId === homeTeam.id))
         setAwayPicks(allPicks.filter(p => p.teamId === awayTeam.id))
+
+        if (!userId || (userId !== homeTeam.ownerId && userId !== awayTeam.ownerId)) return
 
         // Load pokemon statuses, H2H, forms in parallel
         const [homeStatusRes, awayStatusRes, h2hRes, homeFormRes, awayFormRes] = await Promise.all([
@@ -381,6 +379,38 @@ export default function MatchupPreviewPage() {
     away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
   }
   const series = reportedSeries(match)
+  const scheduleControls = match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
+                  showReschedule ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
+                      <Input
+                        aria-label="New match date and time"
+                        type="datetime-local"
+                        value={rescheduleDate}
+                        onChange={(e) => setRescheduleDate(e.target.value)}
+                        className="h-11 sm:h-8 text-base sm:text-xs w-full sm:w-auto max-w-full"
+                      />
+                      <Button size="sm" className="h-11 sm:h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label="Cancel rescheduling" className="h-11 w-11 sm:h-8 sm:w-8 px-2" onClick={() => setShowReschedule(false)}>
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1 h-11 sm:h-7 text-xs"
+                      onClick={() => {
+                        setRescheduleDate(toDatetimeLocal(match.scheduledDate))
+                        setShowReschedule(true)
+                      }}
+                    >
+                      <CalendarClock className="h-3.5 w-3.5 mr-1" />
+                      Reschedule
+                    </Button>
+                  )
+                )
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
@@ -412,13 +442,12 @@ export default function MatchupPreviewPage() {
               </Button>
             </div>
           )}
-          {(currentUserTeamId || isCommissioner) && (
+          {currentUserTeamId && (
             <Button
               variant="outline"
               className="w-full sm:w-auto"
               onClick={() => {
-                // Your side of the match is "your team"; a commissioner without a team preps home vs away.
-                const team = currentUserTeamId ?? match.homeTeamId
+                const team = currentUserTeamId
                 const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
                 router.push(`/league/${leagueId}/prep?team=${team}&opponent=${opponent}`)
               }}
@@ -428,7 +457,7 @@ export default function MatchupPreviewPage() {
             </Button>
           )}
           {currentUserTeamId && <Button variant="outline" className="min-h-11" onClick={() => router.push('/league/' + leagueId + '/prep?tab=games&team=' + currentUserTeamId + '&opponent=' + (currentUserTeamId === match.homeTeamId ? match.awayTeamId : match.homeTeamId))}>Game notes</Button>}
-          {!canRecord && match.status !== 'completed' && match.status !== 'cancelled' && (
+          {!canRecord && match.status === 'in_progress' && (
             <Button
               variant="outline"
               onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -439,6 +468,10 @@ export default function MatchupPreviewPage() {
           )}
         </div>
 
+        {!currentUserTeamId ? <>
+          <SpectatorMatch key={match.id} match={match} home={homePicks} away={awayPicks} games={matchGames} settings={league.settings} />
+          {scheduleControls}
+        </> : <>
         {/* Main Matchup Header */}
         <Card className="mb-6">
           <CardContent className="pt-6">
@@ -500,38 +533,7 @@ export default function MatchupPreviewPage() {
                       : 'No date set'}
                   </div>
                 )}
-                {match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
-                  showReschedule ? (
-                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
-                      <Input
-                        aria-label="New match date and time"
-                        type="datetime-local"
-                        value={rescheduleDate}
-                        onChange={(e) => setRescheduleDate(e.target.value)}
-                        className="h-11 sm:h-8 text-base sm:text-xs w-full sm:w-auto max-w-full"
-                      />
-                      <Button size="sm" className="h-11 sm:h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
-                        Save
-                      </Button>
-                      <Button size="sm" variant="ghost" aria-label="Cancel rescheduling" className="h-11 w-11 sm:h-8 sm:w-8 px-2" onClick={() => setShowReschedule(false)}>
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mt-1 h-11 sm:h-7 text-xs"
-                      onClick={() => {
-                        setRescheduleDate(toDatetimeLocal(match.scheduledDate))
-                        setShowReschedule(true)
-                      }}
-                    >
-                      <CalendarClock className="h-3.5 w-3.5 mr-1" />
-                      Reschedule
-                    </Button>
-                  )
-                )}
+                {scheduleControls}
               </div>
 
               <div className="flex-1 min-w-0 text-center">
@@ -839,10 +841,11 @@ export default function MatchupPreviewPage() {
           onScoreLive={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
           canScore={canRecord}
         />
+        </>}
       </div>
 
       {/* Match Recorder Modal */}
-      {match && (
+      {canRecord && (
         <MatchRecorderModal
           isOpen={showRecorder}
           onClose={() => setShowRecorder(false)}
