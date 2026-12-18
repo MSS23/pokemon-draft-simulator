@@ -1,3 +1,4 @@
+import { formatIVs, formatSpread } from './pokepaste-parser'
 import { supabase } from './supabase'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
@@ -11,6 +12,7 @@ export interface TeamSheetPokemon {
   teraType: string
   moves: [string, string, string, string]
   nature?: string
+  statSystem?: 'sp'
   evs?: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number }
   ivs?: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number }
   level?: number
@@ -145,7 +147,7 @@ export class TeamSheetService {
   /**
    * Format a team sheet as Pokepaste text (for copy to clipboard)
    */
-  static toPokepaste(sheet: TeamSheet, includeSpread = true): string {
+  static toPokepaste(sheet: TeamSheet, includeSpread = false): string {
     return sheet.map(mon => {
       const lines = []
       lines.push(mon.item ? `${mon.name} @ ${mon.item}` : mon.name)
@@ -154,17 +156,13 @@ export class TeamSheetService {
       if (mon.teraType) lines.push(`Tera Type: ${mon.teraType}`)
       if (includeSpread) {
         if (mon.evs) {
-          const evParts = Object.entries(mon.evs)
-            .filter(([, v]) => v > 0)
-            .map(([k, v]) => `${v} ${k.charAt(0).toUpperCase() + k.slice(1)}`)
-          if (evParts.length > 0) lines.push(`EVs: ${evParts.join(' / ')}`)
+          const spread = formatSpread({ evs: mon.evs, statSystem: mon.statSystem })
+          if (spread) lines.push(spread)
         }
         if (mon.nature) lines.push(`${mon.nature} Nature`)
         if (mon.ivs) {
-          const ivParts = Object.entries(mon.ivs)
-            .filter(([, v]) => v !== 31)
-            .map(([k, v]) => `${v} ${k.charAt(0).toUpperCase() + k.slice(1)}`)
-          if (ivParts.length > 0) lines.push(`IVs: ${ivParts.join(' / ')}`)
+          const ivs = formatIVs(mon.ivs)
+          if (ivs) lines.push(`IVs: ${ivs}`)
         }
       }
       for (const move of mon.moves) {

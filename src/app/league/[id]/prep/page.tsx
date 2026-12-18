@@ -145,6 +145,7 @@ export default function PrepPage() {
   return (
     <div className="min-h-screen bg-background">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league.name}
         currentWeek={league.currentWeek || 1}
         totalWeeks={league.totalWeeks}

@@ -131,7 +131,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
       <Card className="p-4 bg-gradient-to-br from-purple-50 to-blue-50 dark:from-muted dark:to-secondary border-purple-200 dark:border-purple-800">
         <div className="space-y-3">
           {/* Header */}
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap gap-1 items-start justify-between">
             <div>
               <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
                 <FileText className="h-4 w-4" />
@@ -145,7 +145,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
               variant="ghost"
               size="sm"
               onClick={downloadSampleCSV}
-              className="text-xs h-7"
+              className="text-xs min-h-11"
             >
               <Download className="h-3 w-3 mr-1" />
               Template
@@ -159,8 +159,9 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
               <div className="flex gap-1 p-0.5 bg-muted rounded-md">
                 <button
                   type="button"
+                  aria-pressed={inputMode === 'file'}
                   onClick={() => setInputMode('file')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs py-1.5 rounded transition-colors ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs min-h-11 py-1.5 rounded transition-colors ${
                     inputMode === 'file'
                       ? 'bg-white dark:bg-card shadow-sm font-medium'
                       : 'text-muted-foreground hover:text-foreground'
@@ -171,8 +172,9 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
                 </button>
                 <button
                   type="button"
+                  aria-pressed={inputMode === 'url'}
                   onClick={() => setInputMode('url')}
-                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs py-1.5 rounded transition-colors ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs min-h-11 py-1.5 rounded transition-colors ${
                     inputMode === 'url'
                       ? 'bg-white dark:bg-card shadow-sm font-medium'
                       : 'text-muted-foreground hover:text-foreground'
@@ -212,14 +214,15 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
 
               {/* Google Sheets URL */}
               {inputMode === 'url' && (
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <Input
                     type="url"
+                    aria-label="Google Sheets link"
                     placeholder="https://docs.google.com/spreadsheets/d/..."
                     value={sheetUrl}
                     onChange={(e) => setSheetUrl(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSheetFetch()}
-                    className="bg-white dark:bg-card text-xs h-9"
+                    className="min-w-0 bg-card min-h-11"
                     disabled={isProcessing}
                   />
                   <Button
@@ -227,7 +230,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
                     onClick={handleSheetFetch}
                     disabled={isProcessing || !sheetUrl.trim()}
                     size="sm"
-                    className="h-9 px-3 shrink-0"
+                    className="min-h-11 px-3 shrink-0"
                   >
                     {isProcessing ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

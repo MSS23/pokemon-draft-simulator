@@ -42,7 +42,7 @@ import { getMaxAffordableCost } from '@/utils/budget-feasibility'
 import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
 import { useDraftSession } from '@/hooks/useDraftSession'
-import { useDraftActions } from '@/hooks/useDraftActions'
+import { useDraftActions, type DraftUIState } from '@/hooks/useDraftActions'
 import { useDraftAuction } from '@/hooks/useDraftAuction'
 import { useDraftTimers } from '@/hooks/useDraftTimers'
 import { useDraftActivity } from '@/hooks/useDraftActivity'
@@ -68,7 +68,7 @@ import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, teamI
 import { fetchMakeupQueue } from '@/lib/draft-picks-service'
 import { getAutoDraft, setAutoDraft } from '@/lib/auto-draft'
 import { useWishlistSync } from '@/hooks/useWishlistSync'
-import type { QuietHours, TurnClockState } from '@/lib/draft-clock'
+import type { QuietHours } from '@/lib/draft-clock'
 import type { PriceCap } from '@/lib/draft-feasibility'
 import type { AutoDraftControl } from '@/components/draft/PickQueueParts'
 import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
@@ -140,67 +140,6 @@ const DraftOrderReveal = dynamic(() => import('@/components/draft/DraftOrderReve
 
 const ConfettiCelebration = dynamic(() => import('@/components/draft/ConfettiCelebration'), { ssr: false })
 
-interface DraftUIState {
-  roomCode: string
-  status: 'waiting' | 'drafting' | 'completed' | 'paused'
-  currentTurn: number
-  currentTeam: string
-  userTeamId: string | null
-  teams: Array<{
-    id: string
-    name: string
-    userName: string
-    draftOrder: number
-    picks: string[]
-    budgetRemaining: number
-    pickCosts: number[]
-    pickTiers: Array<string | null>
-    /** picks.pick_order (the turn each pick was made on). */
-    pickTurns: number[]
-    pickTimes: string[]
-    logoUrl?: string | null
-    /** teams.timeout_penalty_pending: next turn uses settings.skipPenaltySeconds. */
-    penaltyPending: boolean
-  }>
-  participants: Array<{
-    id?: string
-    userId: string | null
-    team_id: string | null
-    display_name: string
-    last_seen: string
-    is_admin?: boolean
-    is_host?: boolean
-  }>
-  draftSettings: {
-    maxTeams: number
-    timeLimit: number
-    pokemonPerTeam: number
-    draftType: 'tiered' | 'points' | 'auction'
-    formatId?: string
-    customFormatId?: string
-    scoringSystem?: 'budget' | 'tiered'
-    tierConfig?: { tiers: import('@/types').TierDefinition[] }
-    allowUndos?: boolean
-    /** Clock left on the current turn when the host paused (settings.pausedRemainingSeconds). */
-    pausedRemainingSeconds?: number
-    quietHours?: QuietHours | null
-    skipPenaltySeconds?: number
-    timeoutAction?: 'autopick' | 'wishlist_then_skip'
-    priceCaps?: PriceCap[]
-    /** Server-owned pause/resume segments for the current turn (056). */
-    turnClock?: TurnClockState | null
-  }
-  timeRemaining: number
-  draft: {
-    id: string
-    name?: string
-    custom_format_id?: string
-    turn_started_at?: string
-    status: string
-    host_id?: string | null
-  }
-}
-
 // Stable empty array to prevent infinite re-renders (React #185)
 const EMPTY_ARRAY: never[] = []
 const EMPTY_TEAMS: DraftUIState['teams'] = []
@@ -220,9 +159,11 @@ export default function DraftRoomPage() {
   const [boardView, setBoardView] = useState<'board' | 'teams' | 'hq'>('board')
   const [isQueueSheetOpen, setIsQueueSheetOpen] = useState(false)
   const [poolFilters, setPoolFilters] = useState<PoolFilters>(DEFAULT_POOL_FILTERS)
+  const mobileViews = useRef<HTMLDivElement>(null)
   const handleTabChange = useCallback((tab: RoomTab) => {
     setActiveTab(tab)
     if (tab === 'board' || tab === 'teams' || tab === 'hq') setBoardView(tab)
+    mobileViews.current?.scrollIntoView?.({ block: 'start' })
   }, [])
   // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
   const makeupQueueRef = useRef<string[] | null>(null)
@@ -411,14 +352,8 @@ export default function DraftRoomPage() {
         draftOrder: team.draft_order,
         picks: teamPicks,
         budgetRemaining: team.budget_remaining,
-        pickCosts: dbState.picks
-          .filter(pick => pick.team_id === team.id)
-          .sort((a, b) => a.pick_order - b.pick_order)
-          .map(pick => pick.cost),
-        pickTiers: dbState.picks
-          .filter(pick => pick.team_id === team.id)
-          .sort((a, b) => a.pick_order - b.pick_order)
-          .map(pick => pick.tier_name),
+        pickCosts: ownPicks.map(pick => pick.cost),
+        pickTiers: ownPicks.map(pick => pick.tier_name),
         pickTurns: ownPicks.map(pick => pick.pick_order),
         pickTimes: ownPicks.map(pick => pick.created_at),
         logoUrl: extra.logo_url ?? null,
@@ -452,6 +387,7 @@ export default function DraftRoomPage() {
       dbState.draft.status === 'paused' ? 'paused' : 'completed'
 
     const uiState: DraftUIState = {
+      recordedPicks: [...dbState.picks].sort((a, b) => a.pick_order - b.pick_order),
       roomCode,
       status,
       currentTurn,
@@ -1128,18 +1064,7 @@ export default function DraftRoomPage() {
           <DraftResults
             draftName={draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`}
             teams={completedDraftTeams}
-            picks={draftState?.teams ? draftState.teams.flatMap(team =>
-              team.picks.map((pokemonId, index) => ({
-                id: `${team.id}-${index}`,
-                team_id: team.id,
-                pokemon_id: pokemonId,
-                pokemon_name: pokemon?.find(p => p.id === pokemonId)?.name || 'Unknown',
-                cost: pokemon?.find(p => p.id === pokemonId)?.cost || 1,
-                pick_order: index + 1,
-                round: Math.floor(index / (draftState.teams?.length || 1)) + 1,
-                created_at: new Date().toISOString()
-              }))
-            ) : []}
+            picks={draftState.recordedPicks}
             draftSettings={draftState?.draftSettings}
             startTime={completedDraftSpan.start}
             endTime={completedDraftSpan.end}
@@ -1155,16 +1080,16 @@ export default function DraftRoomPage() {
                 draftName: draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`,
                 roomCode,
                 format: draftState.draftSettings.draftType,
-                completedAt: new Date().toISOString(),
+                completedAt: completedDraftSpan.end,
                 teams: draftState.teams.map(team => ({
                   name: team.name,
                   trainer: team.userName,
-                  pokemon: team.picks.map(pokemonId => {
+                  pokemon: team.picks.map((pokemonId, index) => {
                     const p = pokemon?.find(poke => poke.id === pokemonId)
                     return {
-                      name: p?.name || 'Unknown',
+                      name: draftState.recordedPicks.find(pick => pick.team_id === team.id && pick.pokemon_id === pokemonId)?.pokemon_name || p?.name || 'Unknown',
                       id: pokemonId,
-                      cost: p?.cost || 0,
+                      cost: team.pickCosts[index] ?? p?.cost ?? 0,
                       types: p?.types?.map(t => t.name) || []
                     }
                   }),
@@ -1212,15 +1137,15 @@ export default function DraftRoomPage() {
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
     <div
-      className="min-h-screen bg-background transition-colors duration-500 draft-room-mobile overflow-x-hidden max-w-[100vw]"
+      className="min-h-screen bg-background transition-colors duration-500 draft-room-mobile overflow-x-clip max-w-[100vw]"
       data-turn-state={isUserTurn ? 'active' : 'waiting'}
     >
       <div className={cn('container mx-auto px-2 sm:px-4 py-2 sm:py-4 max-w-screen-2xl', isLive && 'pb-24 md:pb-4')}>
         {/* Screen-reader pick announcements (turn changes are announced by OnTheClockHero) */}
         <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
-        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2 sm:gap-3 px-1">
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-1 px-1 sm:mb-4 sm:gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2.5">
             <h1 className="text-lg sm:text-xl font-bold font-mono slashed-zero tracking-wider shrink-0">
               {roomCode}
             </h1>
@@ -1239,11 +1164,11 @@ export default function DraftRoomPage() {
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <SoundToggle className="flex-shrink-0" />
+            <SoundToggle className="h-11 w-11 shrink-0 sm:h-8 sm:w-8" />
             <Button variant="ghost" size="icon" onClick={actions.copyRoomCode} className="h-8 w-8 hidden sm:inline-flex" title="Copy room code">
               <Copy className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onClick={actions.shareRoom} className="h-8 w-8" title="Share room">
+            <Button variant="ghost" size="icon" onClick={actions.shareRoom} className="h-11 w-11 sm:h-8 sm:w-8" title="Share room">
               <Share2 className="h-4 w-4" />
             </Button>
             {draftState && draftState.status === 'drafting' && (
@@ -1251,7 +1176,7 @@ export default function DraftRoomPage() {
                 variant="outline"
                 size="icon"
                 onClick={() => setIsActivitySidebarOpen(true)}
-                className="h-8 w-8 relative"
+                className="relative h-11 w-11 sm:h-8 sm:w-8"
                 id="tour-activity-btn" title="Draft activity"
               >
                 <History className="h-4 w-4" />
@@ -1263,7 +1188,9 @@ export default function DraftRoomPage() {
               </Button>
             )}
             {chatPanel && chatAccess === 'member' && (draftState?.status === 'drafting' || draftState?.status === 'paused') && (
-              <DraftChatToggle unreadCount={chat.unreadCount} isOpen={isChatOpen} onToggle={toggleChat} />
+              <div className="hidden md:block">
+                <DraftChatToggle unreadCount={chat.unreadCount} isOpen={isChatOpen} onToggle={toggleChat} />
+              </div>
             )}
             {draftState && (draftState.status as string) === 'completed' && (
               <Button
@@ -1395,7 +1322,7 @@ export default function DraftRoomPage() {
                 onClick={actions.startDraft}
                 disabled={actions.isStarting}
                 className={cn(
-                  'mt-3 bg-green-600 hover:bg-green-700 w-full',
+                  'mt-3 h-auto min-h-11 w-full whitespace-normal bg-green-700 text-white hover:bg-green-800',
                   draftState.teams.length >= draftState.draftSettings.maxTeams && 'ring-2 ring-green-400 ring-offset-2 ring-offset-background'
                 )}
               >
@@ -1430,9 +1357,12 @@ export default function DraftRoomPage() {
 
         {/* On the clock: compact sticky bar on phones, broadcast hero from 768 px */}
         {isLive && draftState && (
-          <div className="md:hidden sticky top-0 z-30 -mx-2 px-2 pt-1 pb-2 bg-background/95 backdrop-blur">
-            <OnTheClockHero compact {...heroProps} />
-          </div>
+          <>
+            <div ref={mobileViews} className="md:hidden" />
+            <div className="sticky top-[var(--app-header-height,51px)] z-30 -mx-2 bg-background/95 px-2 pb-2 pt-1 backdrop-blur md:hidden">
+              <OnTheClockHero compact {...heroProps} />
+            </div>
+          </>
         )}
         {isLive && draftState && (
           <div className="hidden md:block mb-4" id="tour-draft-progress">
@@ -1492,8 +1422,8 @@ export default function DraftRoomPage() {
           )}>
             <div className="lg:col-span-2">
               <SpectatorMode
-                draftId={roomCode?.toLowerCase() || ''}
                 currentPhase={draftState?.status === 'waiting' ? 'setup' :
+                             draftState?.status === 'paused' ? 'paused' :
                              draftState?.status === 'drafting' && !isAuctionDraft ? 'drafting' :
                              draftState?.status === 'drafting' && isAuctionDraft ? 'auction' : 'completed'}
                 participantCount={draftState?.teams?.reduce((count, team) => count + (team.userName ? 1 : 0), 0) || 0}
@@ -1691,7 +1621,7 @@ export default function DraftRoomPage() {
         {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
         {draftState && isLive && (
           <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && activeTab !== 'hq' && 'hidden md:block')} id="tour-team-rosters">
-            <div className="flex justify-end mb-2" role="group" aria-label="Board view">
+            <div className="mb-2 hidden justify-end md:flex" role="group" aria-label="Board view">
               {(['board', 'teams', 'hq'] as const).map(view => (
                 <button
                   key={view}
@@ -1866,7 +1796,7 @@ export default function DraftRoomPage() {
         {/* Desktop sidebar: teams panel + pick feed, sticky */}
         {isLive && draftState && (
           <aside className="hidden md:block">
-            <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto space-y-4 pr-1">
+            <div className="sticky top-[calc(var(--app-header-height,51px)+1rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-2rem)] overflow-y-auto space-y-4 pr-1">
               {!isAuctionDraft && (
                 <TeamsStrip
                   variant="panel"

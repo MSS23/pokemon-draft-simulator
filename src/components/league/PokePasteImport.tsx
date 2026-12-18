@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Link2, Upload, Loader2, X, ChevronDown, ChevronUp } from 'lucide-react'
-import { parsePokePaste, fetchPokePaste, formatEVs, type PokemonSet } from '@/lib/pokepaste-parser'
+import { parsePokePaste, fetchPokePaste, formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 import { Textarea } from '@/components/ui/textarea'
 
 interface PokePasteImportProps {
@@ -176,7 +176,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
                             {set.ability && <div>Ability: {set.ability}</div>}
                             {set.teraType && <div>Tera: {set.teraType}</div>}
                             {Object.keys(set.evs).length > 0 && (
-                              <div>EVs: {formatEVs(set.evs)}</div>
+                              <div>{formatSpread(set)}</div>
                             )}
                             {set.nature && <div>{set.nature} Nature</div>}
                             {set.moves.length > 0 && (

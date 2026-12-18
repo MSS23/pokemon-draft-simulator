@@ -38,7 +38,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  HelpCircle,
   Coins,
   Gavel,
 } from "lucide-react";
@@ -123,7 +122,7 @@ const DRAFT_TYPES: {
     title: "Tiered Draft",
     subtitle: "Most popular",
     badge: "Most popular",
-    desc: "Set an exact roster cap for every tier, then draft in a pre-decided snake order. Teams cannot exceed any tier limit.",
+    desc: "Choose how many Pokémon each team can pick from each tier. Pick order reverses every round.",
     example: "Example: Every team must finish with 1 S-tier, 2 A-tier, 2 B-tier, and 3 C-tier Pokemon.",
     bestFor: "Best for balanced, competitive leagues where every team feels fair.",
   },
@@ -132,7 +131,7 @@ const DRAFT_TYPES: {
     icon: Coins,
     title: "Points Draft",
     subtitle: "Classic snake",
-    desc: "Every Pokemon has a point cost based on how strong it is. Teams take turns picking in a snake order (1-2-3-4, then 4-3-2-1). Spend your budget wisely across all your picks.",
+    desc: "Build your team within a points budget. Pick order reverses every round.",
     example: "Example: With 100 points, you might spend 25 on a star pick and spread the rest across role players.",
     bestFor: "Best for groups who enjoy the strategy of snake-order drafting.",
   },
@@ -141,7 +140,7 @@ const DRAFT_TYPES: {
     icon: Gavel,
     title: "Auction Draft",
     subtitle: "Live bidding",
-    desc: "Players take turns nominating a Pokemon, then everyone bids in real-time. Highest bidder wins that Pokemon. Budget management is everything.",
+    desc: "Take turns nominating Pokémon and bid live. The highest bidder wins each pick.",
     example: "Example: Someone nominates Garchomp — bidding starts at 1 and players bid up. Don't overspend early!",
     bestFor: "Best for experienced groups who want high-energy, interactive drafts.",
   },
@@ -287,6 +286,7 @@ function CreateDraftForm() {
       if (field === "draftType") {
         if (value === "tiered") {
           newData.scoringSystem = "tiered"
+          if (Number(prev.budgetPerTeam) < 10) newData.budgetPerTeam = "100"
         } else {
           newData.scoringSystem = "budget"
           if (value !== "auction" && parseInt(prev.pokemonPerTeam) < 6) {
@@ -412,11 +412,17 @@ function CreateDraftForm() {
   };
 
   // ─── Step validation ────────────────────────────────────────────────
+  const tierValidation = formData.draftType === "tiered" ? validateTierConfig(tierConfig) : null;
+  const teamCountValid = Number(formData.maxTeams) >= 2 && Number(formData.maxTeams) <= 32;
+  const rosterValid = formData.draftType === 'tiered' || (
+    Number(formData.pokemonPerTeam) >= (formData.draftType === 'auction' ? 1 : 6) && Number(formData.pokemonPerTeam) <= 30
+  );
+  const budgetValid = Number(formData.budgetPerTeam) >= 10 && Number(formData.budgetPerTeam) <= 5000;
   const canProceed = (stepIndex: number): boolean => {
     switch (stepIndex) {
       case 0: return formData.draftType !== '';
-      case 1: return formData.userName.trim() !== '' && formData.teamName.trim() !== '';
-      case 2: return (!formData.useCustomFormat || !!customPricing) && !isInfeasible && leagueRulesErrors(leagueRules, parseInt(formData.timeLimit) || 0).length === 0;
+      case 1: return teamCountValid && rosterValid && formData.userName.trim() !== '' && formData.teamName.trim() !== '';
+      case 2: return !tierValidation?.errors.length && budgetValid && (!formData.useCustomFormat || !!customPricing) && !isInfeasible && leagueRulesErrors(leagueRules, parseInt(formData.timeLimit) || 0).length === 0;
       case 3: return true;
       default: return false;
     }
@@ -471,12 +477,9 @@ function CreateDraftForm() {
       );
       return;
     }
-    if (formData.draftType === 'tiered') {
-      const tierValidation = validateTierConfig(tierConfig);
-      if (!tierValidation.valid) {
-        notify.warning('Invalid Tier Caps', tierValidation.errors[0]);
-        return;
-      }
+    if (tierValidation && !tierValidation.valid) {
+      notify.warning('Invalid Tier Caps', tierValidation.errors[0]);
+      return;
     }
     const budget = parseInt(formData.budgetPerTeam);
     if (!Number.isFinite(budget) || budget < 10 || budget > 5000) {
@@ -484,7 +487,7 @@ function CreateDraftForm() {
       return;
     }
     if (feasibility && !feasibility.ok) {
-      notify.warning("This draft could never finish", feasibility.issues[0].message);
+      notify.warning("Check your draft settings", feasibility.issues[0].message);
       return;
     }
     const ruleErrors = leagueRulesErrors(leagueRules, parseInt(formData.timeLimit) || 0);
@@ -581,7 +584,7 @@ function CreateDraftForm() {
     <>
       {!feasibility.ok && (
         <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 text-sm text-red-800 dark:text-red-200 space-y-1">
-          <p className="font-medium">This draft could never finish</p>
+          <p className="font-medium">Check your draft settings</p>
           {feasibility.issues.map((issue) => <p key={issue.message} className="text-xs">{issue.message}</p>)}
         </div>
       )}
@@ -597,7 +600,7 @@ function CreateDraftForm() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="min-h-[65dvh] bg-background flex items-center justify-center">
           <div className="text-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4" />
             <p className="text-muted-foreground">Checking authentication...</p>
@@ -610,7 +613,7 @@ function CreateDraftForm() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="min-h-[65dvh] bg-background flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -628,11 +631,11 @@ function CreateDraftForm() {
                 <li>Manage league seasons after drafting</li>
               </ul>
             </CardContent>
-            <CardFooter className="flex gap-3">
+            <CardFooter className="flex gap-3 [&>button]:min-h-11">
               <Button variant="outline" onClick={() => router.push("/")} className="flex-1">
                 Go Back
               </Button>
-              <Button onClick={() => router.push("/sign-in")} className="flex-1">
+              <Button onClick={() => router.push(`/sign-in?redirect_url=${encodeURIComponent("/create-draft" + window.location.search)}`)} className="flex-1">
                 Sign In
               </Button>
             </CardFooter>
@@ -648,27 +651,6 @@ function CreateDraftForm() {
 
   const renderStep0_DraftType = () => (
     <div className="space-y-6">
-      {/* Intro for first-time users */}
-      <div className="p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg">
-        <div className="flex items-start gap-3">
-          <HelpCircle className="h-5 w-5 text-blue-500 mt-0.5 shrink-0" />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-blue-900 dark:text-blue-100">
-              What is a Pokemon draft?
-            </p>
-            <p className="text-xs text-blue-800 dark:text-blue-200">
-              Each player builds a team by picking Pokemon one at a time. Every Pokemon can only be on one team, so
-              you&apos;re competing with others for the best picks. After drafting, you play matches using only the Pokemon you drafted.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Draft type comparison — always visible */}
-      <div className="mt-4">
-        <DraftTypeComparison />
-      </div>
-
       {/* Draft type selection */}
       <div className="space-y-3">
         <h3 className="font-semibold text-foreground">Choose your draft format</h3>
@@ -676,18 +658,24 @@ function CreateDraftForm() {
           {DRAFT_TYPES.map((opt) => {
             const isSelected = formData.draftType === opt.value;
             return (
-              <button
+              <div
                 key={opt.value}
-                type="button"
-                onClick={() => handleInputChange("draftType", opt.value)}
-                className={`relative flex flex-col gap-2 p-4 rounded-xl border-2 transition-all text-left ${
+                className={`relative flex flex-col gap-2 p-3 sm:p-4 rounded-xl border-2 transition-all text-left ${
                   isSelected
-                    ? "border-primary ring-2 ring-primary bg-primary/5 shadow-sm"
+                    ? "border-primary bg-primary/5"
                     : "border-border bg-card hover:border-primary/40 hover:bg-muted/50"
                 }`}
               >
+                <button
+                  type="button"
+                  className="absolute inset-0 cursor-pointer rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={opt.title}
+                  aria-describedby={`description-${opt.value}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleInputChange("draftType", opt.value)}
+                />
                 {isSelected && (
-                  <div className="absolute top-3 right-3">
+                  <div className="pointer-events-none absolute top-3 right-3">
                     <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
                       <Check className="h-4 w-4 text-primary-foreground" />
                     </div>
@@ -701,9 +689,9 @@ function CreateDraftForm() {
                     <opt.icon className={`h-5 w-5 ${isSelected ? "text-primary" : "text-primary/70"}`} />
                   </div>
                   <div>
-                    <div className="font-semibold flex items-center gap-1.5">
+                    <div className="font-semibold flex items-center gap-1 pr-6">
                       {opt.title}
-                      <FormatExplainer formatKey={opt.value === 'points' ? 'points-budget' : opt.value === 'auction' ? 'auction-draft' : 'tiered'} />
+                      <FormatExplainer className="relative -my-3 h-11 w-11 shrink-0 justify-center" formatKey={opt.value === 'points' ? 'points-budget' : opt.value === 'auction' ? 'auction-draft' : 'tiered'} />
                     </div>
                     <div className="flex items-center gap-2">
                       {opt.badge ? (
@@ -717,21 +705,25 @@ function CreateDraftForm() {
                   </div>
                 </div>
 
-                <p className="text-sm text-muted-foreground leading-relaxed">
+                <p id={`description-${opt.value}`} className="text-sm text-muted-foreground">
                   {opt.desc}
                 </p>
 
-                <p className="text-xs text-foreground/70 italic">
+                <p className="hidden sm:block text-xs text-foreground/70 italic">
                   {opt.example}
                 </p>
 
-                <p className="text-xs font-medium text-primary">
+                <p className="hidden sm:block text-xs font-medium text-primary">
                   {opt.bestFor}
                 </p>
-              </button>
+              </div>
             );
           })}
         </div>
+        <details>
+          <summary className="cursor-pointer py-3 text-sm font-medium text-primary">Compare draft formats</summary>
+          <DraftTypeComparison className="mt-3" />
+        </details>
       </div>
     </div>
   );
@@ -752,7 +744,6 @@ function CreateDraftForm() {
               value={formData.userName}
               onChange={(e) => handleInputChange("userName", e.target.value)}
               aria-required="true"
-              autoFocus
             />
           </div>
           <div className="space-y-2">
@@ -778,7 +769,8 @@ function CreateDraftForm() {
                     key={n}
                     type="button"
                     onClick={() => handleInputChange("maxTeams", String(n))}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                    aria-pressed={active}
+                    className={`min-h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium border transition-colors ${
                       active
                         ? "bg-primary text-primary-foreground border-primary"
                         : "bg-background hover:bg-muted border-border"
@@ -800,13 +792,13 @@ function CreateDraftForm() {
               onChange={(e) => {
                 const v = e.target.value.replace(/\D/g, "");
                 if (v === "") { handleInputChange("maxTeams", ""); return; }
-                const n = Math.min(32, Math.max(2, parseInt(v)));
+                const n = Math.min(32, parseInt(v));
                 handleInputChange("maxTeams", String(n));
               }}
               placeholder="2 - 32"
               aria-label="Number of teams"
             />
-            <p className="text-xs text-muted-foreground">Any value from 2 to 32 teams</p>
+            <p className={teamCountValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>Enter 2 to 32 teams</p>
           </div>
 
           <div className="space-y-2">
@@ -827,7 +819,8 @@ function CreateDraftForm() {
                     key={n}
                     type="button"
                     onClick={() => handleInputChange("pokemonPerTeam", String(n))}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                    aria-pressed={active}
+                    className={`min-h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium border transition-colors ${
                       active
                         ? "bg-primary text-primary-foreground border-primary"
                         : "bg-background hover:bg-muted border-border"
@@ -849,22 +842,16 @@ function CreateDraftForm() {
               onChange={(e) => {
                 const v = e.target.value.replace(/\D/g, "");
                 if (v === "") { handleInputChange("pokemonPerTeam", ""); return; }
-                const lo = formData.draftType === "auction" ? 1 : 6;
-                const n = Math.min(30, Math.max(lo, parseInt(v)));
+                const n = Math.min(30, parseInt(v));
                 handleInputChange("pokemonPerTeam", String(n));
               }}
               placeholder={formData.draftType === "auction" ? "1 - 30" : "6 - 30"}
               aria-label="Pokemon per team"
               />
             </>}
-            {formData.draftType === "points" && parseInt(formData.pokemonPerTeam) < 6 && (
-              <p className="text-xs text-orange-600 dark:text-orange-400">
-                Points drafts require at least 6 Pokemon per team
-              </p>
-            )}
-            {(formData.draftType === "auction" ? parseInt(formData.pokemonPerTeam) > 30 : false) && (
-              <p className="text-xs text-orange-600 dark:text-orange-400">
-                Maximum 30 Pokemon per team
+            {!rosterValid && (
+              <p className="text-xs text-destructive">
+                Enter {formData.draftType === "auction" ? 1 : 6} to 30 Pokémon per team
               </p>
             )}
           </div>
@@ -888,7 +875,7 @@ function CreateDraftForm() {
         </h3>
 
         <Select value={formData.formatId} onValueChange={(v) => { handleInputChange("formatId", v); handleInputChange("useCustomFormat", false); setCustomPricing(null); }}>
-          <SelectTrigger className="h-auto min-h-10 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue placeholder="Select format" /></SelectTrigger>
+          <SelectTrigger aria-label="Pokemon Format" className="h-auto min-h-11 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue placeholder="Select format" /></SelectTrigger>
           <SelectContent>
             <SelectGroup>
               <SelectLabel>Popular</SelectLabel>
@@ -915,10 +902,10 @@ function CreateDraftForm() {
         {/* Format info — compact */}
         {selectedFormat && !customPricing && (
           <div className="p-3 bg-muted/50 rounded-lg text-sm">
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center gap-2 justify-between mb-1.5">
               <span className="font-medium flex items-center gap-1.5">
                 {selectedFormat.name}
-                {selectedFormat.id.includes('reg-h') && <FormatExplainer formatKey="regulation-h" />}
+                {selectedFormat.id.includes('reg-h') && <FormatExplainer className="h-11 w-11 justify-center shrink-0" formatKey="regulation-h" />}
               </span>
               <Badge className={`text-xs ${getDifficultyColor(selectedFormat.meta.complexity)}`}>
                 {selectedFormat.meta.complexity <= 2 ? "Simple" : selectedFormat.meta.complexity <= 3 ? "Medium" : "Complex"}
@@ -947,11 +934,8 @@ function CreateDraftForm() {
 
         {/* Usage-based pricing templates */}
         {!customPricing && (availableTemplates.length > 0 || allTemplates.length > 0) && (
-          <div className="space-y-3">
-            <h4 className="text-sm font-medium text-foreground flex items-center gap-2">
-              <Zap className="h-3.5 w-3.5 text-primary" />
-              Quick Start Pricing
-            </h4>
+          <details className="space-y-3">
+            <summary className="cursor-pointer py-3 text-sm font-medium text-primary">Quick Start Pricing</summary>
             <p className="text-xs text-muted-foreground">
               Use a community pricing template based on competitive usage rates. Higher usage = higher cost.
             </p>
@@ -989,7 +973,7 @@ function CreateDraftForm() {
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         )}
 
         {/* Show applied template info */}
@@ -1016,8 +1000,8 @@ function CreateDraftForm() {
 
         {/* Custom format upload — collapsed by default */}
         <details className="group">
-          <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground transition-colors">
-            Or upload a custom format (CSV / Google Sheets)
+          <summary className="py-3 text-sm font-medium text-primary cursor-pointer hover:text-foreground transition-colors">
+            Import CSV or Google Sheets
           </summary>
           <div className="mt-3">
             <CSVUpload
@@ -1066,7 +1050,8 @@ function CreateDraftForm() {
                   key={n}
                   type="button"
                   onClick={() => handleInputChange("budgetPerTeam", String(n))}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                  aria-pressed={active}
+                  className={`min-h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium border transition-colors ${
                     active
                       ? "bg-primary text-primary-foreground border-primary"
                       : "bg-background hover:bg-muted border-border"
@@ -1088,20 +1073,20 @@ function CreateDraftForm() {
             onChange={(e) => {
               const v = e.target.value.replace(/\D/g, "");
               if (v === "") { handleInputChange("budgetPerTeam", ""); return; }
-              const n = Math.min(5000, Math.max(10, parseInt(v)));
+              const n = Math.min(5000, parseInt(v));
               handleInputChange("budgetPerTeam", String(n));
             }}
             placeholder="10 - 5000"
             aria-label="Budget per team in points"
           />
-          <p className="text-xs text-muted-foreground">Any value from 10 to 5000 points</p>
+          <p className={budgetValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>Enter 10 to 5000 points</p>
         </div>
         )}
 
         <div className="space-y-2">
           <Label htmlFor="timeLimit" className="text-sm font-medium">Pick Time Limit</Label>
           <Select value={formData.timeLimit} onValueChange={(v) => handleInputChange("timeLimit", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id="timeLimit"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="0">No limit (default)</SelectItem>
               {/* Older templates use 30 s / 90 s: keep their value selectable. */}
@@ -1132,7 +1117,7 @@ function CreateDraftForm() {
           type="button"
           onClick={handleExportFormat}
           disabled={isExporting}
-          className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1"
+          className="min-h-11 text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1"
         >
           <Download className="h-3 w-3" />
           {isExporting ? `Exporting... ${exportProgress}%` : "Export this format's Pokemon list as CSV"}
@@ -1141,39 +1126,46 @@ function CreateDraftForm() {
 
       {/* Tier config (only for tiered drafts) */}
       {formData.draftType === "tiered" && (
-        <div className="space-y-4 p-4 bg-muted/50 rounded-lg">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 sm:p-4 sm:bg-muted/50 rounded-lg">
+          <div className="flex flex-wrap items-center justify-between">
             <h3 className="font-semibold text-foreground flex items-center gap-2 text-sm">
               <Zap className="h-4 w-4 text-primary" />
               Tier Configuration
             </h3>
             <div className="flex gap-2">
-              <button type="button" onClick={() => { setTierConfig(DEFAULT_TIER_CONFIG); handleInputChange('pokemonPerTeam', String(getTierRosterSize(DEFAULT_TIER_CONFIG))); }} className="text-xs text-muted-foreground hover:text-foreground underline">
+              <button type="button" onClick={() => { setTierConfig(DEFAULT_TIER_CONFIG); handleInputChange('pokemonPerTeam', String(getTierRosterSize(DEFAULT_TIER_CONFIG))); }} className="min-h-11 px-2 text-xs text-muted-foreground hover:text-foreground underline">
                 Reset
               </button>
               <button
                 type="button"
+                disabled={tierConfig.length >= 12}
                 onClick={() => {
+                  const name = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").find(
+                    letter => !tierConfig.some(tier => tier.name === letter)
+                  )
+                  if (!name) return
+                  let minCost = 0
+                  while (tierConfig.some(tier => tier.minCost === minCost)) minCost++
                   const newTier: TierDefinition = {
-                    name: String.fromCharCode(65 + tierConfig.length),
-                    label: `Tier ${String.fromCharCode(65 + tierConfig.length)}`,
+                    name,
+                    label: `Tier ${name}`,
                     cost: 1,
-                    minCost: 0,
+                    minCost,
                     color: '#94a3b8',
                     slotsPerTeam: 0,
                   }
                   setTierConfig([...tierConfig, newTier])
                 }}
-                className="text-xs text-primary hover:underline font-medium"
+                className="min-h-11 px-2 text-xs text-primary hover:underline disabled:opacity-50 font-medium"
               >
                 + Add tier
               </button>
             </div>
           </div>
 
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full min-w-[680px] text-sm">
-              <thead className="bg-muted/60">
+          <div className="lg:rounded-lg lg:border lg:overflow-x-auto">
+            <table className="w-full max-lg:block lg:min-w-[680px] text-sm">
+              <thead className="hidden lg:table-header-group bg-muted/60">
                 <tr>
                   <th className="text-left px-3 py-2 font-medium text-xs text-muted-foreground w-16">Tier</th>
                   <th className="text-left px-3 py-2 font-medium text-xs text-muted-foreground">Label</th>
@@ -1192,12 +1184,14 @@ function CreateDraftForm() {
                   <th className="w-8" />
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-lg:block max-lg:space-y-3">
                 {tierConfig.map((tier, i) => (
-                  <tr key={i} className="border-t">
-                    <td className="px-3 py-2">
+                  <tr key={i} className="max-lg:grid max-lg:grid-cols-[4rem_1fr_auto] max-lg:gap-2 max-lg:rounded-xl max-lg:border max-lg:bg-card max-lg:p-3 lg:border-t">
+                    <td className="min-w-0 lg:px-3 lg:py-2">
+                      <span className="block text-xs text-muted-foreground lg:hidden">Tier</span>
                       <input
-                        className="w-10 text-center rounded border border-border bg-background px-1 py-0.5 text-sm font-bold"
+                        aria-label={`Tier for row ${i + 1}`}
+                        className="w-full lg:w-10 text-center rounded border border-border bg-background px-1 min-h-11 text-sm font-bold"
                         style={{ color: tier.color }}
                         value={tier.name}
                         maxLength={8}
@@ -1206,19 +1200,24 @@ function CreateDraftForm() {
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="min-w-0 lg:px-3 lg:py-2">
+                      <span className="block text-xs text-muted-foreground lg:hidden">Label</span>
                       <input
-                        className="w-full rounded border border-border bg-background px-2 py-0.5 text-sm"
+                        aria-label={`Label for row ${i + 1}`}
+                        className="w-full rounded border border-border bg-background px-2 min-h-11 text-sm"
                         value={tier.label}
                         onChange={(e) => {
                           const next = [...tierConfig]; next[i] = { ...next[i], label: e.target.value }; setTierConfig(next);
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="max-lg:col-span-3 max-lg:flex max-lg:items-center max-lg:justify-between lg:px-3 lg:py-2 lg:text-center">
+                      <span className="block text-xs text-muted-foreground lg:hidden">Minimum format cost</span>
                       <input
+                        aria-label={`Minimum format cost for row ${i + 1}`}
                         type="number"
-                        className="w-16 text-center rounded border border-border bg-background px-1 py-0.5 text-sm"
+                        inputMode="numeric"
+                        className="w-16 text-center rounded border border-border bg-background px-1 min-h-11 text-sm"
                         value={tier.minCost}
                         min={0}
                         onChange={(e) => {
@@ -1226,7 +1225,8 @@ function CreateDraftForm() {
                         }}
                       />
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="max-lg:col-span-3 max-lg:flex max-lg:items-center max-lg:justify-between lg:px-3 lg:py-2 lg:text-center">
+                      <span className="block text-xs text-muted-foreground lg:hidden">Slots per team</span>
                       <div className="flex items-center justify-center gap-1">
                         <button
                           type="button"
@@ -1255,7 +1255,8 @@ function CreateDraftForm() {
                         >+</button>
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="max-lg:col-span-3 max-lg:flex max-lg:items-center max-lg:justify-between lg:px-3 lg:py-2 lg:text-center">
+                      <span className="block text-xs text-muted-foreground lg:hidden">Tier points</span>
                       <div className="flex items-center justify-center gap-1">
                         <button type="button" aria-label={`Decrease ${tier.label} points`} className="h-11 w-11 cursor-pointer rounded-md border border-border text-sm leading-none hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => { if (tier.cost <= 1) return; const next = [...tierConfig]; next[i] = { ...next[i], cost: tier.cost - 1 }; setTierConfig(next); }}
@@ -1266,7 +1267,7 @@ function CreateDraftForm() {
                         >+</button>
                       </div>
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td className="max-lg:col-start-3 max-lg:row-start-1 max-lg:self-end lg:px-3 lg:py-2 lg:text-center">
                       {tierConfig.length > 1 && (
                         <button type="button" aria-label={`Remove ${tier.label}`} className="h-11 w-11 cursor-pointer rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
                           onClick={() => { const next = tierConfig.filter((_, j) => j !== i); setTierConfig(next); handleInputChange('pokemonPerTeam', String(getTierRosterSize(next))); }}
@@ -1279,8 +1280,11 @@ function CreateDraftForm() {
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            These caps are enforced atomically when a pick is made. Total roster size: <strong>{tierRosterSize}</strong>.
+            Each team has <strong>{tierRosterSize}</strong> slots. A Pokémon belongs to the highest tier whose minimum cost it meets.
           </p>
+          {tierValidation && !tierValidation.valid && (
+            <p role="alert" className="text-sm text-destructive">{tierValidation.errors[0]}</p>
+          )}
         </div>
       )}
     </div>
@@ -1293,7 +1297,7 @@ function CreateDraftForm() {
       <div className="space-y-6">
         {renderFeasibilityNotice()}
         {/* Summary card */}
-        <div className="p-5 bg-primary/5 rounded-xl border border-primary/10 space-y-4">
+        <div className="p-3 sm:p-5 [overflow-wrap:anywhere] bg-primary/5 rounded-xl border border-primary/10 space-y-4">
           <h3 className="font-semibold text-lg text-foreground">Draft Summary</h3>
 
           <div className="grid grid-cols-2 gap-3 text-sm">
@@ -1320,10 +1324,12 @@ function CreateDraftForm() {
               <div className="text-xs text-muted-foreground">Pokemon per Team</div>
               <div className="font-medium">{formData.draftType === 'tiered' ? tierRosterSize : formData.pokemonPerTeam}</div>
             </div>
-            <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">Budget</div>
-              <div className="font-medium">{formData.budgetPerTeam} points</div>
-            </div>
+            {formData.draftType !== 'tiered' && (
+              <div className="space-y-1">
+                <div className="text-xs text-muted-foreground">Budget</div>
+                <div className="font-medium">{formData.budgetPerTeam} points</div>
+              </div>
+            )}
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Pick Timer</div>
               <div className="font-medium">{formatTimeLimit(formData.timeLimit)}</div>
@@ -1435,8 +1441,8 @@ function CreateDraftForm() {
               <ol className="text-xs text-blue-800 dark:text-blue-200 space-y-1 list-decimal list-inside">
                 <li>
                   {formData.isPublic
-                    ? "A public room is created with a 6-letter code. It is listed on Watch Drafts and anyone can spectate"
-                    : "A private room is created with a 6-letter code. It is not listed and only people with the code can see it"}
+                    ? "A public room is created with a 6-character code. It is listed on Watch Drafts and anyone can spectate"
+                    : "A private room is created with a 6-character code. It is not listed and only people with the code can see it"}
                 </li>
                 <li>Share the code with your friends so they can join</li>
                 <li>Once everyone has joined, you (the host) start the draft</li>
@@ -1484,7 +1490,8 @@ function CreateDraftForm() {
                             key={n}
                             type="button"
                             onClick={() => handleInputChange("leagueWeeks", String(n))}
-                            className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                            aria-pressed={active}
+                            className={`min-h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium border transition-colors ${
                               active
                                 ? "bg-primary text-primary-foreground border-primary"
                                 : "bg-background hover:bg-muted border-border"
@@ -1550,8 +1557,8 @@ function CreateDraftForm() {
 
   return (
     <SidebarLayout>
-      <div className="min-h-screen bg-background transition-colors duration-500">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
+      <div className="bg-background">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
           {/* Header */}
           <div className="mb-6">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
@@ -1572,13 +1579,24 @@ function CreateDraftForm() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => { setShowTemplates(false); setStep(0); }}
+                className="w-full min-h-11 border-primary/40 text-primary"
+              >
+                <Zap className="h-4 w-4" />
+                Custom Draft
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[...LEAGUE_PRESETS, ...DRAFT_TEMPLATE_PRESETS].map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => applyPresetTemplate(preset)}
-                    className="relative flex flex-col gap-2 p-4 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:shadow-md transition-all text-left group"
+                    className="relative flex flex-col gap-2 p-3 pr-9 sm:p-4 sm:pr-9 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:shadow-md transition-all text-left group"
                   >
                     {preset.recommended && (
                       <Badge variant="default" className="absolute -top-2.5 right-3 text-[10px] px-2 py-0.5">
@@ -1610,44 +1628,29 @@ function CreateDraftForm() {
                 ))}
               </div>
 
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-border" />
-                </div>
-                <div className="relative flex justify-center">
-                  <span className="bg-background px-3 text-xs text-muted-foreground">or</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => { setShowTemplates(false); setStep(0); }}
-                className="w-full flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-border bg-card hover:border-primary/40 hover:bg-muted/50 transition-all text-sm text-muted-foreground hover:text-foreground"
-              >
-                <Zap className="h-4 w-4" />
-                Custom Draft — full control over every setting
-              </button>
             </div>
           )}
 
           {/* Step indicator */}
           {!showTemplates && (<>
-          <div className="flex items-center gap-2 mb-6">
+          <div className="flex items-center gap-1 mb-4">
             {STEPS.map((s, i) => (
-              <div key={s.id} className="flex items-center gap-2 flex-1">
+              <div key={s.id} className="flex items-center gap-1 flex-1 last:flex-none">
                 <button
                   type="button"
                   onClick={() => {
                     // Allow clicking back to completed steps
                     if (i < step) setStep(i);
                   }}
-                  disabled={i > step}
-                  className={`flex items-center gap-2 text-sm font-medium transition-colors ${
+                  disabled={i >= step}
+                  aria-current={i === step ? "step" : undefined}
+                  aria-label={s.label}
+                  className={`flex flex-col sm:flex-row min-h-11 min-w-11 items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm font-medium transition-colors ${
                     i === step
                       ? "text-primary"
                       : i < step
                         ? "text-foreground cursor-pointer hover:text-primary"
-                        : "text-muted-foreground/50"
+                        : "text-muted-foreground"
                   }`}
                 >
                   <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-all ${
@@ -1655,11 +1658,11 @@ function CreateDraftForm() {
                       ? "border-primary bg-primary text-primary-foreground"
                       : i < step
                         ? "border-primary bg-primary/10 text-primary"
-                        : "border-muted-foreground/30 text-muted-foreground/50"
+                        : "border-muted-foreground/30 text-muted-foreground"
                   }`}>
                     {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
                   </div>
-                  <span className="hidden sm:inline">{s.label}</span>
+                  <span>{s.label}</span>
                 </button>
                 {i < STEPS.length - 1 && (
                   <div className={`flex-1 h-0.5 rounded ${i < step ? "bg-primary" : "bg-border"}`} />
@@ -1670,24 +1673,18 @@ function CreateDraftForm() {
 
           {/* Step content */}
           <Card className="shadow-sm">
-            <CardContent className="pt-6">
+            <CardContent className="p-4 sm:p-5">
               {step === 0 && renderStep0_DraftType()}
               {step === 1 && renderStep1_Setup()}
               {step === 2 && renderStep2_Rules()}
               {step === 3 && renderStep3_Review()}
             </CardContent>
 
-            <CardFooter className="flex gap-3 pt-4">
-              {step > 0 ? (
-                <Button variant="outline" onClick={goBack} className="flex-1">
-                  <ChevronLeft className="h-4 w-4 mr-1" />
-                  Back
-                </Button>
-              ) : (
-                <Button variant="outline" onClick={() => router.push("/")} className="flex-1">
-                  Cancel
-                </Button>
-              )}
+            <CardFooter className="gap-2 px-4 sm:px-5 [&>button]:min-h-11">
+              <Button variant="outline" onClick={goBack} className="sm:flex-1">
+                <ChevronLeft className="h-4 w-4" />
+                {step === 0 ? "Templates" : "Back"}
+              </Button>
 
               {step < STEPS.length - 1 ? (
                 <Button onClick={goNext} disabled={!canProceed(step)} className="flex-1">
@@ -1698,7 +1695,7 @@ function CreateDraftForm() {
                 <Button
                   onClick={handleCreateDraft}
                   disabled={!formData.userName.trim() || !formData.teamName.trim() || isCreating || isInfeasible}
-                  className="flex-1"
+                  className="flex-1 px-2 sm:px-4 whitespace-normal h-auto"
                 >
                   {isCreating ? "Creating..." : "Create Draft Room"}
                 </Button>

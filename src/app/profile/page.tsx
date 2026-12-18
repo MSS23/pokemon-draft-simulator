@@ -201,10 +201,10 @@ export default function ProfilePage() {
               </div>
 
               {/* Info */}
-              <div className="flex-1 min-w-0 space-y-2">
+              <div className="flex-1 min-w-0 space-y-2 [overflow-wrap:anywhere]">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2">
                       {displayName}
                       {profile?.nationality && (
                         <span title={countryName(profile.nationality)} className="text-2xl leading-none">
@@ -216,7 +216,7 @@ export default function ProfilePage() {
                       <p className="text-sm text-muted-foreground">@{profile.username}</p>
                     )}
                   </div>
-                  <Button variant="outline" size="sm" asChild>
+                  <Button variant="outline" size="sm" className="max-md:min-h-11" asChild>
                     <Link href="/settings">
                       <Settings className="h-3.5 w-3.5 mr-1.5" />
                       Edit Profile
@@ -372,16 +372,16 @@ export default function ProfilePage() {
 
         {/* Quick Actions */}
         <div className="flex flex-wrap gap-3">
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/dashboard">My Dashboard</Link>
           </Button>
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/history">Draft History</Link>
           </Button>
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="sm" className="max-md:min-h-11" asChild>
             <Link href={`/player/${user.id}`}>Public Profile</Link>
           </Button>
-          <Button variant="outline" size="sm" asChild>
+          <Button variant="outline" size="sm" className="max-md:min-h-11" asChild>
             <Link href="/settings">Settings</Link>
           </Button>
         </div>

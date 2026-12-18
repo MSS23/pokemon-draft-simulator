@@ -43,6 +43,11 @@ export default function CreateTournamentPage() {
 
   const selectedFormat = formatId ? getFormatById(formatId) : null
 
+  const changeStep = (next: number) => {
+    setStep(next)
+    window.scrollTo({ top: 0 })
+  }
+
   const canProceed = (s: number) => {
     if (s === 0) return !!formatId
     if (s === 1) return name.trim().length > 0
@@ -87,7 +92,7 @@ export default function CreateTournamentPage() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen flex items-center justify-center">
+        <div className="min-h-[65dvh] flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       </SidebarLayout>
@@ -97,7 +102,7 @@ export default function CreateTournamentPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="min-h-[65dvh] flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
             <CardContent className="pt-8 pb-6 space-y-3">
               <div className="flex items-center gap-2 font-semibold text-lg">
@@ -105,8 +110,8 @@ export default function CreateTournamentPage() {
               </div>
               <p className="text-sm text-muted-foreground">Sign in to create and manage tournaments.</p>
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => router.push('/')} className="flex-1">Go Back</Button>
-                <Button onClick={() => router.push('/sign-in')} className="flex-1">Sign In</Button>
+                <Button variant="outline" onClick={() => router.push('/')} className="flex-1 min-h-11">Go Back</Button>
+                <Button onClick={() => router.push('/sign-in?redirect_url=%2Fcreate-tournament')} className="flex-1 min-h-11">Sign In</Button>
               </div>
             </CardContent>
           </Card>
@@ -117,10 +122,10 @@ export default function CreateTournamentPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-2xl mx-auto px-4 py-8">
+      <div className="max-w-2xl mx-auto px-4 py-5 sm:py-8">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -132,20 +137,20 @@ export default function CreateTournamentPage() {
         {/* Step indicator */}
         <div className="flex items-center gap-2 mb-6">
           {STEPS.map((s, i) => (
-            <div key={s.id} className="flex items-center gap-2">
+            <div key={s.id} aria-current={i === step ? "step" : undefined} className="flex items-center gap-2">
               <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
                 i === step ? 'bg-primary text-primary-foreground' :
                 i < step ? 'bg-green-600 text-white' :
                 'bg-muted text-muted-foreground'
               }`}>{i + 1}</div>
-              <span className={`text-sm ${i === step ? 'font-medium' : 'text-muted-foreground'} hidden sm:inline`}>{s.label}</span>
+              <span className={`text-sm ${i === step ? 'font-medium' : 'text-muted-foreground'}`}>{s.label}</span>
               {i < STEPS.length - 1 && <div className="w-8 h-px bg-border" />}
             </div>
           ))}
         </div>
 
         <Card>
-          <CardContent className="p-6 space-y-6">
+          <CardContent className="p-4 sm:p-6 space-y-6">
             {/* Step 0: Format */}
             {step === 0 && (
               <div className="space-y-4">
@@ -154,9 +159,10 @@ export default function CreateTournamentPage() {
                   {VGC_FORMATS.map(fmt => (
                     <button
                       key={fmt.id}
+                      aria-pressed={formatId === fmt.id}
                       onClick={() => {
                         setFormatId(fmt.id)
-                        if (!name.trim()) setName(`${fmt.shortName} Tournament`)
+                        if (!name.trim() || name === `${selectedFormat?.shortName} Tournament`) setName(`${fmt.shortName} Tournament`)
                       }}
                       className={`p-3 border-2 rounded-lg text-left transition-colors ${
                         formatId === fmt.id
@@ -184,6 +190,7 @@ export default function CreateTournamentPage() {
                   <Label htmlFor="tournament-name">Tournament Name</Label>
                   <Input
                     id="tournament-name"
+                    className="min-h-11"
                     value={name}
                     onChange={e => setName(e.target.value)}
                     placeholder="My Tournament"
@@ -193,7 +200,7 @@ export default function CreateTournamentPage() {
                 {/* Elimination Type */}
                 <div className="space-y-2">
                   <Label>Elimination Type</Label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       onClick={() => setTournamentType('single-elimination')}
                       className={`p-3 border-2 rounded-lg text-left transition-colors ${
@@ -202,7 +209,7 @@ export default function CreateTournamentPage() {
                           : 'border-border hover:border-muted-foreground/30'
                       }`}
                     >
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
                         <GitBranch className="h-4 w-4" />
                         <span className="font-semibold text-sm">Single Elimination</span>
                       </div>
@@ -214,13 +221,13 @@ export default function CreateTournamentPage() {
                       aria-describedby="double-elimination-status"
                       className="p-3 border-2 rounded-lg text-left border-border opacity-60 cursor-not-allowed"
                     >
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
                         <GitBranch className="h-4 w-4 rotate-180" />
                         <span className="font-semibold text-sm">Double Elimination</span>
                         <Badge variant="outline" size="sm" className="text-[10px]">Coming soon</Badge>
                       </div>
                       <p id="double-elimination-status" className="text-xs text-muted-foreground">
-                        Unavailable until loser-bracket advancement is production-ready
+                        Double elimination is unavailable for now.
                       </p>
                     </button>
                   </div>
@@ -228,9 +235,9 @@ export default function CreateTournamentPage() {
 
                 {/* Match Format */}
                 <div className="space-y-2">
-                  <Label>Match Format</Label>
+                  <Label htmlFor="match-format">Match Format</Label>
                   <Select value={matchFormat} onValueChange={v => setMatchFormat(v as 'best_of_1' | 'best_of_3')}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="match-format" className="min-h-11"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="best_of_1">Best of 1</SelectItem>
                       <SelectItem value="best_of_3">Best of 3 (recommended)</SelectItem>
@@ -246,7 +253,7 @@ export default function CreateTournamentPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
                     <span className="text-muted-foreground">Name</span>
-                    <span className="font-medium truncate">{name || '—'}</span>
+                    <span className="font-medium [overflow-wrap:anywhere]">{name || '—'}</span>
                     <span className="text-muted-foreground">Format</span>
                     <span className="font-medium">{selectedFormat?.shortName || '—'}</span>
                     <span className="text-muted-foreground">Bracket</span>
@@ -262,16 +269,15 @@ export default function CreateTournamentPage() {
             )}
 
             {/* Navigation */}
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-2 [&>button]:min-h-11">
               <Button
                 variant="outline"
-                onClick={() => setStep(s => s - 1)}
-                disabled={step === 0}
+                onClick={() => step === 0 ? router.push('/dashboard') : changeStep(0)}
               >
-                <ChevronLeft className="h-4 w-4 mr-1" />Back
+                <ChevronLeft className="h-4 w-4 mr-1" />{step === 0 ? 'Cancel' : 'Back'}
               </Button>
               {step < STEPS.length - 1 ? (
-                <Button onClick={() => setStep(s => s + 1)} disabled={!canProceed(step)}>
+                <Button onClick={() => changeStep(1)} disabled={!canProceed(step)}>
                   Next<ChevronRight className="h-4 w-4 ml-1" />
                 </Button>
               ) : (

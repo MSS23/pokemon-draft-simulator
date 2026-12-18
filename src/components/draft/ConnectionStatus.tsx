@@ -14,6 +14,7 @@ interface DraftConnectionStatusProps {
   status: DraftConnectionStatus
   className?: string
   showLabel?: boolean
+  connectedLabel?: string
   onReconnect?: () => void
 }
 
@@ -23,7 +24,7 @@ interface DraftConnectionStatusProps {
  * Works with the new DraftRealtimeManager.
  */
 export const DraftConnectionStatusBadge = memo<DraftConnectionStatusProps>(
-  function DraftConnectionStatusBadge({ status, className, showLabel = true, onReconnect }) {
+  function DraftConnectionStatusBadge({ status, className, showLabel = true, connectedLabel = 'Live', onReconnect }) {
     if (status.status === 'connected') {
       return (
         <Badge
@@ -34,7 +35,7 @@ export const DraftConnectionStatusBadge = memo<DraftConnectionStatusProps>(
           )}
         >
           <Wifi className="h-3 w-3" />
-          {showLabel && <span className="max-sm:sr-only">Live</span>}
+          {showLabel && <span className={connectedLabel === 'Live' ? 'max-sm:sr-only' : undefined}>{connectedLabel}</span>}
         </Badge>
       )
     }

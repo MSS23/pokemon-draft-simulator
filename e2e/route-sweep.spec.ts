@@ -16,10 +16,10 @@ import { signInPlayers } from './helpers'
 const SECRET = process.env.E2E_CLERK_SECRET_KEY ?? ''
 const LEAGUE_ID = process.env.E2E_LEAGUE_ID ?? '6c71ddc9-913c-449a-8fbb-6a5e61a78d51'
 const THEME_KEY = 'pokemon-draft-theme' // ThemeProvider storageKey (src/app/layout.tsx)
-const SHOTS = path.resolve('test-results/route-sweep')
+const SHOTS = path.resolve(process.env.E2E_SWEEP_DIR ?? 'test-results/route-sweep')
 
 const STATIC_ROUTES = [
-  '/', '/dashboard', '/my-drafts', '/history', '/profile', '/settings', '/create-draft', '/create-tournament',
+  '/', '/dashboard', '/admin', '/my-drafts', '/history', '/profile', '/settings', '/create-draft', '/create-tournament',
   '/join-draft', '/join-tournament', '/lobby', '/watch-drafts', '/spectate', '/formats', '/formats/vgc-reg-md',
   '/guides/how-to-run-a-pokemon-draft-league', '/mock-draft', '/about', '/feedback', '/terms', '/privacy',
 ]
@@ -50,17 +50,20 @@ async function dynamicRoutes(userId: string): Promise<string[]> {
     console.log('[skip] league / tournament / match / results routes: .env.local has no local Supabase URL and service key')
     return []
   }
-  const routes: string[] = []
+  const routes: string[] = [`/player/${userId}`]
   const skip = (what: string) => console.log(`[skip] ${what}: none in the local database`)
 
   let [league] = await db(`leagues?id=eq.${LEAGUE_ID}&select=id,draft_id`)
   if (!league) [league] = await db('leagues?league_type=neq.knockout&select=id,draft_id&order=created_at.desc&limit=1')
   if (league) {
     const base = `/league/${league.id}`
-    routes.push(base, ...['schedule', 'rankings', 'stats', 'trades', 'free-agents', 'weekly-results', 'admin'].map((p) => `${base}/${p}`))
-    const matches = await db(`matches?league_id=eq.${league.id}&select=id,status`)
+    routes.push(base, ...['schedule', 'rankings', 'stats', 'trades', 'free-agents', 'weekly-results', 'admin', 'prep'].map((p) => `${base}/${p}`))
+    const matches = await db(`matches?league_id=eq.${league.id}&select=id,status,home_team_id`)
     const match = matches.find((m) => m.status === 'completed') ?? matches[0]
-    if (match) routes.push(`${base}/matchup/${match.id}`)
+    if (match) {
+      const matchup = `${base}/matchup/${match.id}`
+      routes.push(matchup, `${matchup}/score`, `${base}/team/${match.home_team_id}`)
+    }
     else skip('league matchup')
   } else skip('league')
 
@@ -76,8 +79,16 @@ async function dynamicRoutes(userId: string): Promise<string[]> {
   const drafts = await db('drafts?status=eq.completed&deleted_at=is.null&select=id,room_code,settings,host_id&order=created_at.desc&limit=50')
   const real = drafts.filter((d) => !(d.settings as { tournamentOnly?: boolean } | null)?.tournamentOnly)
   const done = real.find((d) => d.id === league?.draft_id) ?? real.find((d) => d.host_id === userId)
-  if (done) routes.push(`/draft/${String(done.room_code).toLowerCase()}/results`)
+  if (done) {
+    const draft = `/draft/${String(done.room_code).toLowerCase()}`
+    routes.push(draft, `${draft}/results`, `${draft}/prep`)
+  }
   else skip('completed draft results')
+  const [room] = await db('drafts?is_public=eq.true&deleted_at=is.null&select=room_code&order=created_at.desc&limit=1')
+  if (room) {
+    const watch = `/spectate/${String(room.room_code).toLowerCase()}`
+    routes.push(watch, `${watch}/broadcast`)
+  } else skip('public room and broadcast')
   return routes
 }
 
@@ -319,6 +330,9 @@ test('every route is clean at phone and desktop width, light and dark', async ({
       try {
         await page.goto(route, { waitUntil: 'domcontentloaded', timeout: 30_000 })
         await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {})
+        if (route.startsWith('/spectate/') && await page.getByText('Draft room not found', { exact: true }).count()) {
+          add('public room could not be opened')
+        }
         const report: DomReport = { dark: false, overflow: 0, findings: [], contrastChecked: 0, contrastBlurred: 0, unresolved: {} }
         // One screen at a time down the page: lazy images load, and contrast reads what is painted on screen.
         for (let step = 0; step < 12; step++) {
@@ -374,4 +388,48 @@ test('every route is clean at phone and desktop width, light and dark', async ({
   for (const [what, where] of [...found].sort()) console.log(`[finding] ${what} [${[...new Set(where)].join(' ')}]`)
   console.log(`[sweep] routes=${routes.length} views=${views} findings=${found.size} contrast_resolved=${checked} contrast_unresolved=${skipped}`)
   expect(found.size, 'findings (one [finding] line each above)').toBe(0)
+})
+
+test('a phone player can preview and apply a spread in the team builder', async ({ browser, baseURL }, info) => {
+  expect(baseURL).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):[0-9]+$/)
+  const db = localDb()
+  test.skip(!db, 'Requires local Supabase')
+  const [league] = await db!(`leagues?id=eq.${LEAGUE_ID}&select=id`)
+  test.skip(!league, 'Set E2E_LEAGUE_ID to a local league with picks')
+  const { pages: [page] } = await signInPlayers(browser, 1, SECRET)
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/league/${league.id}/prep?tab=build`)
+    await page.getByRole('button', { name: /^Bring / }).first().click({ timeout: 30_000 })
+    const editor = page.locator('[data-set-editor]').first()
+    const expand = editor.locator('button[aria-expanded]').first()
+    if (await expand.getAttribute('aria-expanded') === 'false') await expand.click()
+    const toggle = editor.getByRole('button', { name: /converter/ })
+    await toggle.click()
+    const sp = await editor.getByRole('button', { name: 'SP → EVs' }).getAttribute('aria-pressed') === 'true'
+    await editor.getByRole('button', { name: sp ? 'EVs → SP' : 'SP → EVs' }).click()
+    for (const [stat, n] of [['HP', 1], ['Atk', 32], ['Spe', 32]] as const) {
+      await editor.getByLabel(`Convert ${stat} ${sp ? 'EVs' : 'SP'}`).fill(String(sp ? n * 8 - 4 : n))
+    }
+    await expect(editor.getByText('65/66 SP')).toBeVisible()
+    await expect(editor.getByText('508/510 EVs')).toBeVisible()
+    await toggle.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - 124))
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await page.screenshot({ path: info.outputPath('converter-390.png'), animations: 'disabled' })
+    await editor.getByRole('button', { name: sp ? 'Apply SP' : 'Apply EVs' }).click()
+    await expect(editor.locator('[data-invest-total]')).toHaveText(sp ? '65/66' : '508/510')
+    await page.reload()
+    await expect(editor).toBeVisible()
+    if (await expand.getAttribute('aria-expanded') === 'false') await expand.click()
+    await expect(editor.locator('[data-invest-total]')).toHaveText(sp ? '65/66' : '508/510')
+    await page.getByRole('button', { name: /Export paste/ }).click()
+    const exported = page.getByLabel('Exported team')
+    if (sp) {
+      await expect(exported).toHaveValue(/SPs: 1 HP \/ 32 Atk \/ 32 Spe/)
+      await page.getByRole('button', { name: 'Showdown EVs', exact: true }).click()
+    }
+    await expect(exported).toHaveValue(/EVs: 4 HP \/ 252 Atk \/ 252 Spe/)
+  } finally {
+    await page.context().close()
+  }
 })

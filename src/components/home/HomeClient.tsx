@@ -34,11 +34,11 @@ export function HomeCtas({ variant }: { variant: 'hero' | 'final' }) {
   const hero = variant === 'hero'
   return (
     <>
-      <Button asChild size={hero ? 'xl' : 'lg'} variant="glow" className="rounded-2xl font-bold">
+      <Button asChild size="lg" variant="glow" className="rounded-xl font-bold px-1 sm:px-4 text-sm sm:text-base">
         <Link href="/create-draft">
-          <Plus className="h-4 w-4 mr-1.5" />
+          <Plus className="h-4 w-4 sm:mr-1.5" />
           Start a Draft
-          <ArrowRight className="h-4 w-4 ml-1" />
+          <ArrowRight className="hidden sm:block h-4 w-4 ml-1" />
         </Link>
       </Button>
       <Button
@@ -46,11 +46,11 @@ export function HomeCtas({ variant }: { variant: 'hero' | 'final' }) {
         size="lg"
         variant="outline"
         className={hero
-          ? 'border-border text-muted-foreground bg-transparent hover:bg-foreground/5 hover:text-foreground hover:border-foreground/30 font-medium rounded-2xl'
+          ? 'px-1 sm:px-4 text-sm sm:text-base'
           : 'rounded-2xl'}
       >
         <Link href="/join-draft">
-          <Users className="h-4 w-4 mr-2" />
+          <Users className="h-4 w-4 sm:mr-2" />
           Join a Draft
         </Link>
       </Button>

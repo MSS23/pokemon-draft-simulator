@@ -64,7 +64,9 @@ describe('Prep Build tab', () => {
   it('sits right after Matchup doc', async () => {
     renderTab('build')
     const tabs = await screen.findAllByRole('tab')
-    expect(tabs.slice(0, 2).map(t => t.textContent)).toEqual(['Matchup doc', 'Build'])
+    // The compact labels are shorter, but the accessible names and order are shared.
+    expect(tabs[0]).toHaveAccessibleName('Matchup doc')
+    expect(tabs[1]).toHaveAccessibleName('Build')
   })
 
   it('chooses up to 6 and blocks a 7th with a message', async () => {

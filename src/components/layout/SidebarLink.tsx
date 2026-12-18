@@ -44,7 +44,7 @@ export function SidebarLink({ href, icon: Icon, label, badge, onClick, isProtect
       onClick={handleClick}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] transition-all duration-150 group',
+        'flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] max-md:min-h-11 max-md:text-sm transition-colors duration-150 group',
         isActive
           ? 'bg-primary/10 text-primary font-semibold shadow-sm'
           : 'text-muted-foreground hover:bg-muted hover:text-foreground'

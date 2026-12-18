@@ -48,13 +48,16 @@ import type {
 } from '@/lib/league-stats-service'
 import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
+import dynamic from 'next/dynamic'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { PokePasteExport } from '@/components/pokemon/PokePasteExport'
-import { formatEVs, type PokemonSet } from '@/lib/pokepaste-parser'
+import { formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 
 const log = createLogger('LeagueTeamPage')
 
 type ViewerRole = 'owner' | 'opponent' | 'spectator'
+
+const SpreadConverter = dynamic(() => import('@/components/prep/build/SpreadConverter').then(m => m.SpreadConverter))
 
 export default function TeamDetailPage() {
   const params = useParams()
@@ -317,7 +320,7 @@ export default function TeamDetailPage() {
       <div className="container mx-auto px-4 py-6">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           {/* Team logo */}
@@ -332,7 +335,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{team.name}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words sm:truncate">{team.name}</h1>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}
@@ -547,12 +550,12 @@ export default function TeamDetailPage() {
 
         {/* Detailed Stats Tabs */}
         <Tabs defaultValue="roster" className="space-y-4">
-          <TabsList className={`grid w-full ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <TabsList className={`grid w-full h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <TabsTrigger value="roster">Roster</TabsTrigger>
             {viewerRole === 'owner' && (
-              <TabsTrigger value="stats">Advanced Stats</TabsTrigger>
+              <TabsTrigger value="stats"><span className="hidden sm:inline">Advanced&nbsp;</span>Stats</TabsTrigger>
             )}
-            <TabsTrigger value="history">Match History</TabsTrigger>
+            <TabsTrigger value="history"><span className="hidden sm:inline">Match&nbsp;</span>History</TabsTrigger>
           </TabsList>
 
           {/* Roster Tab */}
@@ -599,6 +602,7 @@ export default function TeamDetailPage() {
                 {/* PokePaste Import - owner only */}
                 {viewerRole === 'owner' && (
                   <div className="mt-6 pt-4 border-t">
+                    <SpreadConverter initial={{}} unit="ev" />
                     <PokePasteImport
                       onImport={(sets) => setImportedSets(sets)}
                       existingPokemonNames={picks.map(p => p.pokemonName)}
@@ -615,7 +619,7 @@ export default function TeamDetailPage() {
                         size="sm"
                         variant="ghost"
                         onClick={() => setImportedSets([])}
-                        className="h-7 text-xs text-muted-foreground"
+                        className="h-11 sm:h-7 text-xs text-muted-foreground"
                       >
                         Clear
                       </Button>
@@ -642,7 +646,7 @@ export default function TeamDetailPage() {
                             <div className="text-muted-foreground space-y-0.5">
                               {set.ability && <div>Ability: {set.ability}</div>}
                               {Object.keys(set.evs).length > 0 && (
-                                <div>EVs: {formatEVs(set.evs)}</div>
+                                <div>{formatSpread(set)}</div>
                               )}
                               {set.nature && <div>{set.nature} Nature</div>}
                               {set.moves.length > 0 && (
@@ -655,6 +659,12 @@ export default function TeamDetailPage() {
                                 </div>
                               )}
                             </div>
+                            {viewerRole === 'owner' && (
+                              <SpreadConverter initial={set.evs} unit={set.statSystem ?? 'ev'}
+                                onApply={(evs, unit) => setImportedSets(prev => prev.map(entry => entry === set
+                                  ? { ...entry, evs: evs as Record<string, number>, statSystem: unit === 'sp' ? 'sp' : undefined }
+                                  : entry))} />
+                            )}
                           </div>
                         )
                       })}

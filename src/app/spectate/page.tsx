@@ -13,17 +13,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search, Users, Clock, Eye, Play, Trophy, Hash, LogIn } from "lucide-react";
+import { Search, Users, Clock, Eye, Play, Trophy } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from '@/lib/logger'
+import { isDraftLive } from '@/utils/draft'
+import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '@/lib/room-utils'
 import { useAuth } from '@/contexts/AuthContext'
 
 const log = createLogger('SpectatePage')
 
 interface PublicDraft {
   id: string;
-  room_code?: string; // Optional until database migration is run
+  room_code: string;
   name: string;
   description?: string;
   format: string;
@@ -34,6 +36,7 @@ interface PublicDraft {
   tags?: string[];
   teams_joined: number;
   total_picks: number;
+  updated_at: string;
   last_activity: string;
   created_at: string;
 }
@@ -41,6 +44,7 @@ interface PublicDraft {
 export default function SpectatePage() {
   const router = useRouter();
   const [drafts, setDrafts] = useState<PublicDraft[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchCode, setSearchCode] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
@@ -49,6 +53,7 @@ export default function SpectatePage() {
 
   const loadPublicDrafts = useCallback(async () => {
     if (!supabase) {
+      setLoadFailed(true);
       setLoading(false);
       return;
     }
@@ -64,6 +69,7 @@ export default function SpectatePage() {
         .limit(20);
 
       if (error) {
+        setLoadFailed(true);
         log.error("Error loading public drafts:", error);
       } else {
         // teams_joined is not a column: the card showed "/4 teams".
@@ -71,8 +77,10 @@ export default function SpectatePage() {
           ...d,
           teams_joined: (d as unknown as { teams?: { count: number }[] }).teams?.[0]?.count ?? 0,
         })) as unknown as PublicDraft[];
-        setDrafts(publicDrafts);
+        setLoadFailed(false);
+        setDrafts(publicDrafts.filter(draft => isValidRoomCode(draft.room_code)));
 
+        if (!user || publicDrafts.length === 0) setUserDraftIds(new Set());
         // Check which of these drafts the current user is a participant in
         if (publicDrafts.length > 0 && user) {
           const draftIds = publicDrafts.map((d) => d.id);
@@ -88,6 +96,7 @@ export default function SpectatePage() {
         }
       }
     } catch (error) {
+      setLoadFailed(true);
       log.error("Failed to load public drafts:", error);
     } finally {
       setLoading(false);
@@ -128,80 +137,17 @@ export default function SpectatePage() {
     }
   }, [loadPublicDrafts]);
 
-  const handleJoinByCode = () => {
-    if (searchCode.trim()) {
-      router.push(`/spectate/${searchCode.toLowerCase().trim()}`);
-    }
-  };
-
-  const handleJoinDraft = (roomCode: string | undefined, draftId: string) => {
-    // Prefer room_code, but fallback to fetching it from the draft if not available
-    if (roomCode) {
-      router.push(`/spectate/${roomCode.toLowerCase()}`);
-    } else {
-      // Fallback: fetch the draft to get its room_code
-      log.warn(
-        "room_code not available in view, fetching from drafts table",
-      );
-      if (supabase) {
-        supabase
-          .from("drafts")
-          .select("room_code")
-          .eq("id", draftId)
-          .single()
-          .then(
-            ({
-              data,
-              error,
-            }: {
-              data: { room_code: string | null } | null;
-              error: unknown;
-            }) => {
-              if (error || !data?.room_code) {
-                log.error("Failed to fetch room_code:", error);
-              } else {
-                router.push(`/spectate/${data.room_code.toLowerCase()}`);
-              }
-            },
-          );
-      }
-    }
-  };
-
+  const validCode = isValidRoomCode(searchCode);
+  const term = searchFilter.trim().toLowerCase();
   const filteredDrafts = drafts.filter(
     (draft) =>
-      draft.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      draft.description?.toLowerCase().includes(searchFilter.toLowerCase()) ||
+      draft.room_code.toLowerCase().includes(term) ||
+      draft.name.toLowerCase().includes(term) ||
+      draft.description?.toLowerCase().includes(term) ||
       draft.tags?.some((tag) =>
-        tag.toLowerCase().includes(searchFilter.toLowerCase()),
+        tag.toLowerCase().includes(term),
       ),
   );
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "bg-green-500";
-      case "setup":
-        return "bg-blue-500";
-      case "paused":
-        return "bg-yellow-500";
-      default:
-        return "bg-gray-500";
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case "active":
-        return "Live";
-      case "setup":
-        return "Waiting";
-      case "paused":
-        return "Paused";
-      default:
-        return status;
-    }
-  };
 
   const formatTimeAgo = (dateString: string) => {
     const date = new Date(dateString);
@@ -218,256 +164,128 @@ export default function SpectatePage() {
 
   return (
     <SidebarLayout>
-      <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
-        <div className="container mx-auto px-4 py-8">
-          {/* Header */}
-          <div className="relative text-center mb-8">
-
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-4">
-              🎮 Spectate Drafts
-            </h1>
-            <p className="text-xl text-muted-foreground mb-6 max-w-2xl mx-auto">
-              Watch live Pokémon drafts and learn from the pros! Join as a
-              spectator to see picks in real-time.
-            </p>
+      <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Spectate drafts</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Watch picks, team builds and bids as they happen.</p>
+        <form
+          className="my-5 rounded-xl border bg-card p-4"
+          onSubmit={event => {
+            event.preventDefault();
+            if (validCode) router.push('/spectate/' + searchCode);
+          }}
+        >
+          <label htmlFor="spectate-room-code" className="text-sm font-semibold">Room code</label>
+          <div className="mt-2 flex gap-2">
+            <Input
+              id="spectate-room-code"
+              placeholder="ABC123"
+              autoCapitalize="characters"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="room-code-help"
+              value={searchCode}
+              onChange={event => setSearchCode(normalizeRoomCode(event.target.value))}
+              className="h-11 min-w-0 max-w-xs font-mono text-base tracking-widest"
+            />
+            <Button type="submit" className="h-11" disabled={!validCode}>
+              <Eye className="mr-2 h-4 w-4" />
+              Watch
+            </Button>
           </div>
-
-          {/* Join by Code */}
-          <Card className="mb-8 bg-white/80 dark:bg-background/80 backdrop-blur-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Hash className="h-5 w-5" />
-                Join by Room Code
-              </CardTitle>
-              <CardDescription>
-                Enter a specific room code to spectate a private draft
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex gap-2">
-                <Input
-                  placeholder="Enter room code (e.g., ABC123)"
-                  value={searchCode}
-                  onChange={(e) => setSearchCode(e.target.value.toUpperCase())}
-                  onKeyDown={(e) => e.key === "Enter" && handleJoinByCode()}
-                  className="uppercase"
-                  maxLength={6}
-                />
-                <Button
-                  onClick={handleJoinByCode}
-                  disabled={!searchCode.trim()}
-                >
-                  <Eye className="h-4 w-4 mr-2" />
-                  Spectate
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Search and Filter */}
-          <Card className="mb-6 bg-white/80 dark:bg-background/80 backdrop-blur-sm">
-            <CardContent className="pt-6">
-              <div className="relative">
-                <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-                <Input
-                  placeholder="Search drafts by name, description, or tags..."
-                  value={searchFilter}
-                  onChange={(e) => setSearchFilter(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Active Drafts Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {loading ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <Card
-                  key={i}
-                  className="animate-pulse bg-white/80 dark:bg-background/80"
-                >
-                  <CardHeader>
-                    <div className="h-4 bg-gray-300 rounded w-3/4"></div>
-                    <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-2">
-                      <div className="h-3 bg-gray-200 rounded"></div>
-                      <div className="h-3 bg-gray-200 rounded w-2/3"></div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            ) : filteredDrafts.length === 0 ? (
-              <div className="col-span-full text-center py-12">
-                <Trophy className="h-16 w-16 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">
-                  No Active Drafts
-                </h3>
-                <p className="text-gray-600 dark:text-gray-400">
-                  {searchFilter
-                    ? "No drafts match your search."
-                    : "No public drafts are currently active."}
-                </p>
-              </div>
-            ) : (
-              filteredDrafts.map((draft) => (
-                <Card
-                  key={draft.id}
-                  className="group hover:shadow-lg transition-all duration-200 bg-white/80 dark:bg-background/80 backdrop-blur-sm border-2 hover:border-blue-300 dark:hover:border-blue-600"
-                >
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <CardTitle className="text-lg mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {draft.name}
-                        </CardTitle>
-                        <div className="flex items-center gap-2 mb-2">
-                          <Badge
-                            className={`${getStatusColor(draft.status)} text-white text-xs`}
-                          >
-                            {getStatusText(draft.status)}
-                          </Badge>
-                          <span className="text-xs text-gray-500">
-                            {draft.format.toUpperCase()}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400">
-                        <Eye className="h-4 w-4" />
-                        {draft.spectator_count}
-                      </div>
-                    </div>
-                    {draft.description && (
-                      <CardDescription className="text-sm">
-                        {draft.description}
-                      </CardDescription>
-                    )}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      <div className="flex justify-between text-sm">
-                        <div className="flex items-center gap-1">
-                          <Users className="h-4 w-4 text-gray-500" />
-                          <span>
-                            {draft.teams_joined}/{draft.max_teams} teams
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Play className="h-4 w-4 text-gray-500" />
-                          <span>Round {draft.current_round}</span>
-                        </div>
-                      </div>
-
-                      {draft.total_picks > 0 && (
-                        <div className="text-sm text-gray-600 dark:text-gray-400">
-                          {draft.total_picks} picks made
-                        </div>
-                      )}
-
-                      {draft.tags && draft.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {draft.tags.slice(0, 3).map((tag) => (
-                            <Badge
-                              key={tag}
-                              variant="outline"
-                              className="text-xs"
-                            >
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between pt-2">
-                        <div className="flex items-center gap-1 text-xs text-gray-500">
-                          <Clock className="h-3 w-3" />
-                          {formatTimeAgo(draft.last_activity || draft.created_at)}
-                        </div>
-                        {userDraftIds.has(draft.id) ? (
-                          <Button
-                            size="sm"
-                            onClick={() => router.push(`/draft/${draft.id}`)}
-                            className="bg-green-600 hover:bg-green-700"
-                          >
-                            <Play className="h-4 w-4 mr-1" />
-                            Rejoin
-                          </Button>
-                        ) : !user ? (
-                          <Button asChild size="sm" variant="outline">
-                            <Link href="/sign-in">
-                              <LogIn className="h-4 w-4 mr-1" />
-                              Join
-                            </Link>
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              handleJoinDraft(draft.room_code, draft.id)
-                            }
-                            className="bg-blue-600 hover:bg-blue-700"
-                          >
-                            <Eye className="h-4 w-4 mr-1" />
-                            Watch
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            )}
-          </div>
-
-          {/* League Spectating CTA */}
-          <div className="mt-12">
-            <Card className="bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800">
-              <CardContent className="pt-6">
-                <div className="flex items-start gap-4">
-                  <Trophy className="h-8 w-8 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-amber-900 dark:text-amber-100 mb-1">
-                      Spectate Leagues
-                    </h3>
-                    <p className="text-sm text-amber-800 dark:text-amber-200 mb-3">
-                      Follow public leagues to view standings, weekly fixtures, match results,
-                      and playoff brackets in real-time.
-                    </p>
-                    <Button
-                      onClick={() => router.push('/watch-drafts?tab=leagues')}
-                      size="sm"
-                      className="bg-amber-600 hover:bg-amber-700 text-white"
-                    >
-                      <Trophy className="h-4 w-4 mr-1.5" />
-                      Browse Public Leagues
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Footer Info */}
-          <div className="mt-6 text-center">
-            <Card className="bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800">
-              <CardContent className="pt-6">
-                <h3 className="font-semibold text-blue-900 dark:text-blue-100 mb-2">
-                  Spectator Mode
-                </h3>
-                <p className="text-sm text-blue-800 dark:text-blue-200">
-                  As a spectator, you can watch live picks, see team builds, and
-                  follow auction bidding in real-time. You won&apos;t be able to
-                  participate, but you can learn strategies from experienced
-                  players!
-                </p>
-              </CardContent>
-            </Card>
+          <p id="room-code-help" className="mt-2 text-xs text-muted-foreground">
+            Enter the {ROOM_CODE_LENGTH} letters or numbers shared by the host.
+          </p>
+        </form>
+        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-lg font-semibold">Public drafts</h2>
+          <div className="relative sm:w-72">
+            <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
+            <Input type="search" aria-label="Search public drafts" placeholder="Search by name, code or tag"
+              value={searchFilter} onChange={event => setSearchFilter(event.target.value)}
+              className="h-11 pl-10 text-base md:text-sm" />
           </div>
         </div>
+        {loadFailed && (
+          <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm">
+            Couldn’t refresh public drafts.
+            <Button variant="outline" className="h-11" onClick={() => loadPublicDrafts()}>Retry</Button>
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {loading ? (
+            [0, 1, 2].map(index => <Card key={index} className="h-40 animate-pulse bg-muted" />)
+          ) : filteredDrafts.length === 0 ? (
+            !loadFailed && (
+              <div className="col-span-full rounded-xl border border-dashed px-4 py-8 text-center">
+                <p className="font-semibold">{term ? "No matching drafts" : "No public drafts right now"}</p>
+                {term ? (
+                  <Button variant="link" className="min-h-11" onClick={() => setSearchFilter("")}>Clear search</Button>
+                ) : (
+                  <p className="mt-1 text-sm text-muted-foreground">Have a room code? Enter it above to watch.</p>
+                )}
+              </div>
+            )
+          ) : (
+            filteredDrafts.map(draft => {
+              const live = isDraftLive(draft.status, draft.updated_at);
+              return (
+                <Card key={draft.id} className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+                  <CardHeader className="p-4 pb-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={live ? 'default' : 'secondary'}>
+                        {live ? 'Live' : draft.status === 'setup' ? 'Waiting' : 'Idle'}
+                      </Badge>
+                      <span className="text-xs uppercase text-muted-foreground">{draft.format}</span>
+                      <span className="ml-auto flex items-center gap-1 text-sm text-muted-foreground">
+                        <Eye className="h-4 w-4" /> {draft.spectator_count ?? 0}
+                      </span>
+                    </div>
+                    <CardTitle className="text-base">{draft.name}</CardTitle>
+                    {draft.description && <CardDescription>{draft.description}</CardDescription>}
+                  </CardHeader>
+                  <CardContent className="mt-auto space-y-3 px-4 pb-4">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <Users className="h-4 w-4 text-muted-foreground" />
+                      <span>{draft.teams_joined}/{draft.max_teams} teams</span>
+                      {draft.status === 'active' && <span>· Round {draft.current_round}</span>}
+                      {draft.total_picks > 0 && <span>· {draft.total_picks} picks</span>}
+                    </div>
+                    {!!draft.tags?.length && (
+                      <div className="flex flex-wrap gap-1">
+                        {draft.tags.slice(0, 3).map(tag => <Badge key={tag} variant="outline">{tag}</Badge>)}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Clock className="h-3 w-3" />
+                        {formatTimeAgo(draft.last_activity || draft.updated_at || draft.created_at)}
+                      </div>
+                      <Button asChild className="h-11">
+                        {userDraftIds.has(draft.id) ? (
+                          <Link href={'/draft/' + draft.room_code}>
+                            <Play className="mr-1 h-4 w-4" /> Rejoin
+                          </Link>
+                        ) : (
+                          <Link href={'/spectate/' + draft.room_code}>
+                            <Eye className="mr-1 h-4 w-4" /> Watch
+                          </Link>
+                        )}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+        <div className="mt-6 flex justify-center">
+          <Button variant="outline" className="min-h-11" asChild>
+            <Link href="/watch-drafts?tab=leagues">
+              <Trophy className="mr-2 h-4 w-4" /> Browse public leagues
+            </Link>
+          </Button>
+        </div>
       </div>
-
     </SidebarLayout>
   );
 }

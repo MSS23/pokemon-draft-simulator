@@ -14,7 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Upload, AlertCircle } from 'lucide-react'
-import { parsePokePaste, formatEVs, type PokemonSet } from '@/lib/pokepaste-parser'
+import { parsePokePaste, formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 
 interface PokePasteImportProps {
   onImport: (pokemon: PokemonSet[]) => void
@@ -130,7 +130,7 @@ export function PokePasteImport({ onImport, isOpen, onClose }: PokePasteImportPr
                   <div className="text-muted-foreground mt-1 space-y-0.5">
                     {set.ability && <div>Ability: {set.ability}</div>}
                     {Object.keys(set.evs).length > 0 && (
-                      <div>EVs: {formatEVs(set.evs)}</div>
+                      <div>{formatSpread(set)}</div>
                     )}
                     {set.nature && <div>{set.nature} Nature</div>}
                     {set.moves.length > 0 && (

@@ -74,6 +74,8 @@ const EV: StatSystemRules = {
   },
 }
 
+export const STAT_RULES = { ev: EV, sp: SP } as const
+
 const CHAMPIONS_ID = /^vgc-reg-m[a-z]$/
 
 /** Rules for a format id. Missing = the default format; unknown ("custom" CSV pools) = the default's rules under their own label. Never throws. */

@@ -17,6 +17,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from "@/lib/logger";
+import { isValidRoomCode, normalizeRoomCode } from "@/lib/room-utils";
 import { validateName } from "@/lib/profanity";
 import { deriveDisplayName, authUserNameSource } from "@/lib/display-name";
 import { analytics } from "@/lib/analytics";
@@ -50,39 +51,51 @@ export function JoinDraftForm() {
   const [joinAsSpectator, setJoinAsSpectator] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(false);
 
+  const lookupSequence = useRef(0);
   const handleInputChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFormData((prev) => ({ ...prev, ...(field === "roomCode" ? { password: "" } : {}), [field]: value }));
     if (field === "roomCode") {
+      lookupSequence.current++;
+      setIsJoining(false);
+      setRequiresPassword(false);
+      setJoinAsSpectator(false);
       setError("");
       setDraftInfo(null);
     }
   };
 
   const lookupDraft = useCallback(async () => {
-    if (!formData.roomCode.trim()) {
-      setError("Please enter a room code");
+    const request = ++lookupSequence.current;
+    if (!isValidRoomCode(formData.roomCode.trim())) {
+      setError("Enter the six letters or numbers in your room code.");
       return;
     }
 
     setIsJoining(true);
+    setError("");
     try {
       // Server-side lookup: RLS hides private drafts from users who have not
       // joined yet, so a client query cannot find them by code.
       const res = await fetch(
         `/api/draft/join?roomCode=${encodeURIComponent(formData.roomCode.trim())}`,
       );
+      if (request !== lookupSequence.current) return;
       if (!res.ok) {
-        setError("Draft room not found. Please check the room code.");
+        setDraftInfo(null);
+        setError(res.status === 404 ? "Draft room not found. Check the code with your host." : "Couldn’t load the room. Please try again.");
         return;
       }
       const info = await res.json();
+      if (request !== lookupSequence.current) return;
       setRequiresPassword(!!info.hasPassword);
       setDraftInfo(info);
     } catch (error) {
+      if (request !== lookupSequence.current) return;
       log.error("Failed to lookup draft:", error);
-      setError("Draft room not found. Please check the room code.");
+      setDraftInfo(null);
+      setError("Couldn’t load the room. Please try again.");
     } finally {
-      setIsJoining(false);
+      if (request === lookupSequence.current) setIsJoining(false);
     }
   }, [formData.roomCode]);
 
@@ -221,7 +234,7 @@ export function JoinDraftForm() {
   useEffect(() => {
     // Signed-out visitors get the public room preview too, so the invite card
     // can show what they are being invited to.
-    if (formData.roomCode && !authLoading) {
+    if (isValidRoomCode(formData.roomCode.trim()) && !authLoading) {
       lookupDraft();
     }
   }, [formData.roomCode, authLoading, userId, lookupDraft]);
@@ -230,7 +243,12 @@ export function JoinDraftForm() {
     return (
       <SidebarLayout>
         <SignedOutInvite
-          roomCode={formData.roomCode.trim().toUpperCase()}
+          roomCode={normalizeRoomCode(formData.roomCode)}
+          onLookup={(code) => {
+            if (code === normalizeRoomCode(formData.roomCode)) void lookupDraft();
+            else handleInputChange("roomCode", code);
+          }}
+          loading={isJoining}
           draftInfo={draftInfo}
           error={error}
         />
@@ -245,7 +263,7 @@ export function JoinDraftForm() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-6">
         {/* Header */}
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">Join Draft Room</h1>
@@ -255,30 +273,33 @@ export function JoinDraftForm() {
         </div>
 
             <Card>
-              <CardContent className="space-y-6 pt-6">
+              <CardContent className="space-y-4 p-4 sm:p-5">
                 {/* Room Code */}
-                <div id="tour-join-code" className="space-y-4 p-4 bg-muted rounded-lg">
-                  <h3 className="font-semibold text-foreground">
-                    Room Code
-                  </h3>
+                <div id="tour-join-code" className="space-y-4">
+                  <Label htmlFor="draft-room-code">Room Code</Label>
                   <div className="flex gap-2">
                     <Input
-                      placeholder="Room code"
+                      id="draft-room-code"
+                      placeholder="ABC123"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={formData.roomCode}
                       onChange={(e) =>
                         handleInputChange(
                           "roomCode",
-                          e.target.value.toUpperCase(),
+                          normalizeRoomCode(e.target.value),
                         )
                       }
-                      className="bg-white dark:bg-card font-mono text-lg text-center"
+                      className="min-w-0 h-12 text-center font-mono text-lg tracking-widest"
                       maxLength={6}
                       aria-label="Room code"
                       aria-required="true"
                     />
                     <Button
                       onClick={lookupDraft}
-                      disabled={!formData.roomCode.trim() || isJoining}
+                      className="h-12 px-3"
+                      disabled={!isValidRoomCode(formData.roomCode) || isJoining}
                       variant="outline"
                     >
                       {isJoining ? "Looking up..." : "Find Room"}
@@ -288,7 +309,7 @@ export function JoinDraftForm() {
 
                 {/* Error Display */}
                 {error && (
-                  <div className="p-4 bg-destructive/10 rounded-lg border border-destructive/20">
+                  <div role="alert" className="p-4 bg-destructive/10 rounded-lg border border-destructive/20">
                     <div className="flex items-center gap-2 text-destructive">
                       <AlertCircle className="h-4 w-4 flex-shrink-0" />
                       <span className="text-sm font-medium">{error}</span>
@@ -298,12 +319,12 @@ export function JoinDraftForm() {
 
                 {/* Draft Info */}
                 {draftInfo && (
-                  <div className="space-y-4 p-4 bg-success/10 rounded-lg border border-success/20">
+                  <div className="space-y-3 p-3 bg-success/10 rounded-lg border border-success/20">
                     <h3 className="font-semibold text-success flex items-center gap-2">
                       <Trophy className="h-4 w-4" />
                       Draft Found!
                     </h3>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="flex flex-wrap gap-2 [&>*]:whitespace-normal [&>*]:max-w-full">
                       <Badge
                         variant="secondary"
                         className="flex items-center gap-1 justify-center"
@@ -333,7 +354,7 @@ export function JoinDraftForm() {
                         {draftInfo.pokemonPerTeam} Pokémon
                       </Badge>
                     </div>
-                    <p className="text-sm text-success/90">
+                    <p className="text-sm text-success/90 [overflow-wrap:anywhere]">
                       Created by: <strong>{draftInfo.createdBy}</strong>
                     </p>
                   </div>
@@ -341,7 +362,7 @@ export function JoinDraftForm() {
 
                 {/* User Identity */}
                 {draftInfo && (
-                  <div id="tour-join-team" className="space-y-4 p-4 bg-muted rounded-lg">
+                  <div id="tour-join-team" className="space-y-4">
                     <h3 className="font-semibold text-foreground flex items-center gap-2">
                       <Users className="h-5 w-5" />
                       Your Identity
@@ -359,7 +380,7 @@ export function JoinDraftForm() {
                             id="userName"
                             value={userDisplayName}
                             disabled
-                            className="bg-muted text-muted-foreground"
+                            className="min-w-0 bg-muted text-muted-foreground"
                           />
                           <Badge variant="secondary" className="text-xs">
                             From Profile
@@ -391,7 +412,7 @@ export function JoinDraftForm() {
                             onChange={(e) =>
                               handleInputChange("teamName", e.target.value)
                             }
-                            className="bg-white dark:bg-card"
+                            className="min-h-11"
                             aria-required="true"
                           />
                         )}
@@ -427,7 +448,7 @@ export function JoinDraftForm() {
 
                     {/* Spectator Mode Toggle */}
                     <div className="pt-4 border-t border-border">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <div>
                           <h4 className="text-sm font-medium">Join as Spectator</h4>
                           <p className="text-xs text-muted-foreground">Watch the draft without participating</p>
@@ -436,8 +457,9 @@ export function JoinDraftForm() {
                           type="button"
                           variant={joinAsSpectator ? "default" : "outline"}
                           size="sm"
+                          aria-pressed={joinAsSpectator}
                           onClick={() => setJoinAsSpectator(!joinAsSpectator)}
-                          className="flex items-center gap-2"
+                          className="min-h-11 flex items-center gap-2"
                         >
                           <Eye className="h-4 w-4" />
                           {joinAsSpectator ? "Spectating" : "Spectate"}
@@ -448,7 +470,7 @@ export function JoinDraftForm() {
                 )}
               </CardContent>
 
-              <CardFooter className="flex gap-3">
+              <CardFooter className="gap-3 px-4 sm:px-5 [&>button]:min-h-11">
                 <Button
                   variant="outline"
                   onClick={() => router.push("/")}
@@ -477,7 +499,7 @@ interface PublicDraftInfo {
   maxTeams?: number;
   draftType?: string;
   status?: string;
-  /** Not returned by /api/draft/join yet; shown when present. */
+  hasPassword?: boolean;
   formatName?: string;
 }
 
@@ -490,20 +512,29 @@ const STATUS_COPY: Record<string, string> = {
 
 /** Signed-out invite card: room summary (no names) plus sign-up / sign-in links that come back here. */
 function SignedOutInvite({
+  onLookup,
+  loading,
   roomCode,
   draftInfo,
   error,
 }: {
+  onLookup: (code: string) => void;
+  loading: boolean;
   roomCode: string;
   draftInfo: PublicDraftInfo | null;
   error: string;
 }) {
-  const returnTo = roomCode ? `/join-draft?code=${encodeURIComponent(roomCode)}` : "/join-draft";
+  const [entry, setEntry] = useState(roomCode);
+  const code = normalizeRoomCode(entry);
+  const editing = code !== roomCode;
+  const full = draftInfo?.status === "waiting" && draftInfo.maxTeams != null &&
+    (draftInfo.currentTeams ?? 0) >= draftInfo.maxTeams;
+  const returnTo = isValidRoomCode(code) ? `/join-draft?code=${encodeURIComponent(code)}` : "/join-draft";
   const query = `?redirect_url=${encodeURIComponent(returnTo)}`;
 
   const viewedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!roomCode || viewedFor.current === roomCode) return;
+    if (!isValidRoomCode(roomCode) || viewedFor.current === roomCode) return;
     viewedFor.current = roomCode;
     analytics.inviteViewedSignedOut({ roomCode });
   }, [roomCode]);
@@ -513,28 +544,40 @@ function SignedOutInvite({
     : null;
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="max-w-xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-6">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
-          {roomCode ? "You've been invited to a Pokémon draft" : "Join a Pokémon draft"}
+          {isValidRoomCode(roomCode) && !editing ? "You've been invited to a Pokémon draft" : "Join a Pokémon draft"}
         </h1>
         <p className="text-sm text-muted-foreground">
-          You need a free account to join. Create one in under a minute and you&apos;ll land straight back on
-          this invite.
+          Check your room before signing in. You need a free account to join.
         </p>
       </div>
 
       <Card data-testid="signed-out-invite">
-        <CardContent className="space-y-4 pt-6">
-          {roomCode && (
-            <div className="flex items-center justify-between gap-3 p-3 bg-muted rounded-lg">
-              <span className="text-sm text-muted-foreground">Room code</span>
-              <span className="font-mono slashed-zero text-lg font-semibold tracking-widest">{roomCode}</span>
+        <CardContent className="space-y-4 p-4 sm:p-5">
+          <form className="space-y-2" onSubmit={event => {
+            event.preventDefault();
+            if (isValidRoomCode(code)) onLookup(code);
+          }}>
+            <Label htmlFor="invite-code">Room code</Label>
+            <div className="flex gap-2">
+              <Input id="invite-code" className="font-mono h-12 text-center text-lg tracking-widest min-w-0" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                placeholder="ABC123" value={entry} onChange={e => setEntry(normalizeRoomCode(e.target.value))} />
+              <Button className="h-12 px-3" type="submit" variant="outline" disabled={!isValidRoomCode(code) || (loading && !editing)}>
+                {loading && !editing ? "Checking…" : "Find room"}
+              </Button>
             </div>
-          )}
+            {entry && !isValidRoomCode(code) && <p className="text-xs text-muted-foreground">Enter six letters or numbers.</p>}
+          </form>
 
-          {draftInfo && (
-            <div className="grid grid-cols-2 gap-2">
+          {draftInfo && !editing && (
+            <p role="status" className="text-sm font-semibold">
+              <span className="font-mono">{roomCode}</span> · {draftInfo.hasPassword ? "Password required" : "Room found"}
+            </p>
+          )}
+          {draftInfo && !editing && (
+            <div className="flex flex-wrap gap-2 [&>div]:max-w-full [&>div]:whitespace-normal">
               {draftInfo.formatName && (
                 <Badge variant="secondary" className="justify-center gap-1">
                   <Trophy className="h-3 w-3" />
@@ -556,25 +599,25 @@ function SignedOutInvite({
               {draftInfo.status && (
                 <Badge variant="secondary" className="justify-center gap-1">
                   <Clock className="h-3 w-3" />
-                  {STATUS_COPY[draftInfo.status] ?? draftInfo.status}
+                  {full ? "Full" : STATUS_COPY[draftInfo.status] ?? draftInfo.status}
                 </Badge>
               )}
             </div>
           )}
 
-          {error && roomCode && (
-            <div className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 rounded-lg border border-destructive/20">
+          {error && !editing && (
+            <div role="alert" className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 rounded-lg border border-destructive/20">
               <AlertCircle className="h-4 w-4 flex-shrink-0" />
               <span>{error}</span>
             </div>
           )}
         </CardContent>
 
-        <CardFooter className="flex flex-col sm:flex-row gap-3">
+        <CardFooter className="flex flex-col sm:flex-row gap-3 px-4 sm:px-5 [&>a]:min-h-11">
           <Button asChild className="w-full sm:flex-1">
             <Link
               href={`/sign-up${query}`}
-              onClick={() => analytics.inviteSignupClicked({ roomCode, action: "sign_up" })}
+              onClick={() => analytics.inviteSignupClicked({ roomCode: isValidRoomCode(code) ? code : "", action: "sign_up" })}
             >
               <UserPlus className="h-4 w-4 mr-2" aria-hidden="true" />
               Create free account to join
@@ -583,7 +626,7 @@ function SignedOutInvite({
           <Button asChild variant="outline" className="w-full sm:flex-1">
             <Link
               href={`/sign-in${query}`}
-              onClick={() => analytics.inviteSignupClicked({ roomCode, action: "sign_in" })}
+              onClick={() => analytics.inviteSignupClicked({ roomCode: isValidRoomCode(code) ? code : "", action: "sign_in" })}
             >
               <LogIn className="h-4 w-4 mr-2" aria-hidden="true" />
               I have an account

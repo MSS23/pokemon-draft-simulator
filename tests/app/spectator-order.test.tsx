@@ -1,0 +1,60 @@
+import type { ReactNode } from 'react'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import SpectateRoomPage from '@/app/spectate/[id]/page'
+
+const mocks = vi.hoisted(() => ({ room: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useParams: () => ({ id: 'ABC123' }) }))
+vi.mock('@/hooks/useDraftRealtime', () => ({ useDraftStateWithRealtime: mocks.room }))
+vi.mock('@/lib/draft-picks-service', () => ({ fetchMakeupQueue: async () => ['blue'] }))
+vi.mock('@/lib/notification-service', () => ({ notificationService: { getPermissionStatus: () => ({ granted: false }) } }))
+vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <>{children}</> }))
+vi.mock('@/components/spectator/SpectatorDraftGrid', () => ({ default: () => null }))
+vi.mock('@/components/team/TeamRoster', () => ({ default: () => null }))
+vi.mock('@/components/team/DraftProgress', () => ({ default: () => <div>Snake progress</div> }))
+
+function room(status: string, format: string, currentTurn: number, bidding = false) {
+  mocks.room.mockReturnValue({
+    connectionStatus: { status: 'connected' },
+    draftState: {
+      draft: { id: 'a', status, format, current_turn: currentTurn, settings: { pokemonPerTeam: 6, timeoutAction: 'wishlist_then_skip' } },
+      participants: [], picks: [],
+      auctions: bidding ? [{ status: 'active', current_bidder: 'blue', pokemon_name: 'rotom-wash' }] : [],
+      teams: [{ id: 'red', name: 'Red', draft_order: 1 }, { id: 'blue', name: 'Blue', draft_order: 2 }],
+    },
+  })
+  render(<SpectateRoomPage />)
+}
+
+describe('spectator view', () => {
+  it('separates connection health from the phase of the room', () => {
+    room('setup', 'snake', 1)
+    expect(screen.getByText('Connected')).toBeVisible()
+    expect(screen.getByText('Setting Up')).toBeVisible()
+    expect(screen.queryByText('Live')).toBeNull()
+  })
+
+  it('reverses at the start of round two', () => {
+    room('active', 'snake', 3)
+    expect(screen.getByText(/Blue is picking/)).toBeVisible()
+    expect(screen.getByText('Snake progress')).toBeVisible()
+  })
+
+  it('uses the owed pick queue beyond the regular rounds', async () => {
+    room('active', 'snake', 13)
+    expect(await screen.findByText(/Blue is picking/)).toBeVisible()
+    expect(screen.queryByText('Snake progress')).toBeNull()
+  })
+
+  it('shows the bidder instead of the nominator while a lot is open', () => {
+    room('active', 'auction', 3, true)
+    expect(screen.getByText(/Blue is bidding on Rotom/i)).toBeVisible()
+    expect(screen.queryByText(/Red is nominating/)).toBeNull()
+  })
+
+  it('keeps auction nominations in order', () => {
+    room('active', 'auction', 3)
+    expect(screen.getByText(/Red is nominating/)).toBeVisible()
+    expect(screen.queryByText('Snake progress')).toBeNull()
+  })
+})

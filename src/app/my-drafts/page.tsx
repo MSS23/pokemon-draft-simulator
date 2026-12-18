@@ -172,7 +172,7 @@ export default function MyDraftsPage() {
   if (authLoading || isLoading) {
     return (
       <SidebarLayout>
-        <div className="bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 min-h-full flex items-center justify-center">
+        <div className="p-4 min-h-full flex items-center justify-center">
           <div className="text-center">
             <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
             <p className="text-slate-600 dark:text-slate-400">Loading your drafts...</p>
@@ -186,7 +186,7 @@ export default function MyDraftsPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 min-h-full">
+        <div className="p-4 min-h-full">
           <div className="max-w-4xl mx-auto pt-8">
             <Card>
               <CardHeader>
@@ -231,7 +231,7 @@ export default function MyDraftsPage() {
   if (matches.length === 0 && drafts.length === 0) {
     return (
       <SidebarLayout>
-        <div className="bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 min-h-full">
+        <div className="p-4 min-h-full">
           <div className="max-w-4xl mx-auto pt-8">
             <Card>
               <CardHeader>
@@ -257,8 +257,8 @@ export default function MyDraftsPage() {
 
   return (
     <SidebarLayout>
-      <div className="bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 min-h-full">
-        <div className="max-w-6xl mx-auto pt-8 space-y-6">
+      <div className="p-4 min-h-full">
+        <div className="max-w-6xl mx-auto md:pt-4 space-y-5">
           {/* Header */}
           <div className="flex items-center justify-between">
             <div>
@@ -275,7 +275,7 @@ export default function MyDraftsPage() {
         {/* Drafts Section */}
         {drafts.length > 0 && (
           <div className="space-y-4">
-            <h2 className="text-xl font-bold tracking-tight uppercase flex items-center gap-3">
+            <h2 className="text-base font-semibold tracking-tight flex items-center gap-2">
               <Users className="h-6 w-6 text-blue-500" />
               My Drafts
             </h2>
@@ -302,7 +302,7 @@ export default function MyDraftsPage() {
         {/* Tabs for filtering matches */}
         {matches.length > 0 && (
           <Tabs defaultValue="upcoming" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 max-w-md">
+          <TabsList className="grid w-full grid-cols-3 max-w-md max-sm:h-auto max-sm:[&>button]:px-0 max-sm:[&>button]:whitespace-normal max-sm:[&>button]:min-h-11">
             <TabsTrigger value="upcoming">
               Upcoming ({upcomingMatches.length})
             </TabsTrigger>
@@ -413,15 +413,16 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
 
   return (
     <Card
-      className="hover:shadow-lg transition-shadow cursor-pointer"
-      onClick={onClick}
+      className="relative hover:shadow-lg transition-shadow"
     >
-      <CardContent className="p-6">
+      <CardContent className="p-4 sm:p-6">
         <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <div className="flex items-center gap-3 mb-3">
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                {draft.name}
+          <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <h3 className="text-base sm:text-lg font-semibold">
+                <button type="button" className="text-left after:absolute after:inset-0" onClick={onClick}>
+                  {draft.name}
+                </button>
               </h3>
               <Badge className={`${getStatusColor(draft.status)} text-white`}>
                 {getStatusText(draft.status)}
@@ -434,11 +435,11 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
                   <Users className="h-4 w-4 shrink-0" />
                   Your Team: <span className="font-semibold text-slate-900 dark:text-white">{draft.team.name}</span>
                 </span>
-                <span>•</span>
+                <span className="hidden sm:inline">•</span>
                 <span className="capitalize">{draft.format} Draft</span>
                 {draft.status === 'active' && (
                   <>
-                    <span>•</span>
+                    <span className="hidden sm:inline">•</span>
                     {/* Turns after the last regular round (skips, make-up picks) are not a new round. */}
                     <span>Round {Math.min(draft.currentRound || 1, draft.settings?.maxPokemonPerTeam ?? draft.settings?.pokemonPerTeam ?? Infinity)}</span>
                   </>
@@ -453,29 +454,24 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
 
               {draft.status === 'active' && (
                 <p className="text-sm text-green-600 dark:text-green-400 font-medium">
-                  Your draft is live! Click to continue drafting.
+                  Continue drafting
                 </p>
               )}
 
-              {draft.status === 'completed' && (
-                <p className="text-sm text-blue-600 dark:text-blue-400">
-                  Draft complete
-                </p>
-              )}
             </div>
           </div>
 
-          <div className="ml-4 flex items-center gap-2">
+          <div className="ml-1 sm:ml-4 flex items-center gap-2">
             {isHost && onDelete && (
               <button
-                className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                title="Delete draft"
+                className="relative z-10 p-3 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                aria-label={`Delete ${draft.name}`} title="Delete draft"
                 onClick={(e) => { e.stopPropagation(); onDelete() }}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
             )}
-            <ArrowRight className="h-6 w-6 text-slate-400" />
+            <ArrowRight className="hidden sm:block h-6 w-6 text-slate-400" />
           </div>
         </div>
       </CardContent>
@@ -497,11 +493,11 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
       )}
       onClick={onClick}
     >
-      <CardContent className="p-6">
+      <CardContent className="p-4 sm:p-6">
         <div className="flex items-center justify-between">
           {/* Match Info */}
-          <div className="flex-1">
-            <div className="flex items-center gap-3 mb-3">
+          <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
               <Badge variant="outline" className="text-xs">
                 {match.league.name}
               </Badge>
@@ -564,7 +560,7 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
 
           {/* Arrow */}
           <div className="ml-4">
-            <ArrowRight className="h-6 w-6 text-slate-400" />
+            <ArrowRight className="hidden sm:block h-6 w-6 text-slate-400" />
           </div>
         </div>
       </CardContent>

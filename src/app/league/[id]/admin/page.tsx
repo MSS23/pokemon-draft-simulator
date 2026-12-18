@@ -23,6 +23,7 @@ import {
   Check, X, Pin, PinOff, Trash2, Edit2, SkipForward,
   Lock, Unlock, CalendarX2, Timer, ShieldX, Settings, ListOrdered, CalendarDays
 } from 'lucide-react'
+import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
@@ -48,6 +49,7 @@ export default function CommissionerPage() {
   const [standings, setStandings] = useState<(Standing & { team: Team })[]>([])
   const [pendingTrades, setPendingTrades] = useState<TradeWithDetails[]>([])
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
 
   // Override modal state
@@ -131,6 +133,7 @@ export default function CommissionerPage() {
       setAnnouncements(announcementsData)
     } catch (err) {
       log.error('Failed to load commissioner data:', err)
+      setLoadFailed(true)
     } finally {
       setIsLoading(false)
     }
@@ -366,11 +369,23 @@ export default function CommissionerPage() {
   }
 
   if (isLoading) return <LoadingScreen title="Loading Commissioner Tools..." description="Checking permissions." />
+  if (loadFailed) return (
+    <LeagueLoadError
+      leagueId={leagueId}
+      message="Could not load commissioner tools."
+      retry={() => {
+        setIsLoading(true)
+        setLoadFailed(false)
+        void loadData()
+      }}
+    />
+  )
   if (!league || !isCommissioner) return null
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league.name || 'Commissioner'}
         currentWeek={league.currentWeek}
         totalWeeks={league.totalWeeks}
@@ -379,10 +394,10 @@ export default function CommissionerPage() {
       />
       <div className="container mx-auto px-4 py-4 max-w-6xl">
         <Tabs defaultValue="matches" className="space-y-4">
-          <TabsList className="flex w-full overflow-x-auto">
+          <TabsList className="grid grid-cols-3 md:flex md:justify-start w-full h-auto md:overflow-x-auto max-md:[&>button]:min-h-11 max-md:[&>button]:px-1">
             <TabsTrigger value="matches" className="flex-1 text-xs sm:text-sm">Matches</TabsTrigger>
             <TabsTrigger value="trades" className="flex-1 text-xs sm:text-sm">Trades{pendingTrades.length > 0 && <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1 text-xs">{pendingTrades.length}</Badge>}</TabsTrigger>
-            <TabsTrigger value="announcements" className="flex-1 text-xs sm:text-sm">Announcements</TabsTrigger>
+            <TabsTrigger value="announcements" className="flex-1 text-xs sm:text-sm" aria-label="Announcements"><span className="md:hidden">News</span><span className="hidden md:inline">Announcements</span></TabsTrigger>
             <TabsTrigger value="standings" className="flex-1 text-xs sm:text-sm">Standings</TabsTrigger>
             <TabsTrigger value="week" className="flex-1 text-xs sm:text-sm">Week</TabsTrigger>
             <TabsTrigger value="settings" className="flex-1 text-xs sm:text-sm">
@@ -406,9 +421,9 @@ export default function CommissionerPage() {
                   <div key={match.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3 border rounded-lg">
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0">Wk {match.weekNumber}</span>
-                      <span className="text-sm font-medium sm:truncate">{match.homeTeamName}</span>
+                      <span className="text-sm font-medium min-w-0 break-words sm:truncate">{match.homeTeamName}</span>
                       <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.status === 'completed' ? `${match.homeScore} - ${match.awayScore}` : 'vs'}</span>
-                      <span className="text-sm font-medium sm:truncate">{match.awayTeamName}</span>
+                      <span className="text-sm font-medium min-w-0 break-words sm:truncate">{match.awayTeamName}</span>
                     </div>
                     <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
                       <Badge variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}>
@@ -428,10 +443,12 @@ export default function CommissionerPage() {
                                   : match.homeScore > match.awayScore ? 'home' : 'away',
                           )
                         }}
-                      aria-label="Edit result"
+                        aria-label="Edit result"
+                        className="max-sm:h-11"
                         title="Edit result"
                       >
-                        <Edit2 className="h-3 w-3" />
+                        <Edit2 className="h-4 w-4" />
+                        <span className="ml-1 sm:hidden">Edit result</span>
                       </Button>
                     </div>
                   </div>
@@ -982,7 +999,7 @@ export default function CommissionerPage() {
                     type="datetime-local"
                     value={waiverDeadline}
                     onChange={(e) => setWaiverDeadline(e.target.value)}
-                    className="flex-1 min-w-[10rem] h-8 text-xs"
+                    className="min-w-0 max-w-full w-full sm:w-auto sm:flex-1 sm:min-w-[10rem] h-11 sm:h-8 text-base sm:text-xs"
                     aria-describedby="waiver-deadline-desc"
                   />
                   <Button size="sm" onClick={handleSaveWaiverDeadline} disabled={savingWaiverDeadline}>

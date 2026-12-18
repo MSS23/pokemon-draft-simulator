@@ -23,7 +23,7 @@ import { resolveMoves } from '@/lib/prep/flags'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { toId } from '@/lib/prep/ids'
 import { spreadError } from '@/lib/prep/stats'
-import { buildToPokemonSet, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
+import { buildToPokemonSet, pastedInvestment, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -36,6 +36,9 @@ export interface PrepPick { id: string; teamId: string; pokemonId: string; pokem
 const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc'] as const
 type Tab = typeof TABS[number]
 const isTab = (t: string | null): t is Tab => !!t && (TABS as readonly string[]).includes(t)
+const PHONE_LABELS: Record<Tab, string> = {
+  doc: 'Matchup', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
+}
 const TAB_LABELS: [Tab, string][] = [
   ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'],
 ]
@@ -103,7 +106,19 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
 
   const { data: pokemonById } = usePokemonIndexById()
   const { data: prep, error: prepError } = usePrepData(true, rules.dataSource)
-  const [sets, setSets] = useStoredState<PokemonSet[]>(store && teamId ? `${store}:sets:${teamId}` : null, [])
+  const [rawSets, setSets] = useStoredState<PokemonSet[]>(store && teamId ? `${store}:sets:${teamId}` : null, [])
+  // Preserve the pasted units in storage. The calc and speed tabs consume format-native values only.
+  const { sets, spreadNotes } = useMemo(() => {
+    const spreadNotes: string[] = []
+    const sets = rawSets.map(set => {
+      const { invest, note, error } = pastedInvestment(set, rules)
+      const problem = error ?? spreadError(rules, invest)
+      if (problem) spreadNotes.push(`${set.name}: ${problem}. Spread ignored.`)
+      else if (note) spreadNotes.push(`${set.name}: ${note}.`)
+      return { ...set, statSystem: undefined, evs: problem ? {} : invest as Record<string, number> }
+    })
+    return { sets, spreadNotes }
+  }, [rawSets, rules])
   // ?tab= opens a deep dive; otherwise the Matchup doc. Not stored, so the doc is what a visit starts on.
   const [tab, setTab] = useState<Tab>(() => { const t = searchParams.get('tab'); return isTab(t) ? t : 'doc' })
   // Calc and Build state are read through readCalc / readBuild: corrupt storage falls back to empty,
@@ -152,7 +167,7 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
 
   // Never drop a roster entry silently: list what could not be matched or resolved.
   const warnings = useMemo(() => {
-    const out: string[] = []
+    const out: string[] = [...spreadNotes]
     if (!pokemonById || !prep) return out
     for (const m of [...mine, ...theirs]) {
       if (!m.stats) out.push(`${m.name}: not in the Pokémon catalogue, so no stats or types.`)
@@ -163,11 +178,9 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
       if (!used.has(s)) out.push(`Pasted ${s.name} matches no Pokémon on this team.`)
       const { unresolved } = resolveMoves(s.moves, prep)
       if (unresolved.length) out.push(`${s.name}: unknown moves ${unresolved.join(', ')}.`)
-      const err = spreadError(rules, s.evs)
-      if (err) out.push(`${s.name}: ${err} (the EVs: line is read as ${rules.statName}).`)
     }
     return out
-  }, [mine, roster, theirs, sets, prep, pokemonById, rules])
+  }, [mine, roster, theirs, sets, prep, pokemonById, spreadNotes])
 
   const sendToCalc = (pickId: string, moveId: string) => {
     const mon = theirs.find(m => m.pickId === pickId)
@@ -253,10 +266,13 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
         <EmptyState icon={Users} text={needTeamsText} />
       ) : (
         <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
-          <div className="-mx-4 overflow-x-auto px-4 snap-x [scrollbar-width:none] sm:mx-0 sm:px-0">
-            <TabsList className="h-auto w-max">
+          <div className="sm:overflow-x-auto">
+            <TabsList className="h-auto max-sm:grid max-sm:grid-cols-3 sm:w-max">
               {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} className="min-h-11 md:min-h-8 snap-start whitespace-nowrap">{label}</TabsTrigger>
+                <TabsTrigger key={v} value={v} aria-label={label} className="min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap">
+                  <span className="sm:hidden">{PHONE_LABELS[v]}</span>
+                  <span className="hidden sm:inline">{label}</span>
+                </TabsTrigger>
               ))}
             </TabsList>
           </div>

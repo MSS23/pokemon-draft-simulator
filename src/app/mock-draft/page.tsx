@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
+import { initialPracticeSlot } from '@/lib/mock-draft/slot'
 import { MockSetup } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { MockRecap } from '@/components/mock-draft/MockRecap'
@@ -168,13 +169,20 @@ export default function MockDraftPage() {
   }
 
   const quit = () => commit(null)
+  const page = useRef<HTMLDivElement>(null)
+  const stage = !ready ? 'loading' : !saved ? 'setup' : isComplete(saved.state) ? 'recap' : 'board'
+
+  useEffect(() => {
+    if (stage !== 'loading') page.current?.scrollIntoView?.({ block: 'start' })
+  }, [stage])
 
   return (
     <SidebarLayout>
-      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-4">
+      <div ref={page} className="mx-auto w-full min-w-0 max-w-5xl space-y-4 px-3 py-4 sm:px-4 sm:py-10">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Mock Draft</h1>
         {!ready ? null : !saved ? (
           <MockSetup
+            initialSeat={initialPracticeSlot(new URLSearchParams(window.location.search).get('slot'))}
             onStart={start}
             busy={busy}
             error={error}
@@ -187,7 +195,7 @@ export default function MockDraftPage() {
         ) : (
           <MockBoard state={saved.state} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
         )}
-      </main>
+      </div>
     </SidebarLayout>
   )
 }

@@ -2,11 +2,14 @@
 
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { notify } from '@/lib/notifications'
+import type { LeagueSettings } from '@/types'
 import {
   ArrowLeft, CalendarDays, BarChart3, ArrowLeftRight,
-  UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye, Crosshair,
+  UserPlus, ShieldCheck, Trophy, TrendingUp, Copy, Check, Settings, Eye, Crosshair, ChevronDown,
 } from 'lucide-react'
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
 
@@ -21,8 +24,7 @@ interface LeagueNavProps {
   /** True when the viewer owns a team in this league. Non-members see a
    *  trimmed nav (no Trades, no Free Agents) and a "Viewing only" pill. */
   isMember?: boolean
-  enableWaivers?: boolean
-  enableTrades?: boolean
+  settings?: LeagueSettings | null
   hasMatchResults?: boolean
   onSettingsClick?: () => void
 }
@@ -51,8 +53,7 @@ export function LeagueNav({
   teamCount,
   isCommissioner: isCommissionerProp,
   isMember = false,
-  enableWaivers = true,
-  enableTrades = true,
+  settings,
   hasMatchResults: hasMatchResultsProp,
   onSettingsClick,
 }: LeagueNavProps) {
@@ -95,6 +96,8 @@ export function LeagueNav({
   const showParticipantTabs = isMember || isCommissioner
 
   // Build tab list based on league state — hide trades & free agents when trades are banned
+  const enableTrades = settings?.enableTrades !== false
+  const enableWaivers = settings?.enableWaivers !== false
   const allTabs = [
     ...ALWAYS_TABS,
     ...(showParticipantTabs ? [PREP_TAB] : []),
@@ -104,30 +107,19 @@ export function LeagueNav({
     ...(isCommissioner ? [{ id: 'admin', label: 'Admin', path: '/admin', icon: ShieldCheck }] : []),
   ]
 
-  // Determine active tab from current pathname
-  const getActiveTab = () => {
-    const sub = pathname.replace(basePath, '')
-    if (sub === '' || sub === '/') return 'overview'
-    for (const tab of [...allTabs, { id: 'free-agents', path: '/free-agents' }, { id: 'admin', path: '/admin' }]) {
-      if (sub.startsWith(tab.path) && tab.path !== '') return tab.id
+  const activeTab = pathname.slice(basePath.length).split('/')[1] || 'overview'
+  const moreTabs = allTabs.length > 4 ? allTabs.slice(3) : []
+  const activeMoreTab = moreTabs.find(tab => tab.id === activeTab)
+  const copyLabel = copied ? 'Copied!' : showParticipantTabs ? 'Copy invite link' : 'Copy share link'
+
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/league/${leagueId}`)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      notify.error('Could not copy the link', 'Open the league overview and copy the address from your browser.')
     }
-    return 'overview'
-  }
-
-  const activeTab = getActiveTab()
-
-  // Keep the active tab visible in the scrollable tab row (phones).
-  const activeTabRef = useRef<HTMLButtonElement>(null)
-  const tabCount = allTabs.length
-  useEffect(() => {
-    activeTabRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [activeTab, tabCount])
-
-  const handleCopy = useCallback(() => {
-    const url = `${window.location.origin}/league/${leagueId}`
-    navigator.clipboard.writeText(url)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
   }, [leagueId])
 
   return (
@@ -135,13 +127,13 @@ export function LeagueNav({
     <div data-league-nav className="border-b bg-background/95 backdrop-blur-sm sticky top-0 z-30">
       <div className="container mx-auto px-4 max-w-6xl">
         {/* Header row */}
-        <div className="flex items-center gap-3 py-3">
-          <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
+        <div className="flex items-center gap-1 sm:gap-3 min-h-14 py-1.5 sm:py-3">
+          <Button variant="ghost" size="icon" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-lg font-bold tracking-tight truncate">{leagueName}</h1>
+              <h1 title={leagueName} className="text-base sm:text-lg font-bold tracking-tight truncate">{leagueName}</h1>
               {!isMember && !isCommissioner && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground border shrink-0"
@@ -165,7 +157,7 @@ export function LeagueNav({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8"
+                className="h-11 w-11 sm:h-8 sm:w-8"
                 // The settings modal lives on the overview page; other pages open it there.
                 onClick={onSettingsClick ?? (() => router.push(`${basePath}?settings=1`))}
                 title="League Settings"
@@ -177,38 +169,57 @@ export function LeagueNav({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8"
+              className="h-11 w-11 sm:h-8 sm:w-8"
               onClick={handleCopy}
-              title={copied ? 'Copied!' : isMember || isCommissioner ? 'Copy invite link' : 'Copy share link'}
+              title={copyLabel}
+              aria-label={copyLabel}
             >
               {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
             </Button>
           </div>
         </div>
 
-        {/* Tab navigation */}
-        <div className="relative -mx-4 sm:mx-0">
-        <nav className="flex items-center gap-0.5 overflow-x-auto pb-px pl-4 pr-8 sm:pl-0 sm:pr-0 scrollbar-none">
+        <nav aria-label="League" className="-mx-2 sm:mx-0 flex items-stretch gap-0.5 overflow-x-auto">
           {allTabs.map((tab) => (
             <button
               key={tab.id}
-              ref={activeTab === tab.id ? activeTabRef : undefined}
-              onClick={() => router.push(tab.path ? `${basePath}${tab.path}` : basePath)}
-              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors scroll-mx-8 ${
+              aria-current={activeTab === tab.id ? 'page' : undefined}
+              onClick={() => router.push(`${basePath}${tab.path}`)}
+              className={`${moreTabs.includes(tab) ? 'hidden lg:flex' : 'flex'} flex-auto lg:flex-none items-center justify-center gap-1.5 min-h-11 lg:min-h-0 px-1 lg:px-3 py-2 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
                 activeTab === tab.id
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30'
               }`}
             >
-              <tab.icon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{tab.label}</span>
-              <span className="sm:hidden">{tab.label.split(' ')[0]}</span>
+              <tab.icon className="hidden sm:block h-3.5 w-3.5" />
+              {tab.label}
             </button>
           ))}
+          {moreTabs.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger className={`flex lg:hidden flex-auto items-center justify-center gap-1 px-1 min-h-11 text-xs sm:text-sm font-medium border-b-2 ${
+                activeMoreTab ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'
+              }`}>
+                {activeMoreTab?.label ?? 'More'}
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto">
+                {moreTabs.map(tab => (
+                  <DropdownMenuItem
+                    key={tab.id}
+                    aria-current={activeTab === tab.id ? 'page' : undefined}
+                    onSelect={() => router.push(`${basePath}${tab.path}`)}
+                    className="min-h-11 gap-3"
+                  >
+                    <tab.icon className="h-4 w-4" />
+                    {tab.label}
+                    {activeTab === tab.id && <Check className="ml-auto h-4 w-4 text-primary" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </nav>
-        {/* Phones: fade on the trailing edge shows the row scrolls. */}
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent sm:hidden" />
-        </div>
       </div>
     </div>
   )

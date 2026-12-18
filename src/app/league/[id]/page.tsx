@@ -77,6 +77,7 @@ export default function LeaguePage() {
   const [viewingWeek, setViewingWeek] = useState<number | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
+  const [showSchedule, setShowSchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // The settings gear on the other league pages links here with ?settings=1.
   useEffect(() => {
@@ -431,14 +432,13 @@ export default function LeaguePage() {
   return (
     <div className="min-h-screen bg-background">
       <LeagueNav
+        settings={leagueSettings}
         leagueName={league.name}
         currentWeek={league.currentWeek}
         totalWeeks={league.totalWeeks}
         teamCount={league.teams.length}
         isCommissioner={isCommissioner}
         isMember={!!userTeamId}
-        enableWaivers={leagueSettings.enableWaivers !== false}
-        enableTrades={leagueSettings.enableTrades !== false}
         hasMatchResults={standings.some(s => s.wins > 0 || s.losses > 0 || s.draws > 0)}
         onSettingsClick={() => setSettingsOpen(true)}
       />
@@ -451,7 +451,7 @@ export default function LeaguePage() {
             {announcements.filter(a => a.pinned).map(ann => (
               <div key={ann.id} className="flex items-start gap-2.5 p-2.5 rounded-lg border border-blue-500/30 bg-blue-500/5">
                 <Megaphone className="h-3.5 w-3.5 text-blue-500 mt-0.5 shrink-0" />
-                <div>
+                <div className="min-w-0 break-words">
                   <span className="font-medium text-sm">{ann.title}</span>
                   {ann.body && <span className="text-xs text-muted-foreground ml-1.5">{ann.body}</span>}
                 </div>
@@ -463,13 +463,13 @@ export default function LeaguePage() {
         {/* This Week's Match */}
         {(weekFixtures.length > 0 || league.totalWeeks > 1) && (
           <div className={weekFixtures.length > 0 ? 'mb-6' : 'mb-3'}>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Previous week" disabled={currentViewWeek <= 1} onClick={() => handleChangeWeek(currentViewWeek - 1)}>
+            <div className="flex items-center flex-wrap justify-between gap-1 mb-3">
+              <div className="flex items-center gap-1 sm:gap-2">
+                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Previous week" disabled={currentViewWeek <= 1} onClick={() => handleChangeWeek(currentViewWeek - 1)}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <h2 className="text-base font-semibold">Week {currentViewWeek}</h2>
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Next week" disabled={currentViewWeek >= league.totalWeeks} onClick={() => handleChangeWeek(currentViewWeek + 1)}>
+                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Next week" disabled={currentViewWeek >= league.totalWeeks} onClick={() => handleChangeWeek(currentViewWeek + 1)}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
                 {currentViewWeek === league.currentWeek && (
@@ -481,7 +481,7 @@ export default function LeaguePage() {
               )}
             </div>
 
-            <div className="grid gap-4">
+            <div className="grid gap-2 sm:gap-4">
               {weekFixtures.map(match => {
                 const homeColors = teamColorMap.get(match.homeTeamId)
                 const awayColors = teamColorMap.get(match.awayTeamId)
@@ -492,89 +492,98 @@ export default function LeaguePage() {
                 return (
                   <Card
                     key={match.id}
-                    className="overflow-hidden hover:shadow-md transition-shadow cursor-pointer"
-                    onClick={() => router.push(`/league/${leagueId}/matchup/${match.id}`)}
+                    className={`min-w-0 overflow-hidden hover:shadow-md transition-shadow ${isUserInMatch ? 'max-sm:order-first border-primary/50' : ''}`}
                   >
-                    {/* Match header — teams + score */}
-                    <div className="px-4 py-3 border-b bg-muted/20">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                          <div className={`w-2 h-8 rounded-full shrink-0 ${homeColors?.bg || 'bg-muted'}`} />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm break-words sm:truncate">{match.homeTeam.name}</div>
-                            <div className="text-[11px] text-muted-foreground">Home</div>
+                    <Link
+                      href={`/league/${leagueId}/matchup/${match.id}`}
+                      prefetch={false}
+                      aria-label={`View matchup: ${match.homeTeam.name} vs ${match.awayTeam.name}`}
+                      className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    >
+                      {/* Match header — teams + score */}
+                      <div className="px-3 sm:px-4 py-3 bg-muted/20">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                            <div className={`w-2 h-8 rounded-full shrink-0 ${homeColors?.bg || 'bg-muted'}`} />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm break-words sm:truncate">{match.homeTeam.name}</div>
+                              <div className="text-xs text-muted-foreground">{userTeamId === match.homeTeamId ? 'Your team · Home' : 'Home'}</div>
+                            </div>
+                          </div>
+                          <div className="px-2 sm:px-4 text-center shrink-0">
+                            {match.status === 'completed' ? (
+                              <div className="flex items-center gap-2">
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.homeScore}</span>
+                                <span className="text-muted-foreground">—</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.awayScore}</span>
+                              </div>
+                            ) : match.status === 'cancelled' ? (
+                              <Badge variant="outline" size="sm">Cancelled</Badge>
+                            ) : (
+                              <div className="text-lg font-semibold text-muted-foreground">vs</div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2.5 flex-1 min-w-0 justify-end">
+                            <div className="min-w-0 text-right">
+                              <div className="font-semibold text-sm break-words sm:truncate">{match.awayTeam.name}</div>
+                              <div className="text-xs text-muted-foreground">{userTeamId === match.awayTeamId ? 'Your team · Away' : 'Away'}</div>
+                            </div>
+                            <div className={`w-2 h-8 rounded-full shrink-0 ${awayColors?.bg || 'bg-muted'}`} />
                           </div>
                         </div>
-                        <div className="px-2 sm:px-4 text-center shrink-0">
-                          {match.status === 'completed' ? (
-                            <div className="flex items-center gap-2">
-                              <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.homeScore}</span>
-                              <span className="text-muted-foreground">—</span>
-                              <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.awayScore}</span>
-                            </div>
-                          ) : match.status === 'cancelled' ? (
-                            <Badge variant="outline" size="sm">Cancelled</Badge>
+                      </div>
+
+                      {/* Rosters side-by-side */}
+                      <div className={`grid-cols-2 divide-x border-t ${isUserInMatch ? 'grid' : 'hidden sm:grid'}`}>
+                        <div className="p-3 space-y-1">
+                          {rosters ? (
+                            rosters.home.length > 0 ? (
+                              rosters.home.map(pick => (
+                                <div key={pick.id} className="flex items-center gap-2">
+                                  <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
+                                  <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-xs text-muted-foreground py-2">No Pokemon drafted</p>
+                            )
                           ) : (
-                            <div className="text-lg font-semibold text-muted-foreground">vs</div>
+                            <div className="flex items-center justify-center py-4">
+                              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                            </div>
                           )}
                         </div>
-                        <div className="flex items-center gap-2.5 flex-1 min-w-0 justify-end">
-                          <div className="min-w-0 text-right">
-                            <div className="font-semibold text-sm break-words sm:truncate">{match.awayTeam.name}</div>
-                            <div className="text-[11px] text-muted-foreground">Away</div>
-                          </div>
-                          <div className={`w-2 h-8 rounded-full shrink-0 ${awayColors?.bg || 'bg-muted'}`} />
+                        <div className="p-3 space-y-1">
+                          {rosters ? (
+                            rosters.away.length > 0 ? (
+                              rosters.away.map(pick => (
+                                <div key={pick.id} className="flex items-center gap-2 justify-end">
+                                  <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
+                                  <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-xs text-muted-foreground py-2 text-right">No Pokemon drafted</p>
+                            )
+                          ) : (
+                            <div className="flex items-center justify-center py-4">
+                              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Rosters side-by-side */}
-                    <div className="grid grid-cols-2 divide-x">
-                      <div className="p-3 space-y-1">
-                        {rosters ? (
-                          rosters.home.length > 0 ? (
-                            rosters.home.map(pick => (
-                              <div key={pick.id} className="flex items-center gap-2">
-                                <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
-                                <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-xs text-muted-foreground py-2">No Pokemon drafted</p>
-                          )
-                        ) : (
-                          <div className="flex items-center justify-center py-4">
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-3 space-y-1">
-                        {rosters ? (
-                          rosters.away.length > 0 ? (
-                            rosters.away.map(pick => (
-                              <div key={pick.id} className="flex items-center gap-2 justify-end">
-                                <span className="min-w-0 text-xs font-medium break-words sm:truncate">{formatPokemonName(pick.pokemonName)}</span>
-                                <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-7 h-7 object-contain" lazy />
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-xs text-muted-foreground py-2 text-right">No Pokemon drafted</p>
-                          )
-                        ) : (
-                          <div className="flex items-center justify-center py-4">
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                      <span className="flex sm:hidden min-h-11 items-center justify-center gap-1 border-t text-xs font-medium text-primary">
+                        View matchup <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </Link>
 
                     {/* Action bar */}
                     {canRecord && (
                       <div className="border-t px-4 py-2 bg-muted/10">
                         <Button
                           size="sm"
-                          className="w-full"
-                          onClick={(e) => { e.stopPropagation(); handleRecordMatch(match) }}
+                          className="w-full h-11 sm:h-8"
+                          onClick={() => handleRecordMatch(match)}
                         >
                           Record Result
                         </Button>
@@ -592,7 +601,7 @@ export default function LeaguePage() {
                 disabled={isAdvancing}
                 size="sm"
                 variant="outline"
-                className="w-full mt-3"
+                className="w-full mt-3 min-h-11 sm:min-h-0"
               >
                 {isAdvancing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -621,11 +630,22 @@ export default function LeaguePage() {
         {/* Season Schedule — all weeks at a glance */}
         {fullSchedule.length > 0 && (
           <div className="mb-6">
-            <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
+            <h2 className="text-base font-semibold mb-3 hidden sm:flex items-center gap-2">
               <CalendarDays className="h-4 w-4" />
               Season Schedule
             </h2>
-            <Card>
+            <Button
+              variant="outline"
+              className="sm:hidden w-full min-h-11 justify-start gap-2"
+              aria-expanded={showSchedule}
+              aria-controls="season-schedule"
+              onClick={() => setShowSchedule(shown => !shown)}
+            >
+              <CalendarDays className="h-4 w-4" />
+              Season Schedule
+              <ChevronRight className={`ml-auto h-4 w-4 transition-transform ${showSchedule ? 'rotate-90' : ''}`} />
+            </Button>
+            <Card id="season-schedule" className={showSchedule ? 'mt-2 sm:mt-0' : 'hidden sm:block'}>
               <CardContent className="p-0">
                 {fullSchedule.map((week, weekIdx) => {
                   const isCurrent = week.weekNumber === league.currentWeek
@@ -653,7 +673,8 @@ export default function LeaguePage() {
                           <Link
                             key={match.id}
                             href={`/league/${leagueId}/matchup/${match.id}`}
-                            className="flex items-center text-sm py-1 hover:bg-muted/50 rounded px-2 -mx-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            prefetch={false}
+                            className="flex items-center text-sm min-h-11 sm:min-h-0 py-1 hover:bg-muted/50 rounded px-2 -mx-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <span className={`min-w-0 flex-1 break-words sm:truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
                               {match.homeTeam.name}

@@ -132,6 +132,9 @@ export default function SchedulePage() {
 
   const currentWeek = league.currentWeek || 1
 
+  const totalMatches = schedule.reduce((sum, week) => sum + week.matches.length, 0)
+  const visibleMatches = filteredSchedule.reduce((sum, week) => sum + week.matches.length, 0)
+
   const getWeekStatus = (week: WeekGroup) => {
     if (week.weekNumber < currentWeek) {
       const allDone = week.matches.every(m => m.status === 'completed' || m.status === 'cancelled')
@@ -144,6 +147,7 @@ export default function SchedulePage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league.name}
         currentWeek={league.currentWeek || 1}
         totalWeeks={league.totalWeeks}
@@ -154,12 +158,13 @@ export default function SchedulePage() {
         {/* Filters Bar */}
         <div className="flex flex-wrap items-center gap-2 mb-4">
           {/* Week filter */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-1 min-w-0 sm:flex-none items-center gap-1.5">
             <Filter className="h-3.5 w-3.5 text-muted-foreground" />
             <select
+              aria-label="Filter by week"
               value={filterWeek}
               onChange={(e) => setFilterWeek(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-              className="h-8 rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              className="min-w-0 w-full sm:w-auto h-11 sm:h-8 rounded-md border border-input bg-background px-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
             >
               <option value="all">All Weeks</option>
               {schedule.map(w => (
@@ -175,7 +180,8 @@ export default function SchedulePage() {
             <Button
               variant={myGamesOnly ? 'default' : 'outline'}
               size="sm"
-              className="h-8 text-xs"
+              className="h-11 sm:h-8 text-xs"
+              aria-pressed={myGamesOnly}
               onClick={() => setMyGamesOnly(prev => !prev)}
             >
               <User className="h-3.5 w-3.5 mr-1" />
@@ -184,13 +190,10 @@ export default function SchedulePage() {
           )}
 
           {/* Quick counts */}
-          <span className="text-xs text-muted-foreground ml-auto">
-            {filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)} matches
-            {(() => {
-              const total = schedule.reduce((sum, w) => sum + w.matches.length, 0)
-              const shown = filteredSchedule.reduce((sum, w) => sum + w.matches.length, 0)
-              return shown !== total ? ` (filtered from ${total} total)` : ''
-            })()}
+          <span className="w-full sm:w-auto text-xs text-muted-foreground ml-auto" aria-live="polite">
+            {visibleMatches === totalMatches
+              ? `${totalMatches} ${totalMatches === 1 ? 'match' : 'matches'}`
+              : `${visibleMatches} of ${totalMatches} ${totalMatches === 1 ? 'match' : 'matches'}`}
           </span>
         </div>
 

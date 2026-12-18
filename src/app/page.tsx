@@ -1,12 +1,10 @@
-import { Shield, Trophy, UserCheck, Heart, Sparkles, Zap } from 'lucide-react'
+import { Shield, Trophy, UserCheck, Heart, Zap } from 'lucide-react'
+import { SlotPreview } from '@/components/mock-draft/SlotPreview'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { HomeAuthRedirect, HomeCtas, HomeSignInLink, Reveal } from '@/components/home/HomeClient'
 
 // Server component: headline and marketing copy ship in the initial HTML and
 // never wait for Clerk. Auth-dependent bits live in HomeClient.
-
-// Hero entrance is CSS-only (tailwindcss-animate), so it runs without JS.
-const heroIn = 'animate-in fade-in slide-in-from-bottom-5 duration-700 fill-mode-both motion-reduce:animate-none'
 
 const TRUST_PROPS = [
   {
@@ -36,7 +34,7 @@ const FEATURES = [
   {
     icon: Zap,
     title: 'Real-time drafting',
-    desc: 'Every pick syncs instantly. No refreshing, no lag — WebSocket-powered so your 8-player VGC draft runs smooth.',
+    desc: 'Follow the pick order, queue your targets and track your remaining budget as each team drafts.',
     accent: 'from-amber-500 to-orange-600',
   },
   {
@@ -83,45 +81,21 @@ export default function Home() {
         {/* Scan lines */}
         <div className="absolute inset-0 scan-lines opacity-50" />
 
-        {/* Content */}
-        <div className="relative z-10 w-full max-w-3xl mx-auto px-6 py-28">
-          <div className="space-y-8">
-            {/* Tag */}
-            <div className={`flex items-center gap-3 ${heroIn}`}>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-foreground/[0.06] border border-foreground/[0.08] backdrop-blur-sm">
-                <Sparkles className="h-3 w-3 text-primary" />
-                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Built for VGC &amp; Draft League Communities
-                </span>
-              </div>
-            </div>
-
-            {/* Headline: slide only, never hidden by opacity */}
-            <h1
-              className="animate-in slide-in-from-bottom-5 duration-700 fill-mode-both motion-reduce:animate-none delay-100 text-4xl sm:text-6xl lg:text-7xl font-bold text-foreground leading-[1.05] tracking-tight"
-            >
-              Draft leagues for
-              <br />
-              <span className="bg-gradient-to-r from-primary to-[hsl(var(--brand-to))] bg-clip-text text-transparent">competitive Pokemon</span>.
+        <div className="relative z-10 w-full max-w-6xl mx-auto grid lg:grid-cols-[1.15fr_1fr] items-center gap-5 sm:gap-9 xl:gap-12 px-4 sm:px-8 py-5 sm:py-16">
+          <div className="max-w-lg mx-auto lg:mx-0 space-y-3 sm:space-y-6">
+            <h1 className="text-3xl sm:text-5xl 2xl:text-6xl font-bold text-foreground leading-[1.08] tracking-tight">
+              Draft leagues for competitive Pokémon.
             </h1>
-
-            {/* Subtitle */}
-            <p
-              className={`${heroIn} delay-200 text-muted-foreground text-base sm:text-lg max-w-md leading-relaxed`}
-            >
-              The free platform your VGC community actually needs. Run snake drafts, auctions,
-              and full league seasons — no spreadsheets, no paywalls.
+            <p className="text-muted-foreground text-sm sm:text-lg max-w-md leading-relaxed">
+              Host a snake draft or auction, invite your friends and run a full season with trades, standings and playoffs. Free for every player.
             </p>
-
-            {/* CTAs */}
-            <div className={`${heroIn} delay-300 flex flex-col sm:flex-row items-start gap-3 pt-2`}>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3">
               <HomeCtas variant="hero" />
             </div>
-
-            {/* Sign in link */}
-            <div className={`${heroIn} delay-500`}>
-              <HomeSignInLink />
-            </div>
+            <HomeSignInLink />
+          </div>
+          <div className="w-full max-w-lg mx-auto">
+            <SlotPreview />
           </div>
         </div>
 
@@ -130,7 +104,7 @@ export default function Home() {
       </div>
 
       {/* Features Section */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-24 space-y-28">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-14 sm:py-24 sm:space-y-28">
         {/* Why Poke Draft */}
         <div>
           <Reveal from={{ opacity: 0, y: 8 }} duration={0.4} className="mb-8">

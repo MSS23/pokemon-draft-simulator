@@ -74,7 +74,7 @@ export default function AdminPage() {
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
             <Shield className="h-8 w-8 text-blue-600 dark:text-blue-400" />
-            <h1 className="text-4xl font-bold brand-gradient-text">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
               Admin Panel
             </h1>
           </div>
@@ -85,10 +85,10 @@ export default function AdminPage() {
 
         {/* Content */}
         <Tabs defaultValue="drafts" className="w-full">
-          <TabsList className="grid w-full max-w-2xl grid-cols-3 mb-6">
+          <TabsList className="grid w-full max-w-2xl grid-cols-3 mb-6 max-md:h-auto max-md:[&>button]:min-h-11 max-md:[&>button]:px-1 max-md:[&_svg]:hidden">
             <TabsTrigger value="drafts" className="flex items-center gap-2">
               <Trash2 className="h-4 w-4" />
-              Draft Management
+              <span className="md:hidden">Drafts</span><span className="hidden md:inline">Draft Management</span>
             </TabsTrigger>
             <TabsTrigger value="formats" className="flex items-center gap-2">
               <Database className="h-4 w-4" />

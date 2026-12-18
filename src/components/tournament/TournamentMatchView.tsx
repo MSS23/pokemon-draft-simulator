@@ -8,7 +8,7 @@
  */
 
 import { useState, useCallback, useMemo, memo } from 'react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { getPokemonAnimatedUrl, toShowdownName } from '@/utils/pokemon'
@@ -18,7 +18,7 @@ import { LeagueService } from '@/lib/league-service'
 import { KnockoutService } from '@/lib/knockout-service'
 import { createLogger } from '@/lib/logger'
 import {
-  Swords, Trophy, X, Check, Loader2, Shield,
+  Swords, Trophy, Check, Loader2, Shield,
 } from 'lucide-react'
 import type { TeamSheet, TeamSheetPokemon } from '@/lib/teamsheet-service'
 import type { Match, Team } from '@/types'
@@ -86,7 +86,7 @@ const OTSPokemonCard = memo(function OTSPokemonCard({
 
       <div className="flex items-stretch gap-0">
         {/* GIF Section */}
-        <div className="relative w-[100px] sm:w-[120px] shrink-0 flex items-center justify-center py-3 px-2 bg-gradient-to-br from-white/[0.03] to-transparent">
+        <div className="relative w-20 sm:w-[120px] shrink-0 flex items-center justify-center py-3 px-2 bg-gradient-to-br from-white/[0.03] to-transparent">
           {/* Slot number */}
           <span className="absolute top-1.5 left-2 text-[10px] font-mono text-white/20 font-bold">
             {index + 1}
@@ -127,7 +127,7 @@ const OTSPokemonCard = memo(function OTSPokemonCard({
 
           {/* Ability + Tera row */}
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] text-white/50 font-medium">
+            <span className="text-[11px] text-white/70 font-medium">
               <Shield className="w-2.5 h-2.5 inline mr-0.5 opacity-50" />
               {mon.ability}
             </span>
@@ -135,11 +135,11 @@ const OTSPokemonCard = memo(function OTSPokemonCard({
           </div>
 
           {/* Moves — 2x2 grid */}
-          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-0.5">
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-x-2 gap-y-0.5 mt-0.5">
             {mon.moves.filter(m => m.trim()).map((move, mi) => (
               <div
                 key={mi}
-                className="flex items-center gap-1 text-[11px] text-white/70 leading-tight"
+                className="flex items-center gap-1 text-xs text-white/80 leading-tight"
               >
                 <span className="w-1 h-1 rounded-full bg-white/25 shrink-0" />
                 <span className="truncate">{move}</span>
@@ -261,25 +261,26 @@ export const TournamentMatchView = memo(function TournamentMatchView({
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       {/* The dialog is styled white-on-dark throughout, so it pins the dark palette in both themes. */}
-      <DialogContent className="dark text-foreground max-w-2xl w-[95vw] p-0 sm:p-0 gap-0 border-border bg-card overflow-hidden max-h-[95vh]">
+      <DialogContent className="dark text-foreground max-w-2xl w-[95vw] p-0 sm:p-0 gap-0 border-border bg-card overflow-hidden max-md:overflow-hidden max-h-[95dvh] grid-rows-[auto_minmax(0,1fr)] [overflow-wrap:anywhere]">
         <DialogTitle className="sr-only">{yourName} vs {opponentName}</DialogTitle>
+        <DialogDescription className="sr-only">Team sheets and match results</DialogDescription>
         {/* ──── Header Bar ──── */}
-        <div className="relative px-4 sm:px-5 py-3 border-b border-white/[0.06] bg-gradient-to-r from-white/[0.02] to-transparent">
+        <div className="relative pl-4 sm:pl-5 pr-14 py-4 border-b border-white/[0.06] bg-gradient-to-r from-white/[0.02] to-transparent">
           {/* Decorative line */}
           <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-red-500/40 to-transparent" />
 
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                 <Swords className="w-4 h-4 text-red-400/80" />
-                <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/40">
+                <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/70">
                   Match
                 </span>
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-sm">
                   <span className="font-semibold text-white/90 truncate">{yourName}</span>
-                  <span className="text-white/30 text-xs font-mono">vs</span>
+                  <span className="text-white/65 text-xs font-mono">vs</span>
                   <span className="font-semibold text-white/90 truncate">{opponentName}</span>
                 </div>
               </div>
@@ -287,31 +288,25 @@ export const TournamentMatchView = memo(function TournamentMatchView({
             <div className="flex items-center gap-2 shrink-0">
               <Badge
                 variant="outline"
-                className="text-[9px] font-mono border-white/10 text-white/40 uppercase"
+                className="text-[10px] font-mono border-white/20 text-white/75 uppercase"
               >
                 {battleFormat.replace(/_/g, ' ')}
               </Badge>
-              <button
-                onClick={onClose}
-                className="p-1 rounded-md text-white/30 hover:text-white/60 hover:bg-white/5 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </div>
 
         {/* ──── Scrollable Content ──── */}
-        <div className="overflow-y-auto max-h-[calc(95vh-56px)]">
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
           {/* ──── Opponent's Team Sheet ──── */}
           <div className="px-4 sm:px-5 pt-4 pb-3">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-[2px] bg-red-500/50 rounded-full" />
-              <h2 className="text-xs font-bold uppercase tracking-[0.15em] text-white/50">
+              <h2 className="text-xs font-bold uppercase tracking-[0.15em] text-white/70">
                 {opponentName}&apos;s Team
               </h2>
               <div className="flex-1 h-[1px] bg-white/[0.04]" />
-              <span className="text-[10px] text-white/25 font-mono">{opponentSheet.length} Pokemon</span>
+              <span className="text-[10px] text-white/70 font-mono">{opponentSheet.length} Pokemon</span>
             </div>
 
             <div className="grid gap-2">
@@ -326,7 +321,7 @@ export const TournamentMatchView = memo(function TournamentMatchView({
             <div className="px-4 sm:px-5 pb-3">
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-5 h-[2px] bg-blue-500/50 rounded-full" />
-                <h2 className="text-xs font-bold uppercase tracking-[0.15em] text-white/50">
+                <h2 className="text-xs font-bold uppercase tracking-[0.15em] text-white/70">
                   Your Team
                 </h2>
                 <div className="flex-1 h-[1px] bg-white/[0.04]" />
@@ -377,12 +372,12 @@ export const TournamentMatchView = memo(function TournamentMatchView({
                 /* Game-by-game recording */
                 <div className="px-4 sm:px-5 py-4 space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-white/50">
+                    <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-white/70">
                       Record Games
                     </h3>
                     <button
                       onClick={() => { setResultStep('view'); setGames([]) }}
-                      className="text-[10px] text-white/30 hover:text-white/50 transition-colors"
+                      className="min-h-11 px-2 text-xs text-white/75 hover:text-white transition-colors"
                     >
                       Cancel
                     </button>
@@ -391,14 +386,14 @@ export const TournamentMatchView = memo(function TournamentMatchView({
                   {/* Score display */}
                   <div className="flex items-center justify-center gap-6 py-2">
                     <div className="text-center">
-                      <p className="text-[10px] text-white/40 font-medium uppercase tracking-wider mb-1">{match.homeTeam.name}</p>
+                      <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider mb-1">{match.homeTeam.name}</p>
                       <span className={`text-3xl font-black tabular-nums ${homeWins > awayWins && seriesOver ? 'text-green-400' : 'text-white/80'}`}>
                         {homeWins}
                       </span>
                     </div>
                     <span className="text-white/20 text-lg font-light">—</span>
                     <div className="text-center">
-                      <p className="text-[10px] text-white/40 font-medium uppercase tracking-wider mb-1">{match.awayTeam.name}</p>
+                      <p className="text-[10px] text-white/70 font-medium uppercase tracking-wider mb-1">{match.awayTeam.name}</p>
                       <span className={`text-3xl font-black tabular-nums ${awayWins > homeWins && seriesOver ? 'text-green-400' : 'text-white/80'}`}>
                         {awayWins}
                       </span>
@@ -421,7 +416,7 @@ export const TournamentMatchView = memo(function TournamentMatchView({
                       return (
                         <div
                           key={gameNum}
-                          className={`flex items-center gap-3 p-2.5 rounded-lg border transition-all duration-200 ${
+                          className={`flex flex-col items-stretch sm:flex-row sm:items-center gap-2 p-2.5 rounded-lg border transition-all duration-200 ${
                             isDisabled
                               ? 'border-white/[0.03] bg-white/[0.01] opacity-40'
                               : gameResult
@@ -429,20 +424,21 @@ export const TournamentMatchView = memo(function TournamentMatchView({
                                 : 'border-white/[0.06] bg-white/[0.02]'
                           }`}
                         >
-                          <span className="text-[10px] font-bold text-white/30 uppercase tracking-wider w-14 shrink-0">
+                          <span className="text-[10px] font-bold text-white/65 uppercase tracking-wider w-14 shrink-0">
                             Game {gameNum}
                           </span>
 
                           <div className="flex-1 flex items-center justify-center gap-2">
                             <button
                               disabled={isDisabled}
+                              aria-pressed={gameResult?.winner === match.homeTeamId}
                               onClick={() => handleGameResult(gameNum, match.homeTeamId)}
-                              className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all duration-150 ${
+                              className={`flex-1 min-w-0 min-h-11 py-1.5 px-2 rounded-md text-sm font-semibold transition-all duration-150 ${
                                 gameResult?.winner === match.homeTeamId
                                   ? 'bg-green-500/20 text-green-400 border border-green-500/30'
                                   : isDisabled
                                     ? 'text-white/20'
-                                    : 'text-white/50 hover:bg-white/[0.06] hover:text-white/70 border border-transparent'
+                                    : 'text-white/70 hover:bg-white/[0.06] hover:text-white/70 border border-transparent'
                               }`}
                             >
                               {match.homeTeam.name}
@@ -453,13 +449,14 @@ export const TournamentMatchView = memo(function TournamentMatchView({
 
                             <button
                               disabled={isDisabled}
+                              aria-pressed={gameResult?.winner === match.awayTeamId}
                               onClick={() => handleGameResult(gameNum, match.awayTeamId)}
-                              className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all duration-150 ${
+                              className={`flex-1 min-w-0 min-h-11 py-1.5 px-2 rounded-md text-sm font-semibold transition-all duration-150 ${
                                 gameResult?.winner === match.awayTeamId
                                   ? 'bg-green-500/20 text-green-400 border border-green-500/30'
                                   : isDisabled
                                     ? 'text-white/20'
-                                    : 'text-white/50 hover:bg-white/[0.06] hover:text-white/70 border border-transparent'
+                                    : 'text-white/70 hover:bg-white/[0.06] hover:text-white/70 border border-transparent'
                               }`}
                             >
                               {match.awayTeam.name}
@@ -502,19 +499,19 @@ export const TournamentMatchView = memo(function TournamentMatchView({
             <div className="border-t border-white/[0.06] px-4 sm:px-5 py-4">
               <div className="flex items-center justify-center gap-6 py-2">
                 <div className="text-center">
-                  <p className={`text-xs font-semibold ${match.winnerTeamId === match.homeTeamId ? 'text-green-400' : 'text-white/40'}`}>
+                  <p className={`text-xs font-semibold ${match.winnerTeamId === match.homeTeamId ? 'text-green-400' : 'text-white/70'}`}>
                     {match.homeTeam.name}
                   </p>
-                  <span className={`text-2xl font-black tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-400' : 'text-white/30'}`}>
+                  <span className={`text-2xl font-black tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-400' : 'text-white/65'}`}>
                     {match.homeScore}
                   </span>
                 </div>
                 <Trophy className={`w-5 h-5 ${match.winnerTeamId ? 'text-yellow-400' : 'text-white/20'}`} />
                 <div className="text-center">
-                  <p className={`text-xs font-semibold ${match.winnerTeamId === match.awayTeamId ? 'text-green-400' : 'text-white/40'}`}>
+                  <p className={`text-xs font-semibold ${match.winnerTeamId === match.awayTeamId ? 'text-green-400' : 'text-white/70'}`}>
                     {match.awayTeam.name}
                   </p>
-                  <span className={`text-2xl font-black tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-400' : 'text-white/30'}`}>
+                  <span className={`text-2xl font-black tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-400' : 'text-white/65'}`}>
                     {match.awayScore}
                   </span>
                 </div>

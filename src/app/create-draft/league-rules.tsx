@@ -211,14 +211,14 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
           </div>
         </div>
         {value.quietEnabled && timed && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pl-7">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:pl-7">
             <div className="space-y-1">
               <Label htmlFor="quietStart" className="text-xs">From</Label>
-              <Input id="quietStart" type="time" className="dark:[color-scheme:dark]" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
+              <Input id="quietStart" type="time" className="min-w-0 min-h-11 max-w-full dark:[color-scheme:dark]" value={value.quietStart} onChange={(e) => set({ quietStart: e.target.value })} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="quietEnd" className="text-xs">Until</Label>
-              <Input id="quietEnd" type="time" className="dark:[color-scheme:dark]" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
+              <Input id="quietEnd" type="time" className="min-w-0 min-h-11 max-w-full dark:[color-scheme:dark]" value={value.quietEnd} onChange={(e) => set({ quietEnd: e.target.value })} />
             </div>
             <div className="space-y-1 col-span-2 sm:col-span-1">
               <Label className="text-xs">Time zone</Label>
@@ -274,11 +274,11 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
             {value.priceCaps.map((row, i) => (
               <div key={i} className="flex flex-wrap items-center gap-1.5 text-sm">
                 <span>Max</span>
-                <Input aria-label="Max Pokémon" inputMode="numeric" className="w-16" value={row.maxCount} onChange={(e) => setCap(i, { maxCount: e.target.value.replace(/\D/g, "") })} />
+                <Input aria-label="Max Pokémon" inputMode="numeric" className="w-16 min-h-11" value={row.maxCount} onChange={(e) => setCap(i, { maxCount: e.target.value.replace(/\D/g, "") })} />
                 <span>Pokémon at</span>
-                <Input aria-label="Price" inputMode="numeric" className="w-20" value={row.minCost} onChange={(e) => setCap(i, { minCost: e.target.value.replace(/\D/g, "") })} />
+                <Input aria-label="Price" inputMode="numeric" className="w-20 min-h-11" value={row.minCost} onChange={(e) => setCap(i, { minCost: e.target.value.replace(/\D/g, "") })} />
                 <span>to</span>
-                <Input aria-label="Up to price (optional)" inputMode="numeric" className="w-20" placeholder="same" value={row.maxCost} onChange={(e) => setCap(i, { maxCost: e.target.value.replace(/\D/g, "") })} />
+                <Input aria-label="Up to price (optional)" inputMode="numeric" className="w-20 min-h-11" placeholder="same" value={row.maxCost} onChange={(e) => setCap(i, { maxCost: e.target.value.replace(/\D/g, "") })} />
                 <span>pts</span>
                 <Button type="button" variant="ghost" size="sm" aria-label="Remove price cap" onClick={() => set({ priceCaps: value.priceCaps.filter((_, j) => j !== i) })}>
                   <Trash2 className="h-4 w-4" />

@@ -46,10 +46,7 @@ export default function MatchDetailPage() {
 
         // Load match details
         const matchData = await LeagueService.getMatch(matchId)
-        if (!matchData) {
-          router.push('/dashboard')
-          return
-        }
+        if (!matchData) return
 
         // Load team picks
         if (!supabase) {
@@ -101,14 +98,31 @@ export default function MatchDetailPage() {
     }
 
     loadMatchData()
-  }, [matchId, router])
+  }, [matchId])
 
   if (isLoading) {
     return <LoadingScreen title="Loading Match..." description="Fetching match details." />
   }
 
   if (!match) {
-    return null
+    return (
+      <div className="mx-auto flex min-h-[65dvh] max-w-md items-center p-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Match unavailable</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p role="alert" className="text-sm text-muted-foreground">
+              We couldn’t load this match. Check the link or try again.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button className="min-h-11" onClick={() => window.location.reload()}>Try again</Button>
+              <Button variant="outline" className="min-h-11" onClick={() => router.push('/dashboard')}>Dashboard</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   const isUserHomeTeam = match.homeTeam.ownerId === userId
@@ -120,10 +134,10 @@ export default function MatchDetailPage() {
   const awayStanding = standings.find(s => s.teamId === match.awayTeam.id)
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-4 pb-20">
-      <div className="max-w-7xl mx-auto pt-8 space-y-6">
+    <div className="min-h-screen bg-background p-4 pb-20 [overflow-wrap:anywhere]">
+      <div className="max-w-5xl mx-auto sm:pt-4 space-y-4 sm:space-y-6">
         {/* Back Button */}
-        <Button variant="ghost" onClick={() => router.push('/dashboard')}>
+        <Button variant="ghost" className="min-h-11" onClick={() => router.push('/dashboard')}>
           <ArrowLeft className="h-4 w-4 mr-2" />
           Back to Dashboard
         </Button>
@@ -132,14 +146,14 @@ export default function MatchDetailPage() {
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between flex-wrap gap-4">
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <Trophy className="h-6 w-6 text-yellow-500" />
                 <div>
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
-                  <p className="text-sm text-slate-500">{match.league.name} • Week {match.weekNumber} • Match #{match.matchNumber}</p>
+                  <p className="text-sm text-muted-foreground">{match.league.name} • Week {match.weekNumber} • Match #{match.matchNumber}</p>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Badge variant={match.status === 'completed' ? 'default' : 'outline'}>
                   {match.status.replace('_', ' ').toUpperCase()}
                 </Badge>
@@ -149,17 +163,17 @@ export default function MatchDetailPage() {
           </CardHeader>
           <CardContent>
             {/* Matchup Display */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-8 items-center my-4 sm:my-6">
+            <div className="grid grid-cols-[1fr_auto_1fr] gap-2 sm:gap-8 items-center my-4 sm:my-6">
               {/* Home Team */}
               <div className="text-center">
-                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserHomeTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
+                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserHomeTeam ? 'text-primary' : 'text-foreground'}`}>
                   {match.homeTeam.name}
                 </div>
                 {isUserHomeTeam && (
-                  <Badge className="bg-blue-600 text-white mb-2">Your Team</Badge>
+                  <Badge className="bg-primary text-primary-foreground mb-2 whitespace-normal">Your Team</Badge>
                 )}
                 {homeStanding && (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-muted-foreground">
                     {homeStanding.wins}W - {homeStanding.losses}L
                     {homeStanding.rank && <span className="block sm:inline"><span className="hidden sm:inline"> • </span>Rank {homeStanding.rank}</span>}
                   </p>
@@ -170,25 +184,25 @@ export default function MatchDetailPage() {
               <div className="text-center">
                 {match.status === 'completed' ? (
                   <>
-                    <div className="text-2xl sm:text-5xl font-bold text-slate-900 dark:text-white">
+                    <div className="text-2xl sm:text-5xl font-bold text-foreground">
                       {match.homeScore} - {match.awayScore}
                     </div>
                   </>
                 ) : (
-                  <div className="text-2xl sm:text-4xl font-semibold text-slate-500">VS</div>
+                  <div className="text-2xl sm:text-4xl font-semibold text-muted-foreground">VS</div>
                 )}
               </div>
 
               {/* Away Team */}
               <div className="text-center">
-                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserAwayTeam ? 'text-blue-600 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}>
+                <div className={`text-lg sm:text-3xl font-bold tracking-tight mb-2 line-clamp-2 break-words ${isUserAwayTeam ? 'text-primary' : 'text-foreground'}`}>
                   {match.awayTeam.name}
                 </div>
                 {isUserAwayTeam && (
-                  <Badge className="bg-blue-600 text-white mb-2">Your Team</Badge>
+                  <Badge className="bg-primary text-primary-foreground mb-2 whitespace-normal">Your Team</Badge>
                 )}
                 {awayStanding && (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-muted-foreground">
                     {awayStanding.wins}W - {awayStanding.losses}L
                     {awayStanding.rank && <span className="block sm:inline"><span className="hidden sm:inline"> • </span>Rank {awayStanding.rank}</span>}
                   </p>
@@ -227,7 +241,7 @@ export default function MatchDetailPage() {
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-xs text-primary hover:underline"
+                        className="flex min-h-11 items-center gap-1 px-2 text-sm text-primary hover:underline"
                       >
                         <ExternalLink className="h-3 w-3" />
                         Game {game} Replay
@@ -248,7 +262,7 @@ export default function MatchDetailPage() {
 
             {/* Submission Status */}
             {match.status !== 'completed' && submissionStatus.confirmationStatus !== 'none' && (
-              <div className="flex items-center justify-center gap-3 mt-4 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg">
+              <div className="flex items-center justify-center gap-3 mt-4 p-3 bg-muted/50 rounded-lg">
                 {submissionStatus.confirmationStatus === 'pending' && (
                   <>
                     <Clock className="h-4 w-4 text-yellow-500" />
@@ -278,7 +292,7 @@ export default function MatchDetailPage() {
 
         {/* Tabs: Teams & Standings */}
         <Tabs defaultValue="teams" className="w-full">
-          <TabsList className="grid w-full grid-cols-2 max-w-md">
+          <TabsList className="grid h-auto w-full grid-cols-2 max-w-md [&>button]:min-h-11">
             <TabsTrigger value="teams">Teams</TabsTrigger>
             <TabsTrigger value="standings">Standings</TabsTrigger>
           </TabsList>
@@ -306,26 +320,26 @@ export default function MatchDetailPage() {
           <TabsContent value="standings" className="mt-6">
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex flex-wrap items-center gap-2">
                   <Trophy className="h-5 w-5 text-yellow-500" />
                   League Standings
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
-                  <table className="w-full">
+                  <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b bg-muted/50">
-                        <th className="text-left py-2 px-3">Rank</th>
-                        <th className="text-left py-2 px-3">Team</th>
-                        <th className="text-right py-2 px-3">W</th>
-                        <th className="text-right py-2 px-3">L</th>
-                        <th className="text-right py-2 px-3">D</th>
-                        <th className="text-right py-2 px-3 hidden sm:table-cell">PF</th>
-                        <th className="text-right py-2 px-3 hidden sm:table-cell">PA</th>
-                        <th className="text-right py-2 px-3 hidden sm:table-cell">Diff</th>
+                        <th className="text-left py-2 px-1 sm:px-3 whitespace-nowrap">Rank</th>
+                        <th className="text-left py-2 px-1 sm:px-3">Team</th>
+                        <th className="text-right py-2 px-1 sm:px-3">W</th>
+                        <th className="text-right py-2 px-1 sm:px-3">L</th>
+                        <th className="text-right py-2 px-1 sm:px-3">D</th>
+                        <th className="text-right py-2 px-1 sm:px-3 hidden sm:table-cell">PF</th>
+                        <th className="text-right py-2 px-1 sm:px-3 hidden sm:table-cell">PA</th>
+                        <th className="text-right py-2 px-1 sm:px-3 hidden sm:table-cell">Diff</th>
                         {standings.some(s => s.currentStreak) && (
-                          <th className="text-center py-2 px-3 hidden sm:table-cell">Streak</th>
+                          <th className="text-center py-2 px-1 sm:px-3 hidden sm:table-cell">Streak</th>
                         )}
                       </tr>
                     </thead>
@@ -335,25 +349,25 @@ export default function MatchDetailPage() {
                         return (
                           <tr
                             key={standing.id}
-                            className={`border-b hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                            className={`border-b hover:bg-muted/50 ${
                               isCurrentTeam ? 'bg-blue-50 dark:bg-blue-950/20' : ''
                             }`}
                           >
-                            <td className="py-3 px-3 text-left font-semibold">{standing.rank || index + 1}</td>
-                            <td className="py-3 px-3 font-medium">{standing.team.name}</td>
-                            <td className="py-3 px-3 text-right tabular-nums">{standing.wins}</td>
-                            <td className="py-3 px-3 text-right tabular-nums">{standing.losses}</td>
-                            <td className="py-3 px-3 text-right tabular-nums">{standing.draws}</td>
-                            <td className="py-3 px-3 text-right tabular-nums hidden sm:table-cell">{standing.pointsFor}</td>
-                            <td className="py-3 px-3 text-right tabular-nums hidden sm:table-cell">{standing.pointsAgainst}</td>
-                            <td className={`py-3 px-3 text-right tabular-nums font-semibold hidden sm:table-cell ${
+                            <td className="py-3 px-1 sm:px-3 text-left font-semibold">{standing.rank || index + 1}</td>
+                            <td className="py-3 px-1 sm:px-3 font-medium">{standing.team.name}</td>
+                            <td className="py-3 px-1 sm:px-3 text-right tabular-nums">{standing.wins}</td>
+                            <td className="py-3 px-1 sm:px-3 text-right tabular-nums">{standing.losses}</td>
+                            <td className="py-3 px-1 sm:px-3 text-right tabular-nums">{standing.draws}</td>
+                            <td className="py-3 px-1 sm:px-3 text-right tabular-nums hidden sm:table-cell">{standing.pointsFor}</td>
+                            <td className="py-3 px-1 sm:px-3 text-right tabular-nums hidden sm:table-cell">{standing.pointsAgainst}</td>
+                            <td className={`py-3 px-1 sm:px-3 text-right tabular-nums font-semibold hidden sm:table-cell ${
                               standing.pointDifferential > 0 ? 'text-green-600' :
                               standing.pointDifferential < 0 ? 'text-red-600' : ''
                             }`}>
                               {standing.pointDifferential > 0 ? '+' : ''}{standing.pointDifferential}
                             </td>
                             {standings.some(s => s.currentStreak) && (
-                              <td className="py-3 px-3 text-center hidden sm:table-cell">
+                              <td className="py-3 px-1 sm:px-3 text-center hidden sm:table-cell">
                                 {standing.currentStreak && (
                                   <Badge variant={standing.currentStreak.startsWith('W') ? 'default' : 'destructive'}>
                                     {standing.currentStreak}
@@ -378,35 +392,35 @@ export default function MatchDetailPage() {
 
 function TeamRoster({ team, isUserTeam, title }: { team: Team & { picks: Pick[] }, isUserTeam: boolean, title: string }) {
   return (
-    <Card className={isUserTeam ? 'border-blue-500 border-2' : ''}>
+    <Card className={isUserTeam ? 'border-primary border-2' : ''}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2">
           <Users className="h-5 w-5" />
           {title}
-          {isUserTeam && <Badge className="bg-blue-600 text-white ml-2">Your Team</Badge>}
+          {isUserTeam && <Badge className="bg-primary text-primary-foreground">Your Team</Badge>}
         </CardTitle>
       </CardHeader>
       <CardContent>
         {team.picks.length === 0 ? (
-          <p className="text-center text-slate-500 py-4">No Pokémon drafted</p>
+          <p className="text-center text-muted-foreground py-4">No Pokémon drafted</p>
         ) : (
           <div className="space-y-2">
             {team.picks.map((pick, index) => (
               <div
                 key={pick.id}
-                className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg"
+                className="flex items-center gap-2 justify-between p-2 sm:p-3 bg-muted/50 rounded-lg"
               >
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold text-slate-500 w-6">#{index + 1}</span>
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                  <span className="text-sm font-semibold text-muted-foreground w-6">#{index + 1}</span>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={getPokemonAnimatedUrl(pick.pokemonId, pick.pokemonName)}
                     alt={pick.pokemonName}
-                    className="w-10 h-10 pixelated"
+                    className="w-10 h-10 shrink-0 pixelated"
                     loading="lazy"
                     onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemonId, pick.pokemonName) }}
                   />
-                  <span className="font-medium capitalize">{pick.pokemonName}</span>
+                  <span className="font-medium text-sm sm:text-base capitalize">{pick.pokemonName}</span>
                 </div>
                 <Badge variant="outline">{pick.cost} pts</Badge>
               </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -25,6 +25,8 @@ interface MockBoardProps {
 }
 
 export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardProps) {
+  const board = useRef<HTMLDivElement>(null)
+  const [panel, setPanel] = useState<'pool' | 'team' | 'feed'>('pool')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [limit, setLimit] = useState(PAGE)
@@ -71,7 +73,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
     const q = query.trim().toLowerCase()
     return state.pool
       .filter((p) => !drafted.has(p.id))
-      .filter((p) => (!q || p.name.toLowerCase().includes(q)) && (!type || p.types.includes(type)))
+      .filter((p) => (!q || p.name.toLowerCase().includes(q) || formatPokemonName(p.name).toLowerCase().includes(q)) && (!type || p.types.includes(type)))
       .sort((a, b) => Number(legalIds.has(b.id)) - Number(legalIds.has(a.id)) || b.cost - a.cost || b.bst - a.bst)
   }, [state.pool, drafted, query, type, legalIds])
 
@@ -89,34 +91,56 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
   const tierLabel = (cost: number) => (state.tiers ? getPokemonTier(cost, state.tiers)?.name ?? '' : null)
 
   return (
-    <div className="space-y-4">
+    <div ref={board} data-mock-board className="space-y-3">
       {notice && <p className="rounded-xl border bg-muted/50 px-4 py-2 text-sm">{notice}</p>}
 
-      <div
-        role="status"
-        aria-live="polite"
-        data-user-turn={userTurn || undefined}
-        className={cn(
-          'sticky top-0 z-10 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 backdrop-blur bg-background/90',
-          userTurn && 'ring-2 ring-primary border-primary',
-        )}
-      >
-        <div>
-          <p className="text-xs text-muted-foreground">Round {Math.min(round, totalRounds)} of {totalRounds} · Pick {Math.min(state.currentTurn, state.teams.length * totalRounds)}</p>
-          <p className="font-semibold">
-            {done ? 'Draft complete' : userTurn ? 'Your pick' : `${onClock?.name} is picking…`}
-          </p>
+      <div className="sticky top-[var(--app-header-height,51px)] z-20 space-y-2 bg-background py-2">
+        <div
+          role="status"
+          aria-live="polite"
+          data-user-turn={userTurn || undefined}
+          className={cn(
+            'flex items-center justify-between gap-1 rounded-xl border px-3 py-2 sm:gap-3 sm:px-4 sm:py-3',
+            userTurn && 'ring-2 ring-primary border-primary',
+          )}
+        >
+          <div>
+            <p className="text-xs text-muted-foreground">Round {Math.min(round, totalRounds)} of {totalRounds} · Pick {Math.min(state.currentTurn, state.teams.length * totalRounds)}</p>
+            <p className="font-semibold">
+              {done ? 'Draft complete' : userTurn ? 'Your pick' : `${onClock?.name} is picking…`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 sm:gap-2">
+            {!state.tiers && <span className="text-sm tabular-nums lg:hidden">{userTeam.budgetRemaining} pts</span>}
+            {userTurn && timer > 0 && <Badge variant="outline" aria-label="Seconds left">{secondsLeft}s</Badge>}
+            {onQuit && <Button variant="ghost" size="sm" className="h-11 px-2" onClick={onQuit}>Quit</Button>}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {userTurn && timer > 0 && <Badge variant="outline" aria-label="Seconds left">{secondsLeft}s</Badge>}
-          {onQuit && <Button variant="ghost" size="sm" onClick={onQuit}>Quit</Button>}
+        <div role="group" aria-label="Mock draft views" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 lg:hidden">
+          {(['pool', 'team', 'feed'] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              aria-pressed={panel === view}
+              className={cn(
+                'min-h-11 rounded-lg text-sm font-medium',
+                panel === view ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground',
+              )}
+              onClick={() => {
+                setPanel(view)
+                board.current?.scrollIntoView?.({ block: 'start' })
+              }}
+            >
+              {view === 'pool' ? 'Pool' : view === 'team' ? 'Team (' + roster.length + ')' : 'Feed'}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <Card className="lg:order-2">
+      <div className={cn('grid-cols-1 gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]', panel === 'feed' ? 'hidden' : 'grid')}>
+        <Card className={cn('min-w-0 lg:order-2', panel !== 'team' && 'hidden lg:block')}>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base flex justify-between">
+            <CardTitle className="flex flex-wrap justify-between gap-1 text-base">
               <span>Your team ({roster.length}/{totalRounds})</span>
               {!state.tiers && <span data-testid="mock-budget">{userTeam.budgetRemaining} pts left</span>}
             </CardTitle>
@@ -143,17 +167,17 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
           </CardContent>
         </Card>
 
-        <Card className="lg:order-1">
+        <Card className={cn('min-w-0 lg:order-1', panel !== 'pool' && 'hidden lg:block')}>
           <CardHeader className="pb-2 space-y-2">
             <CardTitle className="text-base">Available Pokémon</CardTitle>
             <div className="flex gap-2">
-              <Input aria-label="Search Pokémon" placeholder="Search" value={query}
+              <Input aria-label="Search Pokémon" placeholder="Search" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
                 onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} />
               <select
                 aria-label="Filter by type"
                 value={type}
                 onChange={(e) => { setType(e.target.value); setLimit(PAGE) }}
-                className="h-9 rounded-md border bg-background px-2 text-sm capitalize"
+                className="h-11 w-28 shrink-0 rounded-md border bg-background px-2 text-base capitalize md:text-sm"
               >
                 <option value="">All types</option>
                 {types.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -179,8 +203,8 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                     >
                       <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 object-contain" />
                       <span className="flex-1 min-w-0">
-                        <span className="block truncate font-medium">{formatPokemonName(p.name)}</span>
-                        <span className="flex gap-1">
+                        <span className="block break-words text-sm font-medium sm:text-base">{formatPokemonName(p.name)}</span>
+                        <span className="flex flex-wrap gap-1">
                           {p.types.map((t) => (
                             <span key={t} className="rounded px-1.5 text-[10px] uppercase" style={{ backgroundColor: getTypeColor(t), color: getTypeTextColor(t) }}>{t}</span>
                           ))}
@@ -192,7 +216,16 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                 )
               })}
             </ul>
-            {visible.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No Pokémon match.</p>}
+            {visible.length === 0 && (
+              <div className="py-4 text-center text-sm text-muted-foreground">
+                <p>No Pokémon match.</p>
+                {(query || type) && (
+                  <Button variant="link" className="min-h-11" onClick={() => { setQuery(''); setType(''); setLimit(PAGE) }}>
+                    Clear filters
+                  </Button>
+                )}
+              </div>
+            )}
             {visible.length > limit && (
               <Button variant="outline" className="w-full mt-2" onClick={() => setLimit((n) => n + PAGE)}>
                 Show more ({visible.length - limit})
@@ -202,7 +235,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
         </Card>
       </div>
 
-      <Card>
+      <Card className={cn(panel !== 'feed' && 'hidden lg:block')}>
         <CardHeader className="pb-2"><CardTitle className="text-base">Pick feed</CardTitle></CardHeader>
         <CardContent>
           {state.picks.length === 0 ? (

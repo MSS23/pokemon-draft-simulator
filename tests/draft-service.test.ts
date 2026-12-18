@@ -494,17 +494,18 @@ describe('DraftService', () => {
         error: null,
       })
 
-      const mockEq = vi.fn().mockReturnValue({
+      const mockIlike = vi.fn().mockReturnValue({
         maybeSingle: mockMaybeSingle,
       })
 
       const mockSelect = vi.fn(() => ({
-        eq: mockEq,
+        ilike: mockIlike,
       }))
 
       vi.mocked(supabase).from.mockReturnValue({ select: mockSelect } as any)
 
       const result = await DraftService.getDraftState('TEST01')
+      expect(mockIlike).toHaveBeenCalledWith('room_code', 'TEST01')
 
       expect(result).not.toBeNull()
       expect(result?.draft).toBeDefined()

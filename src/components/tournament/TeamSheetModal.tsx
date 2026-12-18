@@ -100,17 +100,32 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent aria-describedby={undefined} className="max-w-2xl max-h-[90dvh] overflow-y-auto p-4 sm:p-6 [&_button]:min-h-11">
         <DialogHeader>
           <DialogTitle>Submit Team Sheet</DialogTitle>
         </DialogHeader>
 
+        {(showImport || team.some(mon => mon.evs || mon.ivs || mon.nature)) && (
+          <div id="team-spread-notice" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            Anyone with access to room data may be able to read imported stats. Remove SPs, EVs, IVs and natures before submitting to keep them private.
+            {!showImport && (
+              <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => setTeam(prev =>
+                prev.map(({ name, item, ability, teraType, moves, level }) => ({ name, item, ability, teraType, moves, level }))
+              )}>
+                Remove private stats
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* Import from Pokepaste */}
         {showImport ? (
           <div className="space-y-2 p-3 bg-muted/50 rounded-lg">
-            <Label className="text-xs">Paste a Pokepaste / Showdown export</Label>
+            <Label htmlFor="team-paste" className="text-xs">Paste a Pokepaste / Showdown export</Label>
             <textarea
-              className="w-full h-32 text-xs font-mono p-2 border rounded bg-background resize-none"
+              id="team-paste"
+              aria-describedby="team-spread-notice"
+              className="w-full h-32 text-base sm:text-sm font-mono p-2 border rounded bg-background resize-none"
               value={importText}
               onChange={e => setImportText(e.target.value)}
               placeholder={`Incineroar @ Assault Vest\nAbility: Intimidate\nTera Type: Ghost\n- Fake Out\n- Flare Blitz\n- Knock Off\n- U-turn`}
@@ -121,7 +136,7 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
             </div>
           </div>
         ) : (
-          <Button size="sm" variant="outline" className="w-fit" onClick={() => setShowImport(true)}>
+          <Button size="sm" variant="outline" className="w-full sm:w-fit" onClick={() => setShowImport(true)}>
             <ClipboardPaste className="h-3.5 w-3.5 mr-1.5" />Import from Pokepaste
           </Button>
         )}
@@ -132,35 +147,36 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
             <div key={idx} className="border rounded-lg p-3 space-y-3 relative">
               <div className="flex items-center justify-between">
                 <Badge variant="outline" className="text-xs">{idx + 1}/6</Badge>
-                <Button variant="ghost" size="icon" aria-label="Remove Pokemon" className="h-6 w-6" onClick={() => removeMon(idx)} disabled={team.length <= 1}>
+                <Button variant="ghost" size="icon" aria-label="Remove Pokemon" className="h-11 w-11" onClick={() => removeMon(idx)} disabled={team.length <= 1}>
                   <Trash2 className="h-3 w-3" />
                 </Button>
               </div>
 
               {/* Row 1: Name + Item */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
                 <div>
-                  <Label className="text-[10px] text-muted-foreground">Pokemon</Label>
-                  <Input value={mon.name} onChange={e => updateMon(idx, 'name', e.target.value)} placeholder="Incineroar" className="h-8 text-sm" />
+                  <Label htmlFor={`sheet-${idx}-name`} className="text-xs text-muted-foreground">Pokemon</Label>
+                  <Input id={`sheet-${idx}-name`} value={mon.name} onChange={e => updateMon(idx, 'name', e.target.value)} placeholder="Incineroar" className="min-w-0 min-h-11 px-2" />
                 </div>
                 <div>
-                  <Label className="text-[10px] text-muted-foreground">Item</Label>
-                  <Input value={mon.item} onChange={e => updateMon(idx, 'item', e.target.value)} placeholder="Assault Vest" className="h-8 text-sm" />
+                  <Label htmlFor={`sheet-${idx}-item`} className="text-xs text-muted-foreground">Item</Label>
+                  <Input id={`sheet-${idx}-item`} value={mon.item} onChange={e => updateMon(idx, 'item', e.target.value)} placeholder="Assault Vest" className="min-w-0 min-h-11 px-2" />
                 </div>
               </div>
 
               {/* Row 2: Ability + Tera */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2">
                 <div>
-                  <Label className="text-[10px] text-muted-foreground">Ability</Label>
-                  <Input value={mon.ability} onChange={e => updateMon(idx, 'ability', e.target.value)} placeholder="Intimidate" className="h-8 text-sm" />
+                  <Label htmlFor={`sheet-${idx}-ability`} className="text-xs text-muted-foreground">Ability</Label>
+                  <Input id={`sheet-${idx}-ability`} value={mon.ability} onChange={e => updateMon(idx, 'ability', e.target.value)} placeholder="Intimidate" className="min-w-0 min-h-11 px-2" />
                 </div>
                 <div>
-                  <Label className="text-[10px] text-muted-foreground">Tera Type</Label>
+                  <Label htmlFor={`sheet-${idx}-teraType`} className="text-xs text-muted-foreground">Tera Type</Label>
                   <select
+                    id={`sheet-${idx}-teraType`}
                     value={mon.teraType}
                     onChange={e => updateMon(idx, 'teraType', e.target.value)}
-                    className="w-full h-8 text-sm border rounded-md px-2 bg-background"
+                    className="w-full min-w-0 min-h-11 border rounded-md px-2 bg-background"
                   >
                     <option value="">Select...</option>
                     {TERA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -170,10 +186,10 @@ export function TeamSheetModal({ isOpen, onClose, draftId, teamId, existingSheet
 
               {/* Moves */}
               <div>
-                <Label className="text-[10px] text-muted-foreground">Moves</Label>
+                <p className="mb-1 text-xs text-muted-foreground">Moves</p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {mon.moves.map((move, mi) => (
-                    <Input key={mi} value={move} onChange={e => updateMove(idx, mi, e.target.value)} placeholder={`Move ${mi + 1}`} className="h-7 text-xs" />
+                    <Input key={mi} aria-label={`Pokémon ${idx + 1} move ${mi + 1}`} value={move} onChange={e => updateMove(idx, mi, e.target.value)} placeholder={`Move ${mi + 1}`} className="min-w-0 min-h-11 px-2" />
                   ))}
                 </div>
               </div>
@@ -229,6 +245,7 @@ function parsePokepaste(text: string): TeamSheetPokemon[] {
       set.moves[3] ?? '',
     ] as [string, string, string, string],
     nature: set.nature,
+    statSystem: set.statSystem,
     evs: Object.keys(set.evs).length > 0 ? toStats(set.evs, 0) : undefined,
     ivs: Object.keys(set.ivs).length > 0 ? toStats(set.ivs, 31) : undefined,
     level: set.level ?? 50,

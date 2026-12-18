@@ -177,7 +177,7 @@ export default function DraftResults({
             </Badge>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-2 mt-4">
+          <div className="flex flex-wrap justify-center gap-2 mt-4 max-sm:[&>button]:basis-[45%] max-sm:[&>button]:grow max-sm:[&>button]:px-1 max-sm:[&>button]:h-11 max-sm:[&>button]:text-xs max-sm:[&_svg]:hidden">
             {onShare && (
               <Button variant="outline" onClick={onShare}>
                 <Share2 className="h-4 w-4 mr-2" />
@@ -203,7 +203,7 @@ export default function DraftResults({
       </Card>
 
       <div className="w-full">
-        <div className="grid w-full grid-cols-4 mb-6 gap-1">
+        <div className="grid w-full grid-cols-2 sm:grid-cols-4 mb-5 gap-1 max-sm:[&>button]:h-11">
           {[
             { id: 'recap', label: 'Draft Recap' },
             { id: 'replay', label: 'Replay' },
@@ -249,7 +249,7 @@ export default function DraftResults({
                           <div
                             key={pick.id}
                             className={cn(
-                              'flex items-center gap-3 p-3 rounded-lg border-l-[3px] transition-colors',
+                              'flex items-center gap-2 sm:gap-3 p-2 sm:p-3 rounded-lg border-l-[3px] transition-colors',
                               colors.border,
                               colors.bg
                             )}
@@ -267,11 +267,11 @@ export default function DraftResults({
                             />
 
                             {/* Pokemon info */}
-                            <div className="flex-1 min-w-0">
+                            <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
                               <div className="font-semibold text-sm">
                                 {formatPokemonName(pick.pokemon_name)}
                               </div>
-                              <div className="flex items-center gap-1.5 mt-0.5">
+                              <div className="flex flex-wrap items-center gap-x-1.5 mt-0.5">
                                 <span className={cn('text-xs font-medium', colors.text)}>
                                   {team?.name}
                                 </span>

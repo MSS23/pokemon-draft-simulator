@@ -149,6 +149,22 @@ describe('Build tab', () => {
     expect(editor.queryByLabelText('Tera Type')).toBeNull()
   })
 
+  it('exports native SP and warns when a Showdown conversion exceeds 510 EVs', async () => {
+    renderTab('vgc-reg-md', 'build')
+    const editor = await openGarchomp()
+    for (const [stat, value] of [['HP', '2'], ['Atk', '32'], ['Spe', '32']]) {
+      fireEvent.change(editor.getByLabelText(`Garchomp ${stat} Stat Points`), { target: { value } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Export paste/ }))
+    const output = screen.getByLabelText('Exported team') as HTMLTextAreaElement
+    expect(output.value).toContain('SPs: 2 HP / 32 Atk / 32 Spe')
+    fireEvent.click(screen.getByRole('button', { name: 'Showdown EVs' }))
+    expect(screen.getByText(/exceeds the EV limits/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Copy to clipboard' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Stat Points' }))
+    expect(screen.getByRole('button', { name: 'Copy to clipboard' })).toBeEnabled()
+  })
+
   it('a Stat Point build shown as EVs is not rewritten, and only a spread edit replaces it', async () => {
     const KEY = 'prep:fmt:build:me:them'
     const invest = { hp: 2, atk: 32, spe: 32 }

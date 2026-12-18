@@ -4,6 +4,8 @@ A visitor practises a full snake draft against bots, without an account. The dra
 
 ## Sub-features
 
+- `mock-slot` previews three rounds on the home page and carries the chosen slot to setup.
+- `mock-phone` checks slot 8 at 390 px and verifies the pick adjusts to 4 when the room shrinks to four teams. It also checks the phone pool, team budget and feed.
 - `mock-setup` sets teams, roster size and draft slot, then starts.
 - `mock-filter` narrows the pool by name and by type.
 - `mock-pick` adds a Pokemon to my team, takes its price off my budget and shows it in the pick feed.
@@ -13,7 +15,7 @@ A visitor practises a full snake draft against bots, without an account. The dra
 
 ## How to get to it (user POV)
 
-- Open `/mock-draft` directly or from a search result.
+- On the home page choose slot 7, check picks 7, 10 and 23 and follow “Practice from slot 7”. A fresh setup shows Pick 7. A saved draft still takes precedence.
 - As a host alone in a draft lobby, follow the mock draft link. That needs a signed-in draft room, so it is not covered here.
 
 ## Driving it with Playwright
@@ -21,6 +23,7 @@ A visitor practises a full snake draft against bots, without an account. The dra
 Preconditions: `V doctor` exits 0.
 
 - **Run it.** `V drive mock-draft`. Exit code 0.
+- **Phone.** Choose slot 8 at 390 px. Check picks 8, 9 and 24, open practice, then reduce the team count to 4. The selected slot must show Pick 4. Select Pick 1, start, test the Dragon filter at 320 px, return to all types at 390 px, make a pick and switch between Team, Feed and Pool. The site navigation should be hidden during the draft.
 - **Set up.** Set `Teams` to 4, `Pokémon per team` to 6 and `Your draft slot` to `Pick 1`, then choose `Start mock draft`. The status reads `Your pick`, `Round 1 of 6 · Pick 1`.
 - **Filter.** Type `zzzz` in `Search Pokémon`: `No Pokémon match.` appears. Clear it and choose `dragon` in `Filter by type`: every row has the dragon type.
 - **Pick.** Choose the first enabled row. `Your team (1/6)` appears, the budget falls by that row's price, and `#1` in the pick feed names it.

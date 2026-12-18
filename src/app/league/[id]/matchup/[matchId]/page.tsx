@@ -382,18 +382,18 @@ export default function MatchupPreviewPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-4 py-6 max-w-5xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4 sm:mb-6 max-sm:[&>button]:min-h-11">
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div className="flex-1 min-w-[12rem]">
+          <div className="flex-1 min-w-[12rem] break-words">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
           </div>
           {canRecord && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11">
               <Button
                 variant="default"
                 onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -409,6 +409,7 @@ export default function MatchupPreviewPage() {
           {(currentUserTeamId || isCommissioner) && (
             <Button
               variant="outline"
+              className="w-full sm:w-auto"
               onClick={() => {
                 // Your side of the match is "your team"; a commissioner without a team preps home vs away.
                 const team = currentUserTeamId ?? match.homeTeamId
@@ -492,17 +493,18 @@ export default function MatchupPreviewPage() {
                 )}
                 {match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
                   showReschedule ? (
-                    <div className="mt-2 flex items-center justify-center gap-1">
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
                       <Input
+                        aria-label="New match date and time"
                         type="datetime-local"
                         value={rescheduleDate}
                         onChange={(e) => setRescheduleDate(e.target.value)}
-                        className="h-8 text-xs w-auto"
+                        className="h-11 sm:h-8 text-base sm:text-xs w-full sm:w-auto max-w-full"
                       />
-                      <Button size="sm" className="h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
+                      <Button size="sm" className="h-11 sm:h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
                         Save
                       </Button>
-                      <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setShowReschedule(false)}>
+                      <Button size="sm" variant="ghost" aria-label="Cancel rescheduling" className="h-11 w-11 sm:h-8 sm:w-8 px-2" onClick={() => setShowReschedule(false)}>
                         <X className="h-3.5 w-3.5" />
                       </Button>
                     </div>
@@ -510,7 +512,7 @@ export default function MatchupPreviewPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="mt-1 h-7 text-xs"
+                      className="mt-1 h-11 sm:h-7 text-xs"
                       onClick={() => {
                         setRescheduleDate(toDatetimeLocal(match.scheduledDate))
                         setShowReschedule(true)

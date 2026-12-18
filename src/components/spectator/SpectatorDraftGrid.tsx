@@ -212,7 +212,7 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
           {/* Stats */}
           <div className="grid grid-cols-3 gap-4 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
             <div className="text-center">
-              <div className="text-lg font-bold text-blue-600">{totalPokemon}</div>
+              <div className="text-lg font-bold text-blue-600 dark:text-blue-400">{totalPokemon}</div>
               <div className="text-xs text-gray-600 dark:text-gray-400">Total</div>
             </div>
             <div className="text-center">

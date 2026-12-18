@@ -9,12 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DEFAULT_FORMAT, POKEMON_FORMATS } from '@/lib/formats'
 import { MOCK_LIMITS, newSeed, type BotDifficulty, type MockDraftConfig, type MockDraftType } from '@/lib/mock-draft/engine'
 import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
+import { PRACTICE_TEAMS } from '@/lib/mock-draft/slot'
 import { cn } from '@/lib/utils'
 
 export const MOCK_DEFAULTS = {
   formatId: DEFAULT_FORMAT,
   draftType: 'points' as MockDraftType,
-  teams: 8,
+  teams: PRACTICE_TEAMS,
   rosterSize: 8,
   budget: 100,
   timerSeconds: 0,
@@ -28,6 +29,7 @@ const TIMERS = [
 ]
 
 interface MockSetupProps {
+  initialSeat?: string
   onStart: (config: MockDraftConfig) => void
   /** Costs of the chosen format's pool, once loaded: drive the default budget. */
   poolCosts?: number[] | null
@@ -56,7 +58,7 @@ function Segmented<T extends string | number>({ label, value, options, onChange 
             aria-checked={value === o.value}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex-1 rounded-lg px-3 py-1.5 text-sm transition-colors',
+              'min-h-11 flex-1 rounded-lg px-1 py-1.5 sm:px-3 text-sm transition-colors',
               value === o.value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted',
             )}
           >
@@ -70,7 +72,7 @@ function Segmented<T extends string | number>({ label, value, options, onChange 
 
 const clamp = (n: number, r: { min: number; max: number }) => Math.min(r.max, Math.max(r.min, Math.round(n) || r.min))
 
-export function MockSetup({ onStart, poolCosts = null, formatId: controlledFormat, onFormatChange, busy = false, error }: MockSetupProps) {
+export function MockSetup({ initialSeat = 'random', onStart, poolCosts = null, formatId: controlledFormat, onFormatChange, busy = false, error }: MockSetupProps) {
   const [localFormat, setLocalFormat] = useState(MOCK_DEFAULTS.formatId)
   const formatId = controlledFormat ?? localFormat
   const [draftType, setDraftType] = useState<MockDraftType>(MOCK_DEFAULTS.draftType)
@@ -80,11 +82,12 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
   const [budgetInput, setBudgetInput] = useState<string | null>(null)
   const [timerSeconds, setTimerSeconds] = useState(MOCK_DEFAULTS.timerSeconds)
   const [difficulty, setDifficulty] = useState<BotDifficulty>(MOCK_DEFAULTS.difficulty)
-  const [seat, setSeat] = useState('random')
+  const [seat, setSeat] = useState(initialSeat)
 
   const formats = useMemo(() => POKEMON_FORMATS.filter((f) => f.category !== 'custom'), [])
   const teamCount = clamp(Number(teams), MOCK_LIMITS.teams)
   const rosterCount = clamp(Number(rosterSize), MOCK_LIMITS.rosterSize)
+  const selectedSeat = seat === 'random' ? seat : String(Math.min(Number(seat), teamCount))
   const suggested = poolCosts ? suggestedBudget(poolCosts, teamCount, rosterCount) : null
   const budget = budgetInput ?? String(suggested ?? MOCK_DEFAULTS.budget)
   const minBudget = poolCosts ? minimumFillBudget(poolCosts, teamCount, rosterCount) : Infinity
@@ -97,7 +100,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
       teams: teamCount,
       rosterSize: rosterCount,
       budget: clamp(Number(budget), MOCK_LIMITS.budget),
-      userSeat: seat === 'random' ? 'random' : Math.min(Number(seat), teamCount) - 1,
+      userSeat: selectedSeat === 'random' ? 'random' : Number(selectedSeat) - 1,
       seed: newSeed(),
       difficulty,
       timerSeconds,
@@ -116,7 +119,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
         <div className="space-y-1.5">
           <Label htmlFor="mock-format">Format</Label>
           <Select value={formatId} onValueChange={(id) => { setLocalFormat(id); setBudgetInput(null); onFormatChange?.(id) }}>
-            <SelectTrigger id="mock-format" className="h-auto min-h-10 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="mock-format" className="h-auto min-h-11 whitespace-normal text-left [&>span]:line-clamp-2"><SelectValue /></SelectTrigger>
             <SelectContent>
               {formats.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
             </SelectContent>
@@ -133,12 +136,12 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
         <div className="grid grid-cols-2 items-end gap-3">
           <div className="space-y-1.5">
             <Label htmlFor="mock-teams">Teams ({MOCK_LIMITS.teams.min}-{MOCK_LIMITS.teams.max})</Label>
-            <Input id="mock-teams" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}
+            <Input id="mock-teams" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}
               value={teams} onChange={(e) => setTeams(e.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="mock-roster">Pokémon per team ({MOCK_LIMITS.rosterSize.min}-{MOCK_LIMITS.rosterSize.max})</Label>
-            <Input id="mock-roster" type="number" inputMode="numeric" min={MOCK_LIMITS.rosterSize.min} max={MOCK_LIMITS.rosterSize.max}
+            <Input id="mock-roster" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.rosterSize.min} max={MOCK_LIMITS.rosterSize.max}
               value={rosterSize} onChange={(e) => setRosterSize(e.target.value)} />
           </div>
         </div>
@@ -146,7 +149,7 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
         {draftType === 'points' && (
           <div className="space-y-1.5">
             <Label htmlFor="mock-budget">Budget per team</Label>
-            <Input id="mock-budget" type="number" inputMode="numeric" min={MOCK_LIMITS.budget.min} max={MOCK_LIMITS.budget.max}
+            <Input id="mock-budget" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.budget.min} max={MOCK_LIMITS.budget.max}
               value={budget} onChange={(e) => setBudgetInput(e.target.value)} />
             {belowMin && (
               <p className="text-xs text-muted-foreground">
@@ -166,8 +169,8 @@ export function MockSetup({ onStart, poolCosts = null, formatId: controlledForma
 
         <div className="space-y-1.5">
           <Label htmlFor="mock-seat">Your draft slot</Label>
-          <Select value={seat} onValueChange={setSeat}>
-            <SelectTrigger id="mock-seat"><SelectValue /></SelectTrigger>
+          <Select value={selectedSeat} onValueChange={setSeat}>
+            <SelectTrigger id="mock-seat" className="h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="random">Random</SelectItem>
               {Array.from({ length: teamCount }, (_, i) => (

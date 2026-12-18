@@ -24,6 +24,7 @@ import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { canTrade, formatTradeDeadline } from '@/lib/trade-deadline'
+import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 
 const log = createLogger('TradesPage')
@@ -45,6 +46,7 @@ export default function TradesPage() {
   const [userId, setUserId] = useState<string | null>(null)
   const [settings, setSettings] = useState<ExtendedLeagueSettings>({})
   const [isCommissioner, setIsCommissioner] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [activityFeed, setActivityFeed] = useState<LeagueActivityItem[]>([])
 
@@ -71,6 +73,7 @@ export default function TradesPage() {
   // Load data
   useEffect(() => {
     const load = async () => {
+      setLoadFailed(false)
       try {
         let uid = user?.id
         if (!uid) {
@@ -144,6 +147,7 @@ export default function TradesPage() {
         }
       } catch (err) {
         log.error('Failed to load trades page:', err)
+        setLoadFailed(true)
       } finally {
         setIsLoading(false)
       }
@@ -476,6 +480,13 @@ export default function TradesPage() {
   }, [allPicks])
 
   if (isLoading) return <LoadingScreen title="Loading Trade Center..." description="Fetching trade data." />
+  if (loadFailed) return (
+    <LeagueLoadError
+      leagueId={leagueId}
+      message="Could not load trades."
+      retry={() => window.location.reload()}
+    />
+  )
   if (!league) return null
 
   const pendingCount = pendingIncoming.length + pendingOutgoing.length + (isCommissioner ? pendingCommissioner.length : 0)
@@ -491,6 +502,7 @@ export default function TradesPage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league?.name || 'Trade Center'}
         currentWeek={league?.currentWeek}
         totalWeeks={league?.totalWeeks}
@@ -507,7 +519,7 @@ export default function TradesPage() {
         )}
 
         <Tabs defaultValue="activity" className="space-y-4">
-          <TabsList className="h-auto flex-wrap">
+          <TabsList className="h-auto w-full sm:w-fit max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 max-sm:[&>button]:flex-auto">
             <TabsTrigger value="activity" className="flex-1 px-2 sm:px-3">
               <Activity className="hidden sm:block h-4 w-4 mr-1" />
               Activity

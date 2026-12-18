@@ -11,6 +11,7 @@ import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { ArrowUpDown, Trophy, Skull, Target, Crown } from 'lucide-react'
 import { formatPokemonName } from '@/utils/pokemon'
+import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team } from '@/types'
 import { buildTeamColorMap } from '@/utils/team-colors'
@@ -128,11 +129,12 @@ export default function StatsPage() {
   }, [stats])
 
   if (isLoading) return <LoadingScreen title="Loading Stats..." description="Crunching season numbers." />
+  if (error) return <LeagueLoadError leagueId={leagueId} message={error} retry={loadData} />
   if (!league) return null
 
   const SortHeader = ({ label, field, className = '' }: { label: string; field: SortKey; className?: string }) => (
     <button
-      className={`flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors ${className}`}
+      className={`flex items-center gap-1 max-sm:min-h-11 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors ${className}`}
       onClick={() => handleSort(field)}
     >
       {label}
@@ -145,6 +147,7 @@ export default function StatsPage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league.name}
         currentWeek={league.currentWeek}
         totalWeeks={league.totalWeeks}
@@ -152,14 +155,6 @@ export default function StatsPage() {
         isMember={!!userTeamId}
       />
       <div className="container mx-auto px-4 py-4 max-w-6xl">
-        {/* Error State */}
-        {error && (
-          <div className="text-center py-8">
-            <p className="text-destructive font-medium">{error}</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={loadData}>Try Again</Button>
-          </div>
-        )}
-
         {/* MVP Highlights */}
         {(mvpKO || mvpWinRate) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
@@ -172,7 +167,7 @@ export default function StatsPage() {
                     className="w-12 h-12 object-contain"
                     lazy={false}
                   />
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0 break-words">
                     <div className="flex items-center gap-2">
                       <Crown className="h-4 w-4 text-yellow-500" />
                       <span className="text-xs font-medium text-yellow-600 dark:text-yellow-400">KO Leader</span>
@@ -193,7 +188,7 @@ export default function StatsPage() {
                     className="w-12 h-12 object-contain"
                     lazy={false}
                   />
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0 break-words">
                     <div className="flex items-center gap-2">
                       <Trophy className="h-4 w-4 text-green-500" />
                       <span className="text-xs font-medium text-green-600 dark:text-green-400">Best Win Rate</span>
@@ -212,19 +207,30 @@ export default function StatsPage() {
 
         {/* Filters */}
         <div className="flex flex-wrap gap-2 mb-4">
-          <div className="flex gap-1">
+          <div className="flex gap-1 max-sm:w-full">
             {(['all', 'alive', 'dead'] as FilterMode[]).map(f => (
               <Button
                 key={f}
                 variant={filter === f ? 'default' : 'outline'}
                 size="sm"
+                aria-pressed={filter === f}
+                className="max-sm:min-h-11 max-sm:flex-1"
                 onClick={() => setFilter(f)}
               >
                 {f === 'all' ? 'All' : f === 'alive' ? 'Alive' : 'Dead'}
               </Button>
             ))}
           </div>
-          <div className="flex gap-1 flex-wrap">
+          <select
+            className="sm:hidden w-full min-w-0 h-11 rounded-md border border-input bg-background px-3 text-base"
+            aria-label="Filter by team"
+            value={teamFilter ?? ''}
+            onChange={event => setTeamFilter(event.target.value || null)}
+          >
+            <option value="">All Teams</option>
+            {league.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+          <div className="hidden sm:flex gap-1 flex-wrap">
             <Button
               variant={teamFilter === null ? 'default' : 'outline'}
               size="sm"
@@ -257,12 +263,12 @@ export default function StatsPage() {
               Pokemon Stats ({filteredStats.length})
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
+          <CardContent className="max-sm:px-2">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Season statistics">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="text-left py-2 pr-2">
+                    <th className="text-left py-2 pr-2 max-sm:sticky max-sm:left-0 max-sm:bg-muted">
                       <SortHeader label="Pokemon" field="pokemonName" />
                     </th>
                     <th className="text-left py-2 px-2 hidden sm:table-cell">
@@ -302,8 +308,8 @@ export default function StatsPage() {
 
                     return (
                       <tr key={stat.pickId} className={`border-b last:border-0 hover:bg-muted/50 ${stat.status === 'dead' ? 'opacity-60' : ''}`}>
-                        <td className="py-2 pr-2">
-                          <div className="flex items-center gap-2">
+                        <td className="py-2 pr-2 max-sm:sticky max-sm:left-0 max-sm:bg-card">
+                          <div className="flex items-center gap-2 max-sm:grid max-sm:grid-cols-[2rem_1fr] max-sm:w-36 max-sm:[overflow-wrap:anywhere]">
                             <PokemonSprite
                               pokemonId={stat.pokemonId}
                               pokemonName={stat.pokemonName}
@@ -317,7 +323,7 @@ export default function StatsPage() {
                               </div>
                               <div className="sm:hidden text-xs text-muted-foreground">{stat.teamName}</div>
                             </div>
-                            <PokemonStatusBadge status={stat.status} size="sm" />
+                            <div className="max-sm:col-span-2"><PokemonStatusBadge status={stat.status} size="sm" /></div>
                           </div>
                         </td>
                         <td className="py-2 px-2 hidden sm:table-cell">

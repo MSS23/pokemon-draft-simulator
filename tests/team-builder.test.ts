@@ -108,6 +108,15 @@ describe('EV <-> SP conversion', () => {
 })
 
 describe('exportTeamPaste', () => {
+  it('shares a full 66 SP spread without forcing it into 510 EVs', () => {
+    const paste = 'Incineroar\nSPs: 32 HP / 2 Atk / 32 SpD'
+    const first = importTeamPaste(paste, mons, EMPTY_BUILD, RULES).state
+    const text = exportTeamPaste(first, mons, data, RULES, 'sp')
+    expect(text).toContain('SPs: 32 HP / 2 Atk / 32 SpD')
+    expect(text).not.toContain('EVs:')
+    expect(importTeamPaste(text, mons, EMPTY_BUILD, RULES).state).toEqual(first)
+  })
+
   it('writes Level 50 and EVs = SP x 8 - 4, and round-trips through import', () => {
     const first = importTeamPaste(`${SHOWDOWN}\n\nCharizard-Mega-Y @ Charizardite Y\nAbility: Drought\nEVs: 32 SpA / 32 Spe / 2 HP\nTimid Nature\n- Heat Wave`, mons, EMPTY_BUILD, RULES)
     const text = exportTeamPaste(first.state, mons, data, RULES)
@@ -187,5 +196,27 @@ describe('build state', () => {
   it('labels natures with their stat changes', () => {
     expect(natureLabel('Adamant')).toBe('Adamant (+Atk, -SpA)')
     expect(natureLabel('Serious')).toBe('Serious (neutral)')
+  })
+})
+
+describe('explicit Stat Points in team imports', () => {
+  const old = getPrepRules('vgc-reg-h')
+  it('preserves SP in Champions and converts once for an EV format', () => {
+    const paste = 'Incineroar\nSPs: 32 HP / 1 Atk / 32 SpD'
+    expect(importTeamPaste(paste, mons, EMPTY_BUILD, RULES).state.sets.p1.invest).toEqual({ hp: 32, atk: 1, spd: 32 })
+    expect(importTeamPaste(paste, mons, emptyBuild(old), old).state.sets.p1.invest).toEqual({ hp: 252, atk: 4, spd: 252 })
+  })
+
+  it('leaves the existing set alone if a conversion exceeds the EV limit', () => {
+    const before = importTeamPaste(SHOWDOWN, mons, emptyBuild(old), old).state
+    const after = importTeamPaste('Incineroar\nSP: 32 HP / 2 Atk / 32 SpD', mons, before, old)
+    expect(after.skipped[0].reason).toContain('516 EVs')
+    expect(after.state).toEqual(before)
+  })
+
+  it('does not reinterpret illegal explicit SP as EVs', () => {
+    const after = importTeamPaste('Incineroar\nSPs: 33 HP', mons, EMPTY_BUILD, RULES)
+    expect(after.skipped[0].reason).toContain('most per stat is 32')
+    expect(after.state).toEqual(EMPTY_BUILD)
   })
 })
