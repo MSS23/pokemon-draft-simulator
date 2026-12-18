@@ -34,14 +34,14 @@ export interface PrepTeam { id: string; name: string }
 export interface PrepPick { id: string; teamId: string; pokemonId: string; pokemonName: string; /** Price paid, shown on the Matchup doc. */ cost?: number }
 
 /** 'doc' (the Matchup doc) first and default; 'build' is the team builder; the rest are the deep dives. */
-const TABS = ['doc', 'games', 'build', 'moves', 'types', 'speed', 'calc'] as const
+const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc', 'games'] as const
 type Tab = typeof TABS[number]
 const isTab = (t: string | null): t is Tab => !!t && (TABS as readonly string[]).includes(t)
 const PHONE_LABELS: Record<Tab, string> = {
   doc: 'Matchup', games: 'Game notes', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
 }
 const TAB_LABELS: [Tab, string][] = [
-  ['doc', 'Matchup doc'], ['games', 'Game notes'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'],
+  ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'], ['games', 'Game notes'],
 ]
 
 /** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
@@ -272,7 +272,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           <div className="sm:overflow-x-auto">
             <TabsList className="h-auto max-sm:grid max-sm:grid-cols-3 sm:w-max">
               {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' ? "max-sm:col-span-3 max-sm:order-last min-h-11 md:min-h-8" : "min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
+                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' ? "max-sm:col-span-3 min-h-11 md:min-h-8" : "min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
                   <span className="sm:hidden">{PHONE_LABELS[v]}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </TabsTrigger>
