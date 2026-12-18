@@ -85,7 +85,7 @@ function PokemonSprite({ pokemonId, pokemonName, size = 'md' }: {
       <img
         src={getPokemonAnimatedUrl(pokemonId, pokemonName)}
         alt={pokemonName}
-        className={cn('pixelated', sizeClasses[size])}
+        className={cn('object-contain object-center', sizeClasses[size])}
         loading="lazy"
         onError={(e) => { advancePokemonImage(e.currentTarget, pokemonId, pokemonName) }}
       />

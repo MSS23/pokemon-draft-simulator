@@ -156,7 +156,7 @@ export default function DraftResultsPage() {
     return {
       id: team.id,
       name: team.name,
-      userName: participant?.display_name || 'Unknown',
+      userName: (team as typeof team & { coach_display_name?: string | null }).coach_display_name?.trim() || participant?.display_name || 'Unknown',
       draftOrder: team.draft_order,
       picks: teamPicks,
       budgetRemaining: team.budget_remaining
@@ -337,7 +337,7 @@ export default function DraftResultsPage() {
                       <img
                         src={getPokemonAnimatedUrl(pick.pokemon_id, pick.pokemon_name)}
                         alt={pick.pokemon_name}
-                        className="w-16 h-16 drop-shadow-md"
+                        className="w-16 h-16 object-contain object-center"
                         loading="lazy"
                         onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemon_id, pick.pokemon_name) }}
                       />

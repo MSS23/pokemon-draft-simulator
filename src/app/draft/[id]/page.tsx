@@ -350,7 +350,7 @@ export default function DraftRoomPage() {
       return {
         id: team.id,
         name: team.name,
-        userName: participant?.display_name || 'Unknown',
+        userName: (team as typeof team & { coach_display_name?: string | null }).coach_display_name?.trim() || participant?.display_name || 'Unknown',
         draftOrder: team.draft_order,
         picks: teamPicks,
         budgetRemaining: team.budget_remaining,

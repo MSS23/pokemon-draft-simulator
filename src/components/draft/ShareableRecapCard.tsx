@@ -55,7 +55,7 @@ export const ShareableRecapCard = memo<ShareableRecapCardProps>(({
               <img
                 src={getPokemonAnimatedUrl(mon.id, mon.name)}
                 alt={mon.name}
-                className="w-14 h-14 drop-shadow-lg"
+                className="w-14 h-14 object-contain object-center"
                 loading="lazy"
                 onError={(e) => { advancePokemonImage(e.currentTarget, mon.id, mon.name) }}
               />

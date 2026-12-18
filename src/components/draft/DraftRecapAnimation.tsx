@@ -1,5 +1,6 @@
 'use client'
 
+import { createPortal } from 'react-dom'
 import { useState, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -35,7 +36,7 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
 
   const sortedPicks = [...picks].sort((a, b) => a.pick_order - b.pick_order)
   const teamColorMap = buildTeamColorMap(
-    teams.sort((a, b) => a.draftOrder - b.draftOrder).map(t => t.id)
+    [...teams].sort((a, b) => a.draftOrder - b.draftOrder).map(t => t.id)
   )
 
   const currentPick = currentIdx >= 0 && currentIdx < sortedPicks.length
@@ -86,12 +87,12 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
 
   const colors = currentPick ? teamColorMap.get(currentPick.team_id) : null
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950 flex items-center justify-center overflow-hidden">
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Draft recap" className="fixed inset-0 z-[100] bg-slate-950 flex flex-col items-center overflow-y-auto px-4 py-14 [&>div:not(.absolute)]:my-auto [&>div:not(.absolute)]:shrink-0 [overflow-wrap:anywhere]">
       {/* Close button */}
       <button
         onClick={onClose}
-        className="absolute top-4 right-4 z-50 text-white/60 hover:text-white transition-colors"
+        className="fixed top-3 right-3 p-3 rounded-full bg-slate-950 z-50 text-white/60 hover:text-white transition-colors"
         aria-label="Close recap animation"
       >
         <X className="h-6 w-6" />
@@ -112,8 +113,8 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
 
       {/* Intro */}
       {phase === 'intro' && (
-        <div className="text-center animate-in fade-in zoom-in duration-700">
-          <div className="text-white/40 text-sm uppercase tracking-[0.3em] mb-4">Draft Recap</div>
+        <div className="max-w-full text-center animate-in fade-in zoom-in duration-700">
+          <div className="text-slate-300 text-sm uppercase tracking-[0.3em] mb-4">Draft Recap</div>
           <h1 className="text-white text-4xl sm:text-6xl font-bold">{draftName}</h1>
           <div className="text-white/50 text-sm mt-4">
             {sortedPicks.length} picks &middot; {teams.length} teams
@@ -123,10 +124,10 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
 
       {/* Pick reveal */}
       {phase === 'picks' && currentPick && (
-        <div className="text-center relative">
+        <div className="text-center relative w-full max-w-lg">
           {/* Pick number */}
           <div className={cn(
-            'text-white/30 text-sm uppercase tracking-wider mb-6 transition-all duration-300',
+            'text-slate-300 font-semibold tabular-nums text-sm uppercase tracking-wider mb-4 transition-all duration-300',
             showPick ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
           )}>
             Pick #{currentPick.pick_order} &middot; Round {currentPick.round}
@@ -134,46 +135,54 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
 
           {/* Pokemon image */}
           <div className={cn(
-            'transition-all duration-500 ease-out',
-            showPick ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+            'grid place-items-center mx-auto h-[clamp(112px,30svh,224px)] rounded-3xl bg-white/[0.035] ring-1 ring-inset ring-white/10 transition-opacity duration-300',
+            showPick ? 'opacity-100' : 'opacity-0'
           )}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
+              key={currentPick.id}
               src={getPokemonAnimatedUrl(currentPick.pokemon_id, currentPick.pokemon_name)}
               alt={currentPick.pokemon_name}
-              className="w-40 h-40 sm:w-56 sm:h-56 mx-auto drop-shadow-[0_0_40px_rgba(255,255,255,0.15)]"
+              className="block max-h-[clamp(96px,26svh,200px)] max-w-[90%] object-contain"
+              onLoad={({ currentTarget: img }) => {
+                // Preserve native pixel geometry. Large artwork uses the browser’s smooth downsampling.
+                const gif = img.src.endsWith('.gif')
+                const scale = gif && Math.max(img.naturalWidth, img.naturalHeight) <= 100 ? 2 : 1
+                img.style.width = (img.naturalWidth * scale) + 'px'
+                img.style.imageRendering = scale === 2 ? 'pixelated' : 'auto'
+              }}
               onError={(e) => { advancePokemonImage(e.currentTarget, currentPick.pokemon_id, currentPick.pokemon_name) }}
             />
           </div>
 
           {/* Pokemon name */}
           <div className={cn(
-            'mt-6 transition-all duration-500 delay-200',
-            showPick ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
+            'mt-5 min-h-36 transition-opacity duration-300',
+            showPick ? 'opacity-100' : 'opacity-0'
           )}>
-            <h2 className="text-white text-3xl sm:text-5xl font-bold">
+            <h2 className="text-white text-3xl sm:text-4xl font-bold tracking-tight">
               {formatPokemonName(currentPick.pokemon_name)}
             </h2>
             <div className="mt-3 flex items-center justify-center gap-3">
-              <span className="text-lg" style={{ color: colors?.hex || '#dc2855' }}>
+              <span className="text-base font-semibold text-white">
                 {currentPick.team_name}
               </span>
               <Badge className="text-sm px-3 py-0.5">{currentPick.cost} pts</Badge>
             </div>
-            <div className="text-white/40 text-sm mt-1">
+            <div className="text-slate-300 text-sm mt-1">
               {currentPick.user_name}
             </div>
           </div>
 
           {/* Progress bar */}
-          <div className="absolute bottom-[-60px] left-1/2 -translate-x-1/2 w-48">
+          <div className="mx-auto mt-5 w-48">
             <div className="h-0.5 bg-white/10 rounded-full overflow-hidden">
               <div
                 className="h-full bg-white/40 rounded-full transition-all duration-300"
                 style={{ width: `${((currentIdx + 1) / sortedPicks.length) * 100}%` }}
               />
             </div>
-            <div className="text-white/30 text-[10px] mt-1 text-center">
+            <div className="text-slate-300 text-xs mt-1 text-center">
               {currentIdx + 1} / {sortedPicks.length}
             </div>
           </div>
@@ -183,7 +192,7 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
       {/* Outro */}
       {phase === 'outro' && (
         <div className="text-center animate-in fade-in zoom-in duration-700">
-          <div className="text-white/40 text-sm uppercase tracking-[0.3em] mb-4">Draft Complete</div>
+          <div className="text-slate-300 text-sm uppercase tracking-[0.3em] mb-4">Draft Complete</div>
           <h1 className="text-white text-3xl sm:text-5xl font-bold mb-8">{draftName}</h1>
           <div className="flex flex-wrap justify-center gap-4 mb-8 max-w-xl">
             {teams.sort((a, b) => a.draftOrder - b.draftOrder).map(team => {
@@ -194,14 +203,14 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
                   <div className="text-sm font-semibold" style={{ color: c.hex }}>
                     {team.name}
                   </div>
-                  <div className="flex gap-1 mt-1">
+                  <div className="flex flex-wrap justify-center gap-1 mt-1">
                     {teamPicks.map(p => (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         key={p.id}
                         src={getPokemonAnimatedUrl(p.pokemon_id, p.pokemon_name)}
                         alt={p.pokemon_name}
-                        className="w-8 h-8"
+                        className="w-8 h-8 object-contain"
                         onError={(e) => { advancePokemonImage(e.currentTarget, p.pokemon_id, p.pokemon_name) }}
                       />
                     ))}
@@ -210,11 +219,12 @@ export function DraftRecapAnimation({ picks, teams, draftName, onClose }: DraftR
               )
             })}
           </div>
-          <Button onClick={onClose} variant="outline" className="text-white border-white/20 hover:bg-white/10">
+          <Button onClick={onClose} variant="outline" className="bg-transparent text-white border-white/20 hover:bg-white/10">
             Close
           </Button>
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   )
 }
