@@ -1,3 +1,4 @@
+import { matchVideo } from './match-video'
 import { supabase } from './supabase'
 import type {
   League,
@@ -66,6 +67,7 @@ function mapMatchRow(m: MatchRow): Match {
     awayScore: m.away_score,
     winnerTeamId: m.winner_team_id,
     battleFormat: m.battle_format,
+    youtubeUrl: matchVideo(m.youtube_url),
     notes: m.notes,
     createdAt: m.created_at,
     updatedAt: m.updated_at,

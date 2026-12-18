@@ -430,6 +430,7 @@ export default function LeaguePage() {
   const myTeam = league.teams.find(team => team.id === userTeamId)
   const mine = weekFixtures.filter(m => m.homeTeamId === userTeamId || m.awayTeamId === userTeamId)
   const upcoming = mine.find(m => m.status === 'in_progress') ?? mine.find(m => m.status === 'scheduled')
+  const videos = fullSchedule.flatMap(w => w.matches).filter(m => m.youtubeUrl)
   const featured = upcoming ?? mine.find(m => m.status === 'completed') ?? mine[0]
   const roster = featured && fixtureRosters[featured.id]?.[featured.homeTeamId === userTeamId ? 'home' : 'away']
   const base = '/league/' + leagueId
@@ -494,6 +495,16 @@ export default function LeaguePage() {
                 <Link className="shrink-0 rounded-lg bg-white text-slate-900 px-4 py-3 text-center text-sm font-semibold" href={base + '/matchup/' + featured.id}>View matchup</Link>
               ) : null}
             </section>
+        {videos.length > 0 && (
+          <details className="rounded-xl border bg-card px-4">
+            <summary className="cursor-pointer py-4 font-semibold">Match videos · {videos.length}</summary>
+            {videos.map(m => <a key={m.id} href={m.youtubeUrl!} target="_blank" rel="noopener noreferrer"
+              className="flex items-center justify-between gap-3 border-t py-3 text-sm hover:text-primary">
+              <span className="min-w-0 break-words"><span className="block text-xs text-muted-foreground">Week {m.weekNumber}</span>{m.homeTeam.name} vs {m.awayTeam.name}</span>
+              <span className="shrink-0 text-primary font-semibold">Watch ↗</span>
+            </a>)}
+          </details>
+        )}
         {/* Standings */}
         <div className="mb-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

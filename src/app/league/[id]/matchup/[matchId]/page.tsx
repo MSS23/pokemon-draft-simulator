@@ -1,4 +1,5 @@
 'use client'
+import { matchVideo } from '@/lib/match-video'
 
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -212,6 +213,7 @@ export default function MatchupPreviewPage() {
           awayScore: matchData.away_score || 0,
           winnerTeamId: matchData.winner_team_id,
           battleFormat: matchData.battle_format || 'best_of_3',
+          youtubeUrl: matchVideo(matchData.youtube_url),
           notes: matchData.notes,
           createdAt: matchData.created_at,
           updatedAt: matchData.updated_at,
@@ -392,6 +394,7 @@ export default function MatchupPreviewPage() {
               {league.name} &middot; Week {match.weekNumber}
             </p>
           </div>
+          {match.youtubeUrl && <a className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold text-primary" target="_blank" rel="noopener noreferrer" href={match.youtubeUrl}>Watch on YouTube ↗</a>}
           {canRecord && (
             <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11">
               <Button
