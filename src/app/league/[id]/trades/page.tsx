@@ -51,6 +51,15 @@ export default function TradesPage() {
   const [selectedTab, setSelectedTab] = useState<string | null>(null)
   const [activityFeed, setActivityFeed] = useState<LeagueActivityItem[]>([])
 
+  const [weekChoice, setWeekChoice] = useState<number>()
+  const [savingReview, setSavingReview] = useState(false)
+  const currentWeek = league?.currentWeek || 1
+  const tradeWeek = weekChoice ?? currentWeek
+  const seasonWeeks = Math.max(currentWeek, league?.totalWeeks || 1)
+  const selectableWeek = tradeWeek >= currentWeek && tradeWeek <= seasonWeeks &&
+    (!settings.tradeDeadlineWeek || tradeWeek <= settings.tradeDeadlineWeek ||
+      (isCommissioner && settings.adminOverrideTradeDeadline))
+
   // Propose trade state
   const [selectedOpponent, setSelectedOpponent] = useState<string>('')
   const [myGives, setMyGives] = useState<Set<string>>(new Set())
@@ -125,7 +134,7 @@ export default function TradesPage() {
         try {
           const tradeData = await TradeService.getLeagueTrades(leagueId)
           setTrades(tradeData)
-        } catch { /* trades table might not exist */ }
+        } catch { setLoadFailed(true) }
 
         // Load activity feed
         try {
@@ -137,7 +146,7 @@ export default function TradesPage() {
         try {
           const s = await LeagueService.getLeagueSettings(leagueId)
           setSettings(s)
-        } catch { /* ignore */ }
+        } catch { setLoadFailed(true) }
 
         // Check commissioner
         if (uid) {
@@ -228,8 +237,9 @@ export default function TradesPage() {
   )
 
   const pendingCommissioner = useMemo(() =>
-    trades.filter(t => t.status === 'accepted' && t.commissioner_approved === null),
-    [trades]
+    trades.filter(t => t.status === 'accepted' && t.commissioner_approved === null &&
+      (isCommissioner || t.team_a_id === userTeamId || t.team_b_id === userTeamId)),
+    [trades, isCommissioner, userTeamId]
   )
 
   const completedTrades = useMemo(() =>
@@ -276,7 +286,7 @@ export default function TradesPage() {
   }, [])
 
   const handleProposeTrade = useCallback(async () => {
-    if (!userTeamId || !selectedOpponent || myGives.size === 0 || theirGives.size === 0) return
+    if (!canPropose || !selectableWeek || !userTeamId || !selectedOpponent || myGives.size === 0 || theirGives.size === 0) return
     setIsSubmitting(true)
 
     try {
@@ -287,11 +297,12 @@ export default function TradesPage() {
         Array.from(myGives),
         Array.from(theirGives),
         userTeamId,
-        league?.currentWeek || 1,
+        tradeWeek,
         tradeNotes || undefined
       )
 
-      notify.success('Trade Proposed!', 'Waiting for the other team to respond.')
+      setSelectedTab('pending')
+      notify.success('Week ' + tradeWeek + ' offer sent', 'Waiting for the other team to respond.')
 
       // Reset form
       setMyGives(new Set())
@@ -312,7 +323,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, league?.currentWeek, tradeNotes])
+  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, tradeWeek, selectableWeek, canPropose, tradeNotes])
 
   const reloadPicks = useCallback(async (teams: Team[]) => {
     if (!supabase) return
@@ -351,15 +362,17 @@ export default function TradesPage() {
 
   const handleRespondToTrade = useCallback(async (tradeId: string, accepted: boolean) => {
     try {
-      await TradeService.respondToTrade(tradeId, accepted, settings.requireCommissionerApproval)
-      notify.success(accepted ? 'Trade Accepted!' : 'Trade Rejected')
-      if (accepted && league) await reloadPicks(league.teams)
+      const latest = accepted ? await LeagueService.getLeagueSettings(leagueId) : settings
+      setSettings(latest)
+      await TradeService.respondToTrade(tradeId, accepted, latest.requireCommissionerApproval)
+      notify.success(!accepted ? 'Trade rejected' : latest.requireCommissionerApproval ? 'Accepted · awaiting admin approval' : 'Trade completed')
+      if (accepted && league && !latest.requireCommissionerApproval) await reloadPicks(league.teams)
       await refreshAll()
     } catch (err) {
       log.error('Failed to respond to trade:', err)
       notify.error('Error', err instanceof Error ? err.message : 'Unknown error')
     }
-  }, [league, settings.requireCommissionerApproval, reloadPicks, refreshAll])
+  }, [league, leagueId, settings, reloadPicks, refreshAll])
 
   const handleCancelTrade = useCallback(async (tradeId: string) => {
     try {
@@ -410,7 +423,7 @@ export default function TradesPage() {
         Array.from(counterMyGives),
         Array.from(counterTheirGives),
         userTeamId,
-        league?.currentWeek || 1,
+        originalTrade.week_number,
         counterNotes || undefined
       )
 
@@ -426,7 +439,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [counteringTradeId, userTeamId, counterMyGives, counterTheirGives, trades, league?.currentWeek, counterNotes, refreshAll])
+  }, [counteringTradeId, userTeamId, counterMyGives, counterTheirGives, trades, counterNotes, refreshAll])
 
   // Hijack handlers
   const handleStartHijack = useCallback((trade: TradeWithDetails) => {
@@ -451,7 +464,7 @@ export default function TradesPage() {
         Array.from(hijackTheirGives),
         hijackTargetTeamId,
         userTeamId,
-        league?.currentWeek || 1,
+        trades.find(t => t.id === hijackingTradeId)?.week_number ?? currentWeek,
         hijackNotes || undefined
       )
 
@@ -467,7 +480,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [hijackingTradeId, userTeamId, hijackTargetTeamId, hijackMyGives, hijackTheirGives, league?.currentWeek, hijackNotes, refreshAll])
+  }, [hijackingTradeId, userTeamId, hijackTargetTeamId, hijackMyGives, hijackTheirGives, trades, currentWeek, hijackNotes, refreshAll])
 
   // Helper to resolve pick IDs to pokemon names
   const getPickName = useCallback((pickId: string) => {
@@ -490,7 +503,24 @@ export default function TradesPage() {
   )
   if (!league) return null
 
-  const pendingCount = pendingIncoming.length + pendingOutgoing.length + (isCommissioner ? pendingCommissioner.length : 0)
+  const pendingCount = pendingIncoming.length + pendingOutgoing.length + pendingCommissioner.length
+  const weekTrades = trades.filter(t => t.week_number === tradeWeek)
+  const weeks = Array.from({ length: seasonWeeks }, (_, i) => i + 1)
+  const enableReview = async () => {
+    if (!isCommissioner || savingReview) return
+    setSavingReview(true)
+    try {
+      await LeagueService.updateLeagueSettings(leagueId, { requireCommissionerApproval: true })
+      const verified = await LeagueService.getLeagueSettings(leagueId)
+      if (!verified.requireCommissionerApproval) throw new Error('Review setting was not saved')
+      setSettings(verified)
+      notify.success('Admin approval enabled')
+    } catch {
+      notify.error('Could not enable admin approval. Reload and try again.')
+    } finally {
+      setSavingReview(false)
+    }
+  }
 
   // Get picks for counter-offer
   const counterTrade = counteringTradeId ? trades.find(t => t.id === counteringTradeId) : null
@@ -512,6 +542,27 @@ export default function TradesPage() {
         isMember={!!userTeamId}
       />
       <div className="container mx-auto px-4 py-4 max-w-6xl">
+        <section className="mb-4 rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-xl font-bold">Weekly trades</h1>
+            <select aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
+              className="min-h-11 max-w-full rounded-lg border bg-background px-3 text-sm">
+              {weeks.map(w => <option key={w} value={w}>Week {w}{w === currentWeek ? ' · current' : ''} ({trades.filter(t => t.week_number === w).length})</option>)}
+            </select>
+          </div>
+          {weekTrades.length > 0 ? <details>
+            <summary className="cursor-pointer py-2 text-sm font-semibold">Week {tradeWeek} · {weekTrades.length} submitted · {weekTrades.filter(t => t.status === 'completed').length} completed</summary>
+            <div className="space-y-2">
+              {weekTrades.map(t => <TradeCard key={t.id} trade={t} getPickName={getPickName} getPickPokemonId={getPickPokemonId} teamColorMap={teamColorMap} />)}
+            </div>
+          </details> : <p className="text-sm">No offers submitted for Week {tradeWeek}.</p>}
+          <p className="text-sm text-muted-foreground">{settings.requireCommissionerApproval
+            ? 'Both teams must agree. The league admin then approves or vetoes the exchange.'
+            : 'Trades execute when the receiving team accepts.'} Pending and history include all weeks.</p>
+          {isCommissioner && !settings.requireCommissionerApproval && <Button variant="outline" disabled={savingReview} onClick={enableReview}>
+            Require admin approval
+          </Button>}
+        </section>
         {!tradeEligibility.allowed && tradeEligibility.reason && (
           <p className="text-sm text-destructive mb-3">Trade deadline: {tradeEligibility.reason}</p>
         )}
@@ -602,14 +653,15 @@ export default function TradesPage() {
             <TabsContent value="propose" className="space-y-4">
               <Card>
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Propose a Trade</CardTitle>
-                  <CardDescription>Select a team and pick the Pokemon to exchange</CardDescription>
+                  <CardTitle className="text-base">Propose a trade · Week {tradeWeek}</CardTitle>
+                  <CardDescription>The selected week labels the offer. Rosters change immediately after final approval, even for a future week.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div>
-                    <label className="text-sm font-medium mb-2 block">Trade with:</label>
+                    {!selectableWeek && <p className="mb-3 text-sm text-destructive">Choose the current week or a future week within the trading window above.</p>}
+                    <label htmlFor="trade-team" className="text-sm font-medium mb-2 block">Trade with</label>
                     <select
-                      value={selectedOpponent}
+                      id="trade-team" value={selectedOpponent}
                       onChange={e => {
                         setSelectedOpponent(e.target.value)
                         setTheirGives(new Set())
@@ -682,7 +734,7 @@ export default function TradesPage() {
 
                       <Button
                         onClick={handleProposeTrade}
-                        disabled={isSubmitting || myGives.size === 0 || theirGives.size === 0}
+                        disabled={isSubmitting || !selectableWeek || myGives.size === 0 || theirGives.size === 0}
                         className="w-full"
                       >
                         {isSubmitting ? 'Sending...' : `Propose Trade (${myGives.size} for ${theirGives.size})`}
@@ -957,11 +1009,11 @@ export default function TradesPage() {
             )}
 
             {/* Commissioner approval */}
-            {isCommissioner && pendingCommissioner.length > 0 && (
+            {pendingCommissioner.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-sm font-medium flex items-center gap-2">
                   <Shield className="h-4 w-4" />
-                  Awaiting Commissioner Approval
+                  Awaiting admin approval
                 </h3>
                 {pendingCommissioner.map(trade => (
                   <TradeCard
@@ -970,7 +1022,7 @@ export default function TradesPage() {
                     getPickName={getPickName}
                     getPickPokemonId={getPickPokemonId}
                     teamColorMap={teamColorMap}
-                    actions={
+                    actions={isCommissioner && (
                       <div className="flex gap-2">
                         <Button
                           size="sm"
@@ -988,7 +1040,7 @@ export default function TradesPage() {
                           Veto
                         </Button>
                       </div>
-                    }
+                    )}
                   />
                 ))}
               </div>
@@ -1083,7 +1135,7 @@ function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions
   return (
     <Card>
       <CardContent className="pt-4 pb-3 px-4">
-        <div className="flex items-start justify-between mb-3">
+        <div className="flex flex-wrap gap-2 items-start justify-between mb-3">
           <div className="flex items-center gap-2 flex-wrap">
             {isHijack ? (
               <Swords className="h-4 w-4 text-amber-500" />
@@ -1107,9 +1159,9 @@ function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions
             {isHijack && (
               <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-600">Competing</Badge>
             )}
-            <span className="text-xs text-muted-foreground">Wk {trade.week_number}</span>
+            <span className="text-xs text-muted-foreground">Week {trade.week_number}</span>
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor}`}>
-              {trade.status}
+              {trade.status === 'proposed' ? 'Team review' : trade.status === 'accepted' && trade.commissioner_approved === null ? 'Admin review' : trade.status}
             </span>
           </div>
         </div>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { draftSounds } from '@/lib/draft-sounds'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
-import { notifyTurnToPick, notifyTimerWarning } from '@/lib/push-notifications'
+import { remainingLabel, requestNotificationPermission, showTurnReminder } from '@/lib/push-notifications'
 
 const log = createLogger('UseTurnNotifications')
 
@@ -16,6 +17,7 @@ interface TurnNotificationOptions {
   currentTurn?: number // Current turn number to detect draft start
   draftName?: string // Draft display name for push notifications
   roomCode?: string // Room code for push notifications
+  muted?: boolean
   timeLimit?: number // Total time limit per pick (seconds)
 }
 
@@ -33,80 +35,45 @@ export function useTurnNotifications({
   currentTurn,
   draftName = 'Pokemon Draft',
   roomCode = '',
+  muted = false,
   timeLimit
 }: TurnNotificationOptions) {
   const [browserNotificationPermission, setBrowserNotificationPermission] = useState<NotificationPermission>('default')
-  const hasShownWarning = useRef(false)
-  const hasShownTurnNotification = useRef(false)
-
-  // Request browser notification permission
+  const sent = useRef({ turn: '', threshold: Infinity })
+  const close = useRef<(() => void) | undefined>(undefined)
   useEffect(() => {
-    if (!enableBrowserNotifications || typeof window === 'undefined') return
+    if (typeof Notification !== 'undefined') setBrowserNotificationPermission(Notification.permission)
+  }, [])
 
-    if ('Notification' in window) {
-      setBrowserNotificationPermission(Notification.permission)
+  const active = isUserTurn && draftStatus === 'drafting' && isConnected && !muted &&
+    (pickTimeRemaining > 0 || timeLimit === 0)
+  useEffect(() => () => {
+    close.current?.()
+    close.current = undefined
+  }, [active, currentTurn, roomCode, enableBrowserNotifications])
 
-      if (Notification.permission === 'default') {
-        Notification.requestPermission().then(permission => {
-          setBrowserNotificationPermission(permission)
-        })
+  useEffect(() => {
+    if (!active) return
+    const turn = roomCode + '/' + currentTurn
+    // The clock updates in a separate effect after the turn changes. Let
+    // that render settle before consuming this turn's first reminder.
+    const id = setTimeout(() => {
+      const left = Math.ceil(pickTimeRemaining)
+      const threshold = left > 0 && left <= warningThreshold ? warningThreshold
+        : left > 0 && left <= 600 && (timeLimit ?? 0) > 600 ? 600 : Infinity
+      const first = sent.current.turn !== turn
+      if (!first && threshold >= sent.current.threshold) return
+      sent.current = { turn, threshold }
+      const message = left > 0 ? remainingLabel(left) + ' left to make your pick.' : 'You are on the clock.'
+      if (threshold === 600) draftSounds.play('tick')
+      if (threshold !== Infinity) notify.warning('Time running out', message, { duration: 5000 })
+      close.current?.()
+      if (enableBrowserNotifications && !document.hasFocus()) {
+        close.current = showTurnReminder(roomCode, draftName + ' · Your pick', message, left)
       }
-    }
-  }, [enableBrowserNotifications])
-
-  // Show browser notification when it's user's turn
-  useEffect(() => {
-    if (!isUserTurn || draftStatus !== 'drafting') {
-      hasShownTurnNotification.current = false
-      return
-    }
-
-    // Only show once per turn
-    if (hasShownTurnNotification.current) return
-    hasShownTurnNotification.current = true
-
-    // Show browser notification if tab is not focused
-    if (enableBrowserNotifications) {
-      notifyTurnToPick({ draftName, roomCode, timeLimit })
-    }
-  }, [isUserTurn, draftStatus, enableBrowserNotifications, browserNotificationPermission, draftName, roomCode, timeLimit])
-
-  // Show warning when time is running out
-  useEffect(() => {
-    if (!isUserTurn || draftStatus !== 'drafting') {
-      hasShownWarning.current = false
-      return
-    }
-
-    // Show warning at threshold
-    if (pickTimeRemaining === warningThreshold && !hasShownWarning.current) {
-      hasShownWarning.current = true
-
-      notify.warning(
-        'Time Running Out!',
-        `${warningThreshold} seconds left to make your pick`,
-        { duration: 5000 }
-      )
-
-      // Show browser notification as well
-      if (enableBrowserNotifications) {
-        notifyTimerWarning({ draftName, secondsLeft: warningThreshold })
-      }
-    }
-
-    // Reset warning flag for next turn
-    if (pickTimeRemaining > warningThreshold) {
-      hasShownWarning.current = false
-    }
-  }, [
-    isUserTurn,
-    pickTimeRemaining,
-    draftStatus,
-    warningThreshold,
-    enableBrowserNotifications,
-    browserNotificationPermission,
-    draftName
-  ])
+    }, 100)
+    return () => clearTimeout(id)
+  }, [active, currentTurn, draftName, enableBrowserNotifications, pickTimeRemaining, roomCode, timeLimit, warningThreshold])
 
   // Handle auto-skip when time expires with grace period for disconnected users
   useEffect(() => {
@@ -155,12 +122,10 @@ export function useTurnNotifications({
   return {
     browserNotificationPermission,
     requestBrowserNotificationPermission: async () => {
-      if ('Notification' in window) {
-        const permission = await Notification.requestPermission()
-        setBrowserNotificationPermission(permission)
-        return permission
-      }
-      return 'denied'
+      const permission = await requestNotificationPermission()
+      if (permission === 'unsupported') return 'denied'
+      setBrowserNotificationPermission(permission)
+      return permission
     }
   }
 }

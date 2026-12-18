@@ -1,4 +1,6 @@
 'use client'
+import { reportedSeries } from '@/lib/league-standings'
+import { FixtureClock } from '@/components/league/FixtureClock'
 import { matchVideo } from '@/lib/match-video'
 
 import { useState, useEffect, useMemo } from 'react'
@@ -378,6 +380,7 @@ export default function MatchupPreviewPage() {
     home: { name: match.homeTeam.name, badge: homeColors?.badge || homeBadge },
     away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
   }
+  const series = reportedSeries(match)
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
@@ -424,6 +427,7 @@ export default function MatchupPreviewPage() {
               Prep this matchup
             </Button>
           )}
+          {currentUserTeamId && <Button variant="outline" className="min-h-11" onClick={() => router.push('/league/' + leagueId + '/prep?tab=games&team=' + currentUserTeamId + '&opponent=' + (currentUserTeamId === match.homeTeamId ? match.awayTeamId : match.homeTeamId))}>Game notes</Button>}
           {!canRecord && match.status !== 'completed' && match.status !== 'cancelled' && (
             <Button
               variant="outline"
@@ -471,7 +475,8 @@ export default function MatchupPreviewPage() {
               <div className="col-span-2 order-last sm:order-none text-center sm:px-6">
                 {match.status === 'completed' ? (
                   <div className="text-4xl font-bold tracking-tight tabular-nums">
-                    {match.homeScore} - {match.awayScore}
+                    {series ? series.join(' – ') : match.homeScore + ' – ' + match.awayScore}
+                    <p className="text-xs font-medium text-muted-foreground">{series ? 'Series · ' + match.homeScore + '–' + match.awayScore + ' KOs' : 'KOs'}</p>
                   </div>
                 ) : (
                   <div className="text-xl font-bold tracking-wider text-muted-foreground">VS</div>
@@ -487,6 +492,7 @@ export default function MatchupPreviewPage() {
                     {matchGames.map(g => `G${g.gameNumber} ${g.homeTeamScore}-${g.awayTeamScore}`).join(' · ')}
                   </div>
                 )}
+                <FixtureClock match={match} />
                 {match.status !== 'completed' && (
                   <div className="mt-2 text-xs text-muted-foreground">
                     {match.scheduledDate

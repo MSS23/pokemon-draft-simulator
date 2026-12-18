@@ -1,4 +1,6 @@
 'use client'
+import { reportedSeries } from '@/lib/league-standings'
+import { FixtureClock } from '@/components/league/FixtureClock'
 
 /**
  * League Hub Page
@@ -430,6 +432,8 @@ export default function LeaguePage() {
   const myTeam = league.teams.find(team => team.id === userTeamId)
   const mine = weekFixtures.filter(m => m.homeTeamId === userTeamId || m.awayTeamId === userTeamId)
   const upcoming = mine.find(m => m.status === 'in_progress') ?? mine.find(m => m.status === 'scheduled')
+  const openFixtures = fullSchedule.flatMap(w => w.matches).filter(m =>
+    (m.status === 'scheduled' || m.status === 'in_progress') && (userTeamId === m.homeTeamId || userTeamId === m.awayTeamId))
   const videos = fullSchedule.flatMap(w => w.matches).filter(m => m.youtubeUrl)
   const featured = upcoming ?? mine.find(m => m.status === 'completed') ?? mine[0]
   const roster = featured && fixtureRosters[featured.id]?.[featured.homeTeamId === userTeamId ? 'home' : 'away']
@@ -495,6 +499,13 @@ export default function LeaguePage() {
                 <Link className="shrink-0 rounded-lg bg-white text-slate-900 px-4 py-3 text-center text-sm font-semibold" href={base + '/matchup/' + featured.id}>View matchup</Link>
               ) : null}
             </section>
+        {openFixtures.length > 0 && <section className="rounded-xl border bg-card px-4">
+          <h2 className="py-3 text-lg font-bold">My open matches</h2>
+          {openFixtures.map(m => <div key={m.id} className="border-t py-3">
+            <Link href={base + '/matchup/' + m.id} className="block py-1 font-semibold text-primary">Week {m.weekNumber} · {m.homeTeamId === userTeamId ? m.awayTeam.name : m.homeTeam.name} →</Link>
+            {m.status === 'in_progress' ? 'In progress' : <FixtureClock match={m} />}
+          </div>)}
+        </section>}
         {videos.length > 0 && (
           <details className="rounded-xl border bg-card px-4">
             <summary className="cursor-pointer py-4 font-semibold">Match videos · {videos.length}</summary>
@@ -708,9 +719,9 @@ export default function LeaguePage() {
                           <div className="px-2 sm:px-4 text-center shrink-0">
                             {match.status === 'completed' ? (
                               <div className="flex items-center gap-2">
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.homeScore}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{reportedSeries(match)?.[0] ?? match.homeScore}</span>
                                 <span className="text-muted-foreground">—</span>
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{match.awayScore}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{reportedSeries(match)?.[1] ?? match.awayScore}</span>
                               </div>
                             ) : match.status === 'cancelled' ? (
                               <Badge variant="outline" size="sm">Cancelled</Badge>
@@ -876,7 +887,7 @@ export default function LeaguePage() {
                             </span>
                             <span className="px-3 text-center shrink-0 tabular-nums text-xs">
                               {match.status === 'completed'
-                                ? <span className="font-bold">{match.homeScore} - {match.awayScore}</span>
+                                ? <span className="font-bold">{reportedSeries(match)?.join(' – ') ?? (match.homeScore + ' - ' + match.awayScore)}</span>
                                 : <span className="text-muted-foreground">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                               }
                             </span>
@@ -980,7 +991,7 @@ export default function LeaguePage() {
                     <span className="min-w-0 font-medium break-words sm:truncate flex-1">{match.homeTeam.name}</span>
                     <span className="px-3 text-center shrink-0">
                       {match.status === 'completed'
-                        ? <span className="font-bold tabular-nums">{match.homeScore} - {match.awayScore}</span>
+                        ? <span className="font-bold tabular-nums">{reportedSeries(match)?.join(' – ') ?? (match.homeScore + ' - ' + match.awayScore)}</span>
                         : <span className="text-xs text-muted-foreground">vs</span>
                       }
                     </span>

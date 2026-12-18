@@ -194,12 +194,6 @@ async function syncSubscriptionToServer(
 
 // ---------------------------------------------------------------------------
 // Browser Notification API helpers (no push server required)
-// These use the Notification constructor directly for in-app turn reminders.
-// ---------------------------------------------------------------------------
-
-const NOTIFICATION_TAG_TURN = 'draft-turn'
-const NOTIFICATION_TAG_TIMER = 'draft-timer'
-
 export type NotificationPermissionState = 'granted' | 'denied' | 'default' | 'unsupported'
 
 /**
@@ -224,69 +218,62 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   if (Notification.permission === 'granted') return 'granted'
   if (Notification.permission === 'denied') return 'denied'
 
-  const result = await Notification.requestPermission()
-  return result as NotificationPermissionState
+  try { return await Notification.requestPermission() } catch { return 'unsupported' }
 }
 
-/**
- * Send a "Your turn to pick" browser notification.
- * Only fires when the tab is not focused so it does not duplicate in-app toasts.
- */
-export function notifyTurnToPick(opts: {
-  draftName: string
-  roomCode: string
-  timeLimit?: number
-}): void {
-  if (getNotificationPermission() !== 'granted') return
-  if (document.hasFocus()) return
+export function remainingLabel(seconds: number) {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor(seconds / 60) % 60
+  const s = seconds % 60
+  return [h && h + 'h', m && m + 'm', s && s + 's'].filter(Boolean).join(' ')
+}
 
-  const body = opts.timeLimit
-    ? `It's your turn to pick! You have ${opts.timeLimit}s.`
-    : `It's your turn to pick!`
-
-  try {
-    const notification = new Notification(opts.draftName, {
-      body,
-      icon: '/icons/icon-192x192.png',
-      badge: '/icons/icon-192x192.png',
-      tag: NOTIFICATION_TAG_TURN,
-      requireInteraction: true,
-    } as NotificationOptions)
-
-    notification.onclick = () => {
-      window.focus()
-      notification.close()
-    }
-  } catch {
-    // Silently fail if notification creation fails
+// Mobile browsers commonly reject the Notification constructor. Use the
+// active worker when available, without waiting for a future registration.
+export function showTurnReminder(room: string, title: string, body: string, seconds: number) {
+  let closed = false
+  let desktop: Notification | undefined
+  let worker: ServiceWorkerRegistration | undefined
+  const tag = 'draft-turn-' + room
+  const token = Date.now() + '-' + Math.random()
+  const options = { body, icon: '/icons/icon-192x192.png', tag, data: { token, url: '/draft/' + room } }
+  const expires = Date.now() + Math.min(seconds || 15, 15) * 1000
+  const allowed = () => !closed && Date.now() < expires && !document.hasFocus() &&
+    navigator.onLine !== false && getNotificationPermission() === 'granted'
+  const clearWorker = () => {
+    void worker?.getNotifications?.({ tag }).then(items => {
+      items.forEach(item => { if (item.data?.token === token) item.close() })
+    }).catch(() => {})
   }
-}
-
-/**
- * Send a timer warning notification (e.g., 10 seconds left).
- */
-export function notifyTimerWarning(opts: {
-  draftName: string
-  secondsLeft: number
-}): void {
-  if (getNotificationPermission() !== 'granted') return
-  if (document.hasFocus()) return
-
-  try {
-    const notification = new Notification(opts.draftName, {
-      body: `Only ${opts.secondsLeft}s left to make your pick!`,
-      icon: '/icons/icon-192x192.png',
-      tag: NOTIFICATION_TAG_TIMER,
-    })
-
-    notification.onclick = () => {
-      window.focus()
-      notification.close()
-    }
-
-    setTimeout(() => notification.close(), 5000)
-  } catch {
-    // Silently fail
+  const close = () => {
+    closed = true
+    desktop?.close()
+    clearWorker()
+  }
+  const send = async () => {
+    if (!allowed()) return
+    try {
+      worker = await navigator.serviceWorker?.getRegistration()
+      if (!allowed()) return
+      if (worker?.active && worker.showNotification) {
+        await worker.showNotification(title, options)
+        if (closed) clearWorker()
+        return
+      }
+    } catch { /* try desktop support */ }
+    if (!allowed()) return
+    try {
+      desktop = new Notification(title, options)
+      desktop.onclick = () => { window.focus(); close() }
+    } catch { /* permission or browser unavailable */ }
+  }
+  void send()
+  const timeout = setTimeout(close, Math.max(0, expires - Date.now()))
+  window.addEventListener('focus', close, { once: true })
+  return () => {
+    clearTimeout(timeout)
+    window.removeEventListener('focus', close)
+    if (!closed) close()
   }
 }
 

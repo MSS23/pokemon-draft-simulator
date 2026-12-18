@@ -669,8 +669,8 @@ export default function DraftRoomPage() {
     onAutoSkip: handleAutoSkip,
     draftName: `Draft ${roomCode}`,
     roomCode,
-    // "You have 14400s" reads badly; long timers get the plain message.
-    timeLimit: turnLimitSec > 0 && turnLimitSec <= 600 ? turnLimitSec : undefined
+    muted: isQuietPaused || needsSnapshot || isAuctionDraft || isSpectator,
+    timeLimit: turnLimitSec
   })
 
   // --- Draft completion celebration ---
@@ -1005,22 +1005,6 @@ export default function DraftRoomPage() {
     autoTickKeyRef.current = key
     fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' }).catch(() => { /* cron backstop */ })
   }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
-
-  // --- 10-minute reminder on long timers (toast + sound + browser notification) ---
-  const tenMinuteReminderRef = useRef<number | null>(null)
-  useEffect(() => {
-    if (!isUserTurn || draftState?.status !== 'drafting' || isQuietPaused) return
-    if (turnLimitSec <= 600 || pickTimeRemaining <= 0 || pickTimeRemaining > 600) return
-    if (tenMinuteReminderRef.current === roomCurrentTurn) return
-    tenMinuteReminderRef.current = roomCurrentTurn
-    draftSounds.play('tick')
-    notify.warning('10 minutes left', 'Make your pick or it will be taken from your queue.', { duration: 8000 })
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !document.hasFocus()) {
-      try {
-        new Notification(`Draft ${roomCode}`, { body: '10 minutes left to make your pick.', icon: '/icons/icon-192x192.png', tag: 'draft-timer' })
-      } catch { /* native notification not supported */ }
-    }
-  }, [isUserTurn, draftState?.status, isQuietPaused, turnLimitSec, pickTimeRemaining, roomCurrentTurn, roomCode])
 
   // --- Mobile queue sheet: store-backed list + mutations (WishlistManager owns the realtime channel) ---
   const queueSync = useWishlistSync({ draftId: roomCode.toLowerCase(), participantId: userParticipantId, enabled: false })

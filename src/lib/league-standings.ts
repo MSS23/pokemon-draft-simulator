@@ -50,6 +50,18 @@ export interface StandingsMatch {
   notes?: string | null
 }
 
+/** Imported final scores have no per-game order. Never infer individual games. */
+export function reportedSeries(m: StandingsMatch): [number, number] | null {
+  if (!m.notes || m.status !== 'completed') return null
+  try {
+    const pair = JSON.parse(m.notes)?.reportedSeries
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n => Number.isInteger(n) && n >= 0 && n <= 3)) return null
+    const [home, away] = pair
+    if (home === away || m.winnerTeamId !== (home > away ? m.homeTeamId : m.awayTeamId)) return null
+    return [home, away]
+  } catch { return null }
+}
+
 export interface StandingsGame {
   matchId: string
   winnerTeamId: string | null
@@ -118,11 +130,14 @@ export function computeTeamRecords(
     const home = records.get(m.homeTeamId)
     const away = records.get(m.awayTeamId)
     const matchGames = gamesByMatch.get(m.id)
+    const reported = reportedSeries(m)
     let homeGames: number
     let awayGames: number
     if (matchGames && matchGames.length > 0) {
       homeGames = matchGames.filter(g => g.winnerTeamId === m.homeTeamId).length
       awayGames = matchGames.filter(g => g.winnerTeamId === m.awayTeamId).length
+    } else if (reported) {
+      ;[homeGames, awayGames] = reported
     } else {
       homeGames = m.winnerTeamId === m.homeTeamId ? 1 : 0
       awayGames = m.winnerTeamId === m.awayTeamId ? 1 : 0
@@ -141,7 +156,7 @@ export function computeTeamRecords(
       r.gamesLost += gl
       r.koFor += kf
       r.koAgainst += ka
-      if (!matchGames?.length) r.gameDiffEstimated = true
+      if (!matchGames?.length && !reported) r.gameDiffEstimated = true
     }
   }
   for (const r of records.values()) {
