@@ -156,12 +156,14 @@ export default function DraftRoomPage() {
 
   // Mobile tab state (bottom tab bar under 768 px) and Board/Teams view toggle
   const [activeTab, setActiveTab] = useState<RoomTab>('pool')
+  const [boardExpanded, setBoardExpanded] = useState(false)
   const [boardView, setBoardView] = useState<'board' | 'teams' | 'hq'>('board')
   const [isQueueSheetOpen, setIsQueueSheetOpen] = useState(false)
   const [poolFilters, setPoolFilters] = useState<PoolFilters>(DEFAULT_POOL_FILTERS)
   const mobileViews = useRef<HTMLDivElement>(null)
   const handleTabChange = useCallback((tab: RoomTab) => {
     setActiveTab(tab)
+    setBoardExpanded(tab === 'board' || tab === 'teams' || tab === 'hq')
     if (tab === 'board' || tab === 'teams' || tab === 'hq') setBoardView(tab)
     mobileViews.current?.scrollIntoView?.({ block: 'start' })
   }, [])
@@ -552,6 +554,7 @@ export default function DraftRoomPage() {
   }, [setSelectedPokemon, setIsDetailsOpen])
 
   // --- Realtime (stays in page.tsx due to tight coupling with pickInFlightRef) ---
+  const [needsSnapshot, setNeedsSnapshot] = useState(false)
   const realtimeResult = useDraftRealtime(draftState?.draft?.id || null, userId, {
     enabled: !!draftState?.draft?.id,
     refreshDebounce: 300,
@@ -582,6 +585,7 @@ export default function DraftRoomPage() {
           }
           startTransition(() => {
             setDraftState(transformDraftState(dbState, userId))
+            if (navigator.onLine) setNeedsSnapshot(false)
           })
         }
       } catch (error) {
@@ -616,15 +620,34 @@ export default function DraftRoomPage() {
   })
   const { connectionStatus: realtimeConnectionStatus, reconnect: realtimeReconnect, refresh: realtimeRefresh } = realtimeResult
 
+  useEffect(() => {
+    const offline = () => {
+      refreshSeqRef.current++
+      setNeedsSnapshot(true)
+    }
+    const online = () => { void realtimeRefresh() }
+    if (!navigator.onLine) offline()
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    return () => {
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+    }
+  }, [realtimeRefresh])
+
   // Polling fallback: while realtime is not connected, a live room refetches
   // every 5 s so picks and turns still show up without a reload.
   const realtimeDown = realtimeConnectionStatus.status !== 'connected'
   const roomStatus = draftState?.status
+  const closePick = actions.setIsConfirmationOpen
   useEffect(() => {
-    if (!realtimeDown || !roomStatus || roomStatus === 'completed') return
+    if (needsSnapshot || pickAction !== 'draft') closePick(false)
+  }, [needsSnapshot, pickAction, closePick])
+  useEffect(() => {
+    if ((!realtimeDown && !needsSnapshot) || !roomStatus || roomStatus === 'completed') return
     const id = setInterval(() => { void realtimeRefresh() }, 5000)
     return () => clearInterval(id)
-  }, [realtimeDown, roomStatus, realtimeRefresh])
+  }, [needsSnapshot, realtimeDown, roomStatus, realtimeRefresh])
 
   const connectionStatus = useMemo(() => {
     if (realtimeConnectionStatus.status === 'connected') return 'online'
@@ -1118,6 +1141,7 @@ export default function DraftRoomPage() {
   }
 
   const heroProps = {
+    auctionRoom: !!isAuctionDraft,
     teams: roomTeams,
     currentTeamId: roomCurrentTeamId,
     userTeamId: draftState?.userTeamId,
@@ -1133,6 +1157,30 @@ export default function DraftRoomPage() {
     isPenaltyTurn,
     turnLimitSec,
   }
+
+  const queuePanel = (
+    <div id="tour-wishlist" className={cn(isLive && 'hidden md:block')}>
+        {!isSpectator && draftState?.userTeamId && userParticipantId && (
+          <EnhancedErrorBoundary>
+            <WishlistManager
+              draftId={roomCode.toLowerCase()}
+              participantId={userParticipantId}
+              userTeam={userTeam}
+              currentBudget={userTeam?.budgetRemaining ?? 0}
+              isCompact={!isLive}
+              budgetRemaining={userTeam?.budgetRemaining}
+              rosterCosts={userTeam?.pickCosts}
+              maxPokemonPerTeam={maxPicks}
+              priceCaps={draftState.draftSettings.priceCaps}
+              minPokemonCost={minPokemonCost}
+              draftedPokemonIds={allDraftedIds}
+              autoDraft={autoDraftControl}
+              searchPool={availablePokemon}
+            />
+          </EnhancedErrorBoundary>
+        )}
+        </div>
+  )
 
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
@@ -1355,19 +1403,17 @@ export default function DraftRoomPage() {
           </div>
         )}
 
-        {/* On the clock: compact sticky bar on phones, broadcast hero from 768 px */}
         {isLive && draftState && (
           <>
-            <div ref={mobileViews} className="md:hidden" />
-            <div className="sticky top-[var(--app-header-height,51px)] z-30 -mx-2 bg-background/95 px-2 pb-2 pt-1 backdrop-blur md:hidden">
-              <OnTheClockHero compact {...heroProps} />
+            <div ref={mobileViews} className="scroll-mt-[var(--app-header-height,51px)]" />
+            <div id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-2">
+              {needsSnapshot ? (
+                <div role="alert" className="rounded-xl bg-slate-900 px-4 py-3 text-sm text-white">
+                  Reconnecting… Clock may be stale. Picks resume after refresh.
+                </div>
+              ) : <OnTheClockHero compact {...heroProps} />}
             </div>
           </>
-        )}
-        {isLive && draftState && (
-          <div className="hidden md:block mb-4" id="tour-draft-progress">
-            <OnTheClockHero {...heroProps} />
-          </div>
         )}
 
         {/* Teams strip: horizontal chips on phones (desktop: sidebar panel) */}
@@ -1386,7 +1432,7 @@ export default function DraftRoomPage() {
           />
         )}
 
-        <div className={cn(isLive && 'md:grid md:grid-cols-[minmax(0,1fr)_260px] lg:grid-cols-[minmax(0,1fr)_300px] md:gap-4 md:items-start')}>
+        <div className={cn(isLive && 'md:grid md:grid-cols-[minmax(0,1fr)_260px] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] md:gap-4 md:items-start')}>
         <div className="min-w-0">
 
         {/* Team Rosters (lobby); during the draft they live in the board's Teams view */}
@@ -1573,28 +1619,7 @@ export default function DraftRoomPage() {
           </div>
         )}
 
-        {/* Wishlist Manager - Above Pokemon Grid */}
-        <div id="tour-wishlist" className={cn(isLive && 'hidden md:block')}>
-        {!isSpectator && draftState?.userTeamId && userParticipantId && (
-          <EnhancedErrorBoundary>
-            <WishlistManager
-              draftId={roomCode.toLowerCase()}
-              participantId={userParticipantId}
-              userTeam={userTeam}
-              currentBudget={userTeam?.budgetRemaining ?? 0}
-              isCompact={true}
-              budgetRemaining={userTeam?.budgetRemaining}
-              rosterCosts={userTeam?.pickCosts}
-              maxPokemonPerTeam={maxPicks}
-              priceCaps={draftState.draftSettings.priceCaps}
-              minPokemonCost={minPokemonCost}
-              draftedPokemonIds={allDraftedIds}
-              autoDraft={autoDraftControl}
-              searchPool={availablePokemon}
-            />
-          </EnhancedErrorBoundary>
-        )}
-        </div>
+        {!isLive && queuePanel}
 
         {/* Pre-draft Banner */}
         {actions.preDraftPokemonId && !isUserTurn && draftState?.status === 'drafting' && draftState?.userTeamId && !isSpectator && (
@@ -1621,23 +1646,25 @@ export default function DraftRoomPage() {
         {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
         {draftState && isLive && (
           <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && activeTab !== 'hq' && 'hidden md:block')} id="tour-team-rosters">
-            <div className="mb-2 hidden justify-end md:flex" role="group" aria-label="Board view">
+            <div className="mb-2 flex justify-end" role="group" aria-label="Board view">
+              <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
+                className={cn('hidden rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded && 'bg-primary text-primary-foreground')}>Pool</button>
               {(['board', 'teams', 'hq'] as const).map(view => (
                 <button
                   key={view}
                   type="button"
-                  aria-pressed={boardView === view}
-                  onClick={() => { setBoardView(view); if (activeTab === 'board' || activeTab === 'teams' || activeTab === 'hq') setActiveTab(view) }}
+                  aria-pressed={boardExpanded && boardView === view}
+                  onClick={() => handleTabChange(view)}
                   className={cn(
-                    'h-11 md:h-8 px-4 text-xs font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
-                    boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
+                    'h-11 px-4 text-sm font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
+                    boardExpanded && boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
                   )}
                 >
                   {view === 'board' ? 'Board' : view === 'teams' ? 'Teams' : 'HQ'}
                 </button>
               ))}
             </div>
-            {boardView === 'hq' ? (
+            {boardExpanded && (boardView === 'hq' ? (
               hqTeam ? (
                 <EnhancedErrorBoundary>
                   <TeamHQPanel
@@ -1685,11 +1712,16 @@ export default function DraftRoomPage() {
                 </div>
                 <TypeChart teams={roomTeams} pokemonById={pokemonById} defaultTeamId={draftState.userTeamId} />
               </div>
-            )}
+            ))}
           </section>
         )}
 
         {/* Pick feed (phones: Feed tab; desktop: sidebar) */}
+        {isLive && activeTab === 'feed' && chatPanel && chatAccess === 'member' && (
+          <button type="button" onClick={toggleChat} className="mb-3 min-h-11 w-full rounded-lg border bg-card text-sm font-semibold md:hidden">
+            Open chat {chat.unreadCount > 0 && '(' + chat.unreadCount + ' unread)'}
+          </button>
+        )}
         {isLive && activeTab === 'feed' && (
           <PickFeed
             className="md:hidden mb-4"
@@ -1705,6 +1737,12 @@ export default function DraftRoomPage() {
           'bg-card rounded-lg shadow-sm border p-2 sm:p-4',
           isLive && activeTab !== 'pool' && 'hidden md:block'
         )}>
+          {isLive && userTeam && !isSpectator && (
+            <div className="mb-3 flex items-center justify-between text-sm font-semibold tabular-nums">
+              <span>Pokémon pool</span>
+              <span>{showBudget && <>{userTeam.budgetRemaining} pts · </>}{Math.max(0, maxPicks - userTeam.picks.length)} slots left</span>
+            </div>
+          )}
           <PoolQuickFilters
             value={poolFilters}
             onChange={setPoolFilters}
@@ -1717,7 +1755,7 @@ export default function DraftRoomPage() {
           <EnhancedErrorBoundary>
             <PokemonGrid
               pokemon={poolForGrid}
-              onViewDetails={pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
+              onViewDetails={needsSnapshot ? actions.handleViewDetails : pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
               onQuickDraft={undefined}
               onAddToWishlist={actions.handleAddToWishlist}
               onRemoveFromWishlist={actions.handleRemoveFromWishlist}
@@ -1749,7 +1787,7 @@ export default function DraftRoomPage() {
           pokemon={actions.detailsPokemon}
           isOpen={actions.isDetailsOpen}
           onClose={() => actions.setIsDetailsOpen(false)}
-          onSelect={pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : undefined}
+          onSelect={needsSnapshot ? undefined : pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : undefined}
           selectLabel={pickAction === 'nominate' ? 'Nominate' : undefined}
           isDrafted={actions.detailsPokemon && draftState ? allDraftedIds.includes(actions.detailsPokemon.id) : false}
           isAtPickLimit={userTeam ? userTeam.picks.length >= (draftState?.draftSettings?.pokemonPerTeam || 6) : false}
@@ -1760,14 +1798,15 @@ export default function DraftRoomPage() {
         {/* Draft Confirmation Modal */}
         <DraftConfirmationModal
           pokemon={actions.confirmationPokemon}
-          isOpen={actions.isConfirmationOpen}
+          isOpen={actions.isConfirmationOpen && !needsSnapshot && pickAction === 'draft'}
           onClose={() => actions.setIsConfirmationOpen(false)}
           onConfirm={async (pokemon) => {
+            if (needsSnapshot || !navigator.onLine || actions.pickInFlightRef.current || pickAction !== 'draft') return
             await actions.handleDraftPokemon(pokemon)
             actions.setIsConfirmationOpen(false)
           }}
           isLoading={actions.isDrafting}
-          currentBudget={userTeam?.budgetRemaining || 100}
+          currentBudget={userTeam?.budgetRemaining ?? 100}
           draftedCount={userTeam?.picks.length || 0}
           maxDrafts={draftState?.draftSettings?.pokemonPerTeam || 6}
           priceCaps={draftState?.draftSettings?.priceCaps}
@@ -1795,8 +1834,9 @@ export default function DraftRoomPage() {
 
         {/* Desktop sidebar: teams panel + pick feed, sticky */}
         {isLive && draftState && (
-          <aside className="hidden md:block">
-            <div className="sticky top-[calc(var(--app-header-height,51px)+1rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-2rem)] overflow-y-auto space-y-4 pr-1">
+          <aside className="hidden min-w-0 self-stretch md:block">
+            <div className="sticky top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)] overflow-y-auto space-y-4 pr-1">
+              {queuePanel}
               {!isAuctionDraft && (
                 <TeamsStrip
                   variant="panel"
@@ -1825,7 +1865,6 @@ export default function DraftRoomPage() {
           onQueue={() => setIsQueueSheetOpen(true)}
           queueCount={queueSync.userWishlist.length}
           showQueue={!isSpectator && !!draftState?.userTeamId && !!userParticipantId}
-          onChat={chatPanel && chatAccess === 'member' ? toggleChat : undefined}
           chatUnread={isChatOpen ? 0 : chat.unreadCount}
         />
       )}

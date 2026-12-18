@@ -48,6 +48,7 @@ export default function TradesPage() {
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [selectedTab, setSelectedTab] = useState<string | null>(null)
   const [activityFeed, setActivityFeed] = useState<LeagueActivityItem[]>([])
 
   // Propose trade state
@@ -518,7 +519,7 @@ export default function TradesPage() {
           <p className="text-sm text-muted-foreground mb-3">{tradeDeadlineDisplay}</p>
         )}
 
-        <Tabs defaultValue="activity" className="space-y-4">
+        <Tabs value={selectedTab === 'propose' && !canPropose ? 'activity' : selectedTab ?? (pendingCount > 0 ? 'pending' : 'activity')} onValueChange={setSelectedTab} className="space-y-4">
           <TabsList className="h-auto w-full sm:w-fit max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 max-sm:[&>button]:flex-auto">
             <TabsTrigger value="activity" className="flex-1 px-2 sm:px-3">
               <Activity className="hidden sm:block h-4 w-4 mr-1" />
@@ -549,7 +550,8 @@ export default function TradesPage() {
           <TabsContent value="activity" className="space-y-4">
             {activityFeed.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
-                No activity yet. Trades and free agent claims will appear here.
+                <p>No roster moves yet.</p>
+                {canPropose && <Button className="mt-4 min-h-11" onClick={() => setSelectedTab('propose')}>Propose a trade</Button>}
               </div>
             ) : (
               <div className="space-y-1">

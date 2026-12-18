@@ -12,7 +12,6 @@ import { Header } from "@/components/layout/Header";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { PerformanceMonitorProvider } from "@/components/providers/PerformanceMonitorProvider";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
-import { FloatingFeedbackButton } from "@/components/feedback/FloatingFeedbackButton";
 import { Toaster } from "sonner";
 import { validateEnv } from "@/lib/env";
 
@@ -134,7 +133,6 @@ export default async function RootLayout({
         </PerformanceMonitorProvider>
         </AnalyticsProvider>
         </ClerkAppearanceProvider>
-        <FloatingFeedbackButton />
       </body>
     </html>
   );

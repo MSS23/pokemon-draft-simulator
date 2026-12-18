@@ -15,7 +15,7 @@ A visitor practises a full snake draft against bots, without an account. The dra
 
 ## How to get to it (user POV)
 
-- On the home page choose slot 7, check picks 7, 10 and 23 and follow “Practice from slot 7”. A fresh setup shows Pick 7. A saved draft still takes precedence.
+- On the home page choose slot 7, check picks 7, 10 and 23 and follow “Customize”. A fresh setup shows Pick 7. “Practice from slot 7” starts instantly. A saved draft still takes precedence.
 - As a host alone in a draft lobby, follow the mock draft link. That needs a signed-in draft room, so it is not covered here.
 
 ## Driving it with Playwright

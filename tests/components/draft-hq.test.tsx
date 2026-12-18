@@ -206,12 +206,14 @@ describe('WhatIfFit', () => {
 })
 
 describe('room controls', () => {
-  it('MobileTabBar has an HQ tab', () => {
+  it('MobileTabBar groups HQ under Teams and limits navigation to five actions', () => {
     const onChange = vi.fn()
-    render(<MobileTabBar active="pool" onChange={onChange} onQueue={() => {}} queueCount={0} showQueue onChat={() => {}} />)
-    expect(screen.getAllByRole('tab')).toHaveLength(5)
-    fireEvent.click(screen.getByRole('tab', { name: 'HQ' }))
-    expect(onChange).toHaveBeenCalledWith('hq')
+    render(<MobileTabBar active="hq" onChange={onChange} onQueue={() => {}} queueCount={0} showQueue />)
+    expect(screen.getAllByRole('tab')).toHaveLength(4)
+    expect(screen.getByRole('tab', { name: 'Teams' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('button', { name: /Open pick queue/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+    expect(onChange).toHaveBeenCalledWith('feed')
   })
 
   it('Learns move box loads moves on focus and sets the move id once the name is known', () => {

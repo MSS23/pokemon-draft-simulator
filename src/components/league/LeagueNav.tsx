@@ -42,7 +42,7 @@ const PREP_TAB = { id: 'prep', label: 'Prep', path: '/prep', icon: Crosshair }
 
 // Tabs that only appear once matches have been played
 const MATCH_TABS = [
-  { id: 'rankings', label: 'Rankings', path: '/rankings', icon: Trophy },
+  { id: 'rankings', label: 'Power rankings', path: '/rankings', icon: Trophy },
   { id: 'stats', label: 'Stats', path: '/stats', icon: BarChart3 },
 ]
 
@@ -103,7 +103,7 @@ export function LeagueNav({
     ...(showParticipantTabs ? [PREP_TAB] : []),
     ...(enableTrades && showParticipantTabs ? [TRADE_TAB] : []),
     ...(hasMatchResults ? MATCH_TABS : []),
-    ...(enableTrades && enableWaivers && showParticipantTabs ? [{ id: 'free-agents', label: 'Free Agents', path: '/free-agents', icon: UserPlus }] : []),
+    ...(enableTrades && enableWaivers && showParticipantTabs ? [{ id: 'free-agents', label: 'Waivers', path: '/free-agents', icon: UserPlus }] : []),
     ...(isCommissioner ? [{ id: 'admin', label: 'Admin', path: '/admin', icon: ShieldCheck }] : []),
   ]
 
@@ -125,7 +125,7 @@ export function LeagueNav({
   return (
     // data-league-nav: the Matchup doc's section nav measures this bar and sticks below it.
     <div data-league-nav className="border-b bg-background/95 backdrop-blur-sm sticky top-0 z-30">
-      <div className="container mx-auto px-4 max-w-6xl">
+      <div className="mx-auto px-4 max-w-[1216px]">
         {/* Header row */}
         <div className="flex items-center gap-1 sm:gap-3 min-h-14 py-1.5 sm:py-3">
           <Button variant="ghost" size="icon" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>

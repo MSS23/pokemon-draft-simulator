@@ -29,7 +29,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
 import { SlotPreview } from '@/components/mock-draft/SlotPreview'
-import { isDraftLive, isTournamentPlaceholder } from '@/utils/draft'
+import { isDraftLive, isTournamentPlaceholder, snakeOrderForTurn } from '@/utils/draft'
 import { motion } from 'framer-motion'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
@@ -168,6 +168,8 @@ export default function DashboardPage() {
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([])
   const [leagueStandings, setLeagueStandings] = useState<LeagueStanding[]>([])
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [trades, setTrades] = useState<string[]>([])
+  const [turns, setTurns] = useState<string[]>([])
   const [pausedHosted, setPausedHosted] = useState<PausableDraft[]>([])
   const [deletingLeagueId, setDeletingLeagueId] = useState<string | null>(null)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
@@ -319,7 +321,14 @@ export default function DashboardPage() {
           ])
           setUpcomingMatches(matches)
           setLeagueStandings(standings)
+          if (teamIds.length && supabase) {
+            const { data, error } = await supabase.from('trades' as never)
+              .select('league_id').in('team_b_id', teamIds).eq('status', 'proposed')
+            if (error) setFetchError('Trade inbox unavailable. Open your league to check offers.')
+            setTrades((data ?? []).map((row: { league_id: string }) => row.league_id))
+          }
         } catch (err) {
+          setFetchError('Could not refresh league activity. Reload to try again.')
           log.error('Failed to load league data:', err)
         }
       } catch {
@@ -332,6 +341,33 @@ export default function DashboardPage() {
 
     loadDashboardData()
   }, [authLoading, user])
+
+  useEffect(() => {
+    const client = supabase
+    const ids = drafts.filter(d => d.format === 'snake' && d.status === 'active').map(d => d.draft_id)
+    if (!client || !ids.length) return
+    let stopped = false
+    async function refresh() {
+      if (!client || document.hidden) return
+      const [rooms, teams] = await Promise.all([
+        client.from('drafts').select('id,current_turn,status').in('id', ids),
+        client.from('teams').select('draft_id,id,draft_order').in('draft_id', ids),
+      ])
+      if (stopped) return
+      const roster = teams.data ?? []
+      setTurns(drafts.filter(d => {
+        const room = rooms.data?.find(r => r.id === d.draft_id)
+        const members = roster.filter(t => t.draft_id === d.draft_id)
+        const order = members.find(t => t.id === d.user_team_id)?.draft_order
+        return room?.status === 'active' && room.current_turn && room.current_turn <= members.length * d.pokemon_per_team &&
+          order != null && snakeOrderForTurn(room.current_turn, members.length) === order
+      }).map(d => d.draft_id))
+    }
+    void refresh()
+    const timer = setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    return () => { stopped = true; clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [drafts])
 
   /* ── Loading ── */
   if (authLoading || loading) {
@@ -371,18 +407,16 @@ export default function DashboardPage() {
   const displayName = user.user_metadata?.display_name || user.email?.split('@')[0] || 'Trainer'
   const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup' || d.status === 'paused')
   const liveDrafts = activeDrafts.filter(d => isDraftLive(d.status, d.updated_at))
-  const liveRoom = liveDrafts.find(d => d.room_code)
+  const myTurn = liveDrafts.find(d => d.room_code && turns.includes(d.draft_id))
+  const trade = leagueStandings.find(s => trades.includes(s.league.id))
   const nextMatch = upcomingMatches
-    .filter(m => m.league.leagueType !== 'knockout' && (m.match.status === 'scheduled' || m.match.status === 'in_progress'))
-    .sort((a, b) => {
-      const priority = Number(b.match.status === 'in_progress') - Number(a.match.status === 'in_progress')
-      return priority || (a.match.scheduledDate ?? '~').localeCompare(b.match.scheduledDate ?? '~')
-    })[0]
-  const setupRoom = activeDrafts.find(d => d.status === 'setup' && d.room_code)
-  const latestIdle = activeDrafts.find(d => d.room_code && d.status === 'active' && !isDraftLive(d.status, d.updated_at))
-  const featuredRoom = liveRoom ?? (nextMatch ? undefined : setupRoom ?? latestIdle)
-  const roomLabel = liveRoom ? 'live' : featuredRoom?.status === 'setup' ? 'setup' : 'idle'
-  const roomAction = { live: 'Return to draft', setup: 'Open draft room', idle: 'Revisit draft' }[roomLabel]
+    .filter(m => m.match.status === 'scheduled' || m.match.status === 'in_progress')
+    .sort((a,b) => Number(b.match.status === 'in_progress') - Number(a.match.status === 'in_progress') ||
+      (a.match.scheduledDate ?? '~').localeCompare(b.match.scheduledDate ?? '~'))[0]
+  const featuredRoom = myTurn ?? (trade || nextMatch ? undefined : liveDrafts.find(d => d.room_code) ??
+    activeDrafts.find(d => d.status === 'setup' && d.is_host && d.room_code))
+  const roomLabel = featuredRoom?.status === 'setup' ? 'setup' : 'live'
+  const roomAction = myTurn ? 'Make your pick' : roomLabel === 'setup' ? 'Open draft room' : 'Return to draft'
   const featuredPicks = teamRosters.find(t => t.teamId === featuredRoom?.user_team_id)?.picks
   const pausedNudge = selectPausedHostedDrafts(pausedHosted, user.id)
   const completedDrafts = drafts.filter(d => d.status === 'completed')
@@ -438,11 +472,11 @@ export default function DashboardPage() {
           transition={{ duration: 0.3 }}
         >
           <div>
-            <p className="text-xs text-muted-foreground mb-1">Welcome back</p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">{displayName}</h1>
+            <p className="text-xs text-muted-foreground mb-1">Welcome back, {displayName}</p>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">Today</h1>
           </div>
-          <div className={dashboardView === 'drafts' ? 'hidden md:flex gap-2' : 'flex flex-wrap gap-2'}>
-            {dashboardView === 'drafts' && (
+          <div className="flex flex-wrap gap-2 [&_a]:h-11">
+            {dashboardView !== 'tournaments' && (
               <>
                 <Button size="sm" variant="outline" className="text-xs" asChild>
                   <Link href="/join-draft">Join Draft</Link>
@@ -481,13 +515,13 @@ export default function DashboardPage() {
         {/* ═══════════════════ Paused draft nudge ═══════════════════ */}
         <PausedDraftsNudge drafts={pausedNudge.shown} hiddenCount={pausedNudge.hiddenCount} />
 
-        {dashboardView === 'drafts' && (featuredRoom || nextMatch) && (
-          <section aria-label="Up next" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-primary/30 bg-card p-4 sm:p-5 [overflow-wrap:anywhere]">
+        {(featuredRoom || trade || nextMatch) && (
+          <section aria-label="Up next" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl bg-[#102239] text-white [&_.text-muted-foreground]:text-slate-300 [&_a]:bg-[#ff7596] [&_a]:text-[#240811] p-4 sm:p-5 [overflow-wrap:anywhere]">
             {featuredRoom ? (
               <>
                 <div className="min-w-0 space-y-2">
                   <div className="flex items-center flex-wrap gap-2 text-sm">
-                    {statusBadge(roomLabel)}
+                    {myTurn ? <strong className="text-[#ff92ac]">Your pick</strong> : statusBadge(roomLabel)}
                     <span className="text-muted-foreground">{featuredRoom.format_name ?? featuredRoom.ruleset}</span>
                   </div>
                   <h2 className="text-xl font-bold tracking-tight break-words">{featuredRoom.draft_name}</h2>
@@ -496,15 +530,19 @@ export default function DashboardPage() {
                     {!featuredRoom.tiered && ` · ${featuredRoom.budget_remaining} pts left`}
                   </p>
                   {featuredPicks && <SpriteRow picks={featuredPicks} />}
-                  {roomLabel === 'idle' && (
-                    <p className="text-xs text-muted-foreground">Last updated {new Date(featuredRoom.updated_at).toLocaleDateString()}</p>
-                  )}
+
                 </div>
                 <Button asChild className="shrink-0 h-11">
                   <Link href={`/draft/${featuredRoom.room_code.toLowerCase()}`}>
                     {roomAction}
                   </Link>
                 </Button>
+              </>
+            ) : trade ? (
+              <>
+                <div><p className="text-sm text-slate-300">Incoming trade</p>
+                  <h2 className="text-xl font-bold">{trade.league.name}</h2></div>
+                <Button asChild className="h-11"><Link href={'/league/' + trade.league.id + '/trades'}>Review offer</Link></Button>
               </>
             ) : nextMatch && (
               <>
@@ -514,8 +552,8 @@ export default function DashboardPage() {
                   <SpriteRow picks={nextMatch.opponentTeamPicks} />
                 </div>
                 <Button asChild className="shrink-0 h-11">
-                  <Link href={`/league/${nextMatch.league.id}/prep?team=${nextMatch.userTeamId}&opponent=${nextMatch.opponentTeamId}`}>
-                    Prep matchup
+                  <Link href={nextMatch.league.leagueType === 'knockout' ? '/tournament/' + nextMatch.league.id : nextMatch.match.status === 'in_progress' ? '/league/' + nextMatch.league.id : `/league/${nextMatch.league.id}/prep?team=${nextMatch.userTeamId}&opponent=${nextMatch.opponentTeamId}`}>
+                    {nextMatch.league.leagueType === 'knockout' ? 'View bracket' : nextMatch.match.status === 'in_progress' ? 'View match' : 'Prep matchup'}
                   </Link>
                 </Button>
               </>
@@ -523,6 +561,8 @@ export default function DashboardPage() {
           </section>
         )}
 
+        {myTurn && trade && <Link className="block rounded-xl border bg-card p-4 font-semibold" href={'/league/' + trade.league.id + '/trades'}>Review trade · {trade.league.name} →</Link>}
+        <details><summary className="cursor-pointer py-2 text-sm text-muted-foreground">Season &amp; career stats</summary>
         <dl id="tour-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 border-y py-3 sm:py-4">
           {[
             { label: 'Total Drafts', value: totalDrafts ?? drafts.length },
@@ -539,7 +579,7 @@ export default function DashboardPage() {
               </dd>
             </div>
           ))}
-        </dl>
+        </dl></details>
 
         {/* ═══════════════════ View Tabs ═══════════════════ */}
         <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => setDashboardView(v as typeof dashboardView)}>

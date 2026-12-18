@@ -427,6 +427,12 @@ export default function LeaguePage() {
   }
   const conferenceName = league.leagueType === 'split_conference_a' ? 'Conference A' : 'Conference B'
   const siblingConferenceName = league.leagueType === 'split_conference_a' ? 'Conference B' : 'Conference A'
+  const myTeam = league.teams.find(team => team.id === userTeamId)
+  const mine = weekFixtures.filter(m => m.homeTeamId === userTeamId || m.awayTeamId === userTeamId)
+  const upcoming = mine.find(m => m.status === 'in_progress') ?? mine.find(m => m.status === 'scheduled')
+  const featured = upcoming ?? mine.find(m => m.status === 'completed') ?? mine[0]
+  const roster = featured && fixtureRosters[featured.id]?.[featured.homeTeamId === userTeamId ? 'home' : 'away']
+  const base = '/league/' + leagueId
   const completedThisWeek = weekFixtures.filter(m => m.status === 'completed').length
 
   return (
@@ -443,8 +449,178 @@ export default function LeaguePage() {
         onSettingsClick={() => setSettingsOpen(true)}
       />
 
-      <div className="container mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-6xl">
+      <div className="mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-[1216px]">
 
+        {playoffTournament && <div className="mb-5">
+          <PlayoffBracket
+                  tournament={playoffTournament}
+                  onReportResult={isCommissioner ? async (matchId, winnerId) => {
+                    try {
+                      const updated = await LeagueService.reportPlayoffResult(leagueId, matchId, winnerId)
+                      setPlayoffTournament(updated)
+                      if (updated.winner) {
+                        notify.success('Champion crowned!', `${updated.winner.name} wins the playoffs`)
+                      }
+                    } catch (err) {
+                      notify.error('Failed to record result', err instanceof Error ? err.message : 'Unknown error')
+                    }
+                  } : undefined}
+                />
+
+        </div>}
+        <div className="grid gap-5 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-5">
+            <section className="rounded-xl bg-[#102239] text-white p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm text-slate-300">
+                  Week {currentViewWeek} {featured && <span className="capitalize"> / {featured.status.replace('_', ' ')}</span>}
+                </p>
+                <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight break-words">
+                  {featured ? featured.homeTeam.name + ' vs ' + featured.awayTeam.name
+                    : myTeam ? 'No fixture scheduled for your team' : league.teams.length + ' teams'}
+                </h2>
+                <Link className="inline-flex items-center min-h-11 text-sm underline underline-offset-4" href={base + '/schedule'}>Full schedule</Link>
+              </div>
+              {upcoming ? (
+                <Button className="h-11 shrink-0 bg-[#fc6b90] text-[#24101d] hover:bg-pink-200" onClick={() => handleRecordMatch(upcoming)}>Enter score</Button>
+              ) : featured && featured.status !== 'cancelled' ? (
+                <Link className="shrink-0 rounded-lg bg-white text-slate-900 px-4 py-3 text-center text-sm font-semibold" href={base + '/matchup/' + featured.id}>View matchup</Link>
+              ) : null}
+            </section>
+        {/* Standings */}
+        <div className="mb-6">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold flex items-center gap-2">
+                <TrendingUp className="h-4 w-4" />
+                {isConference ? conferenceName + ' standings' : 'Standings'}
+                <span title={standingsTiebreakOrder(tiebreak)} className="text-muted-foreground">
+                  <Info className="h-3.5 w-3.5" aria-hidden />
+                  <span className="sr-only">{standingsTiebreakOrder(tiebreak)}</span>
+                </span>
+              </h2>
+              {tiebreak === 'record_game_diff_h2h' && (
+                <p className="text-xs text-muted-foreground">Record, then game difference, then head-to-head</p>
+              )}
+              {tiebreak !== 'ko_diff' && standingsData.gamesUnavailable && (
+                <p role="status" className="text-xs text-amber-700 dark:text-amber-400">Game data unavailable: standings may be estimated.</p>
+              )}
+            </div>
+            {divisionGroups && standings.length > 0 && (
+              <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label="Standings view">
+                {(['division', 'overall'] as const).map(view => (
+                  <button
+                    key={view}
+                    type="button"
+                    aria-pressed={standingsView === view}
+                    onClick={() => setStandingsView(view)}
+                    className={`h-11 md:h-8 rounded px-3 font-medium transition-colors ${standingsView === view ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {view === 'division' ? 'Divisions' : 'Overall'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {standings.length === 0 ? (
+            <Card>
+              <CardContent className="py-8">
+                <div className="flex flex-col items-center text-center">
+                  <TrendingUp className="h-10 w-10 text-muted-foreground/40 mb-3" />
+                  <p className="font-medium">No standings yet</p>
+                  <p className="text-sm text-muted-foreground mt-1">Rankings appear after matches are played</p>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardContent className="p-0">
+                {/* Table header (sm and up; phone rows carry their own labels) */}
+                <div className={`hidden sm:grid ${standingsGrid} items-center gap-3 px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider`}>
+                  <div className="text-center">#</div>
+                  <div>Team</div>
+                  {recordMode ? (
+                    <>
+                      <div className="text-right" title="Wins">W</div>
+                      <div className="text-right" title="Losses">L</div>
+                      <div className="text-right" title="Game difference: games won minus games lost">GD</div>
+                      <div className="text-right" title="KO difference">KO +/-</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-right">Record</div>
+                      <div className="text-right">PF</div>
+                      <div className="text-right">+/-</div>
+                      <div className="text-right" title="Strength of Schedule (avg opponent winning %)">SoS</div>
+                    </>
+                  )}
+                  <div><span className="sr-only">Schedule</span></div>
+                </div>
+
+                {divisionGroups && standingsView === 'division'
+                  ? divisionGroups.map((group, g) => (
+                      <div key={group.division ?? 'none'}>
+                        <SectionHeader
+                          as="h3"
+                          icon={Users}
+                          title={group.division ?? 'No division'}
+                          action={<span className="text-xs text-muted-foreground tabular-nums">{group.rows.length} {group.rows.length === 1 ? 'team' : 'teams'}</span>}
+                          className="px-3 sm:px-4 py-2 border-b bg-muted/40"
+                        />
+                        {group.rows.map((entry, i) =>
+                          renderStandingRow(entry, i, g === divisionGroups.length - 1 && i === group.rows.length - 1))}
+                      </div>
+                    ))
+                  : rankedStandings.map((entry, i) => renderStandingRow(entry, i, i === rankedStandings.length - 1))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+
+          </div>
+          <aside className="space-y-4 min-w-0">
+            {myTeam && (
+              <section className="rounded-xl bg-card border p-4">
+                <h2 className="font-semibold text-lg break-words">{myTeam.name}</h2>
+                <div className="flex gap-4 text-sm text-primary font-semibold">
+                  <Link className="inline-flex items-center min-h-11" href={base + '/team/' + myTeam.id}>My roster</Link>
+                  <Link className="inline-flex items-center min-h-11" href={base + '/prep'}>Prep matchup</Link>
+                </div>
+                {roster && roster.length > 0 && (
+                  <ul className="grid grid-cols-2 gap-2 border-t pt-3">
+                    {roster.map(pick => (
+                      <li key={pick.id} className="flex gap-1 items-center text-sm min-w-0">
+                        <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-8 h-8 object-contain shrink-0" lazy />
+                        <span className="break-words min-w-0">{formatPokemonName(pick.pokemonName)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+            {(myTeam || isCommissioner) && leagueSettings.enableTrades !== false && (
+              <section className="rounded-xl border bg-card px-4 pt-4">
+                <h2 className="text-lg font-semibold pb-2">Roster moves</h2>
+                <Link href={base + '/trades'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Review trades <span aria-hidden>&rarr;</span></Link>
+                {leagueSettings.enableWaivers !== false && (
+                  <Link href={base + '/free-agents'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Waivers &amp; free agents <span aria-hidden>&rarr;</span></Link>
+                )}
+              </section>
+            )}
+            <section className="rounded-xl bg-card border px-4 pt-4">
+              <h2 className="font-semibold text-lg pb-2">Week {currentViewWeek}</h2>
+              {weekFixtures.length === 0 && <p className="pb-4 text-sm text-muted-foreground">No fixtures scheduled.</p>}
+              {weekFixtures.map(match => (
+                <Link key={match.id} href={base + '/matchup/' + match.id} className="block py-3 border-t text-sm hover:text-primary break-words">
+                  <span className="font-medium">{match.homeTeam.name} vs {match.awayTeam.name}</span>
+                  <span className="block text-xs capitalize text-muted-foreground">{match.status.replace('_', ' ')}</span>
+                </Link>
+              ))}
+            </section>
+          </aside>
+        </div>
         {/* Announcements */}
         {announcements.filter(a => a.pinned).length > 0 && (
           <div className="mb-4">
@@ -702,97 +878,6 @@ export default function LeaguePage() {
           </div>
         )}
 
-        {/* Standings */}
-        <div className="mb-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" />
-                {isConference ? conferenceName : 'Standings'}
-                <span title={standingsTiebreakOrder(tiebreak)} className="text-muted-foreground">
-                  <Info className="h-3.5 w-3.5" aria-hidden />
-                  <span className="sr-only">{standingsTiebreakOrder(tiebreak)}</span>
-                </span>
-              </h2>
-              {tiebreak === 'record_game_diff_h2h' && (
-                <p className="text-xs text-muted-foreground">Record, then game difference, then head-to-head</p>
-              )}
-              {tiebreak !== 'ko_diff' && standingsData.gamesUnavailable && (
-                <p role="status" className="text-xs text-amber-700 dark:text-amber-400">Game data unavailable: standings may be estimated.</p>
-              )}
-            </div>
-            {divisionGroups && standings.length > 0 && (
-              <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label="Standings view">
-                {(['division', 'overall'] as const).map(view => (
-                  <button
-                    key={view}
-                    type="button"
-                    aria-pressed={standingsView === view}
-                    onClick={() => setStandingsView(view)}
-                    className={`h-11 md:h-8 rounded px-3 font-medium transition-colors ${standingsView === view ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    {view === 'division' ? 'Divisions' : 'Overall'}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {standings.length === 0 ? (
-            <Card>
-              <CardContent className="py-8">
-                <div className="flex flex-col items-center text-center">
-                  <TrendingUp className="h-10 w-10 text-muted-foreground/40 mb-3" />
-                  <p className="font-medium">No standings yet</p>
-                  <p className="text-sm text-muted-foreground mt-1">Rankings appear after matches are played</p>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardContent className="p-0">
-                {/* Table header (sm and up; phone rows carry their own labels) */}
-                <div className={`hidden sm:grid ${standingsGrid} items-center gap-3 px-4 py-2 border-b text-[11px] font-medium text-muted-foreground uppercase tracking-wider`}>
-                  <div className="text-center">#</div>
-                  <div>Team</div>
-                  {recordMode ? (
-                    <>
-                      <div className="text-right" title="Wins">W</div>
-                      <div className="text-right" title="Losses">L</div>
-                      <div className="text-right" title="Game difference: games won minus games lost">GD</div>
-                      <div className="text-right" title="KO difference">KO +/-</div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="text-right">Record</div>
-                      <div className="text-right">PF</div>
-                      <div className="text-right">+/-</div>
-                      <div className="text-right" title="Strength of Schedule (avg opponent winning %)">SoS</div>
-                    </>
-                  )}
-                  <div><span className="sr-only">Schedule</span></div>
-                </div>
-
-                {divisionGroups && standingsView === 'division'
-                  ? divisionGroups.map((group, g) => (
-                      <div key={group.division ?? 'none'}>
-                        <SectionHeader
-                          as="h3"
-                          icon={Users}
-                          title={group.division ?? 'No division'}
-                          action={<span className="text-xs text-muted-foreground tabular-nums">{group.rows.length} {group.rows.length === 1 ? 'team' : 'teams'}</span>}
-                          className="px-3 sm:px-4 py-2 border-b bg-muted/40"
-                        />
-                        {group.rows.map((entry, i) =>
-                          renderStandingRow(entry, i, g === divisionGroups.length - 1 && i === group.rows.length - 1))}
-                      </div>
-                    ))
-                  : rankedStandings.map((entry, i) => renderStandingRow(entry, i, i === rankedStandings.length - 1))}
-              </CardContent>
-            </Card>
-          )}
-        </div>
-
         {/* Kill Leaders + Weekly Results CTA */}
         {standings.length > 0 && league && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6">
@@ -888,35 +973,7 @@ export default function LeaguePage() {
           </div>
         )}
 
-        {/* Playoffs section */}
-        {playoffTournament ? (
-          <div className="mt-6">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Trophy className="h-4 w-4 text-yellow-500" />
-                  Playoffs
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PlayoffBracket
-                  tournament={playoffTournament}
-                  onReportResult={isCommissioner ? async (matchId, winnerId) => {
-                    try {
-                      const updated = await LeagueService.reportPlayoffResult(leagueId, matchId, winnerId)
-                      setPlayoffTournament(updated)
-                      if (updated.winner) {
-                        notify.success('Champion crowned!', `${updated.winner.name} wins the playoffs`)
-                      }
-                    } catch (err) {
-                      notify.error('Failed to record result', err instanceof Error ? err.message : 'Unknown error')
-                    }
-                  } : undefined}
-                />
-              </CardContent>
-            </Card>
-          </div>
-        ) : isCommissioner && (
+        {!playoffTournament && isCommissioner && (
           <div className="mt-6">
             <button
               onClick={() => setShowStartPlayoffs(true)}
