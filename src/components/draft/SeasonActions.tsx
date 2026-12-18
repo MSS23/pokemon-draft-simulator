@@ -34,6 +34,7 @@ export function SeasonActions({ draftId, teamId, room }: { draftId: string; team
     </div>
     <div className="flex flex-wrap items-center gap-4 text-sm font-semibold">
       <Link className="rounded-lg bg-[#ff8aaa] text-[#24101d] px-4 py-3 max-sm:w-full text-center" href={(base || '/draft/' + room) + '/prep' + query}>Prep matchup →</Link>
+      <Link className="py-3" href={(base || '/draft/' + room) + '/prep' + query + (query ? '&' : '?') + 'tab=games'}>Game notes</Link>
       {base && <><Link className="py-3" href={base}>League hub</Link><Link className="py-3" href={base + '/stats'}>Season leaders</Link></>}
       {season?.tournament && <Link href={'/tournament/' + season.id}>Bracket</Link>}
     </div>

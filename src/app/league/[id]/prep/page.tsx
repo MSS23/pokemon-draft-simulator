@@ -154,6 +154,11 @@ export default function PrepPage() {
       />
       <PrepWorkspace
         formatId={formatId}
+        bestOf={league.settings?.matchFormat === 'best_of_1' ? 1 : 3}
+        fixtures={schedule.flatMap(w => w.matches.map(m => ({
+          id: m.id, week: m.weekNumber, home: m.homeTeamId, away: m.awayTeamId,
+          format: m.battleFormat || league.settings?.matchFormat || 'best_of_3', status: m.status,
+        })))}
         teams={league.teams}
         myTeamId={myTeam?.id}
         storeKey={`prep:${leagueId}:${userId ?? 'guest'}`}

@@ -11,6 +11,7 @@ import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
 import { defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
+import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
@@ -33,14 +34,14 @@ export interface PrepTeam { id: string; name: string }
 export interface PrepPick { id: string; teamId: string; pokemonId: string; pokemonName: string; /** Price paid, shown on the Matchup doc. */ cost?: number }
 
 /** 'doc' (the Matchup doc) first and default; 'build' is the team builder; the rest are the deep dives. */
-const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc'] as const
+const TABS = ['doc', 'games', 'build', 'moves', 'types', 'speed', 'calc'] as const
 type Tab = typeof TABS[number]
 const isTab = (t: string | null): t is Tab => !!t && (TABS as readonly string[]).includes(t)
 const PHONE_LABELS: Record<Tab, string> = {
-  doc: 'Matchup', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
+  doc: 'Matchup', games: 'Game notes', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
 }
 const TAB_LABELS: [Tab, string][] = [
-  ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'],
+  ['doc', 'Matchup doc'], ['games', 'Game notes'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'],
 ]
 
 /** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
@@ -52,6 +53,8 @@ function matchSet(name: string, sets: PokemonSet[]): PokemonSet | undefined {
 export interface PrepWorkspaceProps {
   /** The league's or draft's format: decides movepools, stats, level, Tera and Megas (getPrepRules). Missing = the default format. */
   formatId?: string | null
+  fixtures?: Array<{ id: string; week: number; home: string; away: string; format: string; status: string }>
+  bestOf?: 1 | 3
   teams: PrepTeam[]
   /** The viewer's own team, marked "(you)" and chosen by default. */
   myTeamId?: string
@@ -68,7 +71,7 @@ export interface PrepWorkspaceProps {
 }
 
 /** Matchup Prep body: team pickers, pasted sets, and the tabs. Used by league and draft prep pages. */
-export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
+export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const rules = useMemo(() => getPrepRules(formatId), [formatId])
@@ -269,7 +272,7 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
           <div className="sm:overflow-x-auto">
             <TabsList className="h-auto max-sm:grid max-sm:grid-cols-3 sm:w-max">
               {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} aria-label={label} className="min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap">
+                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' ? "max-sm:col-span-3 max-sm:order-last min-h-11 md:min-h-8" : "min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
                   <span className="sm:hidden">{PHONE_LABELS[v]}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </TabsTrigger>
@@ -282,12 +285,19 @@ export function PrepWorkspace({ formatId, teams, myTeamId, storeKey: store, defa
                   data={prep} prepError={prepError} storeKey={store} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
+          <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
+            {mine.length && theirs.length ? <GameNotebook key={JSON.stringify([store,teamId,opponentId])}
+              storage={store && store + ':games:' + teamId + ':' + opponentId}
+              team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
+              bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
+              : <p className="text-sm">Both teams need drafted Pokémon to take game notes.</p>}
+          </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById
               ? <PrepBuildTab roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
-          {tab !== 'doc' && tab !== 'build' && !ready && (
+          {tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (
             <div className="mt-4">
               {prepError
                 ? <p className="text-sm text-destructive">Movepool data could not load: {prepError.message}</p>

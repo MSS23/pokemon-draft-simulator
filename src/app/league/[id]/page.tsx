@@ -472,6 +472,7 @@ export default function LeaguePage() {
           <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap gap-x-5 text-sm font-semibold text-primary">
               <Link className="py-3" href={base + '/prep'}>Prep next matchup →</Link>
+              <Link className="py-3" href={base + '/prep?tab=games' + (myTeam && upcoming ? '&team=' + myTeam.id + '&opponent=' + (upcoming.homeTeamId === myTeam.id ? upcoming.awayTeamId : upcoming.homeTeamId) : '')}>Game notes</Link>
               <Link className="py-3" href={base + '/stats'}>Season leaders</Link>
               <Link className="py-3" href={base + '/weekly-results'}>Weekly results</Link>
               {isCommissioner && <a className="py-3" href="#record-week">Record results</a>}
