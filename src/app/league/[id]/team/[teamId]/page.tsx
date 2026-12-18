@@ -14,6 +14,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useParams, useRouter } from 'next/navigation'
+import { TeamBrings, type Fixture } from '@/components/league/TeamBrings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -40,7 +41,6 @@ import {
   Activity,
   Brain,
   Lock,
-  Eye
 } from 'lucide-react'
 import type {
   AdvancedTeamStats,
@@ -84,6 +84,7 @@ export default function TeamDetailPage() {
 
   const [importedSets, setImportedSets] = useState<PokemonSet[]>([])
 
+  const [fixtures, setFixtures] = useState<Fixture[]>([])
   const [matchHistory, setMatchHistory] = useState<Array<{
     matchId: string
     weekNumber: number
@@ -191,12 +192,14 @@ export default function TeamDetailPage() {
       }
 
       // Load match history
+      setFixtures([])
+      setMatchHistory([])
       try {
         const { data: matchRows } = await supabase
           .from('matches')
           .select('*')
           .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
-          .eq('status', 'completed')
+          .eq('league_id', leagueId)
           .order('week_number', { ascending: false })
 
         if (matchRows && matchRows.length > 0) {
@@ -209,7 +212,11 @@ export default function TeamDetailPage() {
             .in('id', [...new Set(opponentIds)])
 
           const teamNameMap = new Map((oppTeams || []).map(t => [t.id, t.name]))
-          setMatchHistory(matchRows.map(m => {
+          setFixtures(matchRows.filter(m => m.status !== "cancelled").map(m => {
+            const opponentId = m.home_team_id === teamId ? m.away_team_id : m.home_team_id
+            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || "Unknown" }
+          }))
+          setMatchHistory(matchRows.filter(m => m.status === "completed").map(m => {
             const isHome = m.home_team_id === teamId
             const opponentId = isHome ? m.away_team_id : m.home_team_id
             const myScore = (isHome ? m.home_score : m.away_score) ?? 0
@@ -348,7 +355,7 @@ export default function TeamDetailPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground truncate">
-              {stats.wins}-{stats.losses}-{stats.draws} &middot; {stats.totalPointsFor} PF, {stats.totalPointsAgainst} PA
+              {stats.wins}-{stats.losses}-{stats.draws} &middot; {viewerRole === 'owner' ? 'Your team' : viewerRole === 'opponent' ? 'Opponent' : 'Spectator view'}
               {team.coachDisplayName && <> &middot; Coach: {team.coachDisplayName}</>}
               {team.discordHandle && <> &middot; @{team.discordHandle}</>}
             </p>
@@ -366,188 +373,6 @@ export default function TeamDetailPage() {
         </div>
 
 
-        {/* Form Indicator */}
-        {form && (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Activity className="h-5 w-5" />
-                Current Form
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {form.form.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No games played yet</p>
-              ) : (
-              <div className="flex items-center gap-6">
-                <div className="flex gap-2">
-                  {form.form.map((result, index) => (
-                    <Badge
-                      key={index}
-                      variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
-                      className="text-lg px-3 py-1"
-                    >
-                      {result}
-                    </Badge>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`text-2xl font-bold tracking-tight tabular-nums ${getFormColor(form.formType)}`}>
-                    {form.formType === 'hot' ? '🔥' : form.formType === 'cold' ? '❄️' : '➖'}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {form.streak.displayText} streak
-                  </span>
-                </div>
-              </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Privacy indicator */}
-        {viewerRole !== 'owner' && (
-          <Alert className="mb-6">
-            <Eye className="h-4 w-4" />
-            <AlertDescription>
-              Viewing as {viewerRole === 'opponent' ? 'an opponent' : 'a spectator'}.
-              {viewerRole === 'spectator' && ' Some data like draft costs and detailed KO stats are hidden.'}
-              {viewerRole === 'opponent' && ' AI analysis and weakness data are hidden.'}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* AI Analysis Section - Owner only */}
-        {viewerRole === 'owner' && (
-        <Card className="mb-6">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle className="flex items-center gap-2">
-                <Brain className="h-5 w-5 text-purple-500" />
-                AI Team Analysis
-              </CardTitle>
-              {canAnalyzeTeams ? (
-                <Button
-                  onClick={handleAnalyzeTeam}
-                  disabled={isAnalyzing}
-                  size="sm"
-                >
-                  {isAnalyzing ? (
-                    <>
-                      <Zap className="mr-2 h-4 w-4 animate-pulse" />
-                      Analyzing...
-                    </>
-                  ) : (
-                    <>
-                      <Brain className="mr-2 h-4 w-4" />
-                      {analysis ? 'Re-analyze' : 'Analyze Team'}
-                  </>
-                )}
-              </Button>
-            ) : (
-              accessChecked && (
-                <Badge variant="secondary" className="text-xs">
-                  Participants Only
-                </Badge>
-              )
-            )}
-            </div>
-            <CardDescription>
-              {canAnalyzeTeams
-                ? 'Get AI-powered insights on your team\'s strengths, weaknesses, and recommendations'
-                : 'AI analysis is only available to league participants'}
-            </CardDescription>
-          </CardHeader>
-          {!canAnalyzeTeams && accessChecked ? (
-            <CardContent>
-              <Alert>
-                <Brain className="h-4 w-4" />
-                <AlertDescription>
-                  AI team analysis is restricted to league participants. Spectators can view draft analysis on public drafts from the draft results page.
-                </AlertDescription>
-              </Alert>
-            </CardContent>
-          ) : analysis && (
-            <CardContent className="space-y-4">
-              {/* Playstyle */}
-              <div>
-                <h3 className="font-semibold mb-2 flex items-center gap-2">
-                  <Target className="h-4 w-4" />
-                  Playstyle: <Badge>{analysis.playstyle}</Badge>
-                </h3>
-                <p className="text-sm text-muted-foreground">{analysis.recommendedStrategy}</p>
-              </div>
-
-              {/* Strengths */}
-              {analysis.strengths.length > 0 && (
-                <div>
-                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-green-600 dark:text-green-400">
-                    <TrendingUp className="h-4 w-4" />
-                    Strengths
-                  </h3>
-                  <ul className="space-y-1">
-                    {analysis.strengths.map((strength: string, index: number) => (
-                      <li key={index} className="text-sm flex items-start gap-2">
-                        <span className="text-green-500 mt-1">✓</span>
-                        <span>{strength}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Weaknesses */}
-              {analysis.weaknesses.length > 0 && (
-                <div>
-                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-red-600 dark:text-red-400">
-                    <TrendingDown className="h-4 w-4" />
-                    Weaknesses
-                  </h3>
-                  <ul className="space-y-1">
-                    {analysis.weaknesses.map((weakness: string, index: number) => (
-                      <li key={index} className="text-sm flex items-start gap-2">
-                        <span className="text-red-500 mt-1">✗</span>
-                        <span>{weakness}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Recommendations */}
-              {analysis.recommendations.length > 0 && (
-                <div>
-                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-blue-600 dark:text-blue-400">
-                    <Zap className="h-4 w-4" />
-                    Recommendations
-                  </h3>
-                  <ul className="space-y-1">
-                    {analysis.recommendations.map((rec: string, index: number) => (
-                      <li key={index} className="text-sm flex items-start gap-2">
-                        <span className="text-blue-500 mt-1">→</span>
-                        <span>{rec}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </CardContent>
-          )}
-        </Card>
-        )}
-
-        {/* Restricted content placeholder for non-owners */}
-        {viewerRole !== 'owner' && (
-          <Card className="mb-6 border-dashed">
-            <CardContent className="py-8 text-center">
-              <Lock className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" />
-              <p className="text-sm text-muted-foreground">
-                AI analysis and weakness data are private to the team owner.
-              </p>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Detailed Stats Tabs */}
         <Tabs defaultValue="roster" className="space-y-4">
           <TabsList className={`grid w-full h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
@@ -560,11 +385,12 @@ export default function TeamDetailPage() {
 
           {/* Roster Tab */}
           <TabsContent value="roster" className="space-y-4">
+            <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle>Team Roster</CardTitle>
+                    <CardTitle>Full roster</CardTitle>
                     <CardDescription>
                       {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
                     </CardDescription>
@@ -707,6 +533,138 @@ export default function TeamDetailPage() {
 
           {/* Advanced Stats Tab */}
           <TabsContent value="stats" className="space-y-4">
+        {/* AI Analysis Section - Owner only */}
+        {viewerRole === 'owner' && (
+        <Card className="mb-6">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2">
+                <Brain className="h-5 w-5 text-purple-500" />
+                AI Team Analysis
+              </CardTitle>
+              {canAnalyzeTeams ? (
+                <Button
+                  onClick={handleAnalyzeTeam}
+                  disabled={isAnalyzing}
+                  size="sm"
+                >
+                  {isAnalyzing ? (
+                    <>
+                      <Zap className="mr-2 h-4 w-4 animate-pulse" />
+                      Analyzing...
+                    </>
+                  ) : (
+                    <>
+                      <Brain className="mr-2 h-4 w-4" />
+                      {analysis ? 'Re-analyze' : 'Analyze Team'}
+                  </>
+                )}
+              </Button>
+            ) : (
+              accessChecked && (
+                <Badge variant="secondary" className="text-xs">
+                  Participants Only
+                </Badge>
+              )
+            )}
+            </div>
+            <CardDescription>
+              {canAnalyzeTeams
+                ? 'Get AI-powered insights on your team\'s strengths, weaknesses, and recommendations'
+                : 'AI analysis is only available to league participants'}
+            </CardDescription>
+          </CardHeader>
+          {!canAnalyzeTeams && accessChecked ? (
+            <CardContent>
+              <Alert>
+                <Brain className="h-4 w-4" />
+                <AlertDescription>
+                  AI team analysis is restricted to league participants. Spectators can view draft analysis on public drafts from the draft results page.
+                </AlertDescription>
+              </Alert>
+            </CardContent>
+          ) : analysis && (
+            <CardContent className="space-y-4">
+              {/* Playstyle */}
+              <div>
+                <h3 className="font-semibold mb-2 flex items-center gap-2">
+                  <Target className="h-4 w-4" />
+                  Playstyle: <Badge>{analysis.playstyle}</Badge>
+                </h3>
+                <p className="text-sm text-muted-foreground">{analysis.recommendedStrategy}</p>
+              </div>
+
+              {/* Strengths */}
+              {analysis.strengths.length > 0 && (
+                <div>
+                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-green-600 dark:text-green-400">
+                    <TrendingUp className="h-4 w-4" />
+                    Strengths
+                  </h3>
+                  <ul className="space-y-1">
+                    {analysis.strengths.map((strength: string, index: number) => (
+                      <li key={index} className="text-sm flex items-start gap-2">
+                        <span className="text-green-500 mt-1">✓</span>
+                        <span>{strength}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Weaknesses */}
+              {analysis.weaknesses.length > 0 && (
+                <div>
+                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-red-600 dark:text-red-400">
+                    <TrendingDown className="h-4 w-4" />
+                    Weaknesses
+                  </h3>
+                  <ul className="space-y-1">
+                    {analysis.weaknesses.map((weakness: string, index: number) => (
+                      <li key={index} className="text-sm flex items-start gap-2">
+                        <span className="text-red-500 mt-1">✗</span>
+                        <span>{weakness}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Recommendations */}
+              {analysis.recommendations.length > 0 && (
+                <div>
+                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                    <Zap className="h-4 w-4" />
+                    Recommendations
+                  </h3>
+                  <ul className="space-y-1">
+                    {analysis.recommendations.map((rec: string, index: number) => (
+                      <li key={index} className="text-sm flex items-start gap-2">
+                        <span className="text-blue-500 mt-1">→</span>
+                        <span>{rec}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </CardContent>
+          )}
+        </Card>
+        )}
+
+        {/* Restricted content placeholder for non-owners */}
+        {viewerRole !== 'owner' && (
+          <Card className="mb-6 border-dashed">
+            <CardContent className="py-8 text-center">
+              <Lock className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" />
+              <p className="text-sm text-muted-foreground">
+                AI analysis and weakness data are private to the team owner.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card>
                 <CardHeader>
@@ -805,6 +763,46 @@ export default function TeamDetailPage() {
 
           {/* Match History Tab */}
           <TabsContent value="history" className="space-y-3">
+        {/* Form Indicator */}
+        {form && form.form.length > 0 && (
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Activity className="h-5 w-5" />
+                Current Form
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {form.form.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No games played yet</p>
+              ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex gap-2">
+                  {form.form.map((result, index) => (
+                    <Badge
+                      key={index}
+                      variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
+                      className="text-lg px-3 py-1"
+                    >
+                      {result}
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-2xl font-bold tracking-tight tabular-nums ${getFormColor(form.formType)}`}>
+                    {form.formType === 'hot' ? '🔥' : form.formType === 'cold' ? '❄️' : '➖'}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {form.streak.displayText} streak
+                  </span>
+                </div>
+              </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+
             {matchHistory.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center text-muted-foreground">
