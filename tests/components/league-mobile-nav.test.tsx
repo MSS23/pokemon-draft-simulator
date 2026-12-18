@@ -22,7 +22,7 @@ describe('League navigation', () => {
   it('keeps participant tools out of the spectator view', () => {
     render(<LeagueNav leagueName="Cup" hasMatchResults isCommissioner={false} />)
     expect(screen.getByText('Viewing only')).toBeTruthy()
-    expect(screen.getByText('Rankings')).toBeTruthy()
+    expect(screen.getByText('Power rankings')).toBeTruthy()
     expect(screen.queryByText('Prep')).toBeNull()
     expect(screen.queryByText('Trades')).toBeNull()
     expect(screen.queryByText('More')).toBeNull()
@@ -34,17 +34,17 @@ describe('League navigation', () => {
     expect(screen.getByText('Schedule').getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Prep')).toBeTruthy()
     expect(screen.queryByText('Trades')).toBeNull()
-    expect(screen.queryByText('Free Agents')).toBeNull()
+    expect(screen.queryByText('Waivers')).toBeNull()
   })
 
   it('shows the active destination in the menu and routes commissioners to admin', async () => {
     nav.path += '/free-agents'
     render(<LeagueNav leagueName="Cup" isMember hasMatchResults isCommissioner />)
-    const trigger = screen.getAllByRole('button', { name: 'Free Agents' }).find(button => button.hasAttribute('aria-haspopup'))
+    const trigger = screen.getAllByRole('button', { name: 'Waivers' }).find(button => button.hasAttribute('aria-haspopup'))
     expect(trigger).toBeTruthy()
     fireEvent.keyDown(trigger!, { key: 'Enter' })
     const admin = await screen.findByRole('menuitem', { name: 'Admin' })
-    expect(screen.getByRole('menuitem', { name: 'Free Agents' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('menuitem', { name: 'Waivers' }).getAttribute('aria-current')).toBe('page')
     fireEvent.click(admin)
     expect(nav.push).toHaveBeenCalledWith('/league/cup/admin')
   })

@@ -16,10 +16,10 @@ describe('home page server HTML', () => {
 
   it('contains the headline and signed-out CTAs while auth loads (no spinner)', () => {
     expect(html).toContain('<h1')
-    expect(html).toContain('Draft leagues for')
+    expect(html).toContain('Draft your team.')
     expect(html).toContain('href="/create-draft"')
     expect(html).toContain('href="/join-draft"')
-    expect(html).toContain('href="/sign-in"')
+    expect(html).toContain('href="/mock-draft?slot=1&amp;start=1"')
     expect(html).not.toContain('animate-spin')
   })
 

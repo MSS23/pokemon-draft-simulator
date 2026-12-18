@@ -18,15 +18,15 @@ vi.mock('@/lib/league-service', () => ({ LeagueService: {
 vi.mock('@/lib/supabase', () => ({ supabase: { from: (table: string) => {
   const query = {
     select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query, in: () => query,
-    then: (resolve: (val: unknown) => unknown) => Promise.resolve({ data: table === 'teams' ? mocks.teams : [], error: null }).then(resolve),
+    then: (resolve: (val: unknown) => unknown) => Promise.resolve({ data: table === 'teams' ? mocks.teams : table === 'drafts' ? mocks.teams.map(t => (t as { drafts: unknown }).drafts) : [], error: null }).then(resolve),
   }
   return query
 } } }))
 
 function team(id: string, status: string, updatedAt = new Date().toISOString()) {
   return {
-    id, name: 'Aces', budget_remaining: 75,
-    drafts: { id, name: id, status, updated_at: updatedAt, room_code: id, settings: { pokemonPerTeam: 8 }, format: 'snake' },
+    id, draft_id: id, draft_order: 1, name: 'Aces', budget_remaining: 75,
+    drafts: { id, current_turn: 1, name: id, status, updated_at: updatedAt, room_code: id, settings: { pokemonPerTeam: 8 }, format: 'snake' },
   }
 }
 function fixture(id: string, status: string) {
@@ -42,15 +42,15 @@ describe('dashboard priorities', () => {
     mocks.matches.mockResolvedValue([fixture('cup', 'scheduled')])
     render(<DashboardPage />)
     const panel = within(await screen.findByRole('region', { name: 'Up next' }))
-    expect(panel.getByRole('link', { name: 'Return to draft' })).toHaveAttribute('href', '/draft/live01')
+    expect(await panel.findByRole('link', { name: 'Make your pick' })).toHaveAttribute('href', '/draft/live01')
     expect(panel.getByText(/0\/8 picks/)).toBeVisible()
   })
 
-  it('leaves idle drafts accessible and opens prep for the in-progress fixture', async () => {
+  it('leaves idle drafts accessible and opens the league for the in-progress fixture', async () => {
     mocks.teams = [team('OLD001', 'active', '2001-01-01'), team('SETUP1', 'setup')]
     mocks.matches.mockResolvedValue(['completed', 'cancelled', 'scheduled', 'in_progress'].map(s => fixture(s, s)))
     render(<DashboardPage />)
-    expect(await screen.findByRole('link', { name: 'Prep matchup' })).toHaveAttribute('href', '/league/in_progress/prep?team=us&opponent=them')
+    expect(await screen.findByRole('link', { name: 'View match' })).toHaveAttribute('href', '/league/in_progress')
     expect(screen.getByText('Idle')).toBeVisible()
     expect(screen.queryByText('Live')).toBeNull()
   })
@@ -59,7 +59,8 @@ describe('dashboard priorities', () => {
     mocks.teams = [team('OLD001', 'active', '2001-01-01')]
     mocks.matches.mockResolvedValue([])
     render(<DashboardPage />)
-    expect(await screen.findByRole('link', { name: 'Revisit draft' })).toHaveAttribute('href', '/draft/old001')
+    expect(await screen.findByRole('link', { name: 'OLD001' })).toHaveAttribute('href', '/draft/old001')
+    expect(screen.queryByRole('region', { name: 'Up next' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Unfinished (1)' })).toBeVisible()
     expect(screen.queryByText('Live')).toBeNull()
   })
