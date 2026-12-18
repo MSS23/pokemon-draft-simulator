@@ -106,9 +106,9 @@ export default function LobbyPage() {
                   const open = room.status === 'Open'
                   const free = room.maxTeams - room.currentTeams
                   return (
-                    <li key={room.roomCode}>
+                    <li key={room.roomCode} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3 sm:p-4">
                       <Link prefetch={false} href={open ? `/join-draft?code=${room.roomCode}` : `/spectate/${room.roomCode}`}
-                        className="flex items-center justify-between gap-3 p-4 hover:bg-muted/60 focus-visible:outline-ring">
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg hover:bg-muted/60 focus-visible:outline-ring">
                         <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-sm break-words max-w-full">{room.name}</span>
@@ -123,10 +123,17 @@ export default function LobbyPage() {
                             {room.spectatorCount > 0 && <span className="flex items-center gap-1"><Eye size={14} />{room.spectatorCount} watching</span>}
                           </div>
                         </div>
-                        <span className={`rounded-xl px-4 py-2 text-sm font-semibold ${open ? 'bg-primary text-primary-foreground' : 'border'}`}>
+                        <span className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold ${open ? 'bg-primary text-primary-foreground' : 'border'}`}>
                           {open ? 'Join' : 'Watch'}
                         </span>
                       </Link>
+                      {open && (
+                        <Link prefetch={false} href={`/spectate/${room.roomCode}`}
+                          aria-label={`Watch ${room.name}`}
+                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 text-sm font-semibold hover:bg-muted">
+                          <Eye size={16} aria-hidden />Watch
+                        </Link>
+                      )}
                     </li>
                   )
                 })}

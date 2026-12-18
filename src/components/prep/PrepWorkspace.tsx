@@ -11,6 +11,7 @@ import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
 import { defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
+import { TurnPractice } from './TurnPractice'
 import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
@@ -34,14 +35,14 @@ export interface PrepTeam { id: string; name: string }
 export interface PrepPick { id: string; teamId: string; pokemonId: string; pokemonName: string; /** Price paid, shown on the Matchup doc. */ cost?: number }
 
 /** 'doc' (the Matchup doc) first and default; 'build' is the team builder; the rest are the deep dives. */
-const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc', 'games'] as const
+const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc', 'games', 'practice'] as const
 type Tab = typeof TABS[number]
 const isTab = (t: string | null): t is Tab => !!t && (TABS as readonly string[]).includes(t)
 const PHONE_LABELS: Record<Tab, string> = {
-  doc: 'Matchup', games: 'Game notes', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
+  doc: 'Matchup', games: 'Game notes', practice: 'Practice', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
 }
 const TAB_LABELS: [Tab, string][] = [
-  ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'], ['games', 'Game notes'],
+  ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'], ['games', 'Game notes'], ['practice', 'Practice'],
 ]
 
 /** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
@@ -270,9 +271,9 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
       ) : (
         <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
           <div className="sm:overflow-x-auto">
-            <TabsList className="h-auto max-sm:grid max-sm:grid-cols-3 sm:w-max">
+            <TabsList className="h-auto max-sm:grid max-sm:grid-cols-6 sm:w-max">
               {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' ? "max-sm:col-span-3 min-h-11 md:min-h-8" : "min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
+                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' || v === 'practice' ? "max-sm:col-span-3 min-h-11 md:min-h-8" : "max-sm:col-span-2 min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
                   <span className="sm:hidden">{PHONE_LABELS[v]}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </TabsTrigger>
@@ -284,6 +285,9 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
               ? <MatchupDoc myTeam={docTeam(teamId)} opponent={docTeam(opponentId)} mine={mine} theirs={theirs} costs={costs}
                   data={prep} prepError={prepError} storeKey={store} />
               : <LoadingLine text="Loading rosters…" />}
+          </TabsContent>
+          <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
+            <TurnPractice key={teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
             {mine.length && theirs.length ? <GameNotebook key={JSON.stringify([store,teamId,opponentId])}
@@ -297,7 +301,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
               ? <PrepBuildTab roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
-          {tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (
+          {tab !== 'practice' && tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (
             <div className="mt-4">
               {prepError
                 ? <p className="text-sm text-destructive">Movepool data could not load: {prepError.message}</p>

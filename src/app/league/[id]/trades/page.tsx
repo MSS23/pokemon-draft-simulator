@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
+import { offerDueAt, reminderLabel, REMINDERS, stripReminder, withReminder } from '@/lib/trade-reminder'
 import { TradeService } from '@/lib/trade-service'
 import type { TradeWithDetails, LeagueActivityItem } from '@/lib/trade-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
@@ -31,6 +32,41 @@ const log = createLogger('TradesPage')
 
 interface PickWithTeam extends Pick {
   teamName?: string
+}
+
+function ResponseTarget({ minutes, onChange }: { minutes: number; onChange: (value: number) => void }) {
+  return (
+    <label className="block space-y-1 text-sm">
+      <span className="font-medium">Reply reminder</span>
+      <select className="block min-h-11 w-full rounded-lg border bg-background px-3" value={minutes} onChange={e => onChange(Number(e.target.value))}>
+        {REMINDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <span className="block text-xs text-muted-foreground">Both sides see the timer here. Offers stay open after the reminder. League deadlines still apply.</span>
+    </label>
+  )
+}
+
+function OfferClock({ due }: { due: number }) {
+  const [now, setNow] = useState(Date.now)
+  const reached = due <= now
+  useEffect(() => {
+    if (reached) return
+    const update = () => setNow(Date.now())
+    const timer = setTimeout(update, Math.max(0, Math.min(due - now, 60000)))
+    window.addEventListener('focus', update)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', update)
+    }
+  }, [now, due, reached])
+  return (
+    <div className="my-2 flex flex-wrap items-center gap-x-2 rounded-lg bg-muted px-3 py-2 text-xs">
+      <strong className={reached ? 'text-amber-800 dark:text-amber-300' : 'tabular-nums'}>{reminderLabel(due, now)}</strong>
+      <time dateTime={new Date(due).toISOString()} className="text-muted-foreground">
+        {new Date(due).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
+      </time>
+    </div>
+  )
 }
 
 export default function TradesPage() {
@@ -60,6 +96,9 @@ export default function TradesPage() {
     (!settings.tradeDeadlineWeek || tradeWeek <= settings.tradeDeadlineWeek ||
       (isCommissioner && settings.adminOverrideTradeDeadline))
 
+  const [offerMinutes, setOfferMinutes] = useState(0)
+  const [counterMinutes, setCounterMinutes] = useState(0)
+  const [hijackMinutes, setHijackMinutes] = useState(0)
   // Propose trade state
   const [selectedOpponent, setSelectedOpponent] = useState<string>('')
   const [myGives, setMyGives] = useState<Set<string>>(new Set())
@@ -298,7 +337,7 @@ export default function TradesPage() {
         Array.from(theirGives),
         userTeamId,
         tradeWeek,
-        tradeNotes || undefined
+        withReminder(tradeNotes, offerMinutes)
       )
 
       setSelectedTab('pending')
@@ -308,6 +347,7 @@ export default function TradesPage() {
       setMyGives(new Set())
       setTheirGives(new Set())
       setTradeNotes('')
+      setOfferMinutes(0)
       setSelectedOpponent('')
 
       // Refresh
@@ -323,7 +363,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, tradeWeek, selectableWeek, canPropose, tradeNotes])
+  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, tradeWeek, selectableWeek, canPropose, tradeNotes, offerMinutes])
 
   const reloadPicks = useCallback(async (teams: Team[]) => {
     if (!supabase) return
@@ -405,6 +445,7 @@ export default function TradesPage() {
     setCounterMyGives(new Set())
     setCounterTheirGives(new Set())
     setCounterNotes('')
+    setCounterMinutes(0)
   }, [])
 
   const handleSubmitCounter = useCallback(async () => {
@@ -424,7 +465,7 @@ export default function TradesPage() {
         Array.from(counterTheirGives),
         userTeamId,
         originalTrade.week_number,
-        counterNotes || undefined
+        withReminder(counterNotes, counterMinutes)
       )
 
       notify.success('Counter-Offer Sent!', 'The other team will review your counter.')
@@ -432,6 +473,7 @@ export default function TradesPage() {
       setCounterMyGives(new Set())
       setCounterTheirGives(new Set())
       setCounterNotes('')
+      setCounterMinutes(0)
       await refreshAll()
     } catch (err) {
       log.error('Failed to counter trade:', err)
@@ -439,7 +481,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [counteringTradeId, userTeamId, counterMyGives, counterTheirGives, trades, counterNotes, refreshAll])
+  }, [counteringTradeId, userTeamId, counterMyGives, counterTheirGives, trades, counterNotes, counterMinutes, refreshAll])
 
   // Hijack handlers
   const handleStartHijack = useCallback((trade: TradeWithDetails) => {
@@ -450,6 +492,7 @@ export default function TradesPage() {
     setHijackMyGives(new Set())
     setHijackTheirGives(new Set())
     setHijackNotes('')
+    setHijackMinutes(0)
   }, [])
 
   const handleSubmitHijack = useCallback(async () => {
@@ -465,7 +508,7 @@ export default function TradesPage() {
         hijackTargetTeamId,
         userTeamId,
         trades.find(t => t.id === hijackingTradeId)?.week_number ?? currentWeek,
-        hijackNotes || undefined
+        withReminder(hijackNotes, hijackMinutes)
       )
 
       notify.success('Competing Offer Sent!', 'Your trade offer is now on the table.')
@@ -473,6 +516,7 @@ export default function TradesPage() {
       setHijackMyGives(new Set())
       setHijackTheirGives(new Set())
       setHijackNotes('')
+      setHijackMinutes(0)
       await refreshAll()
     } catch (err) {
       log.error('Failed to hijack trade:', err)
@@ -480,7 +524,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [hijackingTradeId, userTeamId, hijackTargetTeamId, hijackMyGives, hijackTheirGives, trades, currentWeek, hijackNotes, refreshAll])
+  }, [hijackingTradeId, userTeamId, hijackTargetTeamId, hijackMyGives, hijackTheirGives, trades, currentWeek, hijackNotes, hijackMinutes, refreshAll])
 
   // Helper to resolve pick IDs to pokemon names
   const getPickName = useCallback((pickId: string) => {
@@ -730,6 +774,7 @@ export default function TradesPage() {
                           placeholder="Add a message..."
                           className="w-full px-3 py-2 border rounded-md bg-background text-sm"
                         />
+                        <ResponseTarget minutes={offerMinutes} onChange={setOfferMinutes} />
                       </div>
 
                       <Button
@@ -859,6 +904,7 @@ export default function TradesPage() {
                     placeholder="Counter-offer message..."
                     className="w-full px-3 py-2 border rounded-md bg-background text-sm"
                   />
+                  <ResponseTarget minutes={counterMinutes} onChange={setCounterMinutes} />
                   <div className="flex gap-2">
                     <Button
                       onClick={handleSubmitCounter}
@@ -964,6 +1010,7 @@ export default function TradesPage() {
                     placeholder="Why your deal is better..."
                     className="w-full px-3 py-2 border rounded-md bg-background text-sm"
                   />
+                  <ResponseTarget minutes={hijackMinutes} onChange={setHijackMinutes} />
                   <div className="flex gap-2">
                     <Button
                       onClick={handleSubmitHijack}
@@ -1129,6 +1176,8 @@ function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions
   const colorsA = teamColorMap.get(trade.team_a_id)
   const colorsB = teamColorMap.get(trade.team_b_id)
 
+  const due = trade.status === 'proposed' ? offerDueAt(trade) : null
+  const message = stripReminder(trade.notes).replace(/^\[(Counter|Hijack|Competing offer|Counter-offer)\]\s?/, '')
   const isCounter = trade.notes?.startsWith('[Counter')
   const isHijack = trade.notes?.startsWith('[Hijack]') || trade.notes?.startsWith('[Competing')
 
@@ -1197,9 +1246,10 @@ function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions
           </div>
         </div>
 
-        {trade.notes && (
+        {due !== null && <OfferClock due={due} />}
+        {message && (
           <p className="text-xs text-muted-foreground italic mb-2">
-            &ldquo;{trade.notes.replace(/^\[(Counter|Hijack|Competing offer)\]\s?/, '')}&rdquo;
+            &ldquo;{message}&rdquo;
           </p>
         )}
 
@@ -1282,7 +1332,7 @@ function ActivityRow({ item, teamColorMap }: {
           )}
         </p>
         {item.notes && !item.notes.startsWith('[') && (
-          <p className="text-xs text-muted-foreground italic truncate">{item.notes}</p>
+          <p className="text-xs text-muted-foreground italic truncate">{stripReminder(item.notes)}</p>
         )}
       </div>
       <span className="text-[10px] text-muted-foreground whitespace-nowrap">{timeAgo}</span>

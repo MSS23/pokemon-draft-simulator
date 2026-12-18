@@ -29,8 +29,9 @@ import { useAuth } from '@/contexts/AuthContext'
 import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
 import { SlotPreview } from '@/components/mock-draft/SlotPreview'
-import { isDraftLive, isTournamentPlaceholder, snakeOrderForTurn } from '@/utils/draft'
+import { auctionNominatorTeamId, isDraftLive, isTournamentPlaceholder, snakeOrderForTurn } from '@/utils/draft'
 import { motion } from 'framer-motion'
+import { LaunchNotice } from '@/components/dashboard/LaunchNotice'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { selectPausedHostedDrafts, type PausableDraft } from '@/lib/paused-drafts'
@@ -170,6 +171,7 @@ export default function DashboardPage() {
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [trades, setTrades] = useState<string[]>([])
   const [turns, setTurns] = useState<string[]>([])
+  const [openingTurns, setOpeningTurns] = useState<Record<string, 'mine' | 'waiting'>>({})
   const [pausedHosted, setPausedHosted] = useState<PausableDraft[]>([])
   const [deletingLeagueId, setDeletingLeagueId] = useState<string | null>(null)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
@@ -344,30 +346,63 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const client = supabase
-    const ids = drafts.filter(d => d.format === 'snake' && d.status === 'active').map(d => d.draft_id)
-    if (!client || !ids.length) return
+    const ids = drafts.filter(d => (d.format === 'snake' || d.format === 'auction') && d.status === 'active').map(d => d.draft_id)
+    setTurns([])
+    setOpeningTurns({})
+    const viewer = user?.id
+    if (!client || !ids.length || !viewer) return
+    let generation = 0
     let stopped = false
     async function refresh() {
       if (!client || document.hidden) return
+      const request = ++generation
       const [rooms, teams] = await Promise.all([
-        client.from('drafts').select('id,current_turn,status').in('id', ids),
-        client.from('teams').select('draft_id,id,draft_order').in('draft_id', ids),
+        client.from('drafts').select('id,current_turn,status,format').in('id', ids).is('deleted_at', null),
+        client.from('teams').select('draft_id,id,draft_order,owner_id').in('draft_id', ids),
       ])
-      if (stopped) return
-      const roster = teams.data ?? []
-      setTurns(drafts.filter(d => {
+      if (stopped || request !== generation) return
+      const opening = (rooms.data ?? []).filter(r => r.status === 'active' && r.current_turn === 1).map(r => r.id)
+      // A viewer's empty roster alone doesn't establish that the entire room is empty.
+      const auctionIds = (rooms.data ?? []).filter(r => opening.includes(r.id) && r.format === 'auction').map(r => r.id)
+      const [picks, auctions] = await Promise.all([
+        opening.length ? client.from('picks').select('draft_id').in('draft_id', opening) : null,
+        auctionIds.length ? client.from('auctions').select('draft_id').eq('status', 'active').in('draft_id', auctionIds) : null,
+      ])
+      if (stopped || request !== generation) return
+      const first: Record<string, 'mine' | 'waiting'> = {}
+      const mine: string[] = []
+      for (const d of drafts) {
+        if (!ids.includes(d.draft_id) || !d.room_code || rooms.error || teams.error) continue
         const room = rooms.data?.find(r => r.id === d.draft_id)
-        const members = roster.filter(t => t.draft_id === d.draft_id)
-        const order = members.find(t => t.id === d.user_team_id)?.draft_order
-        return room?.status === 'active' && room.current_turn && room.current_turn <= members.length * d.pokemon_per_team &&
-          order != null && snakeOrderForTurn(room.current_turn, members.length) === order
-      }).map(d => d.draft_id))
+        if (room?.status !== 'active' || room.format !== d.format || !room.current_turn) continue
+        const members = teams.data?.filter(t => t.draft_id === d.draft_id) ?? []
+        const me = members.find(t => t.id === d.user_team_id && t.owner_id === viewer)
+        if (!me || room.current_turn > members.length * d.pokemon_per_team) continue
+        let isMine: boolean
+        if (room.format === 'auction') {
+          if (room.current_turn !== 1 || !auctions?.data || auctions.error || auctions.data.some(a => a.draft_id === room.id)) continue
+          if (members.some(t => t.draft_order == null) || new Set(members.map(t => t.draft_order)).size !== members.length) continue
+          isMine = auctionNominatorTeamId(1, members.map(t => ({ id: t.id, draftOrder: t.draft_order }))) === me.id
+        } else {
+          const order = snakeOrderForTurn(room.current_turn, members.length)
+          const current = members.filter(t => t.draft_order === order)
+          if (order == null || current.length !== 1) continue
+          isMine = current[0].id === me.id
+        }
+        if (room.current_turn === 1) {
+          if (!picks?.data || picks.error || picks.data.some(p => p.draft_id === room.id)) continue
+          first[d.draft_id] = isMine ? 'mine' : 'waiting'
+        }
+        if (isMine) mine.push(d.draft_id)
+      }
+      setTurns(mine)
+      setOpeningTurns(first)
     }
     void refresh()
     const timer = setInterval(refresh, 15000)
     window.addEventListener('focus', refresh)
     return () => { stopped = true; clearInterval(timer); window.removeEventListener('focus', refresh) }
-  }, [drafts])
+  }, [drafts, user?.id])
 
   /* ── Loading ── */
   if (authLoading || loading) {
@@ -408,6 +443,9 @@ export default function DashboardPage() {
   const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup' || d.status === 'paused')
   const liveDrafts = activeDrafts.filter(d => isDraftLive(d.status, d.updated_at))
   const myTurn = liveDrafts.find(d => d.room_code && turns.includes(d.draft_id))
+  const stalledOpeners = activeDrafts.filter(d =>
+    !isDraftLive(d.status, d.updated_at) && openingTurns[d.draft_id] === 'mine'
+  )
   const trade = leagueStandings.find(s => trades.includes(s.league.id))
   const nextMatch = upcomingMatches
     .filter(m => m.match.status === 'scheduled' || m.match.status === 'in_progress')
@@ -416,7 +454,9 @@ export default function DashboardPage() {
   const featuredRoom = myTurn ?? (trade || nextMatch ? undefined : liveDrafts.find(d => d.room_code) ??
     activeDrafts.find(d => d.status === 'setup' && d.is_host && d.room_code))
   const roomLabel = featuredRoom?.status === 'setup' ? 'setup' : 'live'
-  const roomAction = myTurn ? 'Make your pick' : roomLabel === 'setup' ? 'Open draft room' : 'Return to draft'
+  const nomination = myTurn?.format === 'auction'
+  const auctionHint = 'Select a Pokémon from the pool, review the starting bid and tap Start Auction to open bidding.'
+  const roomAction = nomination ? 'Nominate first' : myTurn ? 'Make your pick' : roomLabel === 'setup' ? 'Open draft room' : 'Return to draft'
   const featuredPicks = teamRosters.find(t => t.teamId === featuredRoom?.user_team_id)?.picks
   const pausedNudge = selectPausedHostedDrafts(pausedHosted, user.id)
   const completedDrafts = drafts.filter(d => d.status === 'completed')
@@ -515,13 +555,25 @@ export default function DashboardPage() {
         {/* ═══════════════════ Paused draft nudge ═══════════════════ */}
         <PausedDraftsNudge drafts={pausedNudge.shown} hiddenCount={pausedNudge.hiddenCount} />
 
+        {!myTurn && stalledOpeners.map(d => (
+          <section key={d.draft_id} aria-label={d.format === 'auction' ? 'First nomination reminder' : 'Opening pick reminder'} className="flex flex-col gap-3 rounded-xl border border-l-4 border-l-primary bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="font-semibold">You {d.format === 'auction' ? 'nominate' : 'pick'} first in {d.draft_name}</h2>
+              <p className="text-sm text-muted-foreground">{d.format === 'auction' ? auctionHint : 'No picks yet. Select a Pokémon from the pool and confirm your pick to pass the turn.'}</p>
+            </div>
+            <Button asChild className="h-11 shrink-0">
+              <Link href={'/draft/' + d.room_code.toLowerCase()}>{d.format === 'auction' ? 'Nominate first' : 'Make the first pick'}</Link>
+            </Button>
+          </section>
+        ))}
+
         {(featuredRoom || trade || nextMatch) && (
           <section aria-label="Up next" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl bg-[#102239] text-white [&_.text-muted-foreground]:text-slate-300 [&_a]:bg-[#ff7596] [&_a]:text-[#240811] p-4 sm:p-5 [overflow-wrap:anywhere]">
             {featuredRoom ? (
               <>
                 <div className="min-w-0 space-y-2">
                   <div className="flex items-center flex-wrap gap-2 text-sm">
-                    {myTurn ? <strong className="text-[#ff92ac]">Your pick</strong> : statusBadge(roomLabel)}
+                    {myTurn ? <strong className="text-[#ff92ac]">{nomination ? 'Your nomination' : 'Your pick'}</strong> : statusBadge(roomLabel)}
                     <span className="text-muted-foreground">{featuredRoom.format_name ?? featuredRoom.ruleset}</span>
                   </div>
                   <h2 className="text-xl font-bold tracking-tight break-words">{featuredRoom.draft_name}</h2>
@@ -529,6 +581,9 @@ export default function DashboardPage() {
                     {featuredRoom.user_team_name} · {featuredRoom.picks_made}/{featuredRoom.pokemon_per_team} picks
                     {!featuredRoom.tiered && ` · ${featuredRoom.budget_remaining} pts left`}
                   </p>
+                  {myTurn && openingTurns[myTurn.draft_id] === 'mine' && (
+                    <p className="text-sm">{nomination ? auctionHint : 'You pick first. Select a Pokémon from the pool and confirm your pick to start the draft.'}</p>
+                  )}
                   {featuredPicks && <SpriteRow picks={featuredPicks} />}
 
                 </div>
@@ -562,6 +617,7 @@ export default function DashboardPage() {
         )}
 
         {myTurn && trade && <Link className="block rounded-xl border bg-card p-4 font-semibold" href={'/league/' + trade.league.id + '/trades'}>Review trade · {trade.league.name} →</Link>}
+        <LaunchNotice userId={user.id} />
         <details><summary className="cursor-pointer py-2 text-sm text-muted-foreground">Season &amp; career stats</summary>
         <dl id="tour-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 border-y py-3 sm:py-4">
           {[
@@ -688,6 +744,13 @@ export default function DashboardPage() {
                                         )}
                                       </div>
                                     </div>
+
+                                    {openingTurns[draft.draft_id] === 'waiting' && (
+                                      <p className="text-sm text-muted-foreground">{draft.format === 'auction' ? 'Waiting for the first nomination. Open the room to follow bidding.' : 'Waiting for the first pick. Open the room to build your queue.'}</p>
+                                    )}
+                                    {myTurn && myTurn.draft_id !== draft.draft_id && openingTurns[draft.draft_id] === 'mine' && (
+                                      <p className="text-sm font-semibold text-primary">You {draft.format === 'auction' ? 'nominate' : 'pick'} first. Open the room to choose a Pokémon.</p>
+                                    )}
 
                                     {/* Progress bar */}
                                     {draft.status !== 'setup' && (

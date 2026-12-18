@@ -65,7 +65,7 @@ export default function SpectatePage() {
         .eq("is_public", true)
         .in("status", ["setup", "active"])
         .is("deleted_at", null)
-        .order("created_at", { ascending: false })
+        .order("updated_at", { ascending: false })
         .limit(20);
 
       if (error) {
@@ -260,16 +260,17 @@ export default function SpectatePage() {
                         <Clock className="h-3 w-3" />
                         {formatTimeAgo(draft.last_activity || draft.updated_at || draft.created_at)}
                       </div>
-                      <Button asChild className="h-11">
-                        {userDraftIds.has(draft.id) ? (
+                      {userDraftIds.has(draft.id) && (
+                        <Button asChild className="h-11">
                           <Link href={'/draft/' + draft.room_code}>
                             <Play className="mr-1 h-4 w-4" /> Rejoin
                           </Link>
-                        ) : (
-                          <Link href={'/spectate/' + draft.room_code}>
+                        </Button>
+                      )}
+                      <Button asChild className="h-11" variant="outline">
+                          <Link prefetch={false} href={'/spectate/' + draft.room_code}>
                             <Eye className="mr-1 h-4 w-4" /> Watch
                           </Link>
-                        )}
                       </Button>
                     </div>
                   </CardContent>

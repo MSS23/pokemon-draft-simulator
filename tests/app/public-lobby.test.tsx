@@ -42,6 +42,15 @@ describe('finding a public draft', () => {
     expect(screen.getByText('Autumn')).toBeVisible()
   })
 
+  it('keeps watching separate from taking a seat, including idle and active rooms below capacity', async () => {
+    showLobby()
+    expect(await screen.findByRole('link', { name: 'Watch Autumn' })).toHaveAttribute('href', '/spectate/OPEN01')
+    expect(screen.getByRole('link', { name: /Autumn.*Join/ })).toHaveAttribute('href', '/join-draft?code=OPEN01')
+    expect(screen.getByRole('link', { name: /Summer.*Live.*Watch/ })).toHaveAttribute('href', '/spectate/LIVE01')
+    expect(screen.getByRole('link', { name: /Last season.*Idle.*Watch/ })).toHaveAttribute('href', '/spectate/OLD001')
+    expect(screen.queryByRole('link', { name: /Summer.*Join/ })).toBeNull()
+  })
+
   it('does not turn server errors into empty results or erase a previously loaded room', async () => {
     mocks.leagues.mockRejectedValue(new Error('unavailable'))
     showLobby()
