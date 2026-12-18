@@ -1,3 +1,4 @@
+import { mergeSeriesTotals } from './season-baseline'
 /**
  * League Statistics Service
  *
@@ -799,11 +800,13 @@ export class LeagueStatsService {
 
       // Get KO counts (times each Pokemon was KO'd/fainted)
       // We need match IDs for this league
-      const { data: matchIds } = await supabase
+      const { data: matchIds, error: matchError } = await supabase
         .from('matches')
         .select('id')
         .eq('league_id', leagueId)
 
+      if (matchError) throw matchError
+      const recorded = new Set<string>()
       const leagueMatchIds = (matchIds ?? []).map(m => m.id)
 
       // Deaths keyed by pick_id (victim), kills keyed by scorer_pick_id —
@@ -811,12 +814,14 @@ export class LeagueStatsService {
       const deathCounts = new Map<string, number>()
       const killCounts = new Map<string, number>()
       if (leagueMatchIds.length > 0) {
-        const { data: koData } = await supabase
+        const { data: koData, error: koError } = await supabase
           .from('match_pokemon_kos')
-          .select('pick_id, scorer_pick_id, ko_count')
+          .select('match_id, pick_id, scorer_pick_id, ko_count')
           .in('match_id', leagueMatchIds)
 
+        if (koError) throw koError
         if (koData) {
+          for (const event of koData) recorded.add(event.match_id)
           for (const ko of koData as Array<{ pick_id: string | null; scorer_pick_id: string | null; ko_count: number | null }>) {
             if (ko.pick_id) {
               deathCounts.set(ko.pick_id, (deathCounts.get(ko.pick_id) || 0) + (ko.ko_count || 1))
@@ -828,6 +833,9 @@ export class LeagueStatsService {
         }
       }
 
+      const { data: leagueRow, error: leagueError } = await supabase.from('leagues').select('draft_id, settings').eq('id', leagueId).maybeSingle()
+      if (leagueError) throw leagueError
+      mergeSeriesTotals(leagueRow?.settings, leagueMatchIds, recorded, killCounts, deathCounts)
       const stats: LeaguePokemonStat[] = records.map(record => {
         const matchesPlayed = record.matches_played || 0
         const matchesWon = record.matches_won || 0
@@ -856,7 +864,6 @@ export class LeagueStatsService {
 
       // A free agent claimed mid-season has no team_pokemon_status row yet:
       // list it with zeroes so the roster on this page is complete.
-      const { data: leagueRow } = await supabase.from('leagues').select('draft_id').eq('id', leagueId).maybeSingle()
       const draftId = (leagueRow as { draft_id: string | null } | null)?.draft_id
       if (draftId) {
         const { data: draftPicks } = await supabase

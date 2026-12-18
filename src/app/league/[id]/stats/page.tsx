@@ -145,7 +145,7 @@ export default function StatsPage() {
   )
 
   return (
-    <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
+    <div className="min-h-screen bg-background">
       <LeagueNav
         settings={league?.settings}
         leagueName={league.name}
@@ -155,30 +155,25 @@ export default function StatsPage() {
         isMember={!!userTeamId}
       />
       <div className="container mx-auto px-4 py-4 max-w-6xl">
+        <h1 className="text-2xl font-bold tracking-tight">Season leaders</h1>
+        <p className="my-3 text-sm text-muted-foreground">Kills are credited knockouts. Faints count every time a Pokémon went down.
+          {league.settings && 'seriesTotals' in league.settings && ' Includes imported series. Recording KOs for a series replaces its sheet totals. Appearance and win rates use app records only.'}
+        </p>
+        <div className="grid gap-3 mb-4 sm:grid-cols-3">
+          {(['totalKOs','totalDeaths','kdRatio'] as const).map((key,i) => {
+            const top = [...stats].filter(p => p[key] > 0).sort((a,b) => b[key]-a[key])
+            const ties = top.filter(p => p[key] === top[0]?.[key])
+            return <button key={key} onClick={() => { setFilter('all'); setTeamFilter(null); setSortKey(key); setSortAsc(false) }} className="text-left rounded-xl border p-4 bg-card hover:border-primary">
+              <span className="block text-sm text-muted-foreground">{['Most kills','Most faints','Best K/D'][i]} →</span>
+              <strong className="block text-xl tabular-nums">{top.length ? (i === 2 ? top[0][key].toFixed(2) : top[0][key]) : '—'}</strong>
+              <span className="text-sm">{ties.length ? ties.slice(0,2).map(t => formatPokemonName(t.pokemonName)).join(' · ') + (ties.length > 2 ? ' +' + (ties.length-2) : '') : 'No entries yet'}</span>
+            </button>
+          })}
+        </div>
+        <p className="mb-4 text-xs text-muted-foreground">K/D divides kills by faints, using one as the minimum divisor.</p>
         {/* MVP Highlights */}
         {(mvpKO || mvpWinRate) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-            {mvpKO && mvpKO.totalKOs > 0 && (
-              <Card className="border-yellow-500/50 dark:border-yellow-500/30">
-                <CardContent className="pt-4 flex items-center gap-3">
-                  <PokemonSprite
-                    pokemonId={mvpKO.pokemonId}
-                    pokemonName={mvpKO.pokemonName}
-                    className="w-12 h-12 object-contain"
-                    lazy={false}
-                  />
-                  <div className="flex-1 min-w-0 break-words">
-                    <div className="flex items-center gap-2">
-                      <Crown className="h-4 w-4 text-yellow-500" />
-                      <span className="text-xs font-medium text-yellow-600 dark:text-yellow-400">KO Leader</span>
-                    </div>
-                    <div className="font-bold">{formatPokemonName(mvpKO.pokemonName)}</div>
-                    <div className="text-xs text-muted-foreground">{mvpKO.teamName} &middot; {mvpKO.totalKOs} KOs</div>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">(min. 3 matches)</p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
             {mvpWinRate && mvpWinRate.winRate > 0 && (
               <Card className="border-green-500/50 dark:border-green-500/30">
                 <CardContent className="pt-4 flex items-center gap-3">
@@ -303,7 +298,7 @@ export default function StatsPage() {
                 <tbody>
                   {filteredStats.map((stat) => {
                     const colors = teamColorMap.get(stat.teamId)
-                    const isMvpKO = mvpKO?.pickId === stat.pickId && stat.totalKOs > 0
+                    const isMvpKO = mvpKO?.totalKOs === stat.totalKOs && stat.totalKOs > 0
                     const isMvpWR = mvpWinRate?.pickId === stat.pickId && stat.winRate > 0
 
                     return (

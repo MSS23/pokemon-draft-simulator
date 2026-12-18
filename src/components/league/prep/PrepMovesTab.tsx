@@ -40,8 +40,16 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
   return (
     <div className="space-y-4">
       <HQCard className="space-y-3">
-        <SectionHeader icon={Search} as="h3" title="Who learns…?" hint="Pick a move or ability to see which of their Pokémon can use it." />
+        <SectionHeader icon={Search} as="h3" title="Who learns…?" hint="Check what the opponent can use. Access does not confirm a moveset." />
         <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {['reflect','lightscreen','auroraveil','tailwind','trickroom','fakeout'].filter(id => data.moves[id]).map(id =>
+              <button key={id} type="button" aria-pressed={picked === id} onClick={() => setPicked(picked === id ? '' : id)}
+                className="min-h-11 rounded-lg border px-3 text-sm font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                {data.moves[id].name} · {whoLearns(id, team, data).length}
+              </button>)}
+          </div>
+          {picked && data.moves[picked] && <p className="text-sm">{data.moves[picked].shortDesc}</p>}
           <select aria-label="Pick a move or ability" className={cn(selectClass, 'w-full sm:w-80')} value={picked} onChange={e => setPicked(e.target.value)}>
             <option value="">Pick a move or ability</option>
             {FLAG_CATEGORIES.map(c => {
@@ -83,7 +91,7 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
         <SectionHeader
           icon={Flag}
           as="h3"
-          title="Flagged moves"
+          title="Opponent move access"
           hint={`${rows.length} rows`}
           action={
             <>
@@ -98,8 +106,16 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
             </>
           }
         />
+        <div className="divide-y md:hidden">
+          {rows.map(r => <div key={r.category + r.flag} className="py-3">
+            <strong className="text-sm">{r.label}</strong>
+            {data.moves[r.flag]?.shortDesc && <p className="text-xs text-muted-foreground">{data.moves[r.flag].shortDesc}</p>}
+            <p className="mt-1 text-sm font-medium text-primary">{r.learners.map(n => formatPokemonName(n)).join(' · ') || 'No known users'}</p>
+          </div>)}
+          {!rows.length && <p>No matching moves.</p>}
+        </div>
         {/* Inner scroll box both ways (relative clips the sr-only cells); the header row and Move column stay put. */}
-        <div data-flag-matrix className="relative min-w-0 max-w-full max-h-[28rem] overflow-auto rounded-lg border">
+        <div data-flag-matrix className="hidden md:block relative min-w-0 max-w-full max-h-[28rem] overflow-auto rounded-lg border">
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-20 bg-card">
               <tr>
@@ -116,7 +132,7 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
                 <tr key={`${r.category}-${r.flag}`} className="border-b last:border-b-0">
                   <th scope="row" className="sticky left-0 z-10 bg-card px-3 py-1.5 text-left font-medium border-r whitespace-nowrap">
                     {r.label}
-                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">{FLAG_CATEGORIES.find(c => c.id === r.category)?.label}</span>
+                    {data.moves[r.flag]?.shortDesc && <span className="block max-w-44 whitespace-normal text-xs font-normal text-muted-foreground">{data.moves[r.flag].shortDesc}</span>}
                   </th>
                   {mons.map(m => (
                     <td key={m.pickId} className="text-center py-1.5">

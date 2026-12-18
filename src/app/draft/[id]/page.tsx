@@ -26,6 +26,7 @@ import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
+import { SeasonActions } from '@/components/draft/SeasonActions'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { DraftRoomLoading, TeamStatusSkeleton } from '@/components/ui/loading-states'
 import { EnhancedErrorBoundary } from '@/components/ui/enhanced-error-boundary'
@@ -1076,7 +1077,7 @@ export default function DraftRoomPage() {
   // Handle draft completion - show results page
   if (draftState?.status === 'completed') {
     return (
-      <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
+      <div className="min-h-screen bg-background transition-colors duration-500">
         <div className="container mx-auto px-4 py-6">
           <div className="text-center mb-6">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text mb-2">
@@ -1084,6 +1085,7 @@ export default function DraftRoomPage() {
             </h1>
           </div>
 
+          <SeasonActions draftId={draftState.draft.id} teamId={draftState.userTeamId} room={roomCode} />
           <DraftResults
             draftName={draftState.draft?.name || `Draft ${roomCode.toUpperCase()}`}
             teams={completedDraftTeams}

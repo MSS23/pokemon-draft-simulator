@@ -40,7 +40,7 @@ async function loadFormatId(league: League): Promise<string | null> {
 function nextOpponent(schedule: Schedule, teamId: string): string | undefined {
   for (const week of schedule) {
     for (const m of week.matches) {
-      if (m.status === 'completed') continue
+      if (m.status !== 'scheduled' && m.status !== 'in_progress') continue
       if (m.homeTeamId === teamId) return m.awayTeamId
       if (m.awayTeamId === teamId) return m.homeTeamId
     }

@@ -470,6 +470,12 @@ export default function LeaguePage() {
         </div>}
         <div className="grid gap-5 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-5">
+            <div className="flex flex-wrap gap-x-5 text-sm font-semibold text-primary">
+              <Link className="py-3" href={base + '/prep'}>Prep next matchup →</Link>
+              <Link className="py-3" href={base + '/stats'}>Season leaders</Link>
+              <Link className="py-3" href={base + '/weekly-results'}>Weekly results</Link>
+              {isCommissioner && <a className="py-3" href="#record-week">Record results</a>}
+            </div>
             <section className="rounded-xl bg-[#102239] text-white p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-sm text-slate-300">
@@ -621,6 +627,7 @@ export default function LeaguePage() {
             </section>
           </aside>
         </div>
+        <div id="record-week" className="scroll-mt-32" />
         {/* Announcements */}
         {announcements.filter(a => a.pinned).length > 0 && (
           <div className="mb-4">

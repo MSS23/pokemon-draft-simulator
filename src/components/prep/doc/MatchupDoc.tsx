@@ -223,7 +223,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
                 bodyClassName="pb-2"
               >
                 {mons.length
-                  ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">{mons.map(m => <MonCard key={m.pickId} mon={m} cost={costs?.get(m.pickId)} />)}</ul>
+                  ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">{mons.map(m => <MonCard data={data} key={m.pickId} mon={m} cost={costs?.get(m.pickId)} />)}</ul>
                   : <EmptyState icon={Users} text={`${team.name} has no drafted Pokémon yet.`} />}
               </CollapsibleBlock>
             </HQCard>
