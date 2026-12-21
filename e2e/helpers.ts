@@ -109,10 +109,16 @@ export async function makePick(page: Page, label: string, host: Page, other: Pag
   // The pick feed, not the grid: grid cards can be hidden (Hide drafted) or unmounted (virtualized).
   const activity = other.getByRole('tab', { name: /^Activity/ })
   const mobile = await activity.isVisible()
-  if (mobile) await activity.click()
+  // The final pick can replace the room tabs with the recap during the click.
+  if (mobile) await activity.click({ timeout: 3000 }).catch(async error => {
+    if (!await other.getByText(/Draft Complete|Draft Recap/i).first().isVisible()) throw error
+  })
   const seen = await other.getByRole('region', { name: 'Pick feed' }).getByText(name, { exact: true }).first()
     .waitFor({ state: 'attached', timeout: 20_000 }).then(() => true, () => false)
-  if (mobile && await activity.isVisible()) await other.getByRole('tab', { name: 'Pool', exact: true }).click()
+  if (mobile && seen && await activity.isVisible()) {
+    // Next's development indicator covers the lower left of the tab.
+    await other.getByRole('tab', { name: 'Pool', exact: true }).click({ position: { x: 62, y: 12 } })
+  }
   if (seen) pickLagMs.push(Date.now() - clicked)
   await confirm.waitFor({ state: 'hidden', timeout: 20_000 })
   console.log(`[pick] ${label} drafted ${name} (${parsed[0].cost})`)
