@@ -213,15 +213,15 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           <span>Format</span><StatusPill tone="neutral"><span data-prep-format={rules.formatId}>{rules.label}</span></StatusPill>
         </p>
         <div className="grid grid-cols-[minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">Your team
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Your team
             <select className={`${HQ_SELECT} w-full`} value={teamId ?? ''} onChange={e => choose('team', e.target.value)}>
               {teams.map(t => <option key={t.id} value={t.id}>{t.name}{t.id === myTeamId ? ' (you)' : ''}</option>)}
             </select>
           </label>
-          <div aria-hidden className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:h-11 md:h-8">
-            <span className="h-px flex-1 bg-border sm:hidden" />vs<span className="h-px flex-1 bg-border sm:hidden" />
+          <div aria-hidden className="hidden sm:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:h-11 md:h-8">
+            vs
           </div>
-          <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">Opponent
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Opponent
             <select className={`${HQ_SELECT} w-full`} value={opponentId ?? ''} onChange={e => choose('opponent', e.target.value)}>
               {teams.filter(t => t.id !== teamId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -234,11 +234,10 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
             icon={ClipboardPaste}
             headingLevel="h3"
             badge={sets.length ? <span data-sets-saved className="shrink-0 text-xs text-muted-foreground tabular-nums">{sets.length} sets saved</span> : undefined}
-            summary={sets.length
-              ? `${sets.length} sets saved for ${teamName(teamId)}, in this browser only.`
-              : 'Paste your team\u2019s sets so speed tiers and the calc use your real spreads.'}
+
             bodyClassName="space-y-2 pb-2"
           >
+            <p className="text-sm text-muted-foreground">Use your own spreads for speed tiers and damage calculations.</p>
             <PokePasteImport onImport={setSets} existingPokemonNames={mine.map(m => m.name)} />
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {sets.length
@@ -270,10 +269,10 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
         <EmptyState icon={Users} text={needTeamsText} />
       ) : (
         <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
-          <div className="sm:overflow-x-auto">
-            <TabsList className="h-auto max-sm:grid max-sm:grid-cols-6 sm:w-max">
+          <div className="[container-type:inline-size]">
+            <TabsList aria-label="Matchup tools" className="grid h-auto grid-cols-4 [@container(min-width:800px)]:grid-cols-8">
               {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} aria-label={label} className={v === 'games' || v === 'practice' ? "max-sm:col-span-3 min-h-11 md:min-h-8" : "max-sm:col-span-2 min-h-11 max-sm:px-1 md:min-h-8 whitespace-nowrap"}>
+                <TabsTrigger key={v} value={v} aria-label={label} className="min-h-11 whitespace-normal px-1 leading-tight sm:text-sm">
                   <span className="sm:hidden">{PHONE_LABELS[v]}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </TabsTrigger>

@@ -25,6 +25,7 @@ import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
 import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { MatchupDetails } from '@/components/league/MatchupDetails'
 import { SpectatorMatch } from '@/components/league/SpectatorMatch'
 import { createLogger } from '@/lib/logger'
 import { MatchupStatTable } from '@/components/league/MatchupStatTable'
@@ -445,7 +446,7 @@ export default function MatchupPreviewPage() {
           {currentUserTeamId && (
             <Button
               variant="outline"
-              className="w-full sm:w-auto"
+              className="min-h-11 flex-1 sm:flex-none"
               onClick={() => {
                 const team = currentUserTeamId
                 const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
@@ -662,174 +663,6 @@ export default function MatchupPreviewPage() {
           </Card>
         </div>
 
-        {/* Matchup document: base stats, speed tiers, damage calculator */}
-        <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
-        <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
-        <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
-
-        <MatchupTypeChart mons={typeChartMons} teams={matchupTeams} mySide={currentUserTeamId === match.awayTeamId ? 'away' : 'home'} />
-
-        {/* Type Coverage Comparison */}
-        <Card className="mb-6">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Zap className="h-4 w-4" />
-              Type Coverage
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-[1fr_80px_80px] gap-1 text-sm">
-              <div className="font-medium text-muted-foreground text-xs pb-1">Type</div>
-              <div className="font-medium text-center text-xs pb-1 truncate">{match.homeTeam.name}</div>
-              <div className="font-medium text-center text-xs pb-1 truncate">{match.awayTeam.name}</div>
-              {ALL_TYPES.map(type => (
-                <div key={type} className="contents">
-                  <div className="flex items-center gap-2 py-0.5">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: TYPE_COLORS[type] }}
-                    />
-                    <span className="capitalize text-xs">{type}</span>
-                  </div>
-                  <div className="text-center py-0.5">
-                    {homeCoverage.has(type) ? (
-                      <span className={`text-xs ${getMultiplierColor(homeCoverage.get(type)!)}`}>
-                        {formatMultiplier(homeCoverage.get(type)!)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">-</span>
-                    )}
-                  </div>
-                  <div className="text-center py-0.5">
-                    {awayCoverage.has(type) ? (
-                      <span className={`text-xs ${getMultiplierColor(awayCoverage.get(type)!)}`}>
-                        {formatMultiplier(awayCoverage.get(type)!)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">-</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-between mt-3 pt-3 border-t text-sm">
-              <div>
-                <span className="font-medium">{match.homeTeam.name}:</span>{' '}
-                <span className="text-muted-foreground">{[...homeCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
-              </div>
-              <div>
-                <span className="font-medium">{match.awayTeam.name}:</span>{' '}
-                <span className="text-muted-foreground">{[...awayCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Head-to-Head Record */}
-        {h2h && h2h.totalMatches > 0 && (
-          <Card className="mb-6">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Trophy className="h-4 w-4" />
-                Head-to-Head Record
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between mb-4">
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-green-500">{h2h.wins}</div>
-                  <div className="text-xs text-muted-foreground">Wins</div>
-                </div>
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-gray-400">{h2h.draws}</div>
-                  <div className="text-xs text-muted-foreground">Draws</div>
-                </div>
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-red-500">{h2h.losses}</div>
-                  <div className="text-xs text-muted-foreground">Losses</div>
-                </div>
-              </div>
-              <div className="flex justify-between text-sm text-muted-foreground">
-                <span>Avg PF: {h2h.avgPointsFor.toFixed(1)}</span>
-                <span>Avg PA: {h2h.avgPointsAgainst.toFixed(1)}</span>
-              </div>
-              {h2h.lastMeeting && (
-                <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
-                  Last meeting: {h2h.lastMeeting.score} ({h2h.lastMeeting.winner})
-                </div>
-              )}
-              {/* Match history */}
-              {h2h.matches.length > 0 && (
-                <div className="mt-3 space-y-1">
-                  {h2h.matches.map(m => (
-                    <div key={m.matchId} className="flex items-center justify-between text-xs p-2 rounded border">
-                      <span className="text-muted-foreground">Wk {m.weekNumber}</span>
-                      <span className="font-medium">{m.homeTeam} {m.homeScore} - {m.awayScore} {m.awayTeam}</span>
-                      <Badge
-                        variant={m.winner === 'team_a' ? 'default' : m.winner === 'team_b' ? 'secondary' : 'outline'}
-                        className="text-[10px]"
-                      >
-                        {m.winner === 'team_a' ? match.homeTeam.name :
-                         m.winner === 'team_b' ? match.awayTeam.name : 'Draw'}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Team Form Comparison */}
-        {homeForm && awayForm && (
-          <Card className="mb-6">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" />
-                Team Form (Last 5)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-6">
-                <div>
-                  <h3 className="font-medium text-sm mb-2">{match.homeTeam.name}</h3>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Record</span>
-                      <span>{homeForm.last5Wins}W-{homeForm.last5Losses}L-{homeForm.last5Draws}D</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points For</span>
-                      <span>{homeForm.last5PointsFor}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points Against</span>
-                      <span>{homeForm.last5PointsAgainst}</span>
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="font-medium text-sm mb-2">{match.awayTeam.name}</h3>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Record</span>
-                      <span>{awayForm.last5Wins}W-{awayForm.last5Losses}L-{awayForm.last5Draws}D</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points For</span>
-                      <span>{awayForm.last5PointsFor}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points Against</span>
-                      <span>{awayForm.last5PointsAgainst}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* KO breakdown — turn-by-turn log */}
         <KOBreakdownCard
           matchId={matchId}
@@ -841,6 +674,184 @@ export default function MatchupPreviewPage() {
           onScoreLive={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
           canScore={canRecord}
         />
+
+        <section className="my-6 space-y-2" aria-labelledby="matchup-analysis">
+          <h2 id="matchup-analysis" className="text-lg font-semibold">Matchup analysis</h2>
+          <MatchupDetails title="Base stats and speed tiers">
+            <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
+            <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
+          </MatchupDetails>
+          <MatchupDetails title="Damage calculator">
+            <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
+          </MatchupDetails>
+          <MatchupDetails title="Type matchups and coverage">
+            <MatchupTypeChart mons={typeChartMons} teams={matchupTeams} mySide={currentUserTeamId === match.awayTeamId ? 'away' : 'home'} />
+
+            {/* Type Coverage Comparison */}
+            <Card className="mb-6">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Zap className="h-4 w-4" />
+                  Type Coverage
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-[1fr_80px_80px] gap-1 text-sm">
+                  <div className="font-medium text-muted-foreground text-xs pb-1">Type</div>
+                  <div className="font-medium text-center text-xs pb-1 truncate">{match.homeTeam.name}</div>
+                  <div className="font-medium text-center text-xs pb-1 truncate">{match.awayTeam.name}</div>
+                  {ALL_TYPES.map(type => (
+                    <div key={type} className="contents">
+                      <div className="flex items-center gap-2 py-0.5">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: TYPE_COLORS[type] }}
+                        />
+                        <span className="capitalize text-xs">{type}</span>
+                      </div>
+                      <div className="text-center py-0.5">
+                        {homeCoverage.has(type) ? (
+                          <span className={`text-xs ${getMultiplierColor(homeCoverage.get(type)!)}`}>
+                            {formatMultiplier(homeCoverage.get(type)!)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </div>
+                      <div className="text-center py-0.5">
+                        {awayCoverage.has(type) ? (
+                          <span className={`text-xs ${getMultiplierColor(awayCoverage.get(type)!)}`}>
+                            {formatMultiplier(awayCoverage.get(type)!)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between mt-3 pt-3 border-t text-sm">
+                  <div>
+                    <span className="font-medium">{match.homeTeam.name}:</span>{' '}
+                    <span className="text-muted-foreground">{[...homeCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
+                  </div>
+                  <div>
+                    <span className="font-medium">{match.awayTeam.name}:</span>{' '}
+                    <span className="text-muted-foreground">{[...awayCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </MatchupDetails>
+          {((h2h && h2h.totalMatches > 0) || (homeForm && awayForm)) && (
+            <MatchupDetails title="Head-to-head and recent form">
+              {/* Head-to-Head Record */}
+              {h2h && h2h.totalMatches > 0 && (
+                <Card className="mb-6">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Trophy className="h-4 w-4" />
+                      Head-to-Head Record
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-green-500">{h2h.wins}</div>
+                        <div className="text-xs text-muted-foreground">Wins</div>
+                      </div>
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-gray-400">{h2h.draws}</div>
+                        <div className="text-xs text-muted-foreground">Draws</div>
+                      </div>
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-red-500">{h2h.losses}</div>
+                        <div className="text-xs text-muted-foreground">Losses</div>
+                      </div>
+                    </div>
+                    <div className="flex justify-between text-sm text-muted-foreground">
+                      <span>Avg PF: {h2h.avgPointsFor.toFixed(1)}</span>
+                      <span>Avg PA: {h2h.avgPointsAgainst.toFixed(1)}</span>
+                    </div>
+                    {h2h.lastMeeting && (
+                      <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
+                        Last meeting: {h2h.lastMeeting.score} ({h2h.lastMeeting.winner})
+                      </div>
+                    )}
+                    {/* Match history */}
+                    {h2h.matches.length > 0 && (
+                      <div className="mt-3 space-y-1">
+                        {h2h.matches.map(m => (
+                          <div key={m.matchId} className="flex items-center justify-between text-xs p-2 rounded border">
+                            <span className="text-muted-foreground">Wk {m.weekNumber}</span>
+                            <span className="font-medium">{m.homeTeam} {m.homeScore} - {m.awayScore} {m.awayTeam}</span>
+                            <Badge
+                              variant={m.winner === 'team_a' ? 'default' : m.winner === 'team_b' ? 'secondary' : 'outline'}
+                              className="text-[10px]"
+                            >
+                              {m.winner === 'team_a' ? match.homeTeam.name :
+                               m.winner === 'team_b' ? match.awayTeam.name : 'Draw'}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Team Form Comparison */}
+              {homeForm && awayForm && (
+                <Card className="mb-6">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4" />
+                      Team Form (Last 5)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-6">
+                      <div>
+                        <h3 className="font-medium text-sm mb-2">{match.homeTeam.name}</h3>
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Record</span>
+                            <span>{homeForm.last5Wins}W-{homeForm.last5Losses}L-{homeForm.last5Draws}D</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points For</span>
+                            <span>{homeForm.last5PointsFor}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points Against</span>
+                            <span>{homeForm.last5PointsAgainst}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="font-medium text-sm mb-2">{match.awayTeam.name}</h3>
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Record</span>
+                            <span>{awayForm.last5Wins}W-{awayForm.last5Losses}L-{awayForm.last5Draws}D</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points For</span>
+                            <span>{awayForm.last5PointsFor}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points Against</span>
+                            <span>{awayForm.last5PointsAgainst}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </MatchupDetails>
+          )}
+        </section>
         </>}
       </div>
 

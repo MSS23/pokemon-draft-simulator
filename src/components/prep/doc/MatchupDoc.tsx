@@ -173,9 +173,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
   return (
     <article data-matchup-doc className="min-w-0 space-y-6">
       <HQCard as="header" className="space-y-3">
-        <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight">
-          <TeamBadge team={myTeam} /> <span className="text-sm font-medium text-muted-foreground">vs</span> <TeamBadge team={opponent} />
-        </h2>
+        <h2 className="text-lg font-bold tracking-tight">Matchup overview</h2>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 sm:gap-4">
           <TeamTiles team={myTeam} mons={mine} />
           <TeamTiles team={opponent} mons={theirs} />

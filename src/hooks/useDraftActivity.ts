@@ -41,6 +41,7 @@ interface UseDraftActivityParams {
     name: string
     userName: string
     picks: string[]
+    pickTurns: number[]
   }>
   pokemon: Pokemon[] | undefined
 }
@@ -113,14 +114,13 @@ export function useDraftActivity({
     if (!teams || !pokemon) return EMPTY_ARRAY as unknown as SidebarActivity[]
 
     const activities: SidebarActivity[] = []
-    let totalPickNumber = 0
 
     teams.forEach(team => {
       team.picks.forEach((pokemonId, index) => {
-        totalPickNumber++
+        const pickNumber = team.pickTurns[index]
         const pokemonData = pokemon.find(p => p.id === pokemonId)
         if (pokemonData) {
-          const round = Math.floor(index / teams.length) + 1
+          const round = Math.ceil(pickNumber / teams.length)
           activities.push({
             id: `${team.id}-pick-${index}`,
             teamId: team.id,
@@ -128,9 +128,9 @@ export function useDraftActivity({
             userName: team.userName,
             pokemonId,
             pokemonName: pokemonData.name,
-            pickNumber: totalPickNumber,
+            pickNumber,
             round,
-            timestamp: totalPickNumber,
+            timestamp: pickNumber,
           })
         }
       })

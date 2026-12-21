@@ -48,11 +48,19 @@ test(`${PLAYERS} accounts complete a snake draft end to end`, async ({ browser }
   const muted = new Set<number>()
   // One at a time: parallel ticket sign-ins on the Clerk dev instance time out now and then.
   for (let i = 0; i < PLAYERS; i++) {
-    const ctx = await browser.newContext()
+    const ctx = await browser.newContext(i === 1 && process.env.E2E_MOBILE_GUEST === '1'
+      ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+      : {})
     await ctx.addInitScript(() => { localStorage.setItem('tour:completed', '1'); localStorage.setItem('draft-tour-completed', '1') })
     const page = await ctx.newPage()
     page.on('pageerror', (e) => { if (!muted.has(i)) errors.push(`p${i + 1} pageerror: ${String(e.message).slice(0, 300)}`) })
-    page.on('console', (m) => { if (m.type() === 'error' && !muted.has(i)) errors.push(`p${i + 1} console: ${m.text().slice(0, 300)}`) })
+    page.on('console', m => {
+      if (m.type() === 'warning') {
+        console.log('Browser warning:', m.text().split('?')[0])
+        if (/^(Clerk: Clerk has been loaded with development keys|The resource .* was preloaded)/.test(m.text())) return
+      } else if (m.type() !== 'error' || muted.has(i)) return
+      errors.push(`p${i + 1} console: ${m.text().slice(0, 300)}`)
+    })
     page.on('response', (r) => { if (r.status() >= 400 && !muted.has(i)) errors.push(`p${i + 1} http ${r.status()}: ${r.url().split('?')[0].slice(0, 160)}`) })
     const hasUser = (timeout: number) => page.waitForFunction(() => !!(window as unknown as { Clerk?: { user?: unknown } }).Clerk?.user, null, { timeout }).then(() => true, () => false)
     let ok = false
@@ -204,6 +212,7 @@ test(`${PLAYERS} accounts complete a snake draft end to end`, async ({ browser }
     await deleteDraftFromDashboard(host, code)
     createdCode = null
     console.log('[delete] ok')
+    expect(errors).toEqual([])
   } catch (e) {
     console.log(`[errors] ${[...new Set(errors)].slice(0, 12).join('\n[errors] ')}`)
     throw e
