@@ -306,6 +306,7 @@ export function spotlightMatch(p: Pokemon, query: string): boolean {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return true
   return tokens.every(token => {
+    if (/^#\d+$/.test(token)) return p.id === token.slice(1)
     const costHit = matchCostToken(token, p.cost)
     if (costHit !== null) return costHit
     const n = norm(token)
@@ -313,6 +314,7 @@ export function spotlightMatch(p: Pokemon, query: string): boolean {
     if (norm(p.name).includes(n)) return true
     if (p.types?.some(t => t.name.toLowerCase().startsWith(token))) return true
     if (p.abilities?.some(a => norm(a).includes(n))) return true
+    if (p.moves?.some(m => norm(m.name).includes(n))) return true
     return false
   })
 }

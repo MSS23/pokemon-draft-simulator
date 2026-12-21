@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { createMockDraft } from '@/lib/mock-draft/engine'
+import PokemonGrid from '@/components/pokemon/PokemonGrid'
 import { PoolQuickFilters } from '@/components/draft/room/PoolQuickFilters'
 import { DEFAULT_POOL_FILTERS } from '@/components/draft/room/room-logic'
 
@@ -27,6 +28,24 @@ describe('Mobile draft controls', () => {
     expect(search).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Draft Mon0' })).toBeEnabled()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('combines room search, sorting and advanced filters in one toolbar', () => {
+    const onChange = vi.fn()
+    render(<PokemonGrid pokemon={[]} poolControls={{
+      value: { ...DEFAULT_POOL_FILTERS, query: 'fire', hideDrafted: true },
+      onChange, totalCount: 20, canFilterAffordable: true,
+    }} />)
+    expect(screen.getAllByRole('searchbox')).toHaveLength(1)
+    expect(screen.queryByPlaceholderText(/Search by name/)).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Sort Pokémon' })).toBeVisible()
+    const filters = screen.getByRole('button', { name: 'Pool filters (1 active)' })
+    expect(screen.queryByText('Filter by Stats')).toBeNull()
+    fireEvent.click(filters)
+    expect(screen.getByText('Filter by Stats')).toBeVisible()
+    fireEvent.click(filters)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(onChange).toHaveBeenCalledWith(DEFAULT_POOL_FILTERS)
   })
 
   it('reports applied filters even with the filter panel collapsed', () => {

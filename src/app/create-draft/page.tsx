@@ -159,6 +159,7 @@ function CreateDraftForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading: authLoading } = useAuth();
+  const [showMorePresets, setShowMorePresets] = useState(false);
   const [showTemplates, setShowTemplates] = useState(true);
   const [step, setStep] = useState<number>(0);
   const [isCreating, setIsCreating] = useState(false);
@@ -1555,6 +1556,42 @@ function CreateDraftForm() {
   //  MAIN RENDER
   // ═══════════════════════════════════════════════════════════════════════
 
+  const renderPreset = (preset: DraftTemplatePreset) => (
+    <button
+      key={preset.id}
+      type="button"
+      onClick={() => applyPresetTemplate(preset)}
+      className="relative flex w-full flex-col gap-2 p-3 pr-9 sm:p-4 sm:pr-9 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:shadow-md transition-all text-left group"
+    >
+      {preset.recommended && (
+        <Badge variant="default" className="absolute -top-2.5 right-3 text-[10px] px-2 py-0.5">
+          Recommended
+        </Badge>
+      )}
+      <div className="flex items-center gap-3">
+        <span className="text-2xl" role="img" aria-hidden="true">{preset.icon}</span>
+        <div>
+          <div className="font-semibold text-sm">{preset.name}</div>
+          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+              {preset.settings.maxTeams} teams
+            </Badge>
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+              {preset.settings.draftType}
+            </Badge>
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+              {preset.settings.pokemonPerTeam} pokemon
+            </Badge>
+          </div>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        {preset.description}
+      </p>
+      <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-3 h-4 w-4 text-muted-foreground/40 group-hover:text-primary transition-colors" />
+    </button>
+  )
+
   return (
     <SidebarLayout>
       <div className="bg-background">
@@ -1579,6 +1616,8 @@ function CreateDraftForm() {
                 </p>
               </div>
 
+              {DRAFT_TEMPLATE_PRESETS.filter(preset => preset.id === 'quick-draft').map(renderPreset)}
+
               <Button
                 type="button"
                 variant="outline"
@@ -1590,44 +1629,23 @@ function CreateDraftForm() {
                 <ChevronRight className="h-4 w-4" />
               </Button>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {[...LEAGUE_PRESETS, ...DRAFT_TEMPLATE_PRESETS].map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => applyPresetTemplate(preset)}
-                    className="relative flex flex-col gap-2 p-3 pr-9 sm:p-4 sm:pr-9 rounded-xl border border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:shadow-md transition-all text-left group"
-                  >
-                    {preset.recommended && (
-                      <Badge variant="default" className="absolute -top-2.5 right-3 text-[10px] px-2 py-0.5">
-                        Recommended
-                      </Badge>
-                    )}
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl" role="img" aria-hidden="true">{preset.icon}</span>
-                      <div>
-                        <div className="font-semibold text-sm">{preset.name}</div>
-                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                            {preset.settings.maxTeams} teams
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                            {preset.settings.draftType}
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                            {preset.settings.pokemonPerTeam} pokemon
-                          </Badge>
-                        </div>
-                      </div>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {preset.description}
-                    </p>
-                    <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-3 h-4 w-4 text-muted-foreground/40 group-hover:text-primary transition-colors" />
-                  </button>
-                ))}
-              </div>
-
+              <Button
+                type="button"
+                variant="ghost"
+                aria-expanded={showMorePresets}
+                onClick={() => setShowMorePresets(open => !open)}
+                className="w-full min-h-11"
+              >
+                More options
+                {showMorePresets ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </Button>
+              {showMorePresets && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {[...LEAGUE_PRESETS, ...DRAFT_TEMPLATE_PRESETS]
+                    .filter(preset => preset.id !== 'quick-draft')
+                    .map(renderPreset)}
+                </div>
+              )}
             </div>
           )}
 

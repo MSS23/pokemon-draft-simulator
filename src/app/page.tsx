@@ -10,7 +10,7 @@ export default function Home() {
       <HomeAuthRedirect />
       <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 lg:px-12 lg:pt-20">
         <div className="mx-auto grid max-w-xl items-center gap-5 pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
-          <div className="space-y-3 lg:self-end">
+          <div className="space-y-3 lg:row-span-2">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary">Pokémon Champions · Reg M-D</p>
             <h1 className="text-4xl font-bold leading-[1.08] tracking-[-0.045em] sm:text-5xl xl:text-[56px]">
               Draft your team.<br />Run the league.
@@ -19,12 +19,12 @@ export default function Home() {
               Play a free Pokémon snake, tiered or auction draft. Take your roster from opening week to playoffs.
             </p>
           </div>
-          <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-            <SlotPreview />
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex lg:self-start">
-            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/create-draft">Create league</Link></Button>
+          <div className="grid grid-cols-2 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
+            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/create-draft">Create draft</Link></Button>
             <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/join-draft">Join with code</Link></Button>
+          </div>
+          <div className="min-w-0 lg:col-start-2 lg:row-start-2">
+            <SlotPreview />
           </div>
         </div>
         <section aria-label="Sample league week" className="grid gap-4 border-y py-5 sm:grid-cols-3">

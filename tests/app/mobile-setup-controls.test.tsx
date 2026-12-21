@@ -59,3 +59,15 @@ it('only enables tournament entry for a complete alphanumeric room code', async 
   expect(code).toHaveValue('ABC123')
   expect(submit).toBeEnabled()
 })
+
+it('offers Quick Draft and Custom Draft before revealing specialist presets', async () => {
+  vi.stubGlobal('scrollTo', vi.fn())
+  const user = userEvent.setup()
+  render(<CreateDraftPage />)
+  expect(screen.getByRole('button', { name: /Quick Draft/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Custom Draft' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /League Season/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'More options' }))
+  await user.click(screen.getByRole('button', { name: /League Season/ }))
+  expect(screen.getByLabelText('Number of teams')).toHaveValue('8')
+})

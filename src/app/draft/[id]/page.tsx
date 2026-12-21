@@ -75,7 +75,6 @@ import type { AutoDraftControl } from '@/components/draft/PickQueueParts'
 import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
 import { PickFeed } from '@/components/draft/room/PickFeed'
 import { TypeChart } from '@/components/draft/room/TypeChart'
-import { PoolQuickFilters } from '@/components/draft/room/PoolQuickFilters'
 import { MobileTabBar, type RoomTab } from '@/components/draft/room/MobileTabBar'
 import { TeamHQPanel } from '@/components/draft/hq/TeamHQPanel'
 import { usePrepData } from '@/hooks/usePrepData'
@@ -1729,18 +1728,17 @@ export default function DraftRoomPage() {
               <span>{showBudget && <>{userTeam.budgetRemaining} pts · </>}{Math.max(0, maxPicks - userTeam.picks.length)} slots left</span>
             </div>
           )}
-          <PoolQuickFilters
-            value={poolFilters}
-            onChange={setPoolFilters}
-            matchCount={poolForGrid.length}
-            totalCount={legalPokemon.length}
-            canFilterAffordable={!!userTeam && showBudget && budgetFeasibility != null}
-            moveOptions={moveOptions}
-            onLearnsFocus={wantLearns}
-          />
           <EnhancedErrorBoundary>
             <PokemonGrid
               pokemon={poolForGrid}
+              poolControls={{
+                value: poolFilters,
+                onChange: setPoolFilters,
+                totalCount: legalPokemon.length,
+                canFilterAffordable: !!userTeam && showBudget && budgetFeasibility != null,
+                moveOptions,
+                onLearnsFocus: wantLearns,
+              }}
               onViewDetails={needsSnapshot ? actions.handleViewDetails : pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
               onQuickDraft={undefined}
               onAddToWishlist={actions.handleAddToWishlist}

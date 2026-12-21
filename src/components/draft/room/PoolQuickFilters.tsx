@@ -1,11 +1,11 @@
 'use client'
 
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ATTACK_TYPES, DEFAULT_POOL_FILTERS, type PoolFilters } from './room-logic'
 
-interface PoolQuickFiltersProps {
+export interface PoolQuickFiltersProps {
   value: PoolFilters
   onChange: (next: PoolFilters) => void
   matchCount: number
@@ -17,6 +17,11 @@ interface PoolQuickFiltersProps {
   /** Focus on the "Learns move" box: the page loads the movepools then. Omit to hide the box. */
   onLearnsFocus?: () => void
   className?: string
+  sortControl?: ReactNode
+  extraFilterCount?: number
+  open?: boolean
+  onToggleFilters?: (open: boolean) => void
+  onClearExtra?: () => void
 }
 
 const moveId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -26,16 +31,14 @@ const chip = (on: boolean) => cn(
   on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
 )
 
-/**
- * Spotlight search + quick filters that narrow the pool before PokemonGrid
- * (which keeps its own search, type, cost and sort controls).
- */
 export const PoolQuickFilters = memo(function PoolQuickFilters({
   value, onChange, matchCount, totalCount, canFilterAffordable, moveOptions, onLearnsFocus, className,
+  sortControl, extraFilterCount = 0, open, onToggleFilters, onClearExtra,
 }: PoolQuickFiltersProps) {
   const set = (patch: Partial<PoolFilters>) => onChange({ ...value, ...patch })
   // Typed text; the filter turns on only once it names a known move.
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [localOpen, setLocalOpen] = useState(false)
+  const filtersOpen = open ?? localOpen
   const [learnsText, setLearnsText] = useState('')
   const onLearnsText = (text: string) => {
     setLearnsText(text)
@@ -48,10 +51,10 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
     if (learnsText && !value.learns) onLearnsText(learnsText)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moveOptions])
-  const filterCount = (Object.keys(DEFAULT_POOL_FILTERS) as (keyof PoolFilters)[]).filter(
+  const filterCount = extraFilterCount + (Object.keys(DEFAULT_POOL_FILTERS) as (keyof PoolFilters)[]).filter(
     key => key !== 'query' && value[key] !== DEFAULT_POOL_FILTERS[key]
   ).length
-  const active = filterCount > 0 || !!value.query
+  const active = filterCount > 0 || !!value.query || !!learnsText
   const num = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? null : Number(s))
 
   return (
@@ -77,20 +80,31 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
           aria-expanded={filtersOpen}
           aria-label={filterCount ? 'Pool filters (' + filterCount + ' active)' : 'Pool filters'}
           className={cn(
-            'inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-sm md:hidden',
+            'inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-sm',
             (filtersOpen || filterCount > 0) && 'border-primary bg-primary text-primary-foreground'
           )}
-          onClick={() => setFiltersOpen(open => !open)}
+          onClick={() => (onToggleFilters ?? setLocalOpen)(!filtersOpen)}
         >
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+          <span className="hidden sm:inline">Filters</span>
           {filterCount > 0 && filterCount}
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {sortControl}
+        <button type="button" className={chip(value.hideDrafted)} aria-pressed={value.hideDrafted}
+          onClick={() => set({ hideDrafted: !value.hideDrafted })}>Hide drafted</button>
+        {active && (
+          <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1')} onClick={() => { setLearnsText(''); onClearExtra?.(); onChange(DEFAULT_POOL_FILTERS) }}>
+            <X className="h-3 w-3" aria-hidden="true" /> Clear
+          </button>
+        )}
+      </div>
       <div className={cn(
-        'flex-wrap gap-1.5 pb-1 md:flex md:flex-nowrap md:overflow-x-auto',
+        'flex-wrap gap-1.5 pb-1',
         filtersOpen ? 'flex' : 'hidden',
       )}>
-        <p className="w-full text-xs text-muted-foreground md:hidden">Combine types, abilities and prices in search, like “fire &lt;=12”.</p>
+        <p className="w-full text-xs text-muted-foreground">Combine types, abilities and prices in search, like “fire &lt;=12”. Use #25 for a Pokédex number.</p>
         {onLearnsFocus && (
           <div className="relative shrink-0">
             <input
@@ -158,13 +172,6 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         {canFilterAffordable && (
           <button type="button" className={chip(value.affordableOnly)} aria-pressed={value.affordableOnly}
             onClick={() => set({ affordableOnly: !value.affordableOnly })}>Affordable for me</button>
-        )}
-        <button type="button" className={chip(value.hideDrafted)} aria-pressed={value.hideDrafted}
-          onClick={() => set({ hideDrafted: !value.hideDrafted })}>Hide drafted</button>
-        {active && (
-          <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1')} onClick={() => { setLearnsText(''); onChange(DEFAULT_POOL_FILTERS) }}>
-            <X className="h-3 w-3" aria-hidden="true" /> Clear
-          </button>
         )}
       </div>
     </div>
