@@ -59,7 +59,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
             const starred = build.bring4.includes(m.pickId)
             const name = formatPokemonName(m.name)
             return (
-              <li key={m.pickId} className={cn('flex min-w-0 items-center gap-1 rounded-lg border', on ? 'border-primary bg-primary/5' : 'bg-background')}>
+              <li key={m.pickId} className={cn('flex min-w-0 items-center gap-1 rounded-lg border', on ? 'border-primary bg-primary/10 ring-1 ring-primary/30' : 'bg-background')}>
                 <button
                   type="button"
                   aria-pressed={on}
@@ -68,7 +68,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <MonChip id={m.pokemonId} name={m.name} className="border-0 bg-transparent px-0" />
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{on ? 'Bringing' : 'Bench'}</span>
+                  <span className={cn('ml-auto shrink-0 text-xs', on ? 'font-semibold text-primary' : 'text-muted-foreground')}>{on ? 'Bringing' : 'Bench'}</span>
                 </button>
                 <button
                   type="button"
@@ -86,8 +86,6 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
         </ul>
         {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
       </HQCard>
-
-      <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} />
 
       {chosen.length === 0 ? (
         <EmptyState icon={Hammer} text="Choose who you bring to set them up." hint={`Each one gets item, ability, nature, ${rules.statName}${rules.tera ? ', Tera Type' : ''} and moves.`} />
@@ -107,6 +105,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
           ))}
         </ul>
       )}
+      <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} />
       <datalist id={itemListId}>{items.map(i => <option key={i} value={i} />)}</datalist>
     </div>
   )
@@ -180,29 +179,32 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
           )}
         </div>
 
-        <fieldset className="min-w-0 space-y-1">
-          <legend className="flex w-full items-center justify-between text-xs text-muted-foreground">
-            <span>{rules.statName} (0-{rules.perStat} each)</span>
-            <span data-invest-total className={cn('tabular-nums', used > rules.total && 'font-semibold text-destructive')}>{used}/{rules.total}</span>
-          </legend>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-            {STAT_KEYS.map(k => (
-              <label key={k} className="flex min-w-0 flex-col items-center gap-0.5 text-xs">
-                <span className="text-muted-foreground">{STAT_LABEL[k]}</span>
-                <input
-                  type="number" min={0} max={rules.perStat} step={rules.step} inputMode="numeric"
-                  aria-label={`${name} ${STAT_LABEL[k]} ${rules.statName}`}
-                  value={set.invest[k] ?? 0}
-                  onChange={e => setInvest(k, e.target.value)}
-                  className={cn(INPUT, 'px-0.5 text-center tabular-nums')}
-                />
-                <span className={cn('text-sm font-bold tabular-nums', k === 'spe' && 'text-amber-700 dark:text-amber-400')}>
-                  {mon.stats ? computeStat(rules, k, mon.stats[k], set.invest[k] ?? 0, natureMod(nature, k)) : '–'}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <details className="rounded-lg border px-3">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Edit {rules.statName}
+            <span data-invest-total className={cn('ml-2 text-xs tabular-nums text-muted-foreground', used > rules.total && 'font-semibold text-destructive')}>{used}/{rules.total}</span>
+          </summary>
+          <fieldset className="min-w-0 space-y-1 pb-3">
+            <legend className="text-xs text-muted-foreground">{rules.statName} (0-{rules.perStat} each)</legend>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {STAT_KEYS.map(k => (
+                <label key={k} className="flex min-w-0 flex-col items-center gap-0.5 text-xs">
+                  <span className="text-muted-foreground">{STAT_LABEL[k]}</span>
+                  <input
+                    type="number" min={0} max={rules.perStat} step={rules.step} inputMode="numeric"
+                    aria-label={`${name} ${STAT_LABEL[k]} ${rules.statName}`}
+                    value={set.invest[k] ?? 0}
+                    onChange={e => setInvest(k, e.target.value)}
+                    className={cn(INPUT, 'px-0.5 text-center tabular-nums')}
+                  />
+                  <span className={cn('text-sm font-bold tabular-nums', k === 'spe' && 'text-amber-700 dark:text-amber-400')}>
+                    {mon.stats ? computeStat(rules, k, mon.stats[k], set.invest[k] ?? 0, natureMod(nature, k)) : '–'}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </details>
         <SpreadConverter key={rules.statSystem} initial={set.invest} unit={rules.statSystem} formatUnit={rules.statSystem}
           onApply={invest => onChange(s => ({ ...s, invest, original: undefined }))} />
 

@@ -2,6 +2,7 @@
  * Render smoke test for the Matchup Prep tabs on the real prep data
  * (the page itself needs a signed-in league member).
  */
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -63,6 +64,24 @@ describe('Matchup Prep tabs', () => {
     const fastest = Number(first())
     fireEvent.click(screen.getByRole('button', { name: 'Trick Room' }))
     expect(Number(first())).toBeLessThan(fastest)
+  })
+
+  it('keeps the matchup and result together above stat editors when switching sides', () => {
+    function Calc() {
+      const [state, setState] = useState(() => readCalc(null, getPrepRules()))
+      return <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={state} setState={setState} />
+    }
+    render(<Calc />)
+    const attacker = screen.getByLabelText('Attacker')
+    const defender = screen.getByLabelText('Defender')
+    const result = document.querySelector('[data-calc-result]')!
+    const initial = result.textContent
+    expect(screen.getByLabelText('Move').compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(result.compareDocumentPosition(screen.getAllByRole('spinbutton')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Swap attacker and defender' }))
+    expect(attacker).toHaveValue('toxapex')
+    expect(defender).toHaveValue('sylveon')
+    expect(document.querySelector('[data-calc-result]')!.textContent).not.toEqual(initial)
   })
 
   it('the calc shows a damage range, KO text and Commander for Dondozo', () => {

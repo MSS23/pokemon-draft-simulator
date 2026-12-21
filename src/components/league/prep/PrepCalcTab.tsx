@@ -278,28 +278,25 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
 
   return (
     <div className="space-y-4">
-      <HQCard className="space-y-4">
+      <HQCard className="space-y-3">
         <SectionHeader icon={Calculator} as="h3" title="Damage calc" hint={`${rules.hints.summary}. Pick an attacker and a defender.`} />
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start">
-            <div className="min-w-0 space-y-2">
-              <div className="flex items-center gap-2"><MonLabel mon={attacker} size="w-10 h-10" className="text-base font-semibold flex-1" /><SideTag side={sideOf(attacker)} /></div>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-1.5 sm:gap-3">
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              Attacker
               {monSelect('attacker', attacker.pickId)}
-              <SideEditor title="Attacker" role="attacker" mon={attacker} state={attackerState} onChange={s => setState(p => ({ ...p, attacker: s }))} />
-            </div>
+            </label>
             <Button
-              type="button" variant="outline" size="icon" className="mx-auto h-11 w-11 md:h-9 md:w-9 lg:mt-14" aria-label="Swap attacker and defender"
+              type="button" variant="outline" size="icon" className="mx-auto h-11 w-11 md:h-9 md:w-9" aria-label="Swap attacker and defender"
               onClick={() => setState(s => ({ ...s, attacker: { ...defenderState, boost: 0 }, defender: { ...attackerState, boost: 0 }, moveId: undefined }))}
             >
               <ArrowLeftRight className="h-4 w-4" />
             </Button>
-            <div className="min-w-0 space-y-2">
-              <div className="flex items-center gap-2"><MonLabel mon={defender} size="w-10 h-10" className="text-base font-semibold flex-1" /><SideTag side={sideOf(defender)} /></div>
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              Defender
               {monSelect('defender', defender.pickId)}
-              <SideEditor title="Defender" role="defender" mon={defender} state={defenderState} onChange={s => setState(p => ({ ...p, defender: s }))} />
-            </div>
+            </label>
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end">
+          <div className="grid grid-cols-2 gap-x-2 gap-y-1 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
             <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Move
               <select className={cn(selectClass, 'w-full sm:w-56')} value={moveId ?? ''} onChange={e => setState(s => ({ ...s, moveId: e.target.value, spread: undefined }))}>
                 {moves.map(id => <option key={id} value={id}>{data.moves[id].name}</option>)}
@@ -313,28 +310,16 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
               </select>
             </label>
             {rules.doubles && (
-              <label className="flex min-h-11 md:min-h-8 items-center gap-2 text-sm">
+              <label className="col-span-2 flex min-h-11 md:min-h-8 items-center gap-2 text-sm">
                 <input type="checkbox" checked={spread} onChange={e => setState(s => ({ ...s, spread: e.target.checked }))} />
                 Spread in doubles (×0.75)
               </label>
             )}
           </div>
-          {move && (
-            <p className="text-sm flex flex-wrap items-center gap-2">
-              <MoveChip name={move.name} type={move.type} />
-              <span className="text-muted-foreground">{move.category} · {move.basePower || '—'} BP · {move.shortDesc}</span>
-            </p>
-          )}
-          {(commander.length > 0 || (state.weather === 'auto' && auto)) && (
-            <p className="flex flex-wrap gap-2 text-xs">
-              {commander.map(m => <StatusPill key={m.pickId} tone="warn">Commander +2 applied: {formatPokemonName(m.name)}</StatusPill>)}
-              {state.weather === 'auto' && auto && <StatusPill tone="neutral">{auto}: auto</StatusPill>}
-            </p>
-          )}
-
+          {!move && <p className="text-sm text-muted-foreground">No damaging moves available for {formatPokemonName(attacker.name)}.</p>}
           {move && move.basePower === 0 && <p className="text-sm text-amber-700 dark:text-amber-400">{move.name} has no fixed power, so the calc cannot price it.</p>}
           {result && move && move.basePower > 0 && (
-            <div data-calc-result className="rounded-lg border bg-muted/50 p-3 sm:p-4 space-y-2" aria-live="polite">
+            <div data-calc-result className="rounded-lg border bg-muted/50 p-3 sm:p-4 space-y-2" aria-live="polite" aria-atomic="true">
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <span className="text-2xl sm:text-3xl font-bold tabular-nums">{result.minPercent}% – {result.maxPercent}%</span>
                 <span className="text-sm text-muted-foreground tabular-nums">{result.min}–{result.max} of {result.defenderHp} HP</span>
@@ -348,6 +333,30 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
               <p className="text-xs text-muted-foreground">No items, crits, burn, screens, terrain or Helping Hand.</p>
             </div>
           )}
+          {move && (
+            <p className="text-sm flex flex-wrap items-center gap-2">
+              <MoveChip name={move.name} type={move.type} />
+              <span className="text-muted-foreground">{move.category} · {move.basePower || '—'} BP · {move.shortDesc}</span>
+            </p>
+          )}
+          {(commander.length > 0 || (state.weather === 'auto' && auto)) && (
+            <p className="flex flex-wrap gap-2 text-xs">
+              {commander.map(m => <StatusPill key={m.pickId} tone="warn">Commander +2 applied: {formatPokemonName(m.name)}</StatusPill>)}
+              {state.weather === 'auto' && auto && <StatusPill tone="neutral">{auto}: auto</StatusPill>}
+            </p>
+          )}
+
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2 items-start">
+            <div className="min-w-0 space-y-2">
+              <div className="flex items-center gap-2"><MonLabel mon={attacker} size="w-10 h-10" className="text-base font-semibold flex-1" /><SideTag side={sideOf(attacker)} /></div>
+              <SideEditor title="Attacker" role="attacker" mon={attacker} state={attackerState} onChange={s => setState(p => ({ ...p, attacker: s }))} />
+            </div>
+            <div className="min-w-0 space-y-2">
+              <div className="flex items-center gap-2"><MonLabel mon={defender} size="w-10 h-10" className="text-base font-semibold flex-1" /><SideTag side={sideOf(defender)} /></div>
+              <SideEditor title="Defender" role="defender" mon={defender} state={defenderState} onChange={s => setState(p => ({ ...p, defender: s }))} />
+            </div>
+          </div>
+
       </HQCard>
 
       <HQCard className="space-y-3">

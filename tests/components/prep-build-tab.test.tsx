@@ -96,6 +96,11 @@ describe('Prep Build tab', () => {
     bring('Incineroar')
     const editor = document.querySelector('[data-set-editor="incineroar"]') as HTMLElement
     fireEvent.click(within(editor).getAllByRole('button')[0]) // open (closed below md)
+    const stats = within(editor).getByText(/Edit Stat Points/)
+    expect(stats.closest('details')).not.toHaveAttribute('open')
+    expect(within(editor).getByRole('button', { name: /converter/ })).toBeVisible()
+    fireEvent.click(stats)
+    expect(stats.closest('details')).toHaveAttribute('open')
     fireEvent.change(within(editor).getByLabelText('Incineroar Atk Stat Points'), { target: { value: '40' } })
     fireEvent.change(within(editor).getByLabelText('Incineroar HP Stat Points'), { target: { value: '20' } })
     fireEvent.change(within(editor).getByLabelText('Ability'), { target: { value: 'Intimidate' } })

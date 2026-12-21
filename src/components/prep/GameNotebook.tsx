@@ -4,7 +4,6 @@ import { useId, useMemo, useState } from 'react'
 import { itemNames } from '@/lib/prep/team-builder'
 import { usePrepRules } from './PrepRulesContext'
 import { parsePokePaste } from '@/lib/pokepaste-parser'
-import { formatPokemonName } from '@/utils/pokemon'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { GameSide } from './GameSide'
 import { GameSummary } from './GameSummary'
@@ -64,15 +63,7 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
   const [feedback, report] = useState('')
   const source = book.openSheet ? 'sheet' : 'revealed'
   const items = book[source] ?? {}
-  const [selected, setSelected] = useState('')
-  const target = theirs.find(mon => mon.pickId === selected) ?? theirs[0]
   const moves = book.moves ?? {}
-  const moveList = 'moves-' + useId().replace(/:/g, '')
-  const suggestions = useMemo(() => {
-    if (!data || !target) return []
-    const ids = data.learnsets[target.name]?.moves ?? Object.keys(data.moves)
-    return ids.map(id => data.moves[id]?.name).filter(Boolean).sort().map(name => <option key={name} value={name} />)
-  }, [data, target])
   const sweep = book.format === 3 && !!book.games[0].result && book.games[0].result === book.games[1].result
   const games = book.games.slice(0, sweep ? 2 : book.format)
   const wins = games.filter(g => g.result === 'win').length
@@ -112,7 +103,6 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
       Copy {side === 'mine' ? 'my' : 'their'} Game {index} lineup
     </button>
   }
-  const field = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border bg-background px-2 text-base font-normal'
   const button = 'min-h-11 rounded-lg border px-3 text-sm font-semibold aria-pressed:bg-primary aria-pressed:text-primary-foreground'
   return <section aria-label="Game notebook" className="space-y-4">
     <div className="rounded-xl bg-[#102239] p-4 text-white">
@@ -156,28 +146,6 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
         <button className={button} onClick={importItems}>Import items</button>
         <p role="status" className="text-xs">{feedback}</p>
       </details>}
-      {!book.openSheet && target && <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2">
-          <label className="min-w-0 text-sm font-medium">Opponent Pokémon
-            <select className={field} value={target.pickId} onChange={e => setSelected(e.target.value)}>
-              {theirs.map(m => <option key={m.pickId} value={m.pickId}>{formatPokemonName(m.name)}</option>)}
-            </select>
-          </label>
-          <label className="min-w-0 text-sm font-medium">Held item
-            <input className={field} list={itemList} placeholder="Unknown" value={items[target.pickId] ?? ''} onChange={e => itemProps.setItem(target.pickId, e.target.value)} />
-          </label>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[0,1,2,3].map(slot => <input key={slot} className={field} list={moveList}
-            aria-label={formatPokemonName(target.name) + ' move ' + (slot + 1)} placeholder={'Move ' + (slot + 1)}
-            value={moves[target.pickId]?.[slot] ?? ''} onChange={e => {
-              const next = Array.from({ length: 4 }, (_, i) => moves[target.pickId]?.[i] ?? '')
-              next[slot] = e.target.value
-              save({ ...book, moves: { ...moves, [target.pickId]: next } })
-            }} />)}
-        </div>
-        <datalist id={moveList}>{suggestions}</datalist>
-      </div>}
       <datalist id={itemList}>{options}</datalist>
     </section>
       <div className="flex items-center flex-wrap gap-2">
@@ -188,7 +156,13 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
       {index > 0 && <div className="flex flex-wrap gap-2">{reuse('mine',mine)}{reuse('theirs',theirs)}</div>}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
         <GameSide {...itemProps} title={'You · ' + team} mons={mine} entries={game.mine} onChange={side => update({ mine: side })} />
-        <GameSide {...itemProps} title={'Opponent · ' + opponent} mons={theirs} entries={game.theirs} onChange={side => update({ theirs: side })} />
+        <GameSide {...itemProps} title={'Opponent · ' + opponent} mons={theirs} entries={game.theirs}
+          data={data} moves={moves} setMove={(id, slot, value) => {
+            const next = Array.from({ length: 4 }, (_, i) => moves[id]?.[i] ?? '')
+            next[slot] = value
+            save({ ...book, moves: { ...moves, [id]: next } })
+          }}
+          onChange={side => update({ theirs: side })} />
       </div>
     </>}
   </section>

@@ -1,8 +1,8 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
-import type { PrepMon } from '@/lib/prep/types'
+import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
 type Role = 'lead' | 'back'
@@ -16,12 +16,35 @@ interface GameSideProps {
   setItem?: (id:string,item:string) => void
   itemList?: string
   openSheet?: boolean
+  data?: PrepData | null
+  moves?: Record<string, string[]>
+  setMove?: (id: string, slot: number, value: string) => void
   onChange: (entries: Entries) => void
 }
 
 const control = 'h-11 min-w-0 w-full rounded-lg border border-input bg-background px-2 text-base focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 
-export function GameSide({ title, mons, entries, onChange, items, setItem, itemList, openSheet }: GameSideProps) {
+function ObservedMoves({ mon, data, moves, setMove }: Pick<GameSideProps, 'data' | 'moves'> & {
+  mon: PrepMon
+  setMove: NonNullable<GameSideProps['setMove']>
+}) {
+  const list = 'moves-' + useId().replace(/:/g, '')
+  const suggestions = useMemo(() => {
+    if (!data) return []
+    const ids = data.learnsets[mon.name]?.moves ?? Object.keys(data.moves)
+    return ids.map(id => data.moves[id]?.name).filter(Boolean).sort().map(name => <option key={name} value={name} />)
+  }, [data, mon.name])
+  return <>
+    {[0, 1, 2, 3].map(slot => (
+      <input key={slot} list={list} className={control}
+        aria-label={formatPokemonName(mon.name) + ' move ' + (slot + 1)} placeholder={'Move ' + (slot + 1)}
+        value={moves?.[mon.pickId]?.[slot] ?? ''} onChange={e => setMove(mon.pickId, slot, e.target.value)} />
+    ))}
+    <datalist id={list}>{suggestions}</datalist>
+  </>
+}
+
+export function GameSide({ title, mons, entries, onChange, items, setItem, itemList, openSheet, data, moves, setMove }: GameSideProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [slotChoice, choose] = useState<{ role: Role; index: number; id: string } | null>(null)
@@ -41,13 +64,30 @@ export function GameSide({ title, mons, entries, onChange, items, setItem, itemL
   const total = selected.reduce((sum, [, e]) => sum + (e.kos ?? 0), 0)
   const complete = selected.length === 4 && selected.every(([, e]) => e.kos !== null)
   return (
-    <section aria-label={title} className="min-w-0 space-y-3 rounded-xl border bg-card p-3">
+    <section aria-label={title} className={'min-w-0 space-y-3 rounded-xl border bg-card p-3' + (setMove && !openSheet ? ' max-lg:order-first' : '')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="min-w-0 break-words text-sm font-bold">{title}</h3>
         <span aria-live="polite" className="text-xs font-semibold tabular-nums text-primary">
           {total} {complete ? 'KOs' : 'KOs logged'} · {selected.length}/4
         </span>
       </div>
+      {setMove && !openSheet && selected.length > 1 && (
+        <nav aria-label="Jump to opponent Pokémon" className="sticky top-14 z-10 flex justify-around gap-1 rounded-xl border bg-card shadow-sm lg:hidden">
+          {selected.map(([id]) => {
+            const mon = mons.find(m => m.pickId === id)
+            return mon && (
+              <button key={id} type="button" aria-label={'Jump to ' + formatPokemonName(mon.name)} className="rounded-lg p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  const field = document.getElementById(heading + '-' + id)
+                  field?.focus({ preventScroll: true })
+                  field?.scrollIntoView({ block: 'start' })
+                }}>
+                <LeagueIcon pokemonId={mon.pokemonId} pokemonName={mon.name} className="size-11 object-contain" />
+              </button>
+            )
+          })}
+        </nav>
+      )}
       {(['lead', 'back'] as const).map(role => {
         const label = role === 'lead' ? 'Lead' : 'Backup'
         const pair = selected.filter(([, entry]) => entry.role === role)
@@ -74,7 +114,8 @@ export function GameSide({ title, mons, entries, onChange, items, setItem, itemL
                     {id && !mon && <option value={id}>Former pick</option>}
                     {mons.map(m => <option key={m.pickId} value={m.pickId} disabled={m.pickId !== id && !!entries[m.pickId]}>{formatPokemonName(m.name)}</option>)}
                   </select>
-                  {setItem && id && <input list={itemList} className={control} aria-label={slot + ' item'} value={items?.[id] ?? mon?.set?.item ?? ''} placeholder={openSheet ? 'Sheet item' : 'Unknown item'} onChange={e => setItem(id,e.target.value)} />}
+                  {setItem && id && <input id={heading + '-' + id} list={itemList} className={control + ' scroll-mt-56'} aria-label={slot + ' item'} value={items?.[id] ?? mon?.set?.item ?? ''} placeholder={openSheet ? 'Sheet item' : 'Unknown item'} onChange={e => setItem(id,e.target.value)} />}
+                  {mon && setMove && !openSheet && <ObservedMoves key={id} mon={mon} data={data} moves={moves} setMove={setMove} />}
                   <div className="flex items-center gap-1"><span className="text-xs font-medium">KOs</span>
                   <select aria-label={slot + ' KOs'} className={control} disabled={!entry} value={entry?.kos ?? ''} onChange={event => {
                     const kos = event.target.value === '' ? null : Number(event.target.value)
