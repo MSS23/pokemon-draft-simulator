@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { AlertTriangle, ClipboardPaste, Users } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ClipboardPaste, Users } from 'lucide-react'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine, StatusPill } from '@/components/team-hq/ui'
+import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine } from '@/components/team-hq/ui'
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
@@ -38,11 +39,12 @@ export interface PrepPick { id: string; teamId: string; pokemonId: string; pokem
 const TABS = ['doc', 'build', 'moves', 'types', 'speed', 'calc', 'games', 'practice'] as const
 type Tab = typeof TABS[number]
 const isTab = (t: string | null): t is Tab => !!t && (TABS as readonly string[]).includes(t)
+const primary = (v: Tab) => v === 'doc' || v === 'build' || v === 'calc'
 const PHONE_LABELS: Record<Tab, string> = {
   doc: 'Matchup', games: 'Game notes', practice: 'Practice', build: 'Build', moves: 'Moves', types: 'Types', speed: 'Speed', calc: 'Damage',
 }
 const TAB_LABELS: [Tab, string][] = [
-  ['doc', 'Matchup doc'], ['build', 'Build'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['calc', 'Damage calc'], ['games', 'Game notes'], ['practice', 'Practice'],
+  ['doc', 'Matchup doc'], ['build', 'Build'], ['calc', 'Damage calc'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['games', 'Game notes'], ['practice', 'Practice'],
 ]
 
 /** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
@@ -84,7 +86,8 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   const [opponentChoice, setOpponentChoice] = useStoredState<string>(store && `${store}:opponent`, '')
   const validTeam = (id?: string | null) => (id && teams.some(t => t.id === id) ? id : undefined)
   const teamId = validTeam(searchParams.get('team')) ?? validTeam(teamChoice) ?? validTeam(myTeamId) ?? teams[0]?.id
-  const opponentId = validTeam(searchParams.get('opponent'))
+  const linkedOpponent = validTeam(searchParams.get('opponent'))
+  const opponentId = (linkedOpponent !== teamId ? linkedOpponent : undefined)
     ?? validTeam(opponentChoice !== teamId ? opponentChoice : undefined)
     ?? (teamId ? validTeam(defaultOpponent?.(teamId)) : undefined)
     ?? teams.find(t => t.id !== teamId)?.id
@@ -207,28 +210,36 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   // md:pb-24: the last notes and controls scroll clear of the floating Feedback button (shown from md).
   return (
     <PrepRulesProvider value={rules}>
-    <div className="container mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-6xl space-y-4">
-      <HQCard data-prep-toolbar className="space-y-3">
-        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>Format</span><StatusPill tone="neutral"><span data-prep-format={rules.formatId}>{rules.label}</span></StatusPill>
-        </p>
-        <div className="grid grid-cols-[minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
-          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Your team
-            <select className={`${HQ_SELECT} w-full`} value={teamId ?? ''} onChange={e => choose('team', e.target.value)}>
-              {teams.map(t => <option key={t.id} value={t.id}>{t.name}{t.id === myTeamId ? ' (you)' : ''}</option>)}
-            </select>
-          </label>
-          <div aria-hidden className="hidden sm:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:h-11 md:h-8">
-            vs
+    <div className="container mx-auto px-4 pt-2 pb-4 md:pb-24 max-w-6xl space-y-3 sm:pt-4 sm:space-y-4">
+      <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0">
+              <span className="block break-words text-base font-bold tracking-tight sm:text-lg">
+                {teamId && opponentId ? <>{teamName(teamId)} <span className="font-normal text-muted-foreground">vs</span> {teamName(opponentId)}</> : 'Choose teams'}
+              </span>
+              <span className="text-xs text-muted-foreground"><span className="sr-only">Format</span> <span data-prep-format={rules.formatId}>{rules.label}</span></span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-sm font-medium">Change<span className="sr-only"> teams</span><ChevronDown aria-hidden className="size-4 group-open:rotate-180" /></span>
+          </summary>
+          <div className="py-3 grid grid-cols-[minmax(0,1fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3">
+            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Your team
+              <select className={`${HQ_SELECT} w-full`} value={teamId ?? ''} onChange={e => choose('team', e.target.value)}>
+                {teams.map(t => <option key={t.id} value={t.id}>{t.name}{t.id === myTeamId ? ' (you)' : ''}</option>)}
+              </select>
+            </label>
+            <div aria-hidden className="hidden sm:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:h-11 md:h-8">
+              vs
+            </div>
+            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Opponent
+              <select className={`${HQ_SELECT} w-full`} value={opponentId ?? ''} onChange={e => choose('opponent', e.target.value)}>
+                {teams.filter(t => t.id !== teamId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
           </div>
-          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Opponent
-            <select className={`${HQ_SELECT} w-full`} value={opponentId ?? ''} onChange={e => choose('opponent', e.target.value)}>
-              {teams.filter(t => t.id !== teamId).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-        </div>
+        </details>
 
-        <div className="border-t pt-1">
+        <div className="border-t">
           <CollapsibleBlock
             title="Import sets (optional)"
             icon={ClipboardPaste}
@@ -269,15 +280,25 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
         <EmptyState icon={Users} text={needTeamsText} />
       ) : (
         <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
-          <div className="[container-type:inline-size]">
-            <TabsList aria-label="Matchup tools" className="grid h-auto grid-cols-4 [@container(min-width:800px)]:grid-cols-8">
-              {TAB_LABELS.map(([v, label]) => (
-                <TabsTrigger key={v} value={v} aria-label={label} className="min-h-11 whitespace-normal px-1 leading-tight sm:text-sm">
-                  <span className="sm:hidden">{PHONE_LABELS[v]}</span>
+          <div className="relative rounded-xl bg-muted/60">
+            <TabsList aria-label="Matchup tools" className="grid h-auto grid-cols-4 bg-transparent">
+              {TAB_LABELS.filter(([v]) => primary(v) || v === tab).map(([v, label]) => (
+                <TabsTrigger key={v} value={v} aria-label={label} className={primary(v) ? 'min-h-11 px-1 sm:text-sm' : 'col-span-4 min-h-11 sm:text-sm'}>
+                  <span className="sm:hidden">{primary(v) ? PHONE_LABELS[v] : label}</span>
                   <span className="hidden sm:inline">{label}</span>
                 </TabsTrigger>
               ))}
             </TabsList>
+            <DropdownMenu>
+              <DropdownMenuTrigger className="absolute right-1 top-1 flex min-h-11 w-[calc(25%-5px)] items-center justify-center gap-1 rounded-lg text-xs font-semibold hover:bg-background focus-visible:ring-2 focus-visible:ring-ring sm:text-sm">
+                More <ChevronDown aria-hidden className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {TAB_LABELS.filter(([v]) => !primary(v)).map(([v, label]) => (
+                  <DropdownMenuItem key={v} className="min-h-11" aria-current={v === tab ? 'true' : undefined} onSelect={() => setTab(v)}>{label}</DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <TabsContent value="doc" className="mt-4">
             {pokemonById

@@ -65,11 +65,15 @@ describe('MatchupDoc', () => {
     expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Rosters', 'Types', 'Speed', 'Their moves', 'Threats', 'Notes'])
     for (const id of ['doc-rosters', 'doc-types', 'doc-speed', 'doc-moves', 'doc-threats', 'doc-notes']) expect(document.getElementById(id)).toBeTruthy()
 
-    // Summary tiles: Avg Speed, Avg BST and type holes for both teams.
-    const alpha = document.querySelector('[data-team-summary="t1"]') as HTMLElement
-    expect(alpha.querySelector('[data-stat-tile="Avg Speed"] dd')!.textContent).toBe('99') // (102 + 95) / 2 rounded
-    expect(alpha.querySelector('[data-stat-tile="Avg BST"] dd')!.textContent).toBe('469') // BST 472 and 465
-    expect(document.querySelector('[data-team-summary="t2"] [data-stat-tile="Type holes"]')).toBeTruthy()
+    const comparison = within(screen.getByRole('table', { name: 'Team comparison' }))
+    expect(comparison.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Stat', 'Alpha', 'Bravo'])
+    expect(comparison.getAllByRole('row').slice(1).map(row =>
+      Array.from(row.children, cell => cell.textContent)
+    )).toEqual([
+      ['Avg Speed', '99', '106'],
+      ['Avg BST', '469', '476'],
+      ['Type holes', '0', '0'],
+    ])
 
     // Rosters: one compact card per Pokemon with cost, Spe and BST; tapping opens the six stat bars.
     expect(document.querySelectorAll('[data-mon-card]').length).toBe(4)
@@ -128,6 +132,8 @@ describe('MatchupDoc', () => {
     render(<MatchupDoc {...props({ theirs: [], mine: [{ ...garchomp, stats: null }] })} />)
     expect(screen.getAllByText('Bravo has no drafted Pokémon yet.').length).toBeGreaterThan(0)
     expect(screen.getByText('Base stats unavailable for this Pokémon.')).toBeTruthy()
+    const comparison = within(screen.getByRole('table', { name: 'Team comparison' }))
+    expect(comparison.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['–', '–', '–', '–', '0', '–'])
   })
 
   it('notes save per matchup and never show another opponent\'s', () => {
