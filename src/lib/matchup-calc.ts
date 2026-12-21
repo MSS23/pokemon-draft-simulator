@@ -79,7 +79,19 @@ export interface CalcSide {
   boosts?: Partial<Omit<BaseStats, 'hp'>>
 }
 
-export interface DamageInput {
+export interface DamageConditions {
+  crit?: boolean
+  burn?: boolean
+  reflect?: boolean
+  lightScreen?: boolean
+  auroraVeil?: boolean
+  terrain?: 'Electric' | 'Grassy' | 'Misty' | 'Psychic'
+  helpingHand?: boolean
+}
+
+export interface DamageInput extends DamageConditions {
+  /** Screens use doubles scaling even for single-target attacks. */
+  doubles?: boolean
   moveName?: string
   attacker: CalcSide
   defender: CalcSide
@@ -126,7 +138,12 @@ const speciesAliases = new Map([
 ])
 
 // Other moves retain the existing per-hit overrides for power, typing and spread.
-const itemMoves = new Set(['ivycudgel', 'judgment', 'technoblast', 'multiattack', 'knockoff'])
+const namedMoves = new Set([
+  'ivycudgel', 'judgment', 'technoblast', 'multiattack', 'knockoff',
+  'facade', 'earthquake', 'bulldoze', 'psyshock', 'psystrike', 'secretsword',
+  'brickbreak', 'psychicfangs', 'ragingbull', 'expandingforce', 'terrainpulse',
+  'risingvoltage', 'psyblade', 'mistyexplosion', 'bodypress', 'foulplay',
+])
 
 function carrier(
   gen: typeof GEN,
@@ -155,16 +172,12 @@ function carrier(
   })
 }
 
-/**
- * Damage range, no crit. Includes STAB and type effectiveness, plus
- * the side's ability, boosts, Tera type, the doubles spread reduction and weather when given;
- * includes held items using the resolved species and generation. Terrain and screens are omitted.
- * shortcut: the move is a contact-less carrier with no flags, so contact, sound and
- * punch abilities (Tough Claws, Iron Fist) are not applied; pass the real move when the prep calc needs them.
- */
+/** Per-hit damage. Use named moves for field interactions, retaining the catalogue's power and type. */
 export function damageRange(input: DamageInput): DamageResult {
   const atkStat = input.category === 'Physical' ? 'atk' : 'spa'
-  const defStat = input.category === 'Physical' ? 'def' : 'spd'
+  const moveID = toID(input.moveName ?? '')
+  const hitsDefense = input.category === 'Physical' || ['psyshock', 'psystrike', 'secretsword'].includes(moveID)
+  const defStat = hitsDefense ? 'def' : 'spd'
 
   const gen = Generations.get(input.gen ?? 9)
   const level = input.level ?? LEVEL
@@ -176,6 +189,7 @@ export function damageRange(input: DamageInput): DamageResult {
     input.maxOffence ? { [atkStat]: 252 } : {},
     input.maxOffence ? BOOSTING_NATURE[atkStat] : 'Serious'
   )
+  if (input.burn) attacker.status = 'brn'
   const defender = carrier(
     gen,
     level,
@@ -188,16 +202,27 @@ export function damageRange(input: DamageInput): DamageResult {
   const power = Math.max(0, Math.floor(input.power) || 0)
   if (power === 0) return { min: 0, max: 0, defenderHp, minPercent: 0, maxPercent: 0 }
 
-  const moveID = toID(input.moveName ?? '')
-  const realMove = itemMoves.has(moveID) ? gen.moves.get(moveID) : undefined
+  const metadata = gen.moves.get(moveID)
+  const realMove = namedMoves.has(moveID) ? metadata : undefined
   const move = new Move(gen, realMove?.name ?? 'Tackle', {
     isStellarFirstUse: true,
+    isCrit: input.crit || metadata?.willCrit,
     overrides: {
       basePower: power, type: toCalcType(input.moveType), category: input.category,
-      flags: {}, target: input.spread ? 'allAdjacentFoes' : 'normal',
+      priority: metadata?.priority, flags: metadata?.flags ?? {}, target: input.spread ? 'allAdjacentFoes' : 'normal',
     },
   })
-  const field = new Field({ gameType: input.spread ? 'Doubles' : 'Singles', weather: input.weather })
+  const field = new Field({
+    gameType: (input.doubles ?? input.spread) ? 'Doubles' : 'Singles',
+    weather: input.weather,
+    terrain: gen.num === 6 && input.terrain === 'Psychic' ? undefined : input.terrain,
+    attackerSide: { isHelpingHand: input.helpingHand },
+    defenderSide: {
+      isReflect: input.reflect,
+      isLightScreen: input.lightScreen,
+      isAuroraVeil: gen.num >= 7 && input.auroraVeil,
+    },
+  })
   const result = calculate(gen, attacker, defender, move, field)
   const [min, max] = result.range()
   const percent = (n: number) => Math.round((n / defenderHp) * 1000) / 10

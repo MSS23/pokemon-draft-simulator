@@ -198,3 +198,20 @@ it('uses the actual Build species and both held items in Damage and the quick sh
   view.rerender(<Calc item="Leftovers" />)
   expect(screen.getByLabelText('Attacker held item')).toHaveValue('Leftovers')
 })
+
+it('applies Light Screen to the main result and the opposing team quick sheet, then resets both', () => {
+  function Calc() {
+    const [state, setState] = useState(() => readCalc(null, getPrepRules()))
+    return <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={state} setState={setState} />
+  }
+  render(<Calc />)
+  const result = document.querySelector('[data-calc-result]')!
+  const sheet = screen.getByRole('table')
+  const base = [result.textContent, sheet.textContent]
+  fireEvent.click(screen.getByText('Battle conditions').closest('summary')!)
+  fireEvent.click(screen.getByLabelText('Light Screen'))
+  expect(result.textContent).not.toEqual(base[0])
+  expect(sheet.textContent).not.toEqual(base[1])
+  fireEvent.click(screen.getByText('Reset conditions'))
+  expect([result.textContent, sheet.textContent]).toEqual(base)
+})

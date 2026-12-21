@@ -1,6 +1,8 @@
 'use client'
 
 import { ArrowLeftRight, Calculator, Table2 } from 'lucide-react'
+import { CalcConditions } from '../CalcConditions'
+import { battleConditions, updateBattle, type BattleState } from '@/lib/prep/battle-conditions'
 import { CalcItem } from '../CalcItem'
 import { Button } from '@/components/ui/button'
 import { Eyebrow, HQCard, MoveChip, SectionHeader, StatusPill } from '@/components/team-hq/ui'
@@ -36,6 +38,7 @@ export interface CalcSideState extends Spread {
 }
 
 export interface CalcState {
+  battle?: BattleState
   /** The unit the spreads were saved in; missing = Stat Points (older saves). */
   statSystem?: StatSystem
   attacker?: CalcSideState
@@ -143,6 +146,7 @@ function sheetMoves(mon: PrepMon, data: PrepData): string[] {
 }
 
 interface Ctx {
+  conditions: ReturnType<typeof battleConditions>
   rules: PrepRules
   data: PrepData
   attacker: PrepMon
@@ -161,13 +165,15 @@ function runCalc(ctx: Ctx, move: PrepMove, weather: Weather | undefined, spread:
   const teraBlast = move.name === 'Tera Blast' ? a.tera : undefined
   const category = teraBlast ? (finalStat(rules, attacker, a, 'atk') > finalStat(rules, attacker, a, 'spa') ? 'Physical' : 'Special') : move.category
   const atkKey = category === 'Physical' ? 'atk' : 'spa'
-  const defKey = category === 'Physical' ? 'def' : 'spd'
+  const defKey = category === 'Physical' || ['Psyshock', 'Psystrike', 'Secret Sword'].includes(move.name) ? 'def' : 'spd'
   const boosts = (mon: PrepMon, team: PrepMon[], key: 'atk' | 'def' | 'spa' | 'spd', manual: number) => {
     const b: Partial<Omit<BaseStats, 'hp'>> = { ...(rules.doubles && commanderBoosts(mon.name, team.map(m => m.name))) }
     b[key] = Math.max(-6, Math.min(6, (b[key] ?? 0) + manual))
     return b
   }
   return damageRange({
+    ...ctx.conditions,
+    doubles: rules.doubles,
     attacker: { name: attacker.name, item: heldItem(attacker, a), types: attacker.types, stats: attacker.stats, ability: abilityName(a.ability), evs: toEvs(rules, a.invest), nature: a.nature, teraType: a.tera, boosts: boosts(attacker, ctx.attackerTeam, atkKey, a.boost) },
     defender: { name: defender.name, item: heldItem(defender, d), types: defender.types, stats: defender.stats, ability: abilityName(d.ability), evs: toEvs(rules, d.invest), nature: d.nature, teraType: d.tera, boosts: boosts(defender, ctx.defenderTeam, defKey, d.boost) },
     gen: rules.gen,
@@ -306,7 +312,8 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
   ], rules)
   const weather = state.weather === 'auto' ? auto : state.weather === 'none' ? undefined : state.weather
   const spread = rules.doubles && ((movesChanged ? undefined : state.spread) ?? move?.spread ?? false)
-  const ctx: Ctx = { rules, data, attacker, attackerState, attackerTeam: teamOf(attacker), defender, defenderState, defenderTeam: teamOf(defender) }
+  const conditions = battleConditions(state.battle, attacker.pickId, sideOf(defender), rules)
+  const ctx: Ctx = { conditions, rules, data, attacker, attackerState, attackerTeam: teamOf(attacker), defender, defenderState, defenderTeam: teamOf(defender) }
   const result = move ? runCalc(ctx, move, weather, spread) : null
   const commander = [attacker, defender].filter(m => rules.doubles && commanderBoosts(m.name, teamOf(m).map(t => t.name)))
 
@@ -371,6 +378,8 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
               </label>
             )}
           </div>
+          <CalcConditions value={conditions} gen={rules.gen} doubles={rules.doubles}
+            onChange={next => setState(s => ({ ...s, battle: updateBattle(s.battle, attacker.pickId, sideOf(defender), next) }))} />
           {!move && <p className="text-sm text-muted-foreground">No damaging moves available for {formatPokemonName(attacker.name)}.</p>}
           {move && move.basePower === 0 && <p className="text-sm text-amber-700 dark:text-amber-400">{move.name} has no fixed power, so the calc cannot price it.</p>}
           {result && move && move.basePower > 0 && (
@@ -385,7 +394,6 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
                 <div className="absolute inset-y-0 left-0 bg-green-500" style={{ width: `${hpLeftMin}%` }} />
               </div>
               {hits && <p className="text-xs text-muted-foreground">Per hit. {move.name} hits {hits[0] === hits[1] ? hits[0] : `${hits[0]}–${hits[1]}`} times.</p>}
-              <p className="text-xs text-muted-foreground">Uses the selected form and held item. Excludes crits, burn, screens, terrain and Helping Hand.</p>
             </div>
           )}
           {move && (
@@ -442,7 +450,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
                       const w = state.weather === 'auto'
                         ? autoWeather([{ ability: attackerState.ability, speed: speedOf(attacker, attackerState) }, { ability: tState.ability, speed: speedOf(t, tState) }], rules)
                         : weather
-                      const r = m.basePower > 0 ? runCalc({ ...ctx, defender: t, defenderState: tState }, m, w, rules.doubles && m.spread) : null
+                      const r = m.basePower > 0 ? runCalc({ ...ctx, defender: t, defenderState: tState, conditions: battleConditions(state.battle, attacker.pickId, sideOf(t), rules) }, m, w, rules.doubles && m.spread) : null
                       return (
                         <td key={id} className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
                           {r ? <><span className={cn('font-semibold', r.minPercent >= 100 && 'text-red-600 dark:text-red-400')}>{r.minPercent}–{r.maxPercent}%</span> <span className="text-xs text-muted-foreground">{koText(r.min, r.max, r.defenderHp).replace('Guaranteed ', '').replace('Possible ', '~')}</span></> : '—'}
