@@ -3,6 +3,7 @@ import type { PrepMon } from '@/lib/prep/types'
 import type { Game } from './GameNotebook'
 
 interface Props {
+  moves?: Record<string, string[]>
   items?: Record<string,string>
   mine: PrepMon[]
   theirs: PrepMon[]
@@ -70,9 +71,21 @@ function LineupTable({ title, roster, rounds, items }: { items?: Record<string,s
   )
 }
 
-export function GameSummary({ mine, theirs, games, items }: Props) {
+export function GameSummary({ mine, theirs, games, items, moves }: Props) {
   return (
     <section aria-label="Matchup report" className="min-w-0 space-y-3">
+      {moves && theirs.some(m => items?.[m.pickId] || moves[m.pickId]?.some(Boolean)) && (
+        <section className="rounded-xl border bg-card p-3 text-sm">
+          <h4 className="font-semibold">Opponent reveals</h4>
+          {theirs.map(mon => {
+            const known = [items?.[mon.pickId], ...(moves[mon.pickId] ?? [])].filter(Boolean)
+            return known.length ? <div key={mon.pickId} className="mt-2 flex flex-wrap items-center gap-2 break-words">
+              <MonLabel mon={mon} size="h-6 w-6" wrap />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{known.join(' · ')}</span>
+            </div> : null
+          })}
+        </section>
+      )}
       <p className="text-xs text-muted-foreground">Lead = starter · Back = backup · — = no entry · ? = unknown KOs · + = partial total</p>
       <div className="grid gap-3 lg:grid-cols-2">
         <LineupTable items={items} title="Your team" roster={mine} rounds={games.map(g => g.mine)} />

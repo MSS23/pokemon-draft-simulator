@@ -310,7 +310,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
             <TurnPractice key={teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
-            {mine.length && theirs.length ? <GameNotebook key={JSON.stringify([store,teamId,opponentId])}
+            {mine.length && theirs.length ? <GameNotebook data={prep} key={JSON.stringify([store,teamId,opponentId])}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
               bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
