@@ -9,7 +9,8 @@ import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
   APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader,
 } from '@/components/team-hq/ui'
-import { useStoredState } from '@/hooks/useStoredState'
+import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
+import { usePrepState } from '@/components/prep/usePrepState'
 import { docTeamSummary, threatMap, weakSummary } from '@/lib/prep/matchup-doc'
 import type { SpeedOptions } from '@/lib/prep/speed-tiers'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
@@ -37,7 +38,7 @@ export interface MatchupDocProps {
   /** Movepools; null while loading or after an error (rosters, types and speed still render). */
   data: PrepData | null
   prepError?: Error | null
-  /** localStorage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
+  /** Prep storage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
   storeKey: string | null
 }
 
@@ -176,7 +177,7 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
 export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey }: MatchupDocProps) {
   const rules = usePrepRules()
-  const [speedOpts, setSpeedOpts] = useStoredState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
+  const [speedOpts, setSpeedOpts, speedSync] = usePrepState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
   const both = mine.length > 0 && theirs.length > 0
   const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
   const speedRows = useSpeedRows(mine, theirs, speedOpts)
@@ -277,6 +278,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       <Section {...section('doc-speed')} hint={`${rules.hints.speed}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
         {both ? (
           <HQCard className="space-y-3">
+            <PrepSyncStatus sync={speedSync} label="Speed settings" />
             <SpeedToggles opts={speedOpts} setOpts={setSpeedOpts} />
             <SpeedLadder rows={speedRows} mine={mine} theirs={theirs} tintTheirs />
           </HQCard>

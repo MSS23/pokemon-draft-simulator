@@ -1,0 +1,81 @@
+// @vitest-environment node
+import { beforeEach, expect, it, vi } from 'vitest'
+import { GET, PUT } from '@/app/api/user/prep/route'
+
+let userId: string | null
+const query = {
+  from: vi.fn().mockReturnThis(), insert: vi.fn().mockReturnThis(),
+  update: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+  match: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn(),
+}
+vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId }) }))
+vi.mock('@/lib/supabase-server', () => ({ createServiceRoleClient: () => query }))
+const key = 'prep:league:user_me:doc-notes:one:two'
+const owner = { user_id: 'user_me', notebook_key: key }
+const book = { value: { plan: 'private', leads: '', mons: {} } }
+const get = (k = key) => GET(new Request('https://example.org?key=' + k))
+const put = (version: number, k = key, value: unknown = book) => PUT(new Request('https://example.org', {
+  method: 'PUT', body: JSON.stringify({ key: k, version, book: value }),
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  userId = 'user_me'
+  query.maybeSingle.mockResolvedValue({ data: null })
+})
+
+it('refuses unauthenticated and cross-account reads and writes before DB access', async () => {
+  for (const [id, status] of [[null, 401], ['user_else', 403]] as const) {
+    userId = id
+    expect((await get()).status).toBe(status)
+    expect((await put(0)).status).toBe(status)
+  }
+  expect(query.from).not.toHaveBeenCalled()
+})
+
+it('scopes a draft read to the authenticated owner and prevents caching', async () => {
+  const draft = key.replace('prep:', 'prep:draft:')
+  const result = await get(draft)
+  expect(result.headers.get('cache-control')).toContain('no-store')
+  expect(query.match).toHaveBeenCalledWith({ ...owner, notebook_key: draft })
+  expect(await result.json()).toEqual({ version: 0, book: null })
+})
+
+it('stores new prep records once and rejects duplicate inserts', async () => {
+  query.maybeSingle.mockResolvedValueOnce({ data: { version: 1, book } })
+  expect((await put(0)).status).toBe(200)
+  expect(query.insert).toHaveBeenCalledWith({ ...owner, version: 1, book })
+  query.maybeSingle.mockResolvedValueOnce({ error: { code: '23505' } })
+  expect((await put(0)).status).toBe(409)
+})
+
+it('returns only the current owner’s prep record on concurrent edits', async () => {
+  query.maybeSingle.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { version: 4, book } })
+  const result = await put(2)
+  expect(query.update).toHaveBeenCalledWith({ version: 3, book })
+  expect(query.eq).toHaveBeenCalledWith('version', 2)
+  expect(query.match.mock.calls).toEqual([[owner], [owner]])
+  expect(result.status).toBe(409)
+  expect(await result.json()).toEqual({ book, version: 4 })
+})
+
+it('rejects malformed or oversized writes', async () => {
+  expect((await put(0, key, {})).status).toBe(400)
+  expect((await put(0, key, 'x'.repeat(140000))).status).toBe(413)
+  expect(query.from).not.toHaveBeenCalled()
+})
+
+it('isolates game notes and validates the expected value per editor', async () => {
+  expect((await get('prep:league:user_me:games:one:two:practice')).status).toBe(400)
+  expect((await put(0, key, { value: [] })).status).toBe(400)
+  expect(query.from).not.toHaveBeenCalled()
+  for (const [suffix, value] of Object.entries({
+    team: 'one', opponent: 'two', speed: { showAll: true },
+    'practice:one:two': { field: ['', '', '', ''], actions: [{}, {}, {}, {}], history: [], note: 'Turn 1' },
+    'sets:one': [{ name: 'Arbok', moves: ['Protect'], evs: {}, ivs: {} }],
+    'build:one:two': { chosen: ['one'] }, 'calc:one:two': { move: 'Protect' },
+  })) {
+    query.maybeSingle.mockResolvedValueOnce({ data: { version: 1, book: { value } } })
+    expect((await put(0, 'prep:league:user_me:' + suffix, { value })).status).toBe(200)
+  }
+})

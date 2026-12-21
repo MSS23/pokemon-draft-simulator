@@ -112,7 +112,7 @@ describe('MatchupDoc', () => {
 
     // Threats at a glance + notes copy.
     expect(document.querySelector('[data-worries]')!.textContent).toContain('No Pokémon of yours is hit by STAB from 3 or more of theirs.')
-    expect(screen.getByText('Saved in this browser only. Nobody else sees them.')).toBeTruthy()
+    expect(screen.getAllByText(/Saved in this browser only/)).toHaveLength(2)
   })
 
   it('a movepool error still renders rosters, types and speed', () => {
@@ -134,6 +134,26 @@ describe('MatchupDoc', () => {
     expect(screen.getByText('Base stats unavailable for this Pokémon.')).toBeTruthy()
     const comparison = within(screen.getByRole('table', { name: 'Team comparison' }))
     expect(comparison.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['–', '–', '–', '–', '0', '–'])
+  })
+
+  it('restores speed settings and private notes for the signed-in matchup', async () => {
+    const prefix = 'prep:l1:user_abc'
+    const records = new Map<string, unknown>([
+      [prefix + ':doc-notes:t1:t2', { plan: 'Use screens', leads: 'Rotom', mons: {} }],
+      [prefix + ':speed', { trickRoom: true }],
+    ])
+    vi.stubGlobal('fetch', async (url: string) => {
+      const key = new URL(url, 'https://example.org').searchParams.get('key')!
+      return Response.json({ book: { value: records.get(key) }, version: 1 })
+    })
+    try {
+      render(<MatchupDoc {...props({ storeKey: prefix })} />)
+      expect(await screen.findByDisplayValue('Use screens')).toBeTruthy()
+      expect(screen.getByDisplayValue('Rotom')).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Trick Room' }).getAttribute('aria-pressed')).toBe('true')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('notes save per matchup and never show another opponent\'s', () => {

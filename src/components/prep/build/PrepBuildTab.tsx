@@ -50,7 +50,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
         <SectionHeader
           icon={Users}
           title="Who you bring"
-          hint={`Choose up to ${MAX_CHOSEN}, then star your likely ${MAX_BRING}. Saved in this browser for this matchup.`}
+          hint={`Choose up to ${MAX_CHOSEN}, then star your likely ${MAX_BRING}.`}
           action={<span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{build.chosen.length}/{MAX_CHOSEN} chosen · {build.bring4.length}/{MAX_BRING} likely</span>}
         />
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-3">

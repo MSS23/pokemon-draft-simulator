@@ -1,5 +1,6 @@
 'use client'
 
+import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { MonLabel } from '@/components/league/prep/shared'
@@ -8,24 +9,21 @@ import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 import { useMatchupNotes } from './useMatchupNotes'
 
-/** Game plan, leads and a line per opponent Pokemon. Private: this browser only. */
 export function DocNotes({ storeKey, myTeamId, opponentId, theirs }: {
   storeKey: string | null
   myTeamId: string
   opponentId: string
   theirs: PrepMon[]
 }) {
-  const { notes, loaded, update, setMonNote } = useMatchupNotes(storeKey, myTeamId, opponentId)
+  const { notes, sync, update, setMonNote } = useMatchupNotes(storeKey, myTeamId, opponentId)
   return (
     <HQCard className="space-y-4">
-      <p className="text-xs text-muted-foreground">
-        {storeKey ? 'Saved in this browser only. Nobody else sees them.' : 'Kept until you leave this page. Nobody else sees them.'}
-      </p>
+      <PrepSyncStatus sync={sync} label="Matchup notes" />
       <label className="block space-y-1 text-sm font-medium">
         <span>Game plan</span>
         <Textarea
           value={notes.plan}
-          disabled={!loaded}
+          disabled={sync.status === 'checking'}
           onChange={e => update({ plan: e.target.value })}
           rows={4}
           placeholder="Win condition, what to keep healthy, what to watch for..."
@@ -35,7 +33,7 @@ export function DocNotes({ storeKey, myTeamId, opponentId, theirs }: {
         <span>Leads / bring</span>
         <Textarea
           value={notes.leads}
-          disabled={!loaded}
+          disabled={sync.status === 'checking'}
           onChange={e => update({ leads: e.target.value })}
           rows={3}
           placeholder="Bring 4: ... Lead: ..."
@@ -55,7 +53,7 @@ export function DocNotes({ storeKey, myTeamId, opponentId, theirs }: {
                 <Input
                   aria-label={`Note on ${formatPokemonName(m.name)}`}
                   value={notes.mons[m.pickId] ?? ''}
-                  disabled={!loaded}
+                  disabled={sync.status === 'checking'}
                   onChange={e => setMonNote(m.pickId, e.target.value)}
                   className="h-11 md:h-9"
                   placeholder="One line: set guess, how to handle it"

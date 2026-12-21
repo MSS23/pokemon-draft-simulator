@@ -19,7 +19,8 @@ import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { usePrepData } from '@/hooks/usePrepData'
-import { useStoredState } from '@/hooks/useStoredState'
+import { usePrepState } from './usePrepState'
+import { WorkspaceSyncStatus } from './PrepSyncStatus'
 import { createLogger } from '@/lib/logger'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { resolveMoves } from '@/lib/prep/flags'
@@ -82,8 +83,8 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
   // Team: the URL, then the saved choice, then your own team, then the first team.
   // Opponent: the URL, then the saved choice, then the default (next match), then any other team.
-  const [teamChoice, setTeamChoice] = useStoredState<string>(store && `${store}:team`, '')
-  const [opponentChoice, setOpponentChoice] = useStoredState<string>(store && `${store}:opponent`, '')
+  const [teamChoice, setTeamChoice, syncTeamChoice] = usePrepState<string>(store && `${store}:team`, '')
+  const [opponentChoice, setOpponentChoice, syncOpponentChoice] = usePrepState<string>(store && `${store}:opponent`, '')
   const validTeam = (id?: string | null) => (id && teams.some(t => t.id === id) ? id : undefined)
   const teamId = validTeam(searchParams.get('team')) ?? validTeam(teamChoice) ?? validTeam(myTeamId) ?? teams[0]?.id
   const linkedOpponent = validTeam(searchParams.get('opponent'))
@@ -113,7 +114,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
   const { data: pokemonById } = usePokemonIndexById()
   const { data: prep, error: prepError } = usePrepData(true, rules.dataSource)
-  const [rawSets, setSets] = useStoredState<PokemonSet[]>(store && teamId ? `${store}:sets:${teamId}` : null, [])
+  const [rawSets, setSets, syncSets] = usePrepState<PokemonSet[]>(store && teamId ? `${store}:sets:${teamId}` : null, [])
   // Preserve the pasted units in storage. The calc and speed tabs consume format-native values only.
   const { sets, spreadNotes } = useMemo(() => {
     const spreadNotes: string[] = []
@@ -130,13 +131,13 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   const [tab, setTab] = useState<Tab>(() => { const t = searchParams.get('tab'); return isTab(t) ? t : 'doc' })
   // Calc and Build state are read through readCalc / readBuild: corrupt storage falls back to empty,
   // and a spread saved under another stat system is converted.
-  const [rawCalc, setRawCalc] = useStoredState<unknown>(store && teamId && opponentId ? `${store}:calc:${teamId}:${opponentId}` : null, null)
+  const [rawCalc, setRawCalc, syncCalc] = usePrepState<unknown>(store && teamId && opponentId ? `${store}:calc:${teamId}:${opponentId}` : null, null)
   const calc = useMemo(() => readCalc(rawCalc, rules), [rawCalc, rules])
   const setCalc = (next: CalcState | ((prev: CalcState) => CalcState)) =>
     setRawCalc((prev: unknown) => (typeof next === 'function' ? next(readCalc(prev, rules)) : next))
 
   // Build tab state, per my team + opponent.
-  const [rawBuild, setRawBuild] = useStoredState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, null)
+  const [rawBuild, setRawBuild, syncBuild] = usePrepState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, null)
 
   const toMon = (p: PrepPick, withSets: PokemonSet[]): PrepMon => {
     const entry = pokemonById?.get(p.pokemonId)
@@ -212,6 +213,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
     <PrepRulesProvider value={rules}>
     <div className="container mx-auto px-4 pt-2 pb-4 md:pb-24 max-w-6xl space-y-3 sm:pt-4 sm:space-y-4">
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
+        <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc]]} />
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span className="min-w-0">
@@ -253,10 +255,10 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {sets.length
                 ? <>
-                    <span>{sets.length} pasted sets for {teamName(teamId)}, saved in this browser only.</span>
+                    <span>{sets.length} pasted sets for {teamName(teamId)}.</span>
                     <Button type="button" size="sm" variant="ghost" className="h-11 md:h-7" onClick={() => setSets([])}>Clear sets</Button>
                   </>
-                : <span>They stay in this browser.</span>}
+                : null}
             </div>
           </CollapsibleBlock>
         </div>
@@ -307,7 +309,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
-            <TurnPractice key={teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
+            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
             {mine.length && theirs.length ? <GameNotebook data={prep} key={JSON.stringify([store,teamId,opponentId])}
