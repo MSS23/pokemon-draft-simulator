@@ -57,7 +57,8 @@ export default function PrepPage() {
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [schedule, setSchedule] = useState<Schedule>([])
   const [formatId, setFormatId] = useState<string | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
+  const [sessionId, setUserId] = useState<string | null>(null)
+  const userId = user?.id ?? (sessionId?.startsWith("user_") ? null : sessionId)
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -92,8 +93,7 @@ export default function PrepPage() {
           setLeague(snap.league)
           setSchedule(snap.schedule)
           setFormatId(snap.formatId ?? null)
-          // Offline, Clerk cannot say who is signed in: reuse the last user so their saved sets load.
-          setUserId(snap.userId)
+          setUserId(user?.id ?? null)
         } else {
           log.error('Failed to load league for prep:', err)
         }

@@ -25,7 +25,8 @@ export default function DraftPrepPage() {
   const { user } = useAuth()
 
   const [state, setState] = useState<DraftState | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
+  const [sessionId, setUserId] = useState<string | null>(null)
+  const userId = user?.id ?? (sessionId?.startsWith("user_") ? null : sessionId)
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)

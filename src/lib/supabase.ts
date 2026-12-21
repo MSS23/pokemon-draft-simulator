@@ -34,6 +34,12 @@ if (!supabaseConfigured) {
 export type Database = {
   public: {
     Tables: {
+      private_game_notes: {
+        Row: { user_id: string; notebook_key: string; version: number; book: object }
+        Insert: { user_id: string; notebook_key: string; version: number; book: object }
+        Update: { version: number; book: object }
+        Relationships: []
+      }
       draft_passwords: {
         Row: {
           draft_id: string
