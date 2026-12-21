@@ -304,6 +304,9 @@ describe('applyRateLimit (in-memory)', () => {
       await applyRateLimit(apiRequest('/api/user/delete', ip), 'r')
     }
     expect(await applyRateLimit(apiRequest('/api/user/delete', ip), 'r')).not.toBeNull()
+    for (let i = 0; i < 30; i++) {
+      expect(await applyRateLimit(apiRequest('/api/user/game-notes', ip), 'r')).toBeNull()
+    }
     expect(await applyRateLimit(apiRequest('/api/health', ip, 'GET'), 'r')).toBeNull()
   })
 
