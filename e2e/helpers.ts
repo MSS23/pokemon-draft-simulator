@@ -39,7 +39,7 @@ export async function dismissOverlays(page: Page) {
 
 export async function whoseTurn(...pages: Page[]): Promise<Page | null> {
   for (const p of pages) {
-    const onClock = p.getByText(/You are on the clock|You — On the Clock/i).first()
+    const onClock = p.getByText(/P\d+ · You$|You are on the clock|You — On the Clock/i).first()
     if (await onClock.isVisible().catch(() => false)) return p
   }
   return null

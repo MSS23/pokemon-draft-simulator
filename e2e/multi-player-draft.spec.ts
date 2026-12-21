@@ -127,7 +127,7 @@ test(`${PLAYERS} accounts complete a snake draft end to end`, async ({ browser }
       if (!turn) for (const [j, p] of pages.entries()) await shot(p, `err-n${PLAYERS}-p${j + 1}-pick${i}`)
       expect(turn, `pick ${i}: exactly one player should be on the clock`).not.toBeNull()
       // Never two players on the clock at once.
-      const onClock = await Promise.all(pages.map((p) => p.getByText(/You are on the clock|You — On the Clock/i).first().isVisible().catch(() => false)))
+      const onClock = await Promise.all(pages.map((p) => p.getByText(/P\d+ · You$|You are on the clock|You — On the Clock/i).first().isVisible().catch(() => false)))
       expect(onClock.filter(Boolean).length, `pick ${i}: players on the clock`).toBe(1)
       const who = pages.indexOf(turn!)
 
@@ -174,7 +174,7 @@ test(`${PLAYERS} accounts complete a snake draft end to end`, async ({ browser }
         await host.getByRole('button', { name: 'Undo Pick' }).click()
         // Every screen must agree: only the player whose pick was undone is on the clock.
         await expect.poll(async () => {
-          const on = await Promise.all(pages.map((p) => p.getByText(/You are on the clock|You — On the Clock/i).first().isVisible().catch(() => false)))
+          const on = await Promise.all(pages.map((p) => p.getByText(/P\d+ · You$|You are on the clock|You — On the Clock/i).first().isVisible().catch(() => false)))
           return on.map((v, j) => (v ? j : -1)).filter((j) => j >= 0).join(',')
         }, { timeout: 20_000, message: 'after undo only the same player is on the clock' }).toBe(String(who))
         console.log(`[undo] pick ${i} undone, p${who + 1} back on the clock`)
