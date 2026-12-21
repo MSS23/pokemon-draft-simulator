@@ -173,3 +173,28 @@ it('refreshes Build fields after reload without discarding independent calculato
   view.rerender(<Calc own={original} />)
   expect(hp(1)).toHaveValue(32)
 })
+
+it('uses the actual Build species and both held items in Damage and the quick sheet', () => {
+  const pikachu = mon('pikachu', ['electric'], [35,55,40,50,50,90], ['Static'], {
+    fromBuild: true, set: { name: 'Pikachu', item: 'Light Ball', evs: {}, ivs: {}, moves: ['Thunderbolt'] },
+  })
+  const mew = mon('mew', ['psychic'], [100,100,100,100,100,100], ['Synchronize'], {
+    set: { name: 'Mew', evs: {}, ivs: {}, moves: [] },
+  })
+  function Calc({ item }: { item: string }) {
+    const [state, setState] = useState(() => readCalc({ weather: 'none' }, getPrepRules()))
+    return <PrepCalcTab mine={[{ ...pikachu, set: { ...pikachu.set!, item } }]} theirs={[mew]}
+      data={prep} state={state} setState={setState} />
+  }
+  const view = render(<Calc item="Light Ball" />)
+  const result = () => document.querySelector('[data-calc-result]')!
+  expect(result()).toHaveTextContent('60–72 of 175 HP')
+  expect(screen.getByRole('table')).toHaveTextContent('34.3–41.1%')
+  fireEvent.change(screen.getByLabelText('Attacker held item'), { target: { value: '' } })
+  expect(result()).toHaveTextContent('31–37 of 175 HP')
+  fireEvent.click(screen.getByRole('button', { name: /Use Build item/ }))
+  fireEvent.change(screen.getByLabelText('Defender held item'), { target: { value: 'Assault Vest' } })
+  expect(result()).not.toHaveTextContent('60–72 of 175 HP')
+  view.rerender(<Calc item="Leftovers" />)
+  expect(screen.getByLabelText('Attacker held item')).toHaveValue('Leftovers')
+})

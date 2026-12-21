@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowLeftRight, Calculator, Table2 } from 'lucide-react'
+import { CalcItem } from '../CalcItem'
 import { Button } from '@/components/ui/button'
 import { Eyebrow, HQCard, MoveChip, SectionHeader, StatusPill } from '@/components/team-hq/ui'
 import { damageRange, type BaseStats, type StatKey } from '@/lib/matchup-calc'
@@ -23,6 +24,8 @@ const STATS: { key: StatKey; label: string }[] = [
 
 export interface CalcSideState extends Spread {
   buildStats?: string
+  /** Local experiment, valid until the linked set changes its item. */
+  itemTest?: { source: string; value: string }
   pickId: string
   nature: string
   ability: string
@@ -66,6 +69,7 @@ export function readCalc(raw: unknown, rules: PrepRules): CalcState {
   const side = (v: (CalcSideState & { sp?: unknown }) | undefined): CalcSideState | undefined => v && typeof v === 'object' ? {
     pickId: String(v.pickId),
     buildStats: v.buildStats,
+    itemTest: typeof v.itemTest?.value === 'string' && typeof v.itemTest.source === 'string' ? v.itemTest : undefined,
     ...readSpread(v, from, rules),
     nature: String(v.nature ?? 'Serious'),
     ability: String(v.ability ?? ''),
@@ -87,10 +91,15 @@ function buildStats(mon: PrepMon) {
   return set ? JSON.stringify([set.nature, set.ability, ...STATS.map(({ key }) => set.evs[key] ?? 0)]) : undefined
 }
 
+function heldItem(mon: PrepMon, state: CalcSideState) {
+  const source = mon.set?.item ?? ''
+  return state.itemTest?.source === source ? state.itemTest.value : source
+}
+
 function currentSide(saved: CalcSideState | undefined, mon: PrepMon, role: 'attacker' | 'defender', rules: PrepRules) {
   if (saved?.pickId !== mon.pickId) return defaultSide(mon, role, rules)
   if (saved.buildStats === buildStats(mon)) return saved
-  return { ...defaultSide(mon, role, rules), boost: saved.boost, tera: saved.tera }
+  return { ...defaultSide(mon, role, rules), boost: saved.boost, tera: saved.tera, itemTest: saved.itemTest }
 }
 
 /** The Build or pasted set when there is one, otherwise max offence (attacker) or max bulk (defender). */
@@ -159,10 +168,11 @@ function runCalc(ctx: Ctx, move: PrepMove, weather: Weather | undefined, spread:
     return b
   }
   return damageRange({
-    attacker: { item: attacker.set?.item, types: attacker.types, stats: attacker.stats, ability: abilityName(a.ability), evs: toEvs(rules, a.invest), nature: a.nature, teraType: a.tera, boosts: boosts(attacker, ctx.attackerTeam, atkKey, a.boost) },
-    defender: { item: defender.set?.item, types: defender.types, stats: defender.stats, ability: abilityName(d.ability), evs: toEvs(rules, d.invest), nature: d.nature, teraType: d.tera, boosts: boosts(defender, ctx.defenderTeam, defKey, d.boost) },
+    attacker: { name: attacker.name, item: heldItem(attacker, a), types: attacker.types, stats: attacker.stats, ability: abilityName(a.ability), evs: toEvs(rules, a.invest), nature: a.nature, teraType: a.tera, boosts: boosts(attacker, ctx.attackerTeam, atkKey, a.boost) },
+    defender: { name: defender.name, item: heldItem(defender, d), types: defender.types, stats: defender.stats, ability: abilityName(d.ability), evs: toEvs(rules, d.invest), nature: d.nature, teraType: d.tera, boosts: boosts(defender, ctx.defenderTeam, defKey, d.boost) },
     gen: rules.gen,
     level: rules.level,
+    moveName: move.name,
     power: teraBlast === 'Stellar' ? 100 : move.basePower,
     category,
     moveType: (teraBlast ?? move.type).toLowerCase(),
@@ -181,6 +191,8 @@ function SideEditor({ title, role, mon, state, onChange }: {
   onChange: (s: CalcSideState) => void
 }) {
   const rules = usePrepRules()
+  const item = heldItem(mon, state)
+  const source = mon.set?.item ?? ''
   const used = investedTotal(state.invest)
   const error = spreadError(rules, state.invest)
   const setInvest = (stat: StatKey, raw: number) => {
@@ -194,10 +206,14 @@ function SideEditor({ title, role, mon, state, onChange }: {
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <Eyebrow as="span">{title}</Eyebrow>
           {mon.buildSpreadInvalid && <StatusPill tone="warn">Over budget · using zero investment</StatusPill>}
-          {mon.fromBuild && <StatusPill tone="good">From your Build{mon.set?.item ? `: ${mon.set.item}` : ''}</StatusPill>}
+          {mon.fromBuild && item === source && <StatusPill tone="good">From your Build{mon.set?.item ? `: ${mon.set.item}` : ''}</StatusPill>}
         </span>
         <span className={cn('text-xs tabular-nums', used > rules.total ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground')}>{used} / {rules.total} {rules.units}</span>
       </div>
+      <CalcItem label={title} gen={rules.gen} value={item}
+        onChange={value => onChange({ ...state, itemTest: value === source ? undefined : { source, value } })} />
+      {item !== source && mon.set && <button type="button" className="min-h-10 text-xs font-medium text-primary underline"
+        onClick={() => onChange({ ...state, itemTest: undefined })}>Use {mon.fromBuild ? 'Build' : 'pasted'} item{source ? ' · ' + source : ''}</button>}
       <div className="grid grid-cols-6 gap-1">
         {STATS.map(({ key, label }) => (
           <label key={key} className="flex flex-col items-center gap-0.5 text-xs">
@@ -242,7 +258,7 @@ function SideEditor({ title, role, mon, state, onChange }: {
         )}
       </div>
       <div className="flex flex-wrap gap-1">
-        <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...defaultSide({ ...mon, set: undefined }, 'attacker', rules), buildStats: buildStats(mon), ability: state.ability, tera: state.tera })}>Max offence</Button>
+        <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...defaultSide({ ...mon, set: undefined }, 'attacker', rules), buildStats: buildStats(mon), itemTest: state.itemTest, ability: state.ability, tera: state.tera })}>Max offence</Button>
         <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...state, invest: rules.spreads.physicalBulk, original: undefined, nature: 'Bold' })}>Max physical bulk</Button>
         <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...state, invest: rules.spreads.specialBulk, original: undefined, nature: 'Calm' })}>Max special bulk</Button>
         {mon.set && <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange(defaultSide(mon, role, rules))}>{mon.fromBuild ? 'Build set' : 'Pasted set'}</Button>}
@@ -369,13 +385,13 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
                 <div className="absolute inset-y-0 left-0 bg-green-500" style={{ width: `${hpLeftMin}%` }} />
               </div>
               {hits && <p className="text-xs text-muted-foreground">Per hit. {move.name} hits {hits[0] === hits[1] ? hits[0] : `${hits[0]}–${hits[1]}`} times.</p>}
-              <p className="text-xs text-muted-foreground">Includes common held items. Excludes species-specific effects, crits, burn, screens, terrain and Helping Hand.</p>
+              <p className="text-xs text-muted-foreground">Uses the selected form and held item. Excludes crits, burn, screens, terrain and Helping Hand.</p>
             </div>
           )}
           {move && (
             <p className="text-sm flex flex-wrap items-center gap-2">
-              <MoveChip name={move.name} type={move.type} />
-              <span className="text-muted-foreground">{move.category} · {move.basePower || '—'} BP · {move.shortDesc}</span>
+              <MoveChip name={move.name} type={result?.effectiveType ?? move.type} />
+              <span className="text-muted-foreground">{result?.effectiveType ?? move.type} · {move.category} · {move.basePower || '—'} BP · {move.shortDesc}</span>
             </p>
           )}
           {(commander.length > 0 || (state.weather === 'auto' && auto)) && (

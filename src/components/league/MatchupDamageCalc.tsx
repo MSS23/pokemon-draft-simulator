@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { ArrowLeftRight, Calculator } from 'lucide-react'
+import { CalcItem } from './CalcItem'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -38,6 +39,7 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
   const [attackingSide, setAttackingSide] = useState<MatchupMon['side']>('home')
   const [attackerId, setAttackerId] = useState<string | null>(null)
   const [defenderId, setDefenderId] = useState<string | null>(null)
+  const [items, setItems] = useState<Record<string, string>>({})
   const [power, setPower] = useState('80')
   const [category, setCategory] = useState<MoveCategory>('Physical')
   // null = follow the attacker's first type (a STAB move).
@@ -58,8 +60,8 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
 
   const result = useMemo(() => {
     if (!attacker || !defender) return null
-    return damageRange({ attacker, defender, power: Number(power), category, moveType: type, maxOffence, maxBulk })
-  }, [attacker, defender, power, category, type, maxOffence, maxBulk])
+    return damageRange({ attacker: { ...attacker, item: items[attacker.pickId] }, defender: { ...defender, item: items[defender.pickId] }, power: Number(power), category, moveType: type, maxOffence, maxBulk })
+  }, [attacker, defender, items, power, category, type, maxOffence, maxBulk])
 
   if (!hasBoth || !attacker || !defender) return null
 
@@ -96,6 +98,8 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="calc-attacker">Attacker ({teams[attackingSide].name})</Label>
             <MonSelect id="calc-attacker" value={attacker.pickId} options={attackers} onChange={id => { setAttackerId(id); setMoveType(null) }} />
+            <CalcItem label="Attacker" gen={9} value={items[attacker.pickId] ?? ''}
+              onChange={value => setItems(prev => ({ ...prev, [attacker.pickId]: value }))} />
           </div>
           <Button type="button" variant="outline" size="sm" onClick={swap} className="h-10 justify-self-start sm:justify-self-auto">
             <ArrowLeftRight className="h-4 w-4" />
@@ -104,6 +108,8 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="calc-defender">Defender ({teams[defendingSide].name})</Label>
             <MonSelect id="calc-defender" value={defender.pickId} options={defenders} onChange={setDefenderId} />
+            <CalcItem label="Defender" gen={9} value={items[defender.pickId] ?? ''}
+              onChange={value => setItems(prev => ({ ...prev, [defender.pickId]: value }))} />
           </div>
         </div>
 
@@ -181,8 +187,8 @@ export function MatchupDamageCalc({ mons, teams }: { mons: MatchupMon[]; teams: 
         )}
 
         <p className="text-xs text-muted-foreground">
-          Estimate only: level 50, 31 IVs, one target, no critical hit. It includes STAB and type effectiveness
-          and ignores items, abilities, weather, terrain, screens, stat changes and the spread-move reduction in doubles.
+          Estimate only: level 50, 31 IVs, one target, no critical hit. It includes held items, STAB and type effectiveness
+          and ignores abilities, weather, terrain, screens, stat changes and the spread-move reduction in doubles.
         </p>
       </CardContent>
     </Card>

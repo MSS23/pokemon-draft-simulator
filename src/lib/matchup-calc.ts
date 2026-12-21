@@ -62,6 +62,8 @@ export type MoveCategory = 'Physical' | 'Special'
 
 /** One side of a calc. The optional fields are for Matchup Prep's full sets. */
 export interface CalcSide {
+  /** Catalogue slug or Showdown species/form name. */
+  name?: string
   types: string[]
   stats: BaseStats
   /** Display name, e.g. 'Pixilate'. */
@@ -78,6 +80,7 @@ export interface CalcSide {
 }
 
 export interface DamageInput {
+  moveName?: string
   attacker: CalcSide
   defender: CalcSide
   power: number
@@ -98,6 +101,7 @@ export interface DamageInput {
 }
 
 export interface DamageResult {
+  effectiveType?: string
   min: number
   max: number
   defenderHp: number
@@ -109,9 +113,21 @@ export interface DamageResult {
 type CalcType = Pokemon['types'][number]
 const toCalcType = (t: string) => (t.charAt(0).toUpperCase() + t.slice(1).toLowerCase()) as CalcType
 
-// The library needs a species it knows; Mew is only a carrier. Base stats and
-// types are overridden, and its ability (Synchronize) never changes damage
-// unless the side names another ability.
+// PokeAPI uses explicit suffixes for some default forms and masks.
+const speciesAliases = new Map([
+  ['giratinaaltered', 'Giratina'],
+  ['pumpkabooaverage', 'Pumpkaboo'],
+  ['rockruffowntempo', 'Rockruff'],
+  ['marowaktotem', 'Marowak-Alola-Totem'],
+  ['ogerpontealmask', 'Ogerpon'],
+  ['ogerponhearthflamemask', 'Ogerpon-Hearthflame'],
+  ['ogerponwellspringmask', 'Ogerpon-Wellspring'],
+  ['ogerponcornerstonemask', 'Ogerpon-Cornerstone'],
+])
+
+// Other moves retain the existing per-hit overrides for power, typing and spread.
+const itemMoves = new Set(['ivycudgel', 'judgment', 'technoblast', 'multiattack', 'knockoff'])
+
 function carrier(
   gen: typeof GEN,
   level: number,
@@ -119,22 +135,30 @@ function carrier(
   evs: Partial<BaseStats>,
   nature: string
 ): Pokemon {
-  return new Pokemon(gen, 'Mew', {
+  const id = toID(mon.name ?? '')
+  const alias = speciesAliases.get(id) ?? id.replace(/^(pikachu[a-z]+)cap$/, '$1')
+  const species = gen.species.get(id) ?? gen.species.get(toID(alias))
+  const types = mon.types.map(toCalcType)
+  // The calculator deep-merges arrays on construction and cloning. Explicitly
+  // clear any secondary typing when the catalogue supplies only one type.
+  const overrideTypes = types.length === 1 && species?.types[1] ? [types[0], null] : types
+  return new Pokemon(gen, species?.name ?? 'Mew', {
     level,
     nature: mon.evs ? mon.nature ?? 'Serious' : nature,
     evs: mon.evs ?? evs,
-    ability: mon.ability,
+    // Omitted abilities must not enable the species' first ability by default.
+    ability: mon.ability || 'No Ability',
     item: mon.item ? gen.items.get(toID(mon.item))?.name : undefined,
     teraType: mon.teraType ? toCalcType(mon.teraType) : undefined,
     boosts: mon.boosts,
-    overrides: { baseStats: mon.stats, types: mon.types.map(toCalcType) as Pokemon['types'] },
+    overrides: { baseStats: mon.stats, types: overrideTypes as Pokemon['types'] },
   })
 }
 
 /**
  * Damage range, no crit. Includes STAB and type effectiveness, plus
  * the side's ability, boosts, Tera type, the doubles spread reduction and weather when given;
- * includes held items, except species-specific effects. Terrain and screens are omitted.
+ * includes held items using the resolved species and generation. Terrain and screens are omitted.
  * shortcut: the move is a contact-less carrier with no flags, so contact, sound and
  * punch abilities (Tough Claws, Iron Fist) are not applied; pass the real move when the prep calc needs them.
  */
@@ -164,8 +188,9 @@ export function damageRange(input: DamageInput): DamageResult {
   const power = Math.max(0, Math.floor(input.power) || 0)
   if (power === 0) return { min: 0, max: 0, defenderHp, minPercent: 0, maxPercent: 0 }
 
-  // Tackle is only a carrier too: power, type, category and target are overridden.
-  const move = new Move(gen, 'Tackle', {
+  const moveID = toID(input.moveName ?? '')
+  const realMove = itemMoves.has(moveID) ? gen.moves.get(moveID) : undefined
+  const move = new Move(gen, realMove?.name ?? 'Tackle', {
     isStellarFirstUse: true,
     overrides: {
       basePower: power, type: toCalcType(input.moveType), category: input.category,
@@ -173,7 +198,8 @@ export function damageRange(input: DamageInput): DamageResult {
     },
   })
   const field = new Field({ gameType: input.spread ? 'Doubles' : 'Singles', weather: input.weather })
-  const [min, max] = calculate(gen, attacker, defender, move, field).range()
+  const result = calculate(gen, attacker, defender, move, field)
+  const [min, max] = result.range()
   const percent = (n: number) => Math.round((n / defenderHp) * 1000) / 10
-  return { min, max, defenderHp, minPercent: percent(min), maxPercent: percent(max) }
+  return { ...(input.moveName && { effectiveType: result.move.type }), min, max, defenderHp, minPercent: percent(min), maxPercent: percent(max) }
 }
