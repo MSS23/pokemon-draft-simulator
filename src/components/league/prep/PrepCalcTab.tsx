@@ -36,11 +36,25 @@ export interface CalcState {
   statSystem?: StatSystem
   attacker?: CalcSideState
   defender?: CalcSideState
+  preferredPick?: string
   moveId?: string
   /** 'auto' follows Drought, Drizzle, Sand Stream and Snow Warning on the field. */
   weather: 'auto' | 'none' | Weather
   /** Unset: follow the move (spread moves get x0.75 in doubles). */
   spread?: boolean
+}
+
+/** Read new defaults from the shared team, leaving the opponent and field intact. */
+export function calcAfterImport(state: CalcState, importedIds: string[], myIds = importedIds): CalcState {
+  if (!importedIds.length) return state
+  const swapped = state.attacker && !myIds.includes(state.attacker.pickId)
+  const own = swapped ? state.defender : state.attacker
+  const preferredPick = own && importedIds.includes(own.pickId) ? own.pickId : importedIds[0]
+  if (swapped) return { ...state, preferredPick, defender: undefined }
+  return {
+    ...state, preferredPick, attacker: undefined, moveId: undefined, spread: undefined,
+    defender: state.defender && myIds.includes(state.defender.pickId) ? undefined : state.defender,
+  }
 }
 
 /** Any stored value -> a calc state under these rules: spreads converted to the format's unit, Tera and weather it lacks dropped. */
@@ -237,8 +251,12 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
   const teamOf = (mon: PrepMon) => (mine.includes(mon) ? mine : theirs)
   const sideOf = (mon: PrepMon): 'you' | 'them' => (mine.includes(mon) ? 'you' : 'them')
 
-  const attacker = find(state.attacker?.pickId) ?? mine.find(m => m.stats) ?? all[0]
-  const defender = find(state.defender?.pickId) ?? (mine.includes(attacker) ? theirs : mine).find(m => m.stats) ?? all.find(m => m !== attacker) ?? attacker
+  const preferred = mine.find(m => m.stats && m.pickId === state.preferredPick && m.set)
+    ?? mine.find(m => m.stats && m.fromBuild)
+    ?? mine.find(m => m.stats && m.set)
+    ?? mine.find(m => m.stats)
+  const attacker = find(state.attacker?.pickId) ?? preferred ?? all[0]
+  const defender = find(state.defender?.pickId) ?? (mine.includes(attacker) ? theirs.find(m => m.stats) : preferred) ?? all.find(m => m !== attacker) ?? attacker
   if (!attacker || !defender) return <p className="text-sm text-muted-foreground">Pick two teams with known Pokémon to use the calc.</p>
 
   const attackerState = state.attacker?.pickId === attacker.pickId ? state.attacker : defaultSide(attacker, 'attacker', rules)
@@ -260,7 +278,10 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
 
   const pickMon = (role: 'attacker' | 'defender', pickId: string) => {
     const mon = find(pickId)
-    if (mon) setState(s => ({ ...s, [role]: defaultSide(mon, role, rules) }))
+    if (mon) setState(s => ({
+      ...s, [role]: defaultSide(mon, role, rules),
+      ...(role === 'attacker' && { moveId: undefined, spread: undefined }),
+    }))
   }
   const option = (m: PrepMon) => <option key={m.pickId} value={m.pickId}>{formatPokemonName(m.name)}</option>
   const monSelect = (role: 'attacker' | 'defender', value: string) => (

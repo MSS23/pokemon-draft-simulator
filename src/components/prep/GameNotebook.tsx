@@ -6,7 +6,7 @@ import { usePrepRules } from './PrepRulesContext'
 import { parsePokePaste } from '@/lib/pokepaste-parser'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { GameSide } from './GameSide'
-import { OwnTeamPaste } from './OwnTeamPaste'
+import { OwnTeamPaste, type TeamImport, type OwnTeam } from './OwnTeamPaste'
 import { useGameNotes } from './useGameNotes'
 import { GameSummary } from './GameSummary'
 
@@ -15,6 +15,8 @@ export type Game = { mine: Side; theirs: Side; result: 'win' | 'loss' | ''; note
 export type Book = { own?: Record<string,{item:string;moves:string[]}>; moves?: Record<string, string[]>; openSheet?: boolean; revealed?: Record<string,string>; sheet?: Record<string,string>; format: 1 | 3; games: Game[] }
 type Fixture = { id: string; week: number; home: string; away: string; format: string; status: string }
 type Props = {
+  onTeamImport?: TeamImport
+  chosen?: string[]
   data?: PrepData | null
   mine: PrepMon[]; theirs: PrepMon[]; storage: string | null
   team: string; opponent: string; fixtures: Fixture[]; bestOf: 1 | 3
@@ -53,7 +55,7 @@ export function GameNotebook(props: Props) {
   </div>
 }
 
-function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) {
+function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, team, opponent, bestOf }: Props) {
   const { book, save, status, cached, retry, resolve } = useGameNotes(storage, () => load(storage, bestOf))
   const [index, select] = useState(0)
   const [summary, showSummary] = useState(false)
@@ -63,6 +65,17 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
   const options = useMemo(() => itemNames(rules).map(item => <option key={item} value={item} />), [rules])
   const [paste, setPaste] = useState('')
   const [feedback, report] = useState('')
+  // Read shared sets directly so editing Build never rewrites a game's notes or lineup.
+  const mine = chosen?.length
+    ? [...chosen.flatMap(id => roster.filter(m => m.pickId === id)), ...roster.filter(m => !chosen.includes(m.pickId))]
+    : roster
+  const shared: OwnTeam = {}
+  for (const mon of mine) {
+    if (mon.set && (!chosen?.length || chosen.includes(mon.pickId))) {
+      shared[mon.pickId] = { item: mon.set.item ?? '', moves: mon.set.moves }
+    }
+  }
+  const ownTeam = Object.keys(shared).length ? shared : book.own
   const source = book.openSheet ? 'sheet' : 'revealed'
   const items = book[source] ?? {}
   const moves = book.moves ?? {}
@@ -136,7 +149,7 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
     </div>
     {(sweep || book.format === 1) && <p className="text-xs text-muted-foreground">{sweep ? 'Decided in two games.' : 'Only Game 1 counts.'} Later notes are kept and excluded from totals.</p>}
     {summary ? <GameSummary moves={book.openSheet ? undefined : moves} items={items} games={games} mine={mine} theirs={theirs} /> : <>
-      <OwnTeamPaste mine={mine} own={book.own} onImport={own => {
+      <OwnTeamPaste mine={mine} own={ownTeam} onTeamImport={onTeamImport} onImport={own => {
         const clear = (items?: Record<string,string>) => items && Object.fromEntries(
           Object.entries(items).filter(([id]) => !Object.hasOwn(own, id))
         )
@@ -171,7 +184,7 @@ function Editor({ data, mine, theirs, storage, team, opponent, bestOf }: Props) 
       </div>
       {index > 0 && <div className="flex flex-wrap gap-2">{reuse('mine',mine)}{reuse('theirs',theirs)}</div>}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        <GameSide {...itemProps} own={book.own} title={'You · ' + team} mons={mine} entries={game.mine} onChange={side => update({ mine: side })} />
+        <GameSide {...itemProps} own={ownTeam} title={'You · ' + team} mons={mine} entries={game.mine} onChange={side => update({ mine: side })} />
         <GameSide {...itemProps} title={'Opponent · ' + opponent} mons={theirs} entries={game.theirs}
           data={data} moves={moves} setMove={(id, slot, value) => {
             const next = Array.from({ length: 4 }, (_, i) => moves[id]?.[i] ?? '')

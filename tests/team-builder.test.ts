@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  emptyBuild, exportTeamPaste, importTeamPaste, natureLabel, pastedInvestment, readBuild, reconcileBuild, setWarnings,
+  emptyBuild, exportTeamPaste, importTeamPaste, importTeamSets, natureLabel, pastedInvestment, readBuild, reconcileBuild, setWarnings,
   toggleBring4, toggleChosen, usableSet, validateSet,
   type BuildState,
 } from '@/lib/prep/team-builder'
@@ -44,6 +44,16 @@ Careful Nature
 - U-turn`
 
 describe('importTeamPaste', () => {
+  it('replaces a full lineup from parsed sets and keeps benched builds', () => {
+    const team = mons.map(({ name }) => ({ name, moves: ['Protect'], evs: {}, ivs: {} }))
+    const first = importTeamSets(team.slice(0,6), mons, EMPTY_BUILD, RULES).state
+    const next = importTeamSets(team.slice(1), mons, { ...first, bring4: ['p1','p2'] }, RULES).state
+    expect(next.chosen).toEqual(['p2','p3','p4','p5','p6','p7'])
+    expect(next.bring4).toEqual(['p2'])
+    expect(next.sets.p1).toEqual(first.sets.p1)
+    expect(next.sets.p7.moves).toEqual(['protect'])
+  })
+
   it('reads Showdown EVs as SP = floor((EV + 4) / 8) and keeps ability, item, nature and moves', () => {
     const r = importTeamPaste(SHOWDOWN, mons, EMPTY_BUILD, RULES)
     expect(r.state.chosen).toEqual(['p1'])
@@ -219,4 +229,11 @@ describe('explicit Stat Points in team imports', () => {
     expect(after.skipped[0].reason).toContain('most per stat is 32')
     expect(after.state).toEqual(EMPTY_BUILD)
   })
+})
+
+it('avoids prefix collisions and ambiguous forms when applying a shared team', () => {
+  const roster = [mon('a', 'mewtwo', []), mon('b', 'rotom-wash', []), mon('c', 'rotom-heat', [])]
+  const paste = importTeamPaste('Mew @ Leftovers\n\nRotom @ Choice Scarf\n\nRotom-Wash @ Sitrus Berry', roster, EMPTY_BUILD, RULES)
+  expect(paste.state.chosen).toEqual(['b'])
+  expect(paste.skipped).toHaveLength(2)
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertTriangle, ChevronDown, ClipboardPaste, Users } from 'lucide-react'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
@@ -11,7 +11,7 @@ import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine } from '@/
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
+import { calcAfterImport, defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
 import { TurnPractice } from './TurnPractice'
 import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
@@ -25,9 +25,8 @@ import { createLogger } from '@/lib/logger'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { resolveMoves } from '@/lib/prep/flags'
 import { getPrepRules } from '@/lib/prep/format-rules'
-import { toId } from '@/lib/prep/ids'
 import { spreadError } from '@/lib/prep/stats'
-import { buildToPokemonSet, pastedInvestment, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
+import { importTeamSets, matchMon, type ImportResult, buildToPokemonSet, pastedInvestment, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -47,12 +46,6 @@ const PHONE_LABELS: Record<Tab, string> = {
 const TAB_LABELS: [Tab, string][] = [
   ['doc', 'Matchup doc'], ['build', 'Build'], ['calc', 'Damage calc'], ['moves', 'Pokémon & moves'], ['types', 'Type weaknesses'], ['speed', 'Speed tiers'], ['games', 'Game notes'], ['practice', 'Practice'],
 ]
-
-/** The pasted set for a rostered Pokemon: same name, else one name starting with the other (Tatsugiri / tatsugiri-curly). */
-function matchSet(name: string, sets: PokemonSet[]): PokemonSet | undefined {
-  const id = toId(name)
-  return sets.find(s => toId(s.name) === id) ?? sets.find(s => id.startsWith(toId(s.name)) || toId(s.name).startsWith(id))
-}
 
 export interface PrepWorkspaceProps {
   /** The league's or draft's format: decides movepools, stats, level, Tera and Megas (getPrepRules). Missing = the default format. */
@@ -139,7 +132,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   // Build tab state, per my team + opponent.
   const [rawBuild, setRawBuild, syncBuild] = usePrepState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, null)
 
-  const toMon = (p: PrepPick, withSets: PokemonSet[]): PrepMon => {
+  const toMon = (p: PrepPick): PrepMon => {
     const entry = pokemonById?.get(p.pokemonId)
     const name = (entry?.name ?? p.pokemonName).toLowerCase()
     const st = entry?.stats
@@ -151,25 +144,53 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
       types: entry?.types.map(t => t.name) ?? [],
       stats: older?.stats ? older.stats : st ? { hp: st.hp, atk: st.attack, def: st.defense, spa: st.specialAttack, spd: st.specialDefense, spe: st.speed } : null,
       abilities: older?.abilities ?? entry?.abilities ?? [],
-      set: matchSet(name, withSets),
     }
   }
   // My roster as drafted (pasted sets only): the Build tab edits from this.
-  const roster = useMemo(() => picks.filter(p => p.teamId === teamId).map(p => toMon(p, sets)),
+  const roster = useMemo(() => {
+    const mons = picks.filter(p => p.teamId === teamId).map(toMon)
+    for (const set of sets) {
+      const mon = matchMon(set.name, mons)
+      if (mon && !mon.set) mon.set = set
+    }
+    return mons
+  },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [picks, teamId, sets, pokemonById, prep])
   // Stale pick ids (traded, dropped) are filtered out here; the cleaned state is written only on the next edit (no write loop).
   const rosterIds = useMemo(() => roster.map(m => m.pickId), [roster])
-  const build = useMemo(() => reconcileBuild(readBuild(rawBuild, rules), rosterIds), [rawBuild, rosterIds, rules])
+  // Older team pastes and new matchups can seed Build until this matchup has its own edits.
+  const buildFrom = useCallback((raw: unknown) => {
+    const saved = reconcileBuild(readBuild(raw, rules), rosterIds)
+    return raw == null && rawSets.length ? importTeamSets(rawSets, roster, saved, rules).state : saved
+  }, [roster, rosterIds, rules, rawSets])
+  const build = useMemo(() => buildFrom(rawBuild), [buildFrom, rawBuild])
   const setBuild = (fn: (prev: BuildState) => BuildState) =>
-    setRawBuild((prev: unknown) => fn(reconcileBuild(readBuild(prev, rules), rosterIds)))
+    setRawBuild((prev: unknown) => fn(buildFrom(prev)))
+  const [receipt, setReceipt] = useState<{ key: string; message: string }>()
+  const matchup = JSON.stringify([store, teamId, opponentId])
+  function importTeam(team: PokemonSet[]): ImportResult {
+    const result = importTeamSets(team, roster, build, rules)
+    if (result.imported.length) {
+      const ids = result.imported.map(mon => mon.pickId)
+      // Keep original spread units for future format changes. Ignore unmatched and duplicate entries.
+      setSets(result.matched)
+      setRawBuild(result.state)
+      setCalc(prev => calcAfterImport(prev, ids, rosterIds))
+    }
+    const count = result.imported.length
+    const message = count ? `Applied ${count} ${count === 1 ? 'set' : 'sets'} to Build, Damage and Game Notes.` : 'No matching sets. Your team is unchanged.'
+    setReceipt({ key: matchup, message: [message, ...result.skipped.map(s => s.name + ' — ' + s.reason + '.')].join(' ') })
+    return result
+  }
+
   // What the other tabs see: a chosen Build set wins over a pasted set, which wins over the defaults.
   const mine = useMemo(() => roster.map(m => {
     const b = build.chosen.includes(m.pickId) ? build.sets[m.pickId] : undefined
     // An over-cap spread never reaches Calc or Speed: the pasted set or defaults stay.
     return usableSet(b, rules) ? { ...m, set: buildToPokemonSet(m, b, prep, rules), fromBuild: true as const } : m
   }), [roster, build, prep, rules])
-  const theirs = useMemo(() => picks.filter(p => p.teamId === opponentId).map(p => toMon(p, [])),
+  const theirs = useMemo(() => picks.filter(p => p.teamId === opponentId).map(toMon),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [picks, opponentId, pokemonById, prep])
 
@@ -243,20 +264,21 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
         <div className="border-t">
           <CollapsibleBlock
-            title="Import sets (optional)"
+            title="Import team"
             icon={ClipboardPaste}
             headingLevel="h3"
-            badge={sets.length ? <span data-sets-saved className="shrink-0 text-xs text-muted-foreground tabular-nums">{sets.length} sets saved</span> : undefined}
+            badge={sets.length ? <span data-sets-saved className="shrink-0 text-xs text-muted-foreground tabular-nums">{sets.length} {sets.length === 1 ? 'set' : 'sets'}</span> : undefined}
 
             bodyClassName="space-y-2 pb-2"
           >
-            <p className="text-sm text-muted-foreground">Use your own spreads for speed tiers and damage calculations.</p>
-            <PokePasteImport onImport={setSets} existingPokemonNames={mine.map(m => m.name)} />
+            <p className="text-sm text-muted-foreground">Paste once for Build, Damage and Game Notes. Importing replaces your selection and updates matching sets.</p>
+            <PokePasteImport key={matchup} embedded onImport={team => importTeam(team).imported.length > 0} existingPokemonNames={mine.map(m => m.name)} />
+            {receipt?.key === matchup && <p role="status" className="break-words text-sm">{receipt.message}</p>}
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {sets.length
                 ? <>
-                    <span>{sets.length} pasted sets for {teamName(teamId)}.</span>
-                    <Button type="button" size="sm" variant="ghost" className="h-11 md:h-7" onClick={() => setSets([])}>Clear sets</Button>
+                    <span>Clearing the paste keeps your saved builds.</span>
+                    <Button type="button" size="sm" variant="ghost" className="h-11 md:h-7" onClick={() => { setSets([]); setReceipt(undefined) }}>Clear paste</Button>
                   </>
                 : null}
             </div>
@@ -312,7 +334,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
             <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
-            {mine.length && theirs.length ? <GameNotebook data={prep} key={JSON.stringify([store,teamId,opponentId])}
+            {mine.length && theirs.length ? <GameNotebook onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
               bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
@@ -320,7 +342,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById
-              ? <PrepBuildTab roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
+              ? <PrepBuildTab onTeamImport={importTeam} roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           {tab !== 'practice' && tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (

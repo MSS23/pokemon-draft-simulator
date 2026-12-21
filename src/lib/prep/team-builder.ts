@@ -216,10 +216,17 @@ export function pastedInvestment({ evs, ivs, statSystem }: Pick<PokemonSet, 'evs
   return { invest, note: `EVs converted to Stat Points ((EV + 4) / 8): ${total} SP, over ${rules.total}, fix it before the calc uses it` }
 }
 
-/** Roster Pokemon a pasted species name refers to: same id, else one id starting with the other. */
+/** Roster Pokemon a pasted species name refers to: exact match, then a single unambiguous form. */
 export function matchMon<M extends Pick<PrepMon, 'name'>>(species: string, mons: M[]): M | undefined {
   const id = toId(species)
-  return mons.find(m => toId(m.name) === id) ?? mons.find(m => toId(m.name).startsWith(id) || id.startsWith(toId(m.name)))
+  if (!id) return undefined
+  const exact = mons.filter(m => toId(m.name) === id)
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined
+  // Only allow a form boundary. Mew must never match Mewtwo.
+  const baseOf = (base: string, form: string) => form.split(/[- ]/).some((_, i, parts) =>
+    i > 0 && toId(parts.slice(0, i).join('')) === base)
+  const forms = mons.filter(m => baseOf(id, m.name) || baseOf(toId(m.name), species))
+  return forms.length === 1 ? forms[0] : undefined
 }
 
 export interface ImportResult {
@@ -230,10 +237,15 @@ export interface ImportResult {
 
 /** Read a whole Showdown / PokePaste team into the build: matched sets replace those Pokemon's sets and become the chosen 6. */
 export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState, rules: PrepRules): ImportResult {
+  return importTeamSets(parsePokePaste(text), mons, state, rules)
+}
+
+export function importTeamSets(team: PokemonSet[], mons: PrepMon[], state: BuildState, rules: PrepRules): ImportResult & { matched: PokemonSet[] } {
+  const matched: PokemonSet[] = []
   const imported: ImportResult['imported'] = []
   const skipped: ImportResult['skipped'] = []
   const sets = { ...state.sets }
-  for (const p of parsePokePaste(text)) {
+  for (const p of team) {
     const mon = matchMon(p.name, mons)
     if (!mon) { skipped.push({ name: p.name, reason: 'not on your roster' }); continue }
     if (imported.some(i => i.pickId === mon.pickId)) { skipped.push({ name: p.name, reason: 'already in this paste' }); continue }
@@ -249,11 +261,12 @@ export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState
       ...(tera && { tera }),
       moves: [...new Set(p.moves.map(toId))].slice(0, MAX_BRING),
     }
+    matched.push(p)
     imported.push({ pickId: mon.pickId, name: mon.name, note })
   }
-  if (!imported.length) return { state, imported, skipped }
+  if (!imported.length) return { state, imported, skipped, matched }
   const chosen = imported.map(i => i.pickId)
-  return { state: { ...state, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped }
+  return { state: { ...state, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped, matched }
 }
 
 /** "charizard-mega-y" -> "Charizard-Mega-Y": Showdown spelling that re-imports to the same Pokemon. */

@@ -10,7 +10,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { PrepCalcTab, readCalc } from '@/components/league/prep/PrepCalcTab'
+import { PrepCalcTab, readCalc, calcAfterImport, defaultSide } from '@/components/league/prep/PrepCalcTab'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 
@@ -125,4 +125,23 @@ describe('League hub cards', () => {
     expect(src.match(/(?<![\w:-])truncate(?![\w-])/g)).toBeNull()
     expect((src.match(/break-words sm:truncate/g) ?? []).length).toBeGreaterThanOrEqual(6)
   })
+})
+
+it('refreshes imported sets and moves while preserving the opponent on either side', () => {
+  const rules = getPrepRules()
+  const own = defaultSide(mine[1], 'attacker', rules)
+  const opponent = defaultSide(theirs[1], 'defender', rules)
+  const ids = mine.map(m => m.pickId)
+  const state = calcAfterImport({ attacker: own, defender: opponent, weather: 'none', moveId: 'moonblast', spread: false }, ['sylveon'], ids)
+  expect(state).toMatchObject({ weather: 'none', defender: opponent, attacker: undefined, moveId: undefined, spread: undefined })
+  const swapped = calcAfterImport({ attacker: opponent, defender: own, weather: 'auto', moveId: 'wavecrash' }, ['sylveon'], ids)
+  expect(swapped).toMatchObject({ attacker: opponent, moveId: 'wavecrash', defender: undefined })
+  const props = { mine: [...mine].reverse(), theirs, data: prep, setState: vi.fn() }
+  const view = render(<PrepCalcTab {...props} state={state} />)
+  expect(screen.getByLabelText('Attacker')).toHaveValue('sylveon')
+  expect(screen.getByLabelText('Move')).toHaveValue('hypervoice')
+  expect(screen.getByLabelText('Defender')).toHaveValue('dondozo')
+  view.rerender(<PrepCalcTab {...props} state={swapped} />)
+  expect(screen.getByLabelText('Defender')).toHaveValue('sylveon')
+  expect(screen.getByLabelText('Move')).toHaveValue('wavecrash')
 })

@@ -15,6 +15,7 @@ import {
   defaultBuildSet, exportTeamPaste, importTeamPaste, itemNames, MAX_BRING, MAX_CHOSEN, natureLabel, STAT_KEYS, STAT_LABEL,
   setWarnings, toggleBring4, toggleChosen, validateSet, type BuildSet, type BuildState, type ImportResult,
 } from '@/lib/prep/team-builder'
+import { parsePokePaste, type PokemonSet } from '@/lib/pokepaste-parser'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { cn } from '@/lib/utils'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -25,13 +26,14 @@ interface Props {
   data: PrepData | null
   prepError?: Error | null
   build: BuildState
+  onTeamImport?: (sets: PokemonSet[]) => ImportResult
   setBuild: (fn: (prev: BuildState) => BuildState) => void
 }
 
 const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
 
 /** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
-export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props) {
+export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport }: Props) {
   const rules = usePrepRules()
   const items = useMemo(() => itemNames(rules), [rules])
   const [notice, setNotice] = useState<string | null>(null)
@@ -105,7 +107,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild }: Props
           ))}
         </ul>
       )}
-      <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} />
+      <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} onTeamImport={onTeamImport} />
       <datalist id={itemListId}>{items.map(i => <option key={i} value={i} />)}</datalist>
     </div>
   )
@@ -257,7 +259,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
   )
 }
 
-function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'data' | 'build' | 'setBuild'>) {
+function PastePanel({ roster, data, build, setBuild, onTeamImport }: Pick<Props, 'roster' | 'data' | 'build' | 'setBuild' | 'onTeamImport'>) {
   const rules = usePrepRules()
   const [text, setText] = useState('')
   const [result, setResult] = useState<ImportResult | null>(null)
@@ -272,9 +274,9 @@ function PastePanel({ roster, data, build, setBuild }: Pick<Props, 'roster' | 'd
   const exported = exportTeamPaste(build, roster, data, rules, exportUnit)
 
   const runImport = () => {
-    const r = importTeamPaste(text, roster, build, rules)
+    const r = onTeamImport ? onTeamImport(parsePokePaste(text)) : importTeamPaste(text, roster, build, rules)
     setResult(r)
-    if (r.imported.length) setBuild(() => r.state)
+    if (!onTeamImport && r.imported.length) setBuild(() => r.state)
   }
   const copy = () => {
     const fallback = () => { exportRef.current?.select(); setCopyMsg('Copy did not work here: the text is selected below, copy it yourself.') }

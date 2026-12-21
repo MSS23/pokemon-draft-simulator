@@ -133,6 +133,28 @@ describe('Prep Build tab', () => {
     expect(slot2.options[slot2.selectedIndex].text).toBe('Knock Off')
   })
 
+  it('applies one paste across tabs and preserves the team on an unmatched import', async () => {
+    const first = renderTab('build')
+    await screen.findByRole('button', { name: 'Bring Incineroar' })
+    fireEvent.click(screen.getByRole('button', { name: /Import team/ }))
+    const input = screen.getByLabelText('Showdown team export text')
+    fireEvent.change(input, { target: { value: 'Incineroar @ Sitrus Berry\nAbility: Intimidate\n- Fake Out' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply team' }))
+    expect(stored().chosen).toEqual(['m0'])
+    expect(stored().sets.m0.item).toBe('Sitrus Berry')
+    fireEvent.change(input, { target: { value: 'Pikachu @ Light Ball\n- Thunderbolt' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply team' }))
+    expect(screen.getByText(/No matching sets/)).toBeVisible()
+    expect(stored().chosen).toEqual(['m0'])
+    first.unmount()
+    const damage = renderTab('calc')
+    await screen.findByText(/From your Build: Sitrus Berry/)
+    damage.unmount()
+    renderTab('games')
+    fireEvent.click(await screen.findByText(/My team · 1/))
+    expect(screen.getByText('Fake Out')).toBeVisible()
+  })
+
   it('tolerates corrupt storage', async () => {
     localStorage.setItem('prep:test:build:me:them', '{"v":9,"chosen":"x"}')
     renderTab('build')

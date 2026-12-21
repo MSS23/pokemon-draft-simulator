@@ -11,17 +11,18 @@ import { parsePokePaste, fetchPokePaste, formatSpread, type PokemonSet } from '@
 import { Textarea } from '@/components/ui/textarea'
 
 interface PokePasteImportProps {
-  onImport: (sets: PokemonSet[]) => void
+  onImport: (sets: PokemonSet[]) => void | boolean
+  embedded?: boolean
   existingPokemonNames?: string[]
 }
 
-export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePasteImportProps) {
+export function PokePasteImport({ onImport, embedded = false, existingPokemonNames = [] }: PokePasteImportProps) {
   const [url, setUrl] = useState('')
   const [pasteText, setPasteText] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<PokemonSet[] | null>(null)
-  const [mode, setMode] = useState<'url' | 'paste'>('url')
+  const [mode, setMode] = useState<'url' | 'paste'>(embedded ? 'paste' : 'url')
   const [expanded, setExpanded] = useState(false)
 
   const handleFetch = useCallback(async () => {
@@ -30,7 +31,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
     setIsLoading(true)
     try {
       const sets = await fetchPokePaste(url)
-      if (sets.length === 0) throw new Error('No Pokemon found in paste')
+      if (sets.length === 0) throw new Error('No Pokémon found in paste')
       setPreview(sets)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch PokePaste')
@@ -53,7 +54,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
 
   const handleConfirm = useCallback(() => {
     if (preview) {
-      onImport(preview)
+      if (onImport(preview) === false) return
       setPreview(null)
       setUrl('')
       setPasteText('')
@@ -63,7 +64,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
 
   return (
     <div className="space-y-3">
-      <button
+      {!embedded && <button
         onClick={() => setExpanded(!expanded)}
         className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
         aria-expanded={expanded}
@@ -72,9 +73,9 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
         <Upload className="h-4 w-4" />
         Import sets from PokePaste / Showdown
         {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-      </button>
+      </button>}
 
-      {expanded && (
+      {(embedded || expanded) && (
         <Card id="pokepaste-import-panel">
           <CardContent className="pt-4 space-y-3">
             {/* Mode toggle */}
@@ -82,7 +83,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
               <Button
                 size="sm"
                 variant={mode === 'url' ? 'default' : 'outline'}
-                onClick={() => setMode('url')}
+                onClick={() => { setMode('url'); setPreview(null); setError(null) }}
               >
                 <Link2 className="h-3 w-3 mr-1" />
                 PokePaste URL
@@ -90,7 +91,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
               <Button
                 size="sm"
                 variant={mode === 'paste' ? 'default' : 'outline'}
-                onClick={() => setMode('paste')}
+                onClick={() => { setMode('paste'); setPreview(null); setError(null) }}
               >
                 <Upload className="h-3 w-3 mr-1" />
                 Paste Text
@@ -102,7 +103,7 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
                 <Input
                   placeholder="https://pokepast.es/..."
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
+                  onChange={(e) => { setUrl(e.target.value); setPreview(null) }}
                   className="flex-1"
                   aria-label="PokePaste URL"
                 />
@@ -115,14 +116,26 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
                 <Textarea
                   placeholder="Paste your Showdown team export here..."
                   value={pasteText}
-                  onChange={(e) => setPasteText(e.target.value)}
+                  onChange={e => {
+                    const text = e.target.value
+                    setPasteText(text)
+                    setPreview(null)
+                    setError(null)
+                    if (embedded && text.trim()) {
+                      try {
+                        const sets = parsePokePaste(text)
+                        if (sets.length) setPreview(sets)
+                        else setError('Paste a Showdown team to preview your sets.')
+                      } catch { setError('Check the Showdown format and try again.') }
+                    }
+                  }}
                   rows={6}
-                  className="font-mono text-xs"
+                  className="font-mono text-base sm:text-sm"
                   aria-label="Showdown team export text"
                 />
-                <Button onClick={handleParse} disabled={!pasteText} size="sm">
+                {!embedded && <Button onClick={handleParse} disabled={!pasteText} size="sm">
                   Parse
-                </Button>
+                </Button>}
               </div>
             )}
 
@@ -135,15 +148,15 @@ export function PokePasteImport({ onImport, existingPokemonNames = [] }: PokePas
             {/* Preview */}
             {preview && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-medium">{preview.length} Pokemon found</span>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>
+                    <Button size="sm" variant="ghost" onClick={() => { setPreview(null); if (embedded) setPasteText('') }}>
                       <X className="h-3 w-3 mr-1" />
                       Cancel
                     </Button>
                     <Button size="sm" onClick={handleConfirm}>
-                      Import {preview.length} Sets
+                      {embedded ? 'Apply team' : 'Import ' + preview.length + ' Sets'}
                     </Button>
                   </div>
                 </div>
