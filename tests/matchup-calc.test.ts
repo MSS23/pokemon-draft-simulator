@@ -35,6 +35,18 @@ describe('damageRange', () => {
     expect(damageRange(base)).toEqual({ min: 39, max: 46, defenderHp: 175, minPercent: 22.3, maxPercent: 26.3 })
   })
 
+  it.each([6, 9] as const)('applies held items only to relevant damage in Gen %i', gen => {
+    const max = (item: string, category: DamageInput['category'], defenderItem = '') =>
+      damageRange({ ...base, gen, category, attacker: { ...base.attacker, item }, defender: { ...base.defender, item: defenderItem } }).max
+    expect(max('Choice Band', 'Physical')).toBe(68)
+    expect(max('Choice Band', 'Special')).toBe(46)
+    expect(max('Choice Specs', 'Special')).toBe(68)
+    expect(max(' life orb ', 'Physical')).toBe(60)
+    expect(max('', 'Special', 'Assault Vest')).toBe(31)
+    expect(max('', 'Physical', 'Assault Vest')).toBe(46)
+    expect(max('Unknown', 'Special')).toBe(46)
+  })
+
   it('applies STAB (x1.5)', () => {
     const r = damageRange({ ...base, attacker: { types: ['fire'], stats: flat100 } })
     expect([r.min, r.max]).toEqual([58, 69])

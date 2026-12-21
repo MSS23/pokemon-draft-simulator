@@ -145,3 +145,31 @@ it('refreshes imported sets and moves while preserving the opponent on either si
   expect(screen.getByLabelText('Defender')).toHaveValue('sylveon')
   expect(screen.getByLabelText('Move')).toHaveValue('wavecrash')
 })
+
+it('refreshes Build fields after reload without discarding independent calculator choices', () => {
+  const rules = getPrepRules()
+  const original = { ...mine[0], fromBuild: true as const }
+  const edited = { ...original, set: { ...original.set!, evs: { hp: 12 }, moves: ['Quick Attack'] } }
+  let saved = readCalc({ weather: 'none' }, rules)
+  function Calc({ own }: { own: PrepMon }) {
+    const [state, setState] = useState(() => readCalc(JSON.parse(JSON.stringify(saved)), rules))
+    saved = state
+    return <PrepCalcTab mine={[own]} theirs={theirs} data={prep} state={state} setState={setState} />
+  }
+  const hp = (index = 0) => screen.getAllByLabelText('HP Stat Points')[index]
+  const first = render(<Calc own={original} />)
+  fireEvent.change(hp(), { target: { value: '7' } })
+  fireEvent.change(screen.getByLabelText('Move'), { target: { value: 'moonblast' } })
+  expect(hp()).toHaveValue(7)
+  expect(screen.getByLabelText('Move')).toHaveValue('moonblast')
+  first.unmount()
+  const view = render(<Calc own={edited} />)
+  expect(hp()).toHaveValue(12)
+  expect(screen.getByLabelText('Move')).toHaveValue('quickattack')
+  expect(saved.weather).toBe('none')
+  fireEvent.change(hp(), { target: { value: '6' } })
+  expect(hp()).toHaveValue(6)
+  fireEvent.click(screen.getByRole('button', { name: /Swap attacker/ }))
+  view.rerender(<Calc own={original} />)
+  expect(hp(1)).toHaveValue(32)
+})

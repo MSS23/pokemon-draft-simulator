@@ -22,6 +22,7 @@ const STATS: { key: StatKey; label: string }[] = [
 ]
 
 export interface CalcSideState extends Spread {
+  buildStats?: string
   pickId: string
   nature: string
   ability: string
@@ -36,6 +37,7 @@ export interface CalcState {
   statSystem?: StatSystem
   attacker?: CalcSideState
   defender?: CalcSideState
+  buildMoves?: string
   preferredPick?: string
   moveId?: string
   /** 'auto' follows Drought, Drizzle, Sand Stream and Snow Warning on the field. */
@@ -63,6 +65,7 @@ export function readCalc(raw: unknown, rules: PrepRules): CalcState {
   const from: StatSystem = s.statSystem === 'ev' ? 'ev' : 'sp'
   const side = (v: (CalcSideState & { sp?: unknown }) | undefined): CalcSideState | undefined => v && typeof v === 'object' ? {
     pickId: String(v.pickId),
+    buildStats: v.buildStats,
     ...readSpread(v, from, rules),
     nature: String(v.nature ?? 'Serious'),
     ability: String(v.ability ?? ''),
@@ -78,12 +81,24 @@ export function readCalc(raw: unknown, rules: PrepRules): CalcState {
   }
 }
 
+// Calc experiments remain valid until the corresponding Build fields change.
+function buildStats(mon: PrepMon) {
+  const set = mon.fromBuild && mon.set
+  return set ? JSON.stringify([set.nature, set.ability, ...STATS.map(({ key }) => set.evs[key] ?? 0)]) : undefined
+}
+
+function currentSide(saved: CalcSideState | undefined, mon: PrepMon, role: 'attacker' | 'defender', rules: PrepRules) {
+  if (saved?.pickId !== mon.pickId) return defaultSide(mon, role, rules)
+  if (saved.buildStats === buildStats(mon)) return saved
+  return { ...defaultSide(mon, role, rules), boost: saved.boost, tera: saved.tera }
+}
+
 /** The Build or pasted set when there is one, otherwise max offence (attacker) or max bulk (defender). */
 export function defaultSide(mon: PrepMon, role: 'attacker' | 'defender', rules: PrepRules): CalcSideState {
   const ability = mon.set?.ability ?? mon.abilities[0] ?? ''
   if (mon.set) {
     const invest = Object.fromEntries(Object.entries(mon.set.evs).filter(([, v]) => v > 0)) as Investment
-    return { pickId: mon.pickId, invest, nature: mon.set.nature ?? 'Serious', ability, boost: 0 }
+    return { pickId: mon.pickId, buildStats: buildStats(mon), invest, nature: mon.set.nature ?? 'Serious', ability, boost: 0 }
   }
   if (role === 'defender') return { pickId: mon.pickId, invest: rules.spreads.bulk, nature: 'Serious', ability, boost: 0 }
   const physical = (mon.stats?.atk ?? 0) >= (mon.stats?.spa ?? 0)
@@ -144,8 +159,8 @@ function runCalc(ctx: Ctx, move: PrepMove, weather: Weather | undefined, spread:
     return b
   }
   return damageRange({
-    attacker: { types: attacker.types, stats: attacker.stats, ability: abilityName(a.ability), evs: toEvs(rules, a.invest), nature: a.nature, teraType: a.tera, boosts: boosts(attacker, ctx.attackerTeam, atkKey, a.boost) },
-    defender: { types: defender.types, stats: defender.stats, ability: abilityName(d.ability), evs: toEvs(rules, d.invest), nature: d.nature, teraType: d.tera, boosts: boosts(defender, ctx.defenderTeam, defKey, d.boost) },
+    attacker: { item: attacker.set?.item, types: attacker.types, stats: attacker.stats, ability: abilityName(a.ability), evs: toEvs(rules, a.invest), nature: a.nature, teraType: a.tera, boosts: boosts(attacker, ctx.attackerTeam, atkKey, a.boost) },
+    defender: { item: defender.set?.item, types: defender.types, stats: defender.stats, ability: abilityName(d.ability), evs: toEvs(rules, d.invest), nature: d.nature, teraType: d.tera, boosts: boosts(defender, ctx.defenderTeam, defKey, d.boost) },
     gen: rules.gen,
     level: rules.level,
     power: teraBlast === 'Stellar' ? 100 : move.basePower,
@@ -178,6 +193,7 @@ function SideEditor({ title, role, mon, state, onChange }: {
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <Eyebrow as="span">{title}</Eyebrow>
+          {mon.buildSpreadInvalid && <StatusPill tone="warn">Over budget · using zero investment</StatusPill>}
           {mon.fromBuild && <StatusPill tone="good">From your Build{mon.set?.item ? `: ${mon.set.item}` : ''}</StatusPill>}
         </span>
         <span className={cn('text-xs tabular-nums', used > rules.total ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground')}>{used} / {rules.total} {rules.units}</span>
@@ -226,7 +242,7 @@ function SideEditor({ title, role, mon, state, onChange }: {
         )}
       </div>
       <div className="flex flex-wrap gap-1">
-        <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...defaultSide({ ...mon, set: undefined }, 'attacker', rules), ability: state.ability, tera: state.tera })}>Max offence</Button>
+        <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...defaultSide({ ...mon, set: undefined }, 'attacker', rules), buildStats: buildStats(mon), ability: state.ability, tera: state.tera })}>Max offence</Button>
         <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...state, invest: rules.spreads.physicalBulk, original: undefined, nature: 'Bold' })}>Max physical bulk</Button>
         <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange({ ...state, invest: rules.spreads.specialBulk, original: undefined, nature: 'Calm' })}>Max special bulk</Button>
         {mon.set && <Button type="button" size="sm" variant="outline" className="h-11 md:h-7 text-xs" onClick={() => onChange(defaultSide(mon, role, rules))}>{mon.fromBuild ? 'Build set' : 'Pasted set'}</Button>}
@@ -259,10 +275,12 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
   const defender = find(state.defender?.pickId) ?? (mine.includes(attacker) ? theirs.find(m => m.stats) : preferred) ?? all.find(m => m !== attacker) ?? attacker
   if (!attacker || !defender) return <p className="text-sm text-muted-foreground">Pick two teams with known Pokémon to use the calc.</p>
 
-  const attackerState = state.attacker?.pickId === attacker.pickId ? state.attacker : defaultSide(attacker, 'attacker', rules)
-  const defenderState = state.defender?.pickId === defender.pickId ? state.defender : defaultSide(defender, 'defender', rules)
+  const attackerState = currentSide(state.attacker, attacker, 'attacker', rules)
+  const defenderState = currentSide(state.defender, defender, 'defender', rules)
+  const buildMoves = attacker.fromBuild ? JSON.stringify([attacker.pickId, attacker.set?.moves]) : undefined
+  const movesChanged = !!attacker.fromBuild && buildMoves !== state.buildMoves
   const moves = damagingMoves(attacker, data)
-  const moveId = state.moveId && moves.includes(state.moveId) ? state.moveId : moves[0]
+  const moveId = !movesChanged && state.moveId && moves.includes(state.moveId) ? state.moveId : moves[0]
   const move = moveId ? data.moves[moveId] : undefined
 
   const speedOf = (mon: PrepMon, s: CalcSideState) => finalStat(rules, mon, s, 'spe')
@@ -271,7 +289,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
     { ability: defenderState.ability, speed: speedOf(defender, defenderState) },
   ], rules)
   const weather = state.weather === 'auto' ? auto : state.weather === 'none' ? undefined : state.weather
-  const spread = rules.doubles && (state.spread ?? move?.spread ?? false)
+  const spread = rules.doubles && ((movesChanged ? undefined : state.spread) ?? move?.spread ?? false)
   const ctx: Ctx = { rules, data, attacker, attackerState, attackerTeam: teamOf(attacker), defender, defenderState, defenderTeam: teamOf(defender) }
   const result = move ? runCalc(ctx, move, weather, spread) : null
   const commander = [attacker, defender].filter(m => rules.doubles && commanderBoosts(m.name, teamOf(m).map(t => t.name)))
@@ -308,7 +326,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
             </label>
             <Button
               type="button" variant="outline" size="icon" className="mx-auto h-11 w-11 md:h-9 md:w-9" aria-label="Swap attacker and defender"
-              onClick={() => setState(s => ({ ...s, attacker: { ...defenderState, boost: 0 }, defender: { ...attackerState, boost: 0 }, moveId: undefined }))}
+              onClick={() => setState(s => ({ ...s, attacker: { ...defenderState, boost: 0 }, defender: { ...attackerState, boost: 0 }, moveId: undefined, spread: undefined }))}
             >
               <ArrowLeftRight className="h-4 w-4" />
             </Button>
@@ -319,7 +337,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
           </div>
           <div className="grid grid-cols-2 gap-x-2 gap-y-1 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
             <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Move
-              <select className={cn(selectClass, 'w-full sm:w-56')} value={moveId ?? ''} onChange={e => setState(s => ({ ...s, moveId: e.target.value, spread: undefined }))}>
+              <select className={cn(selectClass, 'w-full sm:w-56')} value={moveId ?? ''} onChange={e => setState(s => ({ ...s, buildMoves, moveId: e.target.value, spread: undefined }))}>
                 {moves.map(id => <option key={id} value={id}>{data.moves[id].name}</option>)}
               </select>
             </label>
@@ -332,7 +350,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
             </label>
             {rules.doubles && (
               <label className="col-span-2 flex min-h-11 md:min-h-8 items-center gap-2 text-sm">
-                <input type="checkbox" checked={spread} onChange={e => setState(s => ({ ...s, spread: e.target.checked }))} />
+                <input type="checkbox" checked={spread} onChange={e => setState(s => ({ ...s, buildMoves, moveId, spread: e.target.checked }))} />
                 Spread in doubles (×0.75)
               </label>
             )}
@@ -351,7 +369,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
                 <div className="absolute inset-y-0 left-0 bg-green-500" style={{ width: `${hpLeftMin}%` }} />
               </div>
               {hits && <p className="text-xs text-muted-foreground">Per hit. {move.name} hits {hits[0] === hits[1] ? hits[0] : `${hits[0]}–${hits[1]}`} times.</p>}
-              <p className="text-xs text-muted-foreground">No items, crits, burn, screens, terrain or Helping Hand.</p>
+              <p className="text-xs text-muted-foreground">Includes common held items. Excludes species-specific effects, crits, burn, screens, terrain and Helping Hand.</p>
             </div>
           )}
           {move && (
@@ -385,7 +403,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState }: Props) {
           icon={Table2}
           as="h3"
           title={`Quick sheet: ${formatPokemonName(attacker.name)} into ${sideOf(attacker) === 'you' ? 'their' : 'your'} team`}
-          hint={`${attacker.set ? 'Pasted moves.' : 'Strongest move of each of its types.'} Targets use their pasted set or max bulk (${rules.hints.bulk}).`}
+          hint={`${attacker.fromBuild ? 'Build moves.' : attacker.set ? 'Pasted moves.' : 'Strongest move of each of its types.'} Targets use their set or max bulk (${rules.hints.bulk}).`}
         />
         <div className="relative min-w-0 max-w-full overflow-x-auto">
           <table className="w-full border-collapse text-sm">

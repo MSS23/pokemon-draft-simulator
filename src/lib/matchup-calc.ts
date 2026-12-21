@@ -4,7 +4,7 @@
  * says otherwise); base stats and types come from the caller, so forms and Megas
  * the library does not know still work.
  */
-import { calcStat, calculate, Field, Generations, Move, Pokemon } from '@smogon/calc'
+import { calcStat, calculate, Field, Generations, Move, Pokemon, toID } from '@smogon/calc'
 
 export interface BaseStats {
   hp: number
@@ -66,6 +66,7 @@ export interface CalcSide {
   stats: BaseStats
   /** Display name, e.g. 'Pixilate'. */
   ability?: string
+  item?: string
   /** A full spread. When set, it replaces maxOffence / maxBulk for this side. */
   evs?: Partial<BaseStats>
   /** Used with evs; defaults to neutral. */
@@ -123,6 +124,7 @@ function carrier(
     nature: mon.evs ? mon.nature ?? 'Serious' : nature,
     evs: mon.evs ?? evs,
     ability: mon.ability,
+    item: mon.item ? gen.items.get(toID(mon.item))?.name : undefined,
     teraType: mon.teraType ? toCalcType(mon.teraType) : undefined,
     boosts: mon.boosts,
     overrides: { baseStats: mon.stats, types: mon.types.map(toCalcType) as Pokemon['types'] },
@@ -132,7 +134,7 @@ function carrier(
 /**
  * Damage range, no crit. Includes STAB and type effectiveness, plus
  * the side's ability, boosts, Tera type, the doubles spread reduction and weather when given;
- * ignores items, terrain and screens.
+ * includes held items, except species-specific effects. Terrain and screens are omitted.
  * shortcut: the move is a contact-less carrier with no flags, so contact, sound and
  * punch abilities (Tough Claws, Iron Fist) are not applied; pass the real move when the prep calc needs them.
  */

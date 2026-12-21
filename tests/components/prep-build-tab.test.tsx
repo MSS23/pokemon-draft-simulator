@@ -155,6 +155,22 @@ describe('Prep Build tab', () => {
     expect(screen.getByText('Fake Out')).toBeVisible()
   })
 
+  it('keeps linked moves and items when a spread is over budget', async () => {
+    localStorage.setItem('prep:test:build:me:them', JSON.stringify({
+      v: 2, statSystem: 'sp', chosen: ['m0'], bring4: [],
+      sets: { m0: { item: 'Life Orb', moves: ['fakeout'], invest: { hp: 32, atk: 32, spe: 32 } } },
+    }))
+    const view = renderTab('calc')
+    await screen.findByText('From your Build: Life Orb')
+    expect(screen.getByText(/Over budget/)).toBeVisible()
+    expect(screen.getAllByLabelText('Atk Stat Points')[0]).toHaveValue(0)
+    view.unmount()
+    renderTab('games')
+    fireEvent.click(await screen.findByText(/My team · 1/))
+    expect(screen.getByText('Fake Out')).toBeVisible()
+    expect(screen.getByText('Check spread in Build')).toBeVisible()
+  })
+
   it('tolerates corrupt storage', async () => {
     localStorage.setItem('prep:test:build:me:them', '{"v":9,"chosen":"x"}')
     renderTab('build')

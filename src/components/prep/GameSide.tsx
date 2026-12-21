@@ -9,6 +9,7 @@ type Role = 'lead' | 'back'
 type Entries = Record<string, { role: Role; kos: number | null; position?: number }>
 
 interface GameSideProps {
+  linked?: Set<string>
   own?: import('./OwnTeamPaste').OwnTeam
   title: string
   mons: PrepMon[]
@@ -45,7 +46,7 @@ function ObservedMoves({ mon, data, moves, setMove }: Pick<GameSideProps, 'data'
   </>
 }
 
-export function GameSide({ title, mons: roster, own, entries, onChange, items, setItem, itemList, openSheet, data, moves, setMove }: GameSideProps) {
+export function GameSide({ title, mons: roster, own, linked, entries, onChange, items, setItem, itemList, openSheet, data, moves, setMove }: GameSideProps) {
   const mons = own ? [...roster.filter(m => own[m.pickId]), ...roster.filter(m => !own[m.pickId])] : roster
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
@@ -117,8 +118,10 @@ export function GameSide({ title, mons: roster, own, entries, onChange, items, s
                     {id && !mon && <option value={id}>Former pick</option>}
                     {mons.map(m => <option key={m.pickId} value={m.pickId} disabled={m.pickId !== id && !!entries[m.pickId]}>{formatPokemonName(m.name)}</option>)}
                   </select>
+                  {linked?.has(id) && <p className="text-xs text-muted-foreground">Linked to Build</p>}
                   {setItem && id && <input id={heading + '-' + id} list={itemList} className={control + ' scroll-mt-56'} aria-label={slot + ' item'} value={items?.[id] ?? own?.[id]?.item ?? mon?.set?.item ?? ''} placeholder={openSheet ? 'Sheet item' : 'Unknown item'} onChange={e => setItem(id,e.target.value)} />}
                   {!!myMoves?.length && <p className="break-words text-sm">{myMoves.join(' · ')}</p>}
+                  {own?.[id]?.spread && <p className="text-xs text-muted-foreground">{own[id].spread}</p>}
                   {mon && setMove && !openSheet && <ObservedMoves key={id} mon={mon} data={data} moves={moves} setMove={setMove} />}
                   <div className="flex items-center gap-1"><span className="text-xs font-medium">KOs</span>
                   <select aria-label={slot + ' KOs'} className={control} disabled={!entry} value={entry?.kos ?? ''} onChange={event => {

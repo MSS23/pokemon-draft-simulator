@@ -167,6 +167,13 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   const build = useMemo(() => buildFrom(rawBuild), [buildFrom, rawBuild])
   const setBuild = (fn: (prev: BuildState) => BuildState) =>
     setRawBuild((prev: unknown) => fn(buildFrom(prev)))
+  function updateBuildItem(id: string, item: string) {
+    setBuild(prev => {
+      const set = prev.sets[id]
+      if (!set || !prev.chosen.includes(id)) return prev
+      return { ...prev, sets: { ...prev.sets, [id]: { ...set, item } } }
+    })
+  }
   const [receipt, setReceipt] = useState<{ key: string; message: string }>()
   const matchup = JSON.stringify([store, teamId, opponentId])
   function importTeam(team: PokemonSet[]): ImportResult {
@@ -187,8 +194,13 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   // What the other tabs see: a chosen Build set wins over a pasted set, which wins over the defaults.
   const mine = useMemo(() => roster.map(m => {
     const b = build.chosen.includes(m.pickId) ? build.sets[m.pickId] : undefined
-    // An over-cap spread never reaches Calc or Speed: the pasted set or defaults stay.
-    return usableSet(b, rules) ? { ...m, set: buildToPokemonSet(m, b, prep, rules), fromBuild: true as const } : m
+    if (!b) return m
+    const set = buildToPokemonSet(m, b, prep, rules)
+    // An invalid investment must not revert the rest of the set to an old paste.
+    if (!usableSet(b, rules)) {
+      return { ...m, set: { ...set, evs: {} }, fromBuild: true as const, buildSpreadInvalid: true as const }
+    }
+    return { ...m, set, fromBuild: true as const }
   }), [roster, build, prep, rules])
   const theirs = useMemo(() => picks.filter(p => p.teamId === opponentId).map(toMon),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -334,7 +346,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
             <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
-            {mine.length && theirs.length ? <GameNotebook onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
+            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
               bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />

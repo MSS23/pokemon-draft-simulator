@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useMemo, useState } from 'react'
-import { itemNames } from '@/lib/prep/team-builder'
+import { itemNames, STAT_KEYS, STAT_LABEL } from '@/lib/prep/team-builder'
 import { usePrepRules } from './PrepRulesContext'
 import { parsePokePaste } from '@/lib/pokepaste-parser'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
@@ -15,6 +15,7 @@ export type Game = { mine: Side; theirs: Side; result: 'win' | 'loss' | ''; note
 export type Book = { own?: Record<string,{item:string;moves:string[]}>; moves?: Record<string, string[]>; openSheet?: boolean; revealed?: Record<string,string>; sheet?: Record<string,string>; format: 1 | 3; games: Game[] }
 type Fixture = { id: string; week: number; home: string; away: string; format: string; status: string }
 type Props = {
+  onBuildItemChange?: (id: string, item: string) => void
   onTeamImport?: TeamImport
   chosen?: string[]
   data?: PrepData | null
@@ -55,7 +56,7 @@ export function GameNotebook(props: Props) {
   </div>
 }
 
-function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, team, opponent, bestOf }: Props) {
+function Editor({ data, onBuildItemChange, onTeamImport, chosen, mine: roster, theirs, storage, team, opponent, bestOf }: Props) {
   const { book, save, status, cached, retry, resolve } = useGameNotes(storage, () => load(storage, bestOf))
   const [index, select] = useState(0)
   const [summary, showSummary] = useState(false)
@@ -72,7 +73,12 @@ function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, tea
   const shared: OwnTeam = {}
   for (const mon of mine) {
     if (mon.set && (!chosen?.length || chosen.includes(mon.pickId))) {
-      shared[mon.pickId] = { item: mon.set.item ?? '', moves: mon.set.moves }
+      const { evs, moves, item } = mon.set
+      const spread = STAT_KEYS.filter(k => evs[k] > 0).map(k => evs[k] + ' ' + STAT_LABEL[k]).join(' / ')
+      shared[mon.pickId] = {
+        item: item ?? '', moves,
+        ...(mon.fromBuild && { spread: mon.buildSpreadInvalid ? 'Check spread in Build' : rules.units + ' · ' + (spread || '0') }),
+      }
     }
   }
   const ownTeam = Object.keys(shared).length ? shared : book.own
@@ -87,6 +93,15 @@ function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, tea
   const itemProps = {
     itemList, items, openSheet: !!book.openSheet,
     setItem: (id:string,item:string) => save({ ...book, [source]: { ...items, [id]: item } }),
+  }
+  // Read linked items directly so a prior notebook override cannot mask a Build change.
+  const myItems = { ...items }
+  const linked = new Set<string>()
+  for (const mon of mine) {
+    if (mon.fromBuild && mon.set && onBuildItemChange) {
+      linked.add(mon.pickId)
+      myItems[mon.pickId] = mon.set.item ?? ''
+    }
   }
   function importItems() {
     const normalize = (s:string) => s.toLowerCase().replace(/[^a-z0-9]/g,'')
@@ -148,7 +163,7 @@ function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, tea
       <button className={button} aria-pressed={summary} onClick={() => showSummary(true)}>Summary</button>
     </div>
     {(sweep || book.format === 1) && <p className="text-xs text-muted-foreground">{sweep ? 'Decided in two games.' : 'Only Game 1 counts.'} Later notes are kept and excluded from totals.</p>}
-    {summary ? <GameSummary moves={book.openSheet ? undefined : moves} items={items} games={games} mine={mine} theirs={theirs} /> : <>
+    {summary ? <GameSummary own={ownTeam} myItems={myItems} moves={book.openSheet ? undefined : moves} items={items} games={games} mine={mine} theirs={theirs} /> : <>
       <OwnTeamPaste mine={mine} own={ownTeam} onTeamImport={onTeamImport} onImport={own => {
         const clear = (items?: Record<string,string>) => items && Object.fromEntries(
           Object.entries(items).filter(([id]) => !Object.hasOwn(own, id))
@@ -184,7 +199,8 @@ function Editor({ data, onTeamImport, chosen, mine: roster, theirs, storage, tea
       </div>
       {index > 0 && <div className="flex flex-wrap gap-2">{reuse('mine',mine)}{reuse('theirs',theirs)}</div>}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        <GameSide {...itemProps} own={ownTeam} title={'You · ' + team} mons={mine} entries={game.mine} onChange={side => update({ mine: side })} />
+        <GameSide {...itemProps} own={ownTeam} items={myItems} linked={linked}
+          setItem={(id,item) => linked.has(id) && onBuildItemChange ? onBuildItemChange(id,item) : itemProps.setItem(id,item)} title={'You · ' + team} mons={mine} entries={game.mine} onChange={side => update({ mine: side })} />
         <GameSide {...itemProps} title={'Opponent · ' + opponent} mons={theirs} entries={game.theirs}
           data={data} moves={moves} setMove={(id, slot, value) => {
             const next = Array.from({ length: 4 }, (_, i) => moves[id]?.[i] ?? '')

@@ -7,7 +7,7 @@ import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
 export type TeamImport = (sets: PokemonSet[]) => ImportResult
-export type OwnTeam = Record<string, { item: string; moves: string[] }>
+export type OwnTeam = Record<string, { item: string; moves: string[]; spread?: string }>
 
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -57,6 +57,7 @@ export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
         return <div key={mon.pickId} className="break-words text-sm">
           <strong>{formatPokemonName(mon.name)}</strong> {set.item}
           <p className="text-muted-foreground">{set.moves.join(' · ')}</p>
+          {set.spread && <p className="text-xs text-muted-foreground">{set.spread}</p>}
         </div>
       })}
       <textarea aria-label="My Showdown team" rows={3} className="w-full rounded-lg border bg-background p-2 text-base"

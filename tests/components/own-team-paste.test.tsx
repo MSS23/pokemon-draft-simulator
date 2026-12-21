@@ -56,3 +56,26 @@ it('shares pasted sets with Build, then follows Build edits without copying sets
   expect(screen.getAllByText('Protect').length).toBeGreaterThan(0)
   expect(JSON.parse(localStorage.getItem(storage+':practice')!).own).toBeUndefined()
 })
+
+it('keeps linked Build values current even over old manual items without changing notes', () => {
+  const onBuildItemChange = vi.fn()
+  const props = { onBuildItemChange, storage:'test:linked', team:'Home', opponent:'Away', bestOf:3 as const, theirs:[], fixtures:[] }
+  const view = render(<GameNotebook {...props} mine={[mon]} />)
+  fireEvent.change(screen.getByLabelText('You · Home Lead 1'), {target:{value:'a'}})
+  const input = screen.getByLabelText('You · Home Lead 1 item')
+  fireEvent.change(input,{target:{value:'Old item'}})
+  const before = localStorage.getItem('test:linked:practice')
+  const set = { name:'Sylveon', item:'Throat Spray', moves:['Hyper Voice'], evs:{hp:12,spa:32}, ivs:{} }
+  view.rerender(<GameNotebook {...props} mine={[{...mon, fromBuild:true, set}]} />)
+  expect(input).toHaveValue('Throat Spray')
+  expect(screen.getAllByText('SP · 12 HP / 32 SpA')).toHaveLength(2)
+  fireEvent.change(input,{target:{value:'Leftovers'}})
+  expect(onBuildItemChange).toHaveBeenCalledWith('a','Leftovers')
+  view.rerender(<GameNotebook {...props} mine={[{...mon, fromBuild:true, set:{...set,item:'Leftovers',moves:['Protect'],evs:{spe:4}}}]} />)
+  expect(input).toHaveValue('Leftovers')
+  expect(screen.getAllByText('SP · 4 Spe')).toHaveLength(2)
+  expect(screen.getAllByText('Protect')).toHaveLength(2)
+  expect(localStorage.getItem('test:linked:practice')).toBe(before)
+  fireEvent.click(screen.getByText('Summary'))
+  expect(screen.getByText('Leftovers')).toBeVisible()
+})

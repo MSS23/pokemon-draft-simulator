@@ -52,7 +52,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamI
         <SectionHeader
           icon={Users}
           title="Who you bring"
-          hint={`Choose up to ${MAX_CHOSEN}, then star your likely ${MAX_BRING}.`}
+          hint={`Choose up to ${MAX_CHOSEN}, then star your likely ${MAX_BRING}. Edits update Damage and Game Notes.`}
           action={<span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{build.chosen.length}/{MAX_CHOSEN} chosen · {build.bring4.length}/{MAX_BRING} likely</span>}
         />
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -244,7 +244,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
 
         {errors.length > 0 && (
           <div data-set-errors className="text-sm text-destructive">
-            <p className="font-semibold">To fix{used > rules.total ? ' (the calc and speed tiers ignore this set until then)' : ''}:</p>
+            <p className="font-semibold">To fix{used > rules.total ? ' (Damage and Speed use zero investment until fixed)' : ''}:</p>
             <ul className="list-disc space-y-0.5 pl-5">{errors.map(e => <li key={e} className="break-words">{e}</li>)}</ul>
           </div>
         )}
