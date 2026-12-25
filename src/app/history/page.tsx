@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase, type Database } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { formatPokemonName } from '@/utils/pokemon'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -12,12 +13,9 @@ import {
   Search,
   Trophy,
   Calendar,
-  TrendingUp,
-  Zap,
   Users,
   ChevronRight,
   Eye,
-  Swords,
 } from 'lucide-react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
@@ -427,100 +425,46 @@ export default function HistoryPage() {
   return (
     <SidebarLayout>
       <div className="min-h-full p-4 md:p-8">
-        <div className="max-w-7xl mx-auto space-y-6">
+        <div className="max-w-7xl mx-auto space-y-4 md:space-y-6">
           {/* Header */}
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1 [overflow-wrap:anywhere]">
               {displayName}&apos;s History
             </h1>
-            <p className="text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               Your completed drafts and league performances.
             </p>
           </div>
 
-          {/* Stats row */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">Completed Drafts</p>
-                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold tracking-tight tabular-nums leading-none">{stats.totalDrafts}</div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">Leagues</p>
-                <Swords className="h-3.5 w-3.5 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold tracking-tight tabular-nums leading-none">{stats.totalLeagues}</div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Championships
-                </p>
-                <Trophy className="h-3.5 w-3.5 text-yellow-500" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold tracking-tight tabular-nums leading-none text-yellow-500">
-                  {stats.championships}
+          {!isEmpty && (
+            <dl className="grid grid-cols-2 md:grid-cols-5 gap-4 border-y py-4">
+              {[
+                { label: 'Completed Drafts', value: stats.totalDrafts },
+                { label: 'Leagues', value: stats.totalLeagues },
+                { label: 'Championships', value: stats.championships },
+                { label: 'Win Rate', value: stats.totalWins + stats.totalLosses ? `${stats.winRate}%` : '—',
+                  record: stats.totalWins + stats.totalLosses ? `${stats.totalWins}W – ${stats.totalLosses}L` : null },
+              ].map(stat => (
+                <div key={stat.label}>
+                  <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+                  <dd className="text-xl font-bold tabular-nums">
+                    {stat.value}
+                    {stat.record && <span className="ml-2 text-xs text-muted-foreground font-normal">{stat.record}</span>}
+                  </dd>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">Win Rate</p>
-                <TrendingUp className="h-3.5 w-3.5 text-green-500" />
-              </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold tracking-tight tabular-nums leading-none text-green-500">
-                  {stats.winRate}%
+              ))}
+              {stats.mostPicked && (
+                <div className="col-span-2 md:col-span-1 max-md:flex items-center justify-between gap-2">
+                  <dt className="text-xs text-muted-foreground">Most Drafted</dt>
+                  <dd className="flex items-center gap-2 text-sm font-semibold">
+                    <PokemonSprite pokemonId={stats.mostPicked.id} pokemonName={stats.mostPicked.name} className="size-9 object-contain" />
+                    {formatPokemonName(stats.mostPicked.name)}
+                    <span className="text-xs text-muted-foreground">{stats.mostPicked.count}×</span>
+                  </dd>
                 </div>
-                {(stats.totalWins > 0 || stats.totalLosses > 0) && (
-                  <p className="text-xs text-muted-foreground">
-                    {stats.totalWins}W – {stats.totalLosses}L
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card className="col-span-2 md:col-span-1">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Most Drafted
-                </p>
-                <Zap className="h-3.5 w-3.5 text-blue-500" />
-              </CardHeader>
-              <CardContent>
-                {stats.mostPicked ? (
-                  <div className="flex items-center gap-2">
-                    <PokemonSprite
-                      pokemonId={stats.mostPicked.id}
-                      pokemonName={stats.mostPicked.name}
-                      className="w-10 h-10 object-contain"
-                    />
-                    <div>
-                      <div className="text-sm font-bold capitalize">
-                        {stats.mostPicked.name}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {stats.mostPicked.count}x
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-xl font-bold text-muted-foreground">–</div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+              )}
+            </dl>
+          )}
 
           {/* Empty state */}
           {isEmpty && (
@@ -544,26 +488,27 @@ export default function HistoryPage() {
           {/* Tabbed content */}
           {!isEmpty && (
             <Card>
-              <CardHeader>
+              <CardHeader className="max-md:p-3">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <CardTitle>History</CardTitle>
+                  <CardTitle className="max-md:sr-only">History</CardTitle>
                   <div className="relative w-full md:w-64">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
                     <Input
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search drafts & leagues..."
+                      aria-label="Search drafts and leagues"
+                      placeholder="Search drafts & leagues…"
                       className="pl-9"
                     />
                   </div>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="max-md:px-3">
                 <Tabs
                   value={activeTab}
                   onValueChange={(v) => setActiveTab(v as 'drafts' | 'leagues')}
                 >
-                  <TabsList className="mb-4">
+                  <TabsList className="mb-4 max-md:grid max-md:grid-cols-2 max-md:h-auto max-md:[&>button]:h-11">
                     <TabsTrigger value="drafts">
                       Drafts ({drafts.length})
                     </TabsTrigger>

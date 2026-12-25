@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { LeagueStatsService } from '@/lib/league-stats-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { TeamIcon } from '@/components/league/TeamIcon'
+import type { LeagueSettings } from '@/types'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import {
   ArrowLeft,
@@ -59,6 +60,7 @@ export default function PowerRankingsPage() {
   const [showVoting, setShowVoting] = useState(false)
   const [voteSubmitted, setVoteSubmitted] = useState(false)
   const [currentWeek, setCurrentWeek] = useState<number>(1)
+  const [leagueSettings, setLeagueSettings] = useState<LeagueSettings | null>(null)
   const [leagueName, setLeagueName] = useState('')
   // Team ids in league order: the hub colours a team by this position, so this page does too.
   const [teamOrder, setTeamOrder] = useState<string[]>([])
@@ -79,15 +81,16 @@ export default function PowerRankingsPage() {
       // Get league to find draft_id and current week
       const leagueResponse = await supabase
         .from('leagues')
-        .select('draft_id, current_week, name, total_weeks')
+        .select('draft_id, current_week, name, total_weeks, settings')
         .eq('id', leagueId)
         .maybeSingle()
 
       if (leagueResponse.error) throw leagueResponse.error
-      const league = leagueResponse.data as { draft_id: string; current_week: number; name: string; total_weeks: number } | null
+      const league = leagueResponse.data as { draft_id: string; current_week: number; name: string; total_weeks: number; settings: LeagueSettings | null } | null
       if (!league) throw new Error('League not found')
 
       setCurrentWeek(league.current_week || 1)
+      setLeagueSettings(league.settings)
       setLeagueName(league.name || 'League')
       setTotalWeeks(league.total_weeks || 0)
 
@@ -245,7 +248,7 @@ export default function PowerRankingsPage() {
     return (
       <div
         key={ranking.team.id}
-        className={`flex items-center gap-3 p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer ${
+        className={`flex items-center gap-1.5 sm:gap-3 p-2 sm:p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer ${
           isFirst ? 'border-yellow-500/50 bg-yellow-500/5' : ''
         }`}
         onClick={() => router.push(`/league/${leagueId}/team/${ranking.team.id}`)}
@@ -270,7 +273,7 @@ export default function PowerRankingsPage() {
 
         {/* Vote input */}
         {showVoting && (
-          <div onClick={(e) => e.stopPropagation()}>
+          <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <Input
               type="number"
               min={1}
@@ -280,7 +283,8 @@ export default function PowerRankingsPage() {
                 ...prev,
                 [ranking.team.id]: parseInt(e.target.value) || index + 1
               }))}
-              className="w-12 h-7 text-xs text-center"
+              inputMode="numeric"
+              className="w-12 h-11 sm:h-7 px-1 text-base sm:text-xs text-center"
               aria-label={`Your rank for ${ranking.team.name}`}
             />
           </div>
@@ -290,7 +294,7 @@ export default function PowerRankingsPage() {
         <TeamIcon teamName={ranking.team.name} teamIndex={Math.max(0, teamOrder.indexOf(ranking.team.id))} size="md" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-sm truncate">{ranking.team.name}</span>
+            <span className="font-semibold text-sm min-w-0 break-words sm:truncate">{ranking.team.name}</span>
             {isFirst && <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />}
             {getFormIcon(ranking.form.formType)}
           </div>
@@ -342,6 +346,7 @@ export default function PowerRankingsPage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={leagueSettings}
         leagueName={leagueName}
         currentWeek={currentWeek}
         totalWeeks={totalWeeks}
@@ -349,7 +354,7 @@ export default function PowerRankingsPage() {
       />
       <div className="container mx-auto px-4 py-4 max-w-6xl">
         {/* Page-specific header */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between gap-2 mb-4">
           <div>
             <h2 className="text-lg font-bold">Power Rankings</h2>
             <p className="text-xs text-muted-foreground">Ranked by performance and form</p>
@@ -357,6 +362,8 @@ export default function PowerRankingsPage() {
           {rankings.length > 0 && (
             <Button
               size="sm"
+              className="max-sm:min-h-11"
+              aria-pressed={showVoting}
               variant={showVoting ? 'default' : 'outline'}
               onClick={() => {
                 setShowVoting(!showVoting)
@@ -376,7 +383,7 @@ export default function PowerRankingsPage() {
         {/* Vote submitted banner */}
         {voteSubmitted && !showVoting && (
           <div className="text-center py-2 mb-3 text-xs text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-950/30 rounded-lg border border-green-200 dark:border-green-900">
-            Your power rankings vote has been recorded for Week {currentWeek}!
+            Your Week {currentWeek} rankings are saved on this device.
           </div>
         )}
 
@@ -413,12 +420,13 @@ export default function PowerRankingsPage() {
 
         {/* Submit vote panel */}
         {showVoting && rankings.length > 0 && (
-          <div className="mt-3 p-3 rounded-lg border flex items-center justify-between bg-muted/30">
+          <div className="mt-3 p-3 rounded-lg border flex flex-wrap items-center gap-2 justify-between bg-muted/30">
             <p className="text-xs text-muted-foreground">
               Rank each team from 1 (best) to {rankings.length} (worst)
             </p>
             <Button
               size="sm"
+              className="max-sm:w-full max-sm:min-h-11"
               onClick={() => {
                 const voteKey = `power-rankings-vote-${leagueId}-${currentWeek}`
                 localStorage.setItem(voteKey, JSON.stringify(userVotes))
@@ -426,7 +434,7 @@ export default function PowerRankingsPage() {
                 setShowVoting(false)
               }}
             >
-              Submit Vote
+              Save on this device
             </Button>
           </div>
         )}

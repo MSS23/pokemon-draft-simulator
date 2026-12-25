@@ -19,6 +19,8 @@ export interface PokemonSet {
   item?: string
   ability?: string
   teraType?: string
+  /** Explicit SP/SPs paste lines store Stat Points in evs. Legacy EVs lines stay unmarked. */
+  statSystem?: 'sp'
   evs: Record<string, number>
   ivs: Record<string, number>
   nature?: string
@@ -95,9 +97,16 @@ export function parsePokePaste(text: string): PokemonSet[] {
         set.shiny = line.replace('Shiny:', '').trim().toLowerCase() === 'yes'
       } else if (line.startsWith('Happiness:')) {
         set.happiness = parseInt(line.replace('Happiness:', '').trim(), 10)
-      } else if (line.startsWith('EVs:')) {
-        const evStr = line.replace('EVs:', '').trim()
-        for (const part of evStr.split('/')) {
+      } else if (/^(?:EVs|SPs?):/i.test(line)) {
+        const explicitSP = /^SP/i.test(line)
+        // Never combine values from different units in the same spread.
+        if (explicitSP !== (set.statSystem === 'sp')) {
+          set.evs = {}
+          if (explicitSP) set.statSystem = 'sp'
+          else delete set.statSystem
+        }
+        const spread = line.slice(line.indexOf(':') + 1)
+        for (const part of spread.split('/')) {
           const match = part.trim().match(/(\d+)\s+(\w+)/)
           if (match) {
             const stat = STAT_NAMES[match[2]] || match[2].toLowerCase()
@@ -160,14 +169,20 @@ export async function fetchPokePaste(url: string): Promise<PokemonSet[]> {
 /**
  * Format EVs for display: "244 HP / 12 Atk / 76 Def"
  */
-export function formatEVs(evs: Record<string, number>): string {
+export function formatEVs(evs: Record<string, number>, includeZero = false): string {
   const DISPLAY_NAMES: Record<string, string> = {
     hp: 'HP', atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe'
   }
   return Object.entries(evs)
-    .filter(([, v]) => v > 0)
+    .filter(([, v]) => v > 0 || (includeZero && v === 0))
     .map(([k, v]) => `${v} ${DISPLAY_NAMES[k] || k}`)
     .join(' / ')
+}
+
+export function formatSpread(set: Pick<PokemonSet, 'evs' | 'statSystem'>): string {
+  const explicitSP = set.statSystem === 'sp'
+  const spread = formatEVs(set.evs, explicitSP)
+  return spread ? `${explicitSP ? 'SPs' : 'EVs'}: ${spread}` : ''
 }
 
 /**
@@ -210,10 +225,8 @@ export function toPokePaste(set: PokemonSet): string {
   if (set.happiness !== undefined && set.happiness !== 255) lines.push(`Happiness: ${set.happiness}`)
   if (set.teraType) lines.push(`Tera Type: ${set.teraType}`)
 
-  if (Object.keys(set.evs).length > 0) {
-    const evStr = formatEVs(set.evs)
-    if (evStr) lines.push(`EVs: ${evStr}`)
-  }
+  const spread = formatSpread(set)
+  if (spread) lines.push(spread)
 
   if (set.nature) lines.push(`${set.nature} Nature`)
 

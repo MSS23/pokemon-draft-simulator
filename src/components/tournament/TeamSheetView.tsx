@@ -7,6 +7,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { TeamSheetService, type TeamSheet } from '@/lib/teamsheet-service'
+import { formatIVs, formatSpread } from '@/lib/pokepaste-parser'
 import { notify } from '@/lib/notifications'
 import { Copy, Check } from 'lucide-react'
 import { useState } from 'react'
@@ -32,19 +33,23 @@ export function TeamSheetView({ isOpen, onClose, playerName, sheet, isOwner = fa
 
   const handleCopy = async () => {
     const text = TeamSheetService.toPokepaste(sheet, isOwner)
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-    notify.success('Copied', 'Team sheet copied to clipboard')
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      notify.success('Copied', 'Team sheet copied to clipboard')
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      notify.error('Could not copy team', 'Allow clipboard access in your browser and try again.')
+    }
   }
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <div className="flex items-center justify-between">
+      <DialogContent aria-describedby={undefined} className="max-w-lg max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere]">
+        <DialogHeader className="pr-8 text-left">
+          <div className="flex flex-wrap gap-2 items-center justify-between">
             <DialogTitle>{playerName}&apos;s Team</DialogTitle>
-            <Button variant="ghost" size="sm" onClick={handleCopy} className="text-xs">
+            <Button variant="ghost" size="sm" onClick={handleCopy} className="min-h-11 text-sm">
               {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5 mr-1" />}
               {copied ? 'Copied' : 'Copy'}
             </Button>
@@ -56,15 +61,15 @@ export function TeamSheetView({ isOpen, onClose, playerName, sheet, isOwner = fa
             <Card key={i} className="overflow-hidden">
               <CardContent className="p-3 space-y-2">
                 {/* Name + Item */}
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap gap-2 items-center justify-between">
                   <span className="font-semibold text-sm">{mon.name}</span>
                   {mon.item && (
-                    <Badge variant="outline" className="text-[10px]">{mon.item}</Badge>
+                    <Badge variant="outline" className="max-w-full whitespace-normal text-xs">{mon.item}</Badge>
                   )}
                 </div>
 
                 {/* Ability + Tera */}
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-muted-foreground">
                     <span className="font-medium text-foreground">{mon.ability}</span>
                   </span>
@@ -75,18 +80,11 @@ export function TeamSheetView({ isOpen, onClose, playerName, sheet, isOwner = fa
                   )}
                 </div>
 
-                {/* EVs / Nature / IVs — owner only */}
                 {isOwner && (mon.evs || mon.nature || mon.ivs) && (
-                  <div className="text-[11px] text-muted-foreground space-y-0.5 border-t pt-1.5 mt-1">
-                    {mon.evs && (() => {
-                      const parts = Object.entries(mon.evs).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k.toUpperCase()}`)
-                      return parts.length > 0 ? <p><span className="font-medium text-foreground">EVs:</span> {parts.join(' / ')}</p> : null
-                    })()}
+                  <div className="text-xs text-muted-foreground space-y-0.5 border-t pt-1.5 mt-1">
+                    {mon.evs && <p>{formatSpread({ evs: mon.evs, statSystem: mon.statSystem })}</p>}
                     {mon.nature && <p><span className="font-medium text-foreground">{mon.nature}</span> Nature</p>}
-                    {mon.ivs && (() => {
-                      const parts = Object.entries(mon.ivs).filter(([, v]) => v !== 31).map(([k, v]) => `${v} ${k.toUpperCase()}`)
-                      return parts.length > 0 ? <p><span className="font-medium text-foreground">IVs:</span> {parts.join(' / ')}</p> : null
-                    })()}
+                    {mon.ivs && formatIVs(mon.ivs) && <p>IVs: {formatIVs(mon.ivs)}</p>}
                   </div>
                 )}
 

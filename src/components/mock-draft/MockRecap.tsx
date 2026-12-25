@@ -60,22 +60,22 @@ export function MockRecap({ state, onTryAgain, onRunForReal }: MockRecapProps) {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <ul className="grid grid-cols-2 lg:grid-cols-3 gap-2">
             {userRoster.map((p) => (
-              <li key={p.id} className="flex items-center gap-2 rounded-lg border p-2 text-sm">
+              <li key={p.id} className="flex min-w-0 flex-col items-center gap-1 rounded-lg border p-2 text-center text-sm sm:flex-row sm:gap-2 sm:text-left">
                 <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 object-contain" />
-                <span className="truncate">{formatPokemonName(p.name)}</span>
+                <span className="max-w-full break-words">{formatPokemonName(p.name)}</span>
               </li>
             ))}
           </ul>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <Button onClick={copyPaste} variant="outline" className="flex-1">Copy Showdown paste</Button>
-            <Button asChild className="flex-1">
+          <div className="flex flex-col lg:flex-row gap-2">
+            <Button onClick={copyPaste} variant="outline" className="min-h-11 lg:flex-1">Copy Showdown paste</Button>
+            <Button asChild className="min-h-11 lg:flex-1">
               <Link href={`/create-draft?format=${encodeURIComponent(state.config.formatId)}`} onClick={onRunForReal}>
                 Run this draft with friends
               </Link>
             </Button>
-            <Button onClick={onTryAgain} variant="secondary" className="flex-1">Try again</Button>
+            <Button onClick={onTryAgain} variant="secondary" className="min-h-11 lg:flex-1">Try again</Button>
           </div>
         </CardContent>
       </Card>

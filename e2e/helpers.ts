@@ -39,7 +39,7 @@ export async function dismissOverlays(page: Page) {
 
 export async function whoseTurn(...pages: Page[]): Promise<Page | null> {
   for (const p of pages) {
-    const onClock = p.getByText(/You are on the clock|You — On the Clock/i).first()
+    const onClock = p.getByText(/P\d+ · You$|You are on the clock|You — On the Clock/i).first()
     if (await onClock.isVisible().catch(() => false)) return p
   }
   return null
@@ -107,8 +107,18 @@ export async function makePick(page: Page, label: string, host: Page, other: Pag
   // Lag: confirm click until the other player's grid shows the card as drafted.
   const clicked = Date.now()
   // The pick feed, not the grid: grid cards can be hidden (Hide drafted) or unmounted (virtualized).
+  const activity = other.getByRole('tab', { name: /^Activity/ })
+  const mobile = await activity.isVisible()
+  // The final pick can replace the room tabs with the recap during the click.
+  if (mobile) await activity.click({ timeout: 3000 }).catch(async error => {
+    if (!await other.getByText(/Draft Complete|Draft Recap/i).first().isVisible()) throw error
+  })
   const seen = await other.getByRole('region', { name: 'Pick feed' }).getByText(name, { exact: true }).first()
     .waitFor({ state: 'attached', timeout: 20_000 }).then(() => true, () => false)
+  if (mobile && seen && await activity.isVisible()) {
+    // Next's development indicator covers the lower left of the tab.
+    await other.getByRole('tab', { name: 'Pool', exact: true }).click({ position: { x: 62, y: 12 } })
+  }
   if (seen) pickLagMs.push(Date.now() - clicked)
   await confirm.waitFor({ state: 'hidden', timeout: 20_000 })
   console.log(`[pick] ${label} drafted ${name} (${parsed[0].cost})`)

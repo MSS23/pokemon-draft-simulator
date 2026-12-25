@@ -28,8 +28,10 @@ import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
-import { isTournamentPlaceholder } from '@/utils/draft'
+import { SlotPreview } from '@/components/mock-draft/SlotPreview'
+import { auctionNominatorTeamId, isDraftLive, isTournamentPlaceholder, snakeOrderForTurn } from '@/utils/draft'
 import { motion } from 'framer-motion'
+import { LaunchNotice } from '@/components/dashboard/LaunchNotice'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { selectPausedHostedDrafts, type PausableDraft } from '@/lib/paused-drafts'
@@ -66,6 +68,7 @@ interface DraftSummary {
   user_team_name: string
   is_host: boolean
   budget_remaining: number
+  tiered: boolean
   draft_order: number
   picks_made: number
   progress_percent: number
@@ -111,8 +114,8 @@ function buildDraftSummaries(
 ): DraftSummary[] {
   return teams.map((team) => {
     const draft = team.drafts
-    const settings = (draft.settings ?? {}) as DraftSettings
-    const pokemonPerTeam = settings.maxPokemonPerTeam ?? 6
+    const settings = (draft.settings ?? {}) as DraftSettings & { scoringSystem?: string }
+    const pokemonPerTeam = settings.pokemonPerTeam ?? settings.maxPokemonPerTeam ?? 6
     const picksMade = pickCounts[team.id] ?? 0
     const progress = pokemonPerTeam > 0
       ? Math.min(100, Math.round((picksMade / pokemonPerTeam) * 100))
@@ -137,6 +140,7 @@ function buildDraftSummaries(
       user_team_name: team.name,
       is_host: draft.host_id === userId,
       budget_remaining: team.budget_remaining,
+      tiered: settings.scoringSystem === 'tiered',
       draft_order: team.draft_order,
       picks_made: picksMade,
       progress_percent: progress,
@@ -165,6 +169,9 @@ export default function DashboardPage() {
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([])
   const [leagueStandings, setLeagueStandings] = useState<LeagueStanding[]>([])
   const [fetchError, setFetchError] = useState<string | null>(null)
+  const [trades, setTrades] = useState<string[]>([])
+  const [turns, setTurns] = useState<string[]>([])
+  const [openingTurns, setOpeningTurns] = useState<Record<string, 'mine' | 'waiting'>>({})
   const [pausedHosted, setPausedHosted] = useState<PausableDraft[]>([])
   const [deletingLeagueId, setDeletingLeagueId] = useState<string | null>(null)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
@@ -220,6 +227,7 @@ export default function DashboardPage() {
           `)
           .eq('owner_id', user.id)
           .is('drafts.deleted_at', null)
+          .order('drafts(updated_at)', { ascending: false })
           .limit(50)
 
         if (teamsError) {
@@ -315,7 +323,14 @@ export default function DashboardPage() {
           ])
           setUpcomingMatches(matches)
           setLeagueStandings(standings)
+          if (teamIds.length && supabase) {
+            const { data, error } = await supabase.from('trades' as never)
+              .select('league_id').in('team_b_id', teamIds).eq('status', 'proposed')
+            if (error) setFetchError('Trade inbox unavailable. Open your league to check offers.')
+            setTrades((data ?? []).map((row: { league_id: string }) => row.league_id))
+          }
         } catch (err) {
+          setFetchError('Could not refresh league activity. Reload to try again.')
           log.error('Failed to load league data:', err)
         }
       } catch {
@@ -328,6 +343,66 @@ export default function DashboardPage() {
 
     loadDashboardData()
   }, [authLoading, user])
+
+  useEffect(() => {
+    const client = supabase
+    const ids = drafts.filter(d => (d.format === 'snake' || d.format === 'auction') && d.status === 'active').map(d => d.draft_id)
+    setTurns([])
+    setOpeningTurns({})
+    const viewer = user?.id
+    if (!client || !ids.length || !viewer) return
+    let generation = 0
+    let stopped = false
+    async function refresh() {
+      if (!client || document.hidden) return
+      const request = ++generation
+      const [rooms, teams] = await Promise.all([
+        client.from('drafts').select('id,current_turn,status,format').in('id', ids).is('deleted_at', null),
+        client.from('teams').select('draft_id,id,draft_order,owner_id').in('draft_id', ids),
+      ])
+      if (stopped || request !== generation) return
+      const opening = (rooms.data ?? []).filter(r => r.status === 'active' && r.current_turn === 1).map(r => r.id)
+      // A viewer's empty roster alone doesn't establish that the entire room is empty.
+      const auctionIds = (rooms.data ?? []).filter(r => opening.includes(r.id) && r.format === 'auction').map(r => r.id)
+      const [picks, auctions] = await Promise.all([
+        opening.length ? client.from('picks').select('draft_id').in('draft_id', opening) : null,
+        auctionIds.length ? client.from('auctions').select('draft_id').eq('status', 'active').in('draft_id', auctionIds) : null,
+      ])
+      if (stopped || request !== generation) return
+      const first: Record<string, 'mine' | 'waiting'> = {}
+      const mine: string[] = []
+      for (const d of drafts) {
+        if (!ids.includes(d.draft_id) || !d.room_code || rooms.error || teams.error) continue
+        const room = rooms.data?.find(r => r.id === d.draft_id)
+        if (room?.status !== 'active' || room.format !== d.format || !room.current_turn) continue
+        const members = teams.data?.filter(t => t.draft_id === d.draft_id) ?? []
+        const me = members.find(t => t.id === d.user_team_id && t.owner_id === viewer)
+        if (!me || room.current_turn > members.length * d.pokemon_per_team) continue
+        let isMine: boolean
+        if (room.format === 'auction') {
+          if (room.current_turn !== 1 || !auctions?.data || auctions.error || auctions.data.some(a => a.draft_id === room.id)) continue
+          if (members.some(t => t.draft_order == null) || new Set(members.map(t => t.draft_order)).size !== members.length) continue
+          isMine = auctionNominatorTeamId(1, members.map(t => ({ id: t.id, draftOrder: t.draft_order }))) === me.id
+        } else {
+          const order = snakeOrderForTurn(room.current_turn, members.length)
+          const current = members.filter(t => t.draft_order === order)
+          if (order == null || current.length !== 1) continue
+          isMine = current[0].id === me.id
+        }
+        if (room.current_turn === 1) {
+          if (!picks?.data || picks.error || picks.data.some(p => p.draft_id === room.id)) continue
+          first[d.draft_id] = isMine ? 'mine' : 'waiting'
+        }
+        if (isMine) mine.push(d.draft_id)
+      }
+      setTurns(mine)
+      setOpeningTurns(first)
+    }
+    void refresh()
+    const timer = setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    return () => { stopped = true; clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [drafts, user?.id])
 
   /* ── Loading ── */
   if (authLoading || loading) {
@@ -366,11 +441,28 @@ export default function DashboardPage() {
 
   const displayName = user.user_metadata?.display_name || user.email?.split('@')[0] || 'Trainer'
   const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup' || d.status === 'paused')
+  const liveDrafts = activeDrafts.filter(d => isDraftLive(d.status, d.updated_at))
+  const myTurn = liveDrafts.find(d => d.room_code && turns.includes(d.draft_id))
+  const stalledOpeners = activeDrafts.filter(d =>
+    !isDraftLive(d.status, d.updated_at) && openingTurns[d.draft_id] === 'mine'
+  )
+  const trade = leagueStandings.find(s => trades.includes(s.league.id))
+  const nextMatch = upcomingMatches
+    .filter(m => m.match.status === 'scheduled' || m.match.status === 'in_progress')
+    .sort((a,b) => Number(b.match.status === 'in_progress') - Number(a.match.status === 'in_progress') ||
+      (a.match.scheduledDate ?? '~').localeCompare(b.match.scheduledDate ?? '~'))[0]
+  const featuredRoom = myTurn ?? (trade || nextMatch ? undefined : liveDrafts.find(d => d.room_code) ??
+    activeDrafts.find(d => d.status === 'setup' && d.is_host && d.room_code))
+  const roomLabel = featuredRoom?.status === 'setup' ? 'setup' : 'live'
+  const nomination = myTurn?.format === 'auction'
+  const auctionHint = 'Select a Pokémon from the pool, review the starting bid and tap Start Auction to open bidding.'
+  const roomAction = nomination ? 'Nominate first' : myTurn ? 'Make your pick' : roomLabel === 'setup' ? 'Open draft room' : 'Return to draft'
+  const featuredPicks = teamRosters.find(t => t.teamId === featuredRoom?.user_team_id)?.picks
   const pausedNudge = selectPausedHostedDrafts(pausedHosted, user.id)
   const completedDrafts = drafts.filter(d => d.status === 'completed')
   const totalWins = leagueStandings.reduce((sum, s) => sum + s.wins, 0)
   const totalLosses = leagueStandings.reduce((sum, s) => sum + s.losses, 0)
-  const activeLeagueCount = leagueStandings.filter(s => s.league.status === 'active').length
+  const activeCompetitionCount = leagueStandings.filter(s => s.league.status === 'active').length
   const winRate = totalWins + totalLosses > 0
     ? Math.round((totalWins / (totalWins + totalLosses)) * 100)
     : null
@@ -379,7 +471,9 @@ export default function DashboardPage() {
   const statusBadge = (status: string) => {
     const map: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' | 'success' | 'live' }> = {
       setup: { label: 'Setup', variant: 'outline' },
-      active: { label: 'Live', variant: 'live' },
+      active: { label: 'Active', variant: 'secondary' },
+      live: { label: 'Live', variant: 'live' },
+      idle: { label: 'Idle', variant: 'outline' },
       completed: { label: 'Completed', variant: 'secondary' },
       paused: { label: 'Paused', variant: 'outline' },
       scheduled: { label: 'Scheduled', variant: 'outline' },
@@ -408,7 +502,7 @@ export default function DashboardPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
 
         {/* Header */}
         <motion.div
@@ -418,11 +512,11 @@ export default function DashboardPage() {
           transition={{ duration: 0.3 }}
         >
           <div>
-            <p className="text-xs text-muted-foreground mb-1">Welcome back</p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{displayName}</h1>
+            <p className="text-xs text-muted-foreground mb-1">Welcome back, {displayName}</p>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">Today</h1>
           </div>
-          <div className="flex gap-2">
-            {dashboardView === 'drafts' && (
+          <div className="flex flex-wrap gap-2 [&_a]:h-11">
+            {dashboardView !== 'tournaments' && (
               <>
                 <Button size="sm" variant="outline" className="text-xs" asChild>
                   <Link href="/join-draft">Join Draft</Link>
@@ -461,54 +555,110 @@ export default function DashboardPage() {
         {/* ═══════════════════ Paused draft nudge ═══════════════════ */}
         <PausedDraftsNudge drafts={pausedNudge.shown} hiddenCount={pausedNudge.hiddenCount} />
 
-        {/* ═══════════════════ Stat Cards ═══════════════════ */}
-        <div id="tour-stats" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {[
-            { label: 'Total Drafts', value: String(totalDrafts ?? drafts.length) },
-            { label: 'Active Now', value: String(activeDrafts.length) },
-            { label: 'Leagues', value: String(activeLeagueCount) },
-            {
-              label: 'Win Rate',
-              value: winRate !== null ? `${winRate}%` : '-',
-              sub: totalWins + totalLosses > 0 ? `${totalWins}W ${totalLosses}L` : undefined,
-            },
-          ].map((stat, i) => (
-            <motion.div key={stat.label} custom={i} variants={fadeUp} initial="hidden" animate="visible">
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-2xl font-bold tabular-nums tracking-tight">{stat.value}</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {stat.label}
-                    {stat.sub && <span className="ml-1 text-foreground/50">({stat.sub})</span>}
+        {!myTurn && stalledOpeners.map(d => (
+          <section key={d.draft_id} aria-label={d.format === 'auction' ? 'First nomination reminder' : 'Opening pick reminder'} className="flex flex-col gap-3 rounded-xl border border-l-4 border-l-primary bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="font-semibold">You {d.format === 'auction' ? 'nominate' : 'pick'} first in {d.draft_name}</h2>
+              <p className="text-sm text-muted-foreground">{d.format === 'auction' ? auctionHint : 'No picks yet. Select a Pokémon from the pool and confirm your pick to pass the turn.'}</p>
+            </div>
+            <Button asChild className="h-11 shrink-0">
+              <Link href={'/draft/' + d.room_code.toLowerCase()}>{d.format === 'auction' ? 'Nominate first' : 'Make the first pick'}</Link>
+            </Button>
+          </section>
+        ))}
+
+        {(featuredRoom || trade || nextMatch) && (
+          <section aria-label="Up next" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl bg-[#102239] text-white [&_.text-muted-foreground]:text-slate-300 [&_a]:bg-[#ff7596] [&_a]:text-[#240811] p-4 sm:p-5 [overflow-wrap:anywhere]">
+            {featuredRoom ? (
+              <>
+                <div className="min-w-0 space-y-2">
+                  <div className="flex items-center flex-wrap gap-2 text-sm">
+                    {myTurn ? <strong className="text-[#ff92ac]">{nomination ? 'Your nomination' : 'Your pick'}</strong> : statusBadge(roomLabel)}
+                    <span className="text-muted-foreground">{featuredRoom.format_name ?? featuredRoom.ruleset}</span>
+                  </div>
+                  <h2 className="text-xl font-bold tracking-tight break-words">{featuredRoom.draft_name}</h2>
+                  <p className="text-sm break-words">
+                    {featuredRoom.user_team_name} · {featuredRoom.picks_made}/{featuredRoom.pokemon_per_team} picks
+                    {!featuredRoom.tiered && ` · ${featuredRoom.budget_remaining} pts left`}
                   </p>
-                </CardContent>
-              </Card>
-            </motion.div>
+                  {myTurn && openingTurns[myTurn.draft_id] === 'mine' && (
+                    <p className="text-sm">{nomination ? auctionHint : 'You pick first. Select a Pokémon from the pool and confirm your pick to start the draft.'}</p>
+                  )}
+                  {featuredPicks && <SpriteRow picks={featuredPicks} />}
+
+                </div>
+                <Button asChild className="shrink-0 h-11">
+                  <Link href={`/draft/${featuredRoom.room_code.toLowerCase()}`}>
+                    {roomAction}
+                  </Link>
+                </Button>
+              </>
+            ) : trade ? (
+              <>
+                <div><p className="text-sm text-slate-300">Incoming trade</p>
+                  <h2 className="text-xl font-bold">{trade.league.name}</h2></div>
+                <Button asChild className="h-11"><Link href={'/league/' + trade.league.id + '/trades'}>Review offer</Link></Button>
+              </>
+            ) : nextMatch && (
+              <>
+                <div className="min-w-0 space-y-2">
+                  <p className="text-sm text-muted-foreground break-words">{nextMatch.league.name} · Week {nextMatch.match.weekNumber}</p>
+                  <h2 className="text-xl font-bold tracking-tight break-words">{nextMatch.userTeamName} vs {nextMatch.opponentTeamName}</h2>
+                  <SpriteRow picks={nextMatch.opponentTeamPicks} />
+                </div>
+                <Button asChild className="shrink-0 h-11">
+                  <Link href={nextMatch.league.leagueType === 'knockout' ? '/tournament/' + nextMatch.league.id : nextMatch.match.status === 'in_progress' ? '/league/' + nextMatch.league.id : `/league/${nextMatch.league.id}/prep?team=${nextMatch.userTeamId}&opponent=${nextMatch.opponentTeamId}`}>
+                    {nextMatch.league.leagueType === 'knockout' ? 'View bracket' : nextMatch.match.status === 'in_progress' ? 'View match' : 'Prep matchup'}
+                  </Link>
+                </Button>
+              </>
+            )}
+          </section>
+        )}
+
+        {myTurn && trade && <Link className="block rounded-xl border bg-card p-4 font-semibold" href={'/league/' + trade.league.id + '/trades'}>Review trade · {trade.league.name} →</Link>}
+        <LaunchNotice userId={user.id} />
+        <details><summary className="cursor-pointer py-2 text-sm text-muted-foreground">Season &amp; career stats</summary>
+        <dl id="tour-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 border-y py-3 sm:py-4">
+          {[
+            { label: 'Total Drafts', value: totalDrafts ?? drafts.length },
+            { label: 'Live drafts', value: liveDrafts.length },
+            { label: 'Active competitions', value: activeCompetitionCount },
+            { label: 'Win rate', value: winRate === null ? '—' : `${winRate}%`,
+              record: winRate === null ? null : `${totalWins}W ${totalLosses}L` },
+          ].map(stat => (
+            <div key={stat.label} className="max-sm:flex max-sm:items-center max-sm:justify-between gap-1">
+              <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+              <dd className="font-bold text-base sm:text-xl tabular-nums">
+                {stat.value}
+                {stat.record && <span className="hidden sm:inline ml-2 text-xs font-normal text-muted-foreground">{stat.record}</span>}
+              </dd>
+            </div>
           ))}
-        </div>
+        </dl></details>
 
         {/* ═══════════════════ View Tabs ═══════════════════ */}
         <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => setDashboardView(v as typeof dashboardView)}>
-          <TabsList className="max-w-full overflow-x-auto">
-            <TabsTrigger value="drafts" className="gap-1.5">
+          <TabsList className="max-sm:grid max-sm:grid-cols-[1fr_1fr_1.4fr] max-sm:h-auto max-sm:[&>button]:h-11 max-sm:[&>button]:px-1">
+            <TabsTrigger value="drafts" className="gap-1 sm:gap-1.5 max-sm:[&>svg]:hidden">
               <Trophy className="h-3.5 w-3.5" />
               Drafts
-              {drafts.length > 0 && <Badge variant="secondary" size="sm" className="ml-1 text-[10px] px-1.5">{drafts.length}</Badge>}
+              {drafts.length > 0 && <Badge variant="secondary" size="sm" className="hidden sm:inline-flex ml-1 text-[10px] px-1.5">{drafts.length}</Badge>}
             </TabsTrigger>
-            <TabsTrigger value="leagues" className="gap-1.5">
+            <TabsTrigger value="leagues" className="gap-1 sm:gap-1.5 max-sm:[&>svg]:hidden">
               <Shield className="h-3.5 w-3.5" />
               Leagues
               {leagueStandings.filter(s => s.league.leagueType !== 'knockout').length > 0 && (
-                <Badge variant="secondary" size="sm" className="ml-1 text-[10px] px-1.5">
+                <Badge variant="secondary" size="sm" className="hidden sm:inline-flex ml-1 text-[10px] px-1.5">
                   {leagueStandings.filter(s => s.league.leagueType !== 'knockout').length}
                 </Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="tournaments" className="gap-1.5">
+            <TabsTrigger value="tournaments" className="gap-1 sm:gap-1.5 max-sm:[&>svg]:hidden">
               <Swords className="h-3.5 w-3.5" />
               Tournaments
               {leagueStandings.filter(s => s.league.leagueType === 'knockout').length > 0 && (
-                <Badge variant="secondary" size="sm" className="ml-1 text-[10px] px-1.5">
+                <Badge variant="secondary" size="sm" className="hidden sm:inline-flex ml-1 text-[10px] px-1.5">
                   {leagueStandings.filter(s => s.league.leagueType === 'knockout').length}
                 </Badge>
               )}
@@ -518,32 +668,32 @@ export default function DashboardPage() {
           {/* ═══════════════════ DRAFTS TAB ═══════════════════ */}
           <TabsContent value="drafts" className="mt-4 space-y-6">
             {/* My Drafts */}
-            <div className="space-y-3" id="tour-drafts">
+            <div className="space-y-1 sm:space-y-3" id="tour-drafts">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold">My Drafts</h2>
                 {drafts.length > 0 && (
-                  <span className="text-[11px] font-medium text-muted-foreground tabular-nums">{drafts.length} total</span>
+                  <Link className="ml-auto sm:mr-3 inline-flex items-center min-h-10 text-sm text-primary font-medium hover:underline" href="/mock-draft">Practice draft</Link>
+                )}
+                {drafts.length > 0 && (
+                  <span className="hidden sm:inline text-[11px] font-medium text-muted-foreground tabular-nums">{drafts.length} total</span>
                 )}
               </div>
 
               {drafts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
-                    <Swords className="h-6 w-6 text-muted-foreground" />
+                <div className="grid lg:grid-cols-2 gap-6 items-center">
+                  <div className="space-y-3">
+                    <h3 className="font-bold text-xl tracking-tight">Ready for your first draft?</h3>
+                    <p className="text-sm text-muted-foreground max-w-sm">
+                      Pick a public room or try a practice draft. In a snake draft the order reverses every round.
+                    </p>
+                    <Button variant="outline" asChild><Link href="/lobby">Browse public rooms</Link></Button>
                   </div>
-                  <p className="font-semibold text-base">No drafts yet</p>
-                  <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-                    Create your first draft to start building your team.
-                  </p>
-                  <Button className="mt-4" onClick={() => router.push('/create-draft')}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create Draft
-                  </Button>
+                  <SlotPreview />
                 </div>
               ) : (
                 <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
-                  <TabsList>
-                    <TabsTrigger value="active">Active ({activeDrafts.length})</TabsTrigger>
+                  <TabsList className="max-sm:grid max-sm:grid-cols-[1fr_1fr_0.65fr] max-sm:h-auto max-sm:bg-transparent max-sm:p-0 max-sm:[&>button]:h-11 max-sm:[&>button]:px-0 max-sm:[&>button]:whitespace-normal max-sm:[&>button]:shadow-none max-sm:[&>button]:rounded-none max-sm:[&>button]:border-b-2 max-sm:[&>button]:border-transparent max-sm:[&>button[aria-selected=true]]:border-primary">
+                    <TabsTrigger value="active">Unfinished ({activeDrafts.length})</TabsTrigger>
                     <TabsTrigger value="completed">Completed ({completedDrafts.length})</TabsTrigger>
                     <TabsTrigger value="all">All ({drafts.length})</TabsTrigger>
                   </TabsList>
@@ -554,35 +704,38 @@ export default function DashboardPage() {
                       <TabsContent key={tab} value={tab} className="mt-3">
                         {list.length === 0 ? (
                           <p className="text-center py-8 text-sm text-muted-foreground">
-                            No {tab === 'all' ? '' : tab} drafts.
+                            No {tab === 'active' ? 'unfinished' : tab === 'completed' ? 'completed' : ''} drafts.
                           </p>
                         ) : (
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                             {list.map((draft, i) => (
                               <motion.div key={draft.draft_id} custom={i} variants={fadeUp} initial="hidden" animate="visible">
                                 <Card
-                                  className="card-interactive group"
-                                  onClick={() => router.push(`/draft/${draft.room_code.toLowerCase()}`)}
+                                  className="card-interactive group relative"
                                 >
                                   <CardContent className="p-4 space-y-3">
                                     {/* Title row */}
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">
-                                          <p className="font-semibold text-sm truncate">{draft.draft_name}</p>
+                                          <Link href={`/draft/${draft.room_code.toLowerCase()}`}
+                                            className="font-semibold text-sm truncate after:absolute after:inset-0 focus-visible:underline">
+                                            {draft.draft_name}
+                                          </Link>
                                           {draft.is_host && <Badge variant="host" size="sm" className="shrink-0">Host</Badge>}
                                         </div>
-                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                        <p className="text-xs text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">
                                           <span className="font-mono slashed-zero">{draft.room_code}</span>
                                           <span className="mx-1">&middot;</span>
                                           {draft.user_team_name}
                                         </p>
                                       </div>
                                       <div className="flex items-center gap-1 shrink-0">
-                                        {statusBadge(draft.status)}
+                                        {statusBadge(draft.status !== 'active' ? draft.status :
+                                          isDraftLive(draft.status, draft.updated_at) ? 'live' : 'idle')}
                                         {draft.is_host && (
                                           <button
-                                            className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
+                                            className="relative p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                                             title="Delete draft"
                                             onClick={(e) => { e.stopPropagation(); setDeletingDraftId(draft.draft_id) }}
                                           >
@@ -591,6 +744,13 @@ export default function DashboardPage() {
                                         )}
                                       </div>
                                     </div>
+
+                                    {openingTurns[draft.draft_id] === 'waiting' && (
+                                      <p className="text-sm text-muted-foreground">{draft.format === 'auction' ? 'Waiting for the first nomination. Open the room to follow bidding.' : 'Waiting for the first pick. Open the room to build your queue.'}</p>
+                                    )}
+                                    {myTurn && myTurn.draft_id !== draft.draft_id && openingTurns[draft.draft_id] === 'mine' && (
+                                      <p className="text-sm font-semibold text-primary">You {draft.format === 'auction' ? 'nominate' : 'pick'} first. Open the room to choose a Pokémon.</p>
+                                    )}
 
                                     {/* Progress bar */}
                                     {draft.status !== 'setup' && (
@@ -606,13 +766,15 @@ export default function DashboardPage() {
                                     )}
 
                                     {draft.is_host && draft.status === 'setup' && draft.room_code && (
-                                      <InviteShareButton
-                                        draftId={draft.draft_id}
-                                        roomCode={draft.room_code}
-                                        formatName={draft.format_name}
-                                        draftType={draft.format}
-                                        maxTeams={draft.max_teams}
-                                      />
+                                      <div className="relative w-fit max-w-full">
+                                        <InviteShareButton
+                                          draftId={draft.draft_id}
+                                          roomCode={draft.room_code}
+                                          formatName={draft.format_name}
+                                          draftType={draft.format}
+                                          maxTeams={draft.max_teams}
+                                        />
+                                      </div>
                                     )}
 
                                     {/* Stats row */}
@@ -627,7 +789,7 @@ export default function DashboardPage() {
                                       </div>
                                       <div className="flex-1" />
                                       <span className="font-medium tabular-nums text-foreground">
-                                        {draft.budget_remaining} pts
+                                        {draft.tiered ? 'Tiered' : `${draft.budget_remaining} pts`}
                                       </span>
                                     </div>
                                   </CardContent>

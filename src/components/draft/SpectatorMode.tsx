@@ -22,7 +22,6 @@ import { cn } from '@/lib/utils'
 import { notificationService } from '@/lib/notification-service'
 
 interface SpectatorModeProps {
-  draftId: string
   currentPhase: 'setup' | 'drafting' | 'auction' | 'paused' | 'completed'
   participantCount: number
   currentAction?: {
@@ -44,7 +43,6 @@ interface SpectatorModeProps {
 }
 
 export default function SpectatorMode({
-  draftId,
   currentPhase,
   participantCount,
   currentAction,
@@ -55,26 +53,12 @@ export default function SpectatorMode({
   const [isExpanded, setIsExpanded] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [notificationsEnabled, setNotificationsEnabled] = useState(false)
-  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('connecting')
 
   // Check notification permissions on mount
   useEffect(() => {
     const permissionStatus = notificationService.getPermissionStatus()
     setNotificationsEnabled(permissionStatus.granted)
   }, [])
-
-  // Monitor connection status
-  useEffect(() => {
-    // Simulate connection monitoring
-    setConnectionStatus('connected')
-    
-    const interval = setInterval(() => {
-      // In real implementation, this would check actual connection
-      setConnectionStatus('connected')
-    }, 5000)
-
-    return () => clearInterval(interval)
-  }, [draftId])
 
   const handleToggleNotifications = async () => {
     if (!notificationsEnabled && onRequestNotifications) {
@@ -145,10 +129,10 @@ export default function SpectatorMode({
   const phase = getPhaseDisplay()
 
   return (
-    <Card className={cn('w-full', className)}>
+    <Card className={cn('w-full min-w-0 [overflow-wrap:anywhere]', className)}>
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-sm">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
             <Eye className="h-4 w-4 text-blue-600" />
             Spectator Mode
             <Badge variant="outline" className={phase.color}>
@@ -157,27 +141,14 @@ export default function SpectatorMode({
           </CardTitle>
           
           <div className="flex items-center gap-1">
-            {/* Connection Status */}
-            <div className={cn(
-              'flex items-center gap-1 text-xs px-2 py-1 rounded',
-              connectionStatus === 'connected' && 'bg-green-100 text-green-700',
-              connectionStatus === 'connecting' && 'bg-yellow-100 text-yellow-700',
-              connectionStatus === 'disconnected' && 'bg-red-100 text-red-700'
-            )}>
-              <div className={cn(
-                'w-2 h-2 rounded-full',
-                connectionStatus === 'connected' && 'bg-green-500',
-                connectionStatus === 'connecting' && 'bg-yellow-500 animate-pulse',
-                connectionStatus === 'disconnected' && 'bg-red-500'
-              )} />
-              {connectionStatus === 'connected' ? 'Live' : 
-               connectionStatus === 'connecting' ? 'Connecting' : 'Disconnected'}
-            </div>
-
             {/* Expand/Collapse */}
             <Button
               variant="ghost"
               size="sm"
+              className="h-11 w-11"
+              aria-label={isExpanded ? 'Collapse activity' : 'Expand activity'}
+              aria-expanded={isExpanded}
+              disabled={recentActivity.length === 0}
               onClick={() => setIsExpanded(!isExpanded)}
             >
               {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -186,7 +157,7 @@ export default function SpectatorMode({
         </div>
 
         {/* Quick Stats */}
-        <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <div className="flex items-center gap-1">
             <Users className="h-3 w-3" />
             <span>{participantCount} participants</span>
@@ -227,22 +198,22 @@ export default function SpectatorMode({
 
       <CardContent className="pt-0">
         {/* Controls */}
-        <div className="flex gap-2 mb-4">
-          <Button
+        <div className="flex flex-wrap gap-2 mb-4">
+          {onRequestNotifications && <Button
             variant="outline"
             size="sm"
             onClick={handleToggleNotifications}
-            className="text-xs"
+            className="min-h-11 text-sm sm:min-h-8 sm:text-xs"
           >
             <MessageCircle className="h-3 w-3 mr-1" />
             {notificationsEnabled ? 'Notifications On' : 'Enable Notifications'}
-          </Button>
+          </Button>}
           
           <Button
             variant="outline"
             size="sm"
             onClick={handleToggleSound}
-            className="text-xs"
+            className="min-h-11 text-sm sm:min-h-8 sm:text-xs"
           >
             {soundEnabled ? <Volume2 className="h-3 w-3 mr-1" /> : <VolumeX className="h-3 w-3 mr-1" />}
             Sound {soundEnabled ? 'On' : 'Off'}
@@ -258,8 +229,7 @@ export default function SpectatorMode({
           {recentActivity.length === 0 ? (
             <div className="text-center py-4 text-gray-500 text-sm">
               <Activity className="h-8 w-8 mx-auto mb-2 opacity-50" />
-              <p>No recent activity</p>
-              <p className="text-xs mt-1">Draft events will appear here</p>
+              <p>{currentPhase === 'setup' ? 'Waiting for the host to start the draft.' : 'No recent activity'}</p>
             </div>
           ) : (
             <ScrollArea className={cn(
@@ -298,20 +268,6 @@ export default function SpectatorMode({
           )}
         </div>
 
-        {/* Spectator Info */}
-        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3">
-            <h4 className="text-sm font-semibold text-blue-800 dark:text-blue-200 mb-1">
-              👁️ Spectator Mode Active
-            </h4>
-            <ul className="text-xs text-blue-700 dark:text-blue-300 space-y-1">
-              <li>• You&apos;re watching this draft in real-time</li>
-              <li>• Enable notifications to stay updated when the tab is inactive</li>
-              <li>• All picks, bids, and auction results are shown as they happen</li>
-              <li>• Join as a participant next time to play!</li>
-            </ul>
-          </div>
-        </div>
       </CardContent>
     </Card>
   )

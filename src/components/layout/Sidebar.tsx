@@ -13,7 +13,12 @@ import {
   Info,
   Swords,
   MessageSquareText,
+  HelpCircle,
+  ListChecks,
+  BookOpen,
+  UserRound,
 } from 'lucide-react'
+import { TOUR_OPEN_EVENT } from '@/components/tour/TourGuide'
 import { SidebarSection } from './SidebarSection'
 import Link from 'next/link'
 import { SidebarLink } from './SidebarLink'
@@ -28,11 +33,12 @@ interface LeagueInfo {
   id: string
   name: string
   status: string
+  leagueType: string | null
   currentWeek: number | null
   totalWeeks: number | null
 }
 
-export function Sidebar() {
+export function Sidebar({ onClose }: { onClose?: () => void }) {
   const router = useRouter()
   const { user, signOut } = useAuth()
   const [leagues, setLeagues] = useState<LeagueInfo[]>([])
@@ -53,7 +59,7 @@ export function Sidebar() {
       team_id: string
       league_id: string
       teams: { id: string; name: string; owner_id: string | null } | null
-      leagues: { id: string; name: string; status: string; current_week: number | null; total_weeks: number | null } | null
+      leagues: { id: string; name: string; status: string; league_type: string | null; current_week: number | null; total_weeks: number | null } | null
     }
 
     const leagueTeamsResponse = await supabase
@@ -71,6 +77,7 @@ export function Sidebar() {
           id,
           name,
           status,
+          league_type,
           current_week,
           total_weeks
         )
@@ -84,6 +91,7 @@ export function Sidebar() {
           id: item.leagues!.id,
           name: item.leagues!.name,
           status: item.leagues!.status,
+          leagueType: item.leagues!.league_type,
           currentWeek: item.leagues!.current_week,
           totalWeeks: item.leagues!.total_weeks,
         }))
@@ -101,7 +109,7 @@ export function Sidebar() {
   const displayName = user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'User'
 
   return (
-    <aside className="w-56 bg-card/50 backdrop-blur-sm border-r border-border/50 flex flex-col h-full">
+    <aside className="w-full md:w-56 bg-card/50 backdrop-blur-sm md:border-r border-border/50 flex flex-col flex-1 min-h-0 md:h-full max-md:overflow-y-auto">
       {/* User */}
       <div className="px-3 py-3 border-b border-border/50">
         {user ? (
@@ -125,8 +133,8 @@ export function Sidebar() {
       </div>
 
       {/* Nav */}
-      <nav role="navigation" aria-label="Main navigation" className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
-        <SidebarLink href="/dashboard" icon={LayoutDashboard} label="Dashboard" />
+      <nav role="navigation" aria-label="Main navigation" className="md:flex-1 md:overflow-y-auto px-2 py-3 space-y-0.5">
+        <SidebarLink href={user ? '/dashboard' : '/'} icon={LayoutDashboard} label={user ? 'Dashboard' : 'Home'} />
         <SidebarLink href="/lobby" icon={Globe} label="Browse" />
         <SidebarLink href="/history" icon={History} label="History" />
 
@@ -136,21 +144,24 @@ export function Sidebar() {
         <SidebarSection title="Play">
           <SidebarLink href="/create-draft" icon={Plus} label="New Draft" />
           <SidebarLink href="/join-draft" icon={UserPlus} label="Join Draft" />
+          <SidebarLink href="/mock-draft" icon={ListChecks} label="Practice Draft" />
+          <SidebarLink href="/formats" icon={BookOpen} label="Formats" />
           <SidebarLink href="/create-tournament" icon={Swords} label="New Tournament" />
+          <SidebarLink href="/join-tournament" icon={UserPlus} label="Join Tournament" />
         </SidebarSection>
 
         {/* Active leagues — the most important section */}
         {leagues.length > 0 && (
           <>
             <Separator className="my-2.5 opacity-50" />
-            <SidebarSection title="My Leagues">
+            <SidebarSection title="My competitions">
               {leagues.map((league) => (
                 <SidebarLink
                   key={league.id}
-                  href={`/league/${league.id}`}
+                  href={`/${league.leagueType === 'knockout' ? 'tournament' : 'league'}/${league.id}`}
                   icon={Trophy}
                   label={league.name}
-                  badge={league.currentWeek && league.totalWeeks
+                  badge={league.leagueType !== 'knockout' && league.currentWeek && league.totalWeeks
                     ? `W${league.currentWeek}`
                     : undefined
                   }
@@ -162,15 +173,25 @@ export function Sidebar() {
       </nav>
 
       {/* Bottom */}
-      <div className="px-2 py-2.5 border-t border-border/50 space-y-0.5">
+      <div className="px-2 py-2.5 max-md:mt-auto border-t border-border/50 space-y-0.5">
+        {onClose && (
+          <button type="button" className="flex items-center gap-2.5 px-3 min-h-11 text-sm w-full rounded-xl hover:bg-muted"
+            onClick={() => {
+              onClose()
+              window.dispatchEvent(new CustomEvent(TOUR_OPEN_EVENT))
+            }}>
+            <HelpCircle className="h-4 w-4" />Tour guide
+          </button>
+        )}
         <SidebarLink href="/feedback" icon={MessageSquareText} label="Feedback" />
         <SidebarLink href="/about" icon={Info} label="About" />
         {user && (
           <>
+            <SidebarLink href="/profile" icon={UserRound} label="Profile" />
             <SidebarLink href="/settings" icon={Settings} label="Settings" />
             <button
               onClick={handleSignOut}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] w-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all duration-150"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] max-md:min-h-11 max-md:text-sm w-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-all duration-150"
             >
               <LogOut className="h-4 w-4" />
               <span>Sign Out</span>

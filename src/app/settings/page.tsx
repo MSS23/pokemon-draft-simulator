@@ -227,36 +227,36 @@ export default function SettingsPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Settings</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage your account and preferences.</p>
         </div>
 
         <Tabs defaultValue="profile">
-          <TabsList className="grid grid-cols-4 w-full">
+          <TabsList className="grid grid-cols-4 w-full max-sm:h-auto max-sm:[&>button]:h-11 max-sm:[&>button]:px-0 max-sm:[&_svg]:hidden">
             <TabsTrigger value="profile" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <User className="h-3.5 w-3.5 shrink-0" />
-              <span className="sr-only sm:not-sr-only">Profile</span>
+              <span>Profile</span>
             </TabsTrigger>
             <TabsTrigger value="account" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Shield className="h-3.5 w-3.5 shrink-0" />
-              <span className="sr-only sm:not-sr-only">Account</span>
+              <span>Account</span>
             </TabsTrigger>
             <TabsTrigger value="notifications" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Bell className="h-3.5 w-3.5 shrink-0" />
-              <span className="sr-only sm:not-sr-only">Alerts</span>
+              <span>Alerts</span>
             </TabsTrigger>
             <TabsTrigger value="privacy" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Eye className="h-3.5 w-3.5 shrink-0" />
-              <span className="sr-only sm:not-sr-only">Privacy</span>
+              <span>Privacy</span>
             </TabsTrigger>
           </TabsList>
 
           {/* ── Profile Tab ── */}
           <TabsContent value="profile" className="mt-6">
             <Card>
-              <CardContent className="p-6 space-y-6">
+              <CardContent className="p-4 sm:p-6 space-y-6">
                 {/* Avatar row */}
                 <div className="flex items-center gap-4">
                   <Avatar className="w-16 h-16">
@@ -265,7 +265,7 @@ export default function SettingsPage() {
                       {displayName[0]?.toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
-                  <div className="flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <Label htmlFor="avatar-url">Avatar URL</Label>
                     <Input
                       id="avatar-url"
@@ -601,7 +601,7 @@ export default function SettingsPage() {
 
             {/* In-App Notification Preferences */}
             <Card>
-              <CardContent className="p-6 space-y-6">
+              <CardContent className="p-4 sm:p-6 space-y-6">
                 <div>
                   <h3 className="font-semibold">In-App Alert Preferences</h3>
                   <p className="text-sm text-muted-foreground mt-1">Control which in-app alerts you receive.</p>
@@ -644,7 +644,7 @@ export default function SettingsPage() {
           {/* ── Privacy Tab ── */}
           <TabsContent value="privacy" className="mt-6">
             <Card>
-              <CardContent className="p-6 space-y-6">
+              <CardContent className="p-4 sm:p-6 space-y-6">
                 <div>
                   <h3 className="font-semibold">Privacy Settings</h3>
                   <p className="text-sm text-muted-foreground mt-1">Control who can see your profile and activity.</p>

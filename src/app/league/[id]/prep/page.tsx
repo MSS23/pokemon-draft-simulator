@@ -40,7 +40,7 @@ async function loadFormatId(league: League): Promise<string | null> {
 function nextOpponent(schedule: Schedule, teamId: string): string | undefined {
   for (const week of schedule) {
     for (const m of week.matches) {
-      if (m.status === 'completed') continue
+      if (m.status !== 'scheduled' && m.status !== 'in_progress') continue
       if (m.homeTeamId === teamId) return m.awayTeamId
       if (m.awayTeamId === teamId) return m.homeTeamId
     }
@@ -57,7 +57,8 @@ export default function PrepPage() {
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [schedule, setSchedule] = useState<Schedule>([])
   const [formatId, setFormatId] = useState<string | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
+  const [sessionId, setUserId] = useState<string | null>(null)
+  const userId = user?.id ?? (sessionId?.startsWith("user_") ? null : sessionId)
   const [isLoading, setIsLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -92,8 +93,7 @@ export default function PrepPage() {
           setLeague(snap.league)
           setSchedule(snap.schedule)
           setFormatId(snap.formatId ?? null)
-          // Offline, Clerk cannot say who is signed in: reuse the last user so their saved sets load.
-          setUserId(snap.userId)
+          setUserId(user?.id ?? null)
         } else {
           log.error('Failed to load league for prep:', err)
         }
@@ -145,6 +145,7 @@ export default function PrepPage() {
   return (
     <div className="min-h-screen bg-background">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league.name}
         currentWeek={league.currentWeek || 1}
         totalWeeks={league.totalWeeks}
@@ -153,6 +154,11 @@ export default function PrepPage() {
       />
       <PrepWorkspace
         formatId={formatId}
+        bestOf={league.settings?.matchFormat === 'best_of_1' ? 1 : 3}
+        fixtures={schedule.flatMap(w => w.matches.map(m => ({
+          id: m.id, week: m.weekNumber, home: m.homeTeamId, away: m.awayTeamId,
+          format: m.battleFormat || league.settings?.matchFormat || 'best_of_3', status: m.status,
+        })))}
         teams={league.teams}
         myTeamId={myTeam?.id}
         storeKey={`prep:${leagueId}:${userId ?? 'guest'}`}

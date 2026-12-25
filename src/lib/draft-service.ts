@@ -853,7 +853,7 @@ export class DraftService {
       // Detect if input is a UUID (format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roomCodeOrDraftId)
 
-      const { data, error } = await supabase
+      const query = supabase
         .from('drafts')
         .select(`
           *,
@@ -862,8 +862,11 @@ export class DraftService {
           picks(*),
           auctions(*)
         `)
-        .eq(isUuid ? 'id' : 'room_code', isUuid ? roomCodeOrDraftId : roomCodeOrDraftId.toLowerCase())
-        .maybeSingle()
+      // Match the join endpoint for legacy uppercase codes, without accepting wildcard input.
+      const lookup = /^[a-z0-9]{6}$/i.test(roomCodeOrDraftId)
+        ? query.ilike('room_code', roomCodeOrDraftId)
+        : query.eq(isUuid ? 'id' : 'room_code', isUuid ? roomCodeOrDraftId : cacheKey)
+      const { data, error } = await lookup.maybeSingle()
 
       if (error) {
         log.error('Error fetching draft state:', error)

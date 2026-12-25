@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
+import { teamOnClock } from "@/components/draft/room/room-logic";
+import { fetchMakeupQueue } from "@/lib/draft-picks-service";
+import { formatPokemonName } from "@/utils/pokemon";
+import { auctionNominatorTeamId } from "@/utils/draft";
 import { parseDraftClockSettings, remainingTurnSeconds } from "@/lib/draft-clock";
 import { getServerClockOffsetMs } from "@/lib/server-clock";
 import { useParams, useRouter } from "next/navigation";
@@ -81,6 +85,7 @@ export default function SpectateRoomPage() {
     isLoading,
     loadError,
     connectionStatus,
+    reconnect,
   } = useDraftStateWithRealtime(validatedRoomCode, spectatorId, {
     enabled: !!validatedRoomCode,
     onPickEvent: handlePickEvent,
@@ -113,6 +118,22 @@ export default function SpectateRoomPage() {
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [liveStatus, liveTurnStartedAt, liveSettings]);
+
+  const [owed, setOwed] = useState<{ draftId: string; turn: number; teams: string[] } | null>(null);
+  const draftId = liveDraft?.id;
+  const currentTurn = liveDraft?.current_turn ?? 1;
+  const rosterSize = liveSettings?.pokemonPerTeam ?? liveSettings?.maxPokemonPerTeam ?? 6;
+  const makeupTurn = liveDraft?.format === "snake" &&
+    (liveSettings as { timeoutAction?: string } | undefined)?.timeoutAction === "wishlist_then_skip" &&
+    currentTurn > (draftState?.teams.length ?? 0) * rosterSize;
+  useEffect(() => {
+    if (!draftId || !makeupTurn || liveStatus !== "active") return;
+    let cancelled = false;
+    fetchMakeupQueue(draftId).then(teams => {
+      if (!cancelled) setOwed({ draftId, turn: currentTurn, teams });
+    }).catch(() => { /* Leave the picker unknown until the queue is available. */ });
+    return () => { cancelled = true; };
+  }, [draftId, makeupTurn, currentTurn, liveStatus]);
 
   // Show room code validation error
   const displayError = error || (roomCode && !isValidRoomCode
@@ -183,36 +204,39 @@ export default function SpectateRoomPage() {
             ? "paused"
             : "completed";
 
-  const currentTurn = draftState.draft.current_turn || 1;
-  const currentTeam = draftState.teams.find((t) => {
-    const teamOrder =
-      Math.floor((currentTurn - 1) % draftState.teams.length) + 1;
-    return t.draft_order === teamOrder;
-  });
+  const { teams, draft } = draftState;
+  const makeupQueue = owed && owed.draftId === draftId && owed.turn === currentTurn ? owed.teams : [];
+  const lot = currentPhase === "auction" ? draftState.auctions?.find(a => a.status === "active") : undefined;
+  const nominator = currentPhase === "auction" ? auctionNominatorTeamId(currentTurn,
+    teams.map(t => ({ id: t.id, draftOrder: t.draft_order }))) : null;
+  const currentTeam = currentPhase === "auction"
+    ? teams.find(t => t.id === (lot ? lot.current_bidder : nominator))
+    : teamOnClock(teams, currentTurn, draft.settings, makeupQueue);
 
   return (
     <SidebarLayout>
       <div className="min-h-screen bg-background transition-colors duration-500">
-        <div className="container mx-auto px-4 py-6">
+        <div className="container mx-auto px-3 py-3 sm:px-4 sm:py-6">
           {/* Header */}
-          <div className="relative text-center mb-6">
-            <div className="absolute top-0 left-0">
+          <div className="relative mb-4 sm:mb-6 sm:text-center">
+            <div className="-ml-2 mb-1 sm:absolute sm:left-0 sm:top-0 sm:ml-0">
               <Button
                 variant="ghost"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
                 onClick={() => router.push("/spectate")}
               >
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 Back
               </Button>
             </div>
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex items-center gap-2 sm:justify-center">
               <Eye className="h-6 w-6 text-primary" />
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text">
                 Spectating: <span className="font-mono slashed-zero">{roomCode.toUpperCase()}</span>
               </h1>
             </div>
-            <div className="flex justify-center gap-2 mt-2">
+            <div className="mt-2 flex flex-wrap gap-2 sm:justify-center">
               <Badge
                 variant={
                   draftState.draft.status === "active" ? "default" : "secondary"
@@ -228,13 +252,14 @@ export default function SpectateRoomPage() {
                   ? "Tiered Draft"
                   : "Points Draft"}
               </Badge>
-              <DraftConnectionStatusBadge status={connectionStatus} showLabel={false} />
+              <DraftConnectionStatusBadge status={connectionStatus} connectedLabel="Connected" onReconnect={reconnect} />
             </div>
             {/* Broadcast View Link */}
-            <div className="flex flex-col items-center gap-1 mt-3">
+            <div className="mt-3 flex flex-col items-start gap-1 sm:items-center">
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
                 asChild
               >
                 <a
@@ -246,7 +271,7 @@ export default function SpectateRoomPage() {
                   Open Broadcast View
                 </a>
               </Button>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="hidden text-xs text-muted-foreground sm:inline">
                 For OBS Browser Source &mdash; 1920&times;1080
               </span>
             </div>
@@ -255,15 +280,15 @@ export default function SpectateRoomPage() {
           {/* Spectator Mode Component */}
           <div className="mb-6">
             <SpectatorMode
-              draftId={roomCode}
               currentPhase={currentPhase}
               participantCount={draftState.participants.length}
               currentAction={
                 draftState.draft.status === "active" && currentTeam
                   ? {
-                      type: "pick",
+                      type: lot ? "bid" : currentPhase === "auction" ? "nominate" : "pick",
+                      pokemonName: lot ? formatPokemonName(lot.pokemon_name) : undefined,
                       teamName: currentTeam.name,
-                      timeRemaining: turnSecondsLeft || undefined,
+                      timeRemaining: currentPhase === "auction" ? undefined : turnSecondsLeft || undefined,
                     }
                   : undefined
               }
@@ -271,16 +296,14 @@ export default function SpectateRoomPage() {
             />
           </div>
 
-          {/* Draft Progress */}
-          {draftState.draft.status === "active" && (
+          {/* The round strip visualises regular snake turns only. */}
+          {currentPhase === "drafting" && !makeupTurn && (
             <div className="mb-6">
               <DraftProgress
                 currentTurn={currentTurn}
                 totalTeams={draftState.teams.length}
-                maxRounds={draftState.draft.settings?.maxPokemonPerTeam || 6}
-                draftStatus={
-                  draftState.draft.status === "active" ? "drafting" : "waiting"
-                }
+                maxRounds={rosterSize}
+                draftStatus="drafting"
                 timeRemaining={turnSecondsLeft}
                 teams={draftState.teams.map((team) => {
                   const participant = draftState.participants.find(
@@ -293,7 +316,7 @@ export default function SpectateRoomPage() {
                   return {
                     id: team.id,
                     name: team.name,
-                    userName: participant?.display_name || "Unknown",
+                    userName: participant?.display_name || "No trainer listed",
                     draftOrder: team.draft_order,
                     picks: teamPicks,
                     budgetRemaining: team.budget_remaining,
@@ -319,16 +342,14 @@ export default function SpectateRoomPage() {
                   team={{
                     id: team.id,
                     name: team.name,
-                    userName: participant?.display_name || "Unknown",
+                    userName: participant?.display_name || "No trainer listed",
                     draftOrder: team.draft_order,
                     picks: teamPicks,
                   }}
                   isCurrentTeam={currentTeam?.id === team.id}
                   isUserTeam={false}
                   showTurnIndicator={draftState.draft.status === "active"}
-                  maxPokemonPerTeam={
-                    draftState.draft.settings?.maxPokemonPerTeam || 6
-                  }
+                  maxPokemonPerTeam={rosterSize}
                 />
               );
             })}

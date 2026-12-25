@@ -200,7 +200,7 @@ export const toShowdownName = (pokemonName: string): string => {
 /** The first image worth requesting: chain[0] of getPokemonImageChain. */
 export const getPokemonAnimatedUrl = (pokemonId: string, pokemonName?: string): string =>
   getPokemonImageChain(pokemonId, pokemonName)[0]
-    ?? `https://play.pokemonshowdown.com/sprites/ani/${pokemonName ? toShowdownName(pokemonName) : pokemonId}.gif`
+    ?? POKEMON_PLACEHOLDER_SRC
 
 export const getPokemonAnimatedBackupUrl = (pokemonId: string): string => {
   const id = parseInt(pokemonId)
@@ -240,7 +240,7 @@ export const getBestPokemonImageUrl = (pokemonId: string, pokemonName?: string, 
 export const getPokemonImageChain = (pokemonId: string, pokemonName?: string): string[] => {
   const chain: string[] = []
   const hasId = /^\d+$/.test(pokemonId) && Number(pokemonId) > 0
-  const showdownName = pokemonName ? toShowdownName(pokemonName) : ''
+  const showdownName = pokemonName && pokemonName.toLowerCase() !== 'unknown' ? toShowdownName(pokemonName) : ''
   const id = hasId ? Number(pokemonId) : 0
   const noGif = NO_GIF_IDS.has(id)
   if (showdownName && !noGif && !NO_SHOWDOWN_GIF_IDS.has(id)) {

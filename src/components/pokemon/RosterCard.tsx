@@ -127,7 +127,7 @@ function RosterCardInner({
             )}
           </div>
           {showCost && cost !== undefined && (
-            <span className="shrink-0 rounded-full bg-black/25 text-white font-bold backdrop-blur-sm tabular-nums px-2 py-0.5 text-[10px] shadow-sm">
+            <span className="shrink-0 rounded-full bg-black/60 text-white font-bold backdrop-blur-sm tabular-nums px-2 py-0.5 text-[10px] shadow-sm">
               {cost}pts
             </span>
           )}
@@ -146,9 +146,9 @@ function RosterCardInner({
         </div>
 
         {/* Bottom: glass footer with name + stats */}
-        <div className="rounded-xl bg-black/20 backdrop-blur-sm px-3 py-2">
+        <div className="rounded-xl bg-black/65 backdrop-blur-sm px-2 py-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-white text-sm truncate tracking-tight">
+            <span className="font-bold text-white text-sm [overflow-wrap:anywhere] tracking-tight">
               {displayName}
             </span>
             {hasStats && kd !== null && (
@@ -161,7 +161,7 @@ function RosterCardInner({
             )}
           </div>
           {(subtitle || hasStats) && (
-            <p className="text-white/50 text-[10px] mt-0.5 truncate font-medium">
+            <p className="text-white/90 text-[11px] mt-0.5 break-words font-medium">
               {hasStats ? (
                 <>
                   {kills ?? 0} K · {deaths ?? 0} D ·{' '}

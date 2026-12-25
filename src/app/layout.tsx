@@ -12,7 +12,6 @@ import { Header } from "@/components/layout/Header";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { PerformanceMonitorProvider } from "@/components/providers/PerformanceMonitorProvider";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
-import { FloatingFeedbackButton } from "@/components/feedback/FloatingFeedbackButton";
 import { Toaster } from "sonner";
 import { validateEnv } from "@/lib/env";
 
@@ -61,14 +60,14 @@ export const metadata: Metadata = {
     siteName: "DraftPokemon",
     title: "DraftPokemon — Draft Like a Champion",
     description: "The free drafting platform built for Pokémon Champions. Snake drafts, auctions, full league seasons with standings, trades, and playoffs. No spreadsheets, free to use.",
-    images: [{ url: "https://draftpokemon.com/og-image", width: 1200, height: 630, alt: "DraftPokemon — Real-time competitive drafting" }],
+    images: [{ url: "https://draftpokemon.com/draftpokemon-share-v2.png", width: 1200, height: 630, alt: "DraftPokemon — Live drafts, auctions, leagues and tournaments" }],
     locale: "en_US",
   },
   twitter: {
     card: "summary_large_image",
     title: "DraftPokemon",
     description: "A draft league platform for competitive Pokémon. Snake drafts, auctions, full leagues — free and real-time.",
-    images: ["https://draftpokemon.com/og-image"],
+    images: ["https://draftpokemon.com/draftpokemon-share-v2.png"],
   },
   manifest: "/manifest.json",
 };
@@ -134,7 +133,6 @@ export default async function RootLayout({
         </PerformanceMonitorProvider>
         </AnalyticsProvider>
         </ClerkAppearanceProvider>
-        <FloatingFeedbackButton />
       </body>
     </html>
   );

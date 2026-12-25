@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { notify } from '@/lib/notifications'
+import { isValidRoomCode, normalizeRoomCode } from '@/lib/room-utils'
 import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
@@ -27,10 +28,10 @@ export default function JoinTournamentPage() {
 
   const displayName = user?.user_metadata?.display_name || user?.email?.split('@')[0] || ''
 
-  const canJoin = roomCode.trim().length >= 4 && (playerName.trim().length > 0 || displayName.length > 0)
+  const canJoin = isValidRoomCode(roomCode) && (playerName.trim().length > 0 || displayName.length > 0)
 
   const handleJoin = useCallback(async () => {
-    if (!user) return
+    if (!user || isJoining || !canJoin) return
     setIsJoining(true)
     try {
       const finalName = (playerName.trim() || displayName).trim();
@@ -62,12 +63,12 @@ export default function JoinTournamentPage() {
     } finally {
       setIsJoining(false)
     }
-  }, [user, roomCode, playerName, displayName, router])
+  }, [user, roomCode, playerName, displayName, router, isJoining, canJoin])
 
   if (authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen flex items-center justify-center">
+        <div className="min-h-[65dvh] flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       </SidebarLayout>
@@ -77,7 +78,7 @@ export default function JoinTournamentPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="min-h-[65dvh] flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
             <CardContent className="pt-8 pb-6 space-y-3">
               <div className="flex items-center gap-2 font-semibold text-lg">
@@ -85,8 +86,8 @@ export default function JoinTournamentPage() {
               </div>
               <p className="text-sm text-muted-foreground">Sign in to join a tournament.</p>
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => router.push('/')} className="flex-1">Go Back</Button>
-                <Button onClick={() => router.push('/sign-in')} className="flex-1">Sign In</Button>
+                <Button variant="outline" onClick={() => router.push('/')} className="flex-1 min-h-11">Go Back</Button>
+                <Button onClick={() => router.push('/sign-in?redirect_url=%2Fjoin-tournament')} className="flex-1 min-h-11">Sign In</Button>
               </div>
             </CardContent>
           </Card>
@@ -97,53 +98,61 @@ export default function JoinTournamentPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-md mx-auto px-4 py-8">
+      <div className="max-w-md mx-auto px-4 py-5 sm:py-8">
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
+          <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Join Tournament</h1>
-            <p className="text-sm text-muted-foreground">Enter the room code from the host</p>
+            <p className="text-sm text-muted-foreground">Enter the six-character code from the host.</p>
           </div>
         </div>
 
         <Card>
-          <CardContent className="p-6 space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="room-code">Room Code</Label>
-              <Input
-                id="room-code"
-                value={roomCode}
-                onChange={e => setRoomCode(e.target.value.toUpperCase())}
-                placeholder="ABC123"
-                maxLength={6}
-                className="text-center text-2xl font-mono tracking-[0.3em] uppercase h-14"
-                autoFocus
-              />
-            </div>
+          <CardContent className="p-4 sm:p-6">
+            <form className="space-y-5" onSubmit={event => { event.preventDefault(); void handleJoin() }}>
+              <div className="space-y-2">
+                <Label htmlFor="room-code">Room Code</Label>
+                <Input
+                  id="room-code"
+                  value={roomCode}
+                  onChange={e => setRoomCode(normalizeRoomCode(e.target.value))}
+                  placeholder="ABC123"
+                  maxLength={6}
+                  className="text-center text-2xl font-mono tracking-[0.3em] uppercase h-14"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                />
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="player-name">Your Name</Label>
-              <Input
-                id="player-name"
-                value={playerName}
-                onChange={e => setPlayerName(e.target.value)}
-                placeholder={displayName || 'Enter your name'}
-              />
-            </div>
+              <div className="space-y-2">
+                <Label htmlFor="player-name">Your Name</Label>
+                <Input
+                  id="player-name"
+                  className="min-h-11"
+                  enterKeyHint="go"
+                  maxLength={50}
+                  value={playerName}
+                  onChange={e => setPlayerName(e.target.value)}
+                  placeholder={displayName || 'Enter your name'}
+                />
+              </div>
 
-            <Button
-              className="w-full"
-              onClick={handleJoin}
-              disabled={isJoining || !canJoin}
-            >
-              {isJoining ? (
-                <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Joining...</>
-              ) : (
-                <><Swords className="h-4 w-4 mr-2" />Join Tournament</>
-              )}
-            </Button>
+              <Button
+                className="w-full min-h-12"
+                type="submit"
+                disabled={isJoining || !canJoin}
+              >
+                {isJoining ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Joining...</>
+                ) : (
+                  <><Swords className="h-4 w-4 mr-2" />Join Tournament</>
+                )}
+              </Button>
+            </form>
           </CardContent>
         </Card>
       </div>

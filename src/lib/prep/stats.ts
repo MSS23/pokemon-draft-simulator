@@ -19,9 +19,13 @@ const mapStats = (inv: Investment, fn: (v: number) => number): Investment =>
 
 export const investedTotal = (inv: Investment): number => Object.values(inv).reduce((n, v) => n + (v ?? 0), 0)
 
+/** Exact level-50 equivalents. Never trim the smallest stat to fit a budget here. */
+export const equivalentSpread = (inv: Investment, from: StatSystem): Investment =>
+  mapStats(inv, from === 'ev' ? evToSp : spToEv)
+
 /** A spread in the format's unit -> EVs, for the calc and for export. */
 export const toEvs = (rules: PrepRules, inv: Investment): Partial<BaseStats> =>
-  rules.statSystem === 'sp' ? mapStats(inv, spToEv) : inv
+  rules.statSystem === 'sp' ? equivalentSpread(inv, 'sp') : inv
 
 /**
  * A spread saved under one stat system, read under these rules. A legal 66 SP spread can come
@@ -62,7 +66,7 @@ export function natureMod(nature: string | undefined, stat: StatKey): 0.9 | 1 | 
 }
 
 /** Why a spread is illegal, or null: whole numbers up to the format's cap per stat and in total. */
-export function spreadError(rules: PrepRules, inv: Investment): string | null {
+export function spreadError(rules: Pick<PrepRules, 'perStat' | 'total' | 'units'>, inv: Investment): string | null {
   for (const [stat, v] of Object.entries(inv)) {
     if (!Number.isInteger(v) || v! < 0) return `${stat.toUpperCase()} must be a whole number of 0 or more`
     if (v! > rules.perStat) return `${stat.toUpperCase()} is ${v}; the most per stat is ${rules.perStat}`

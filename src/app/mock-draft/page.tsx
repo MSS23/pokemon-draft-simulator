@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
-import { MockSetup } from '@/components/mock-draft/MockSetup'
+import { initialPracticeSlot } from '@/lib/mock-draft/slot'
+import { suggestedBudget } from '@/lib/seo/format-content'
+import { MOCK_DEFAULTS, MockSetup } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { MockRecap } from '@/components/mock-draft/MockRecap'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
@@ -119,20 +121,55 @@ export default function MockDraftPage() {
     save(next)
   }, [])
 
-  // Invalid saves come back null, and commit(null) removes the key.
-  useEffect(() => {
-    const restored = loadSaved()
-    commit(restored)
-    if (restored) setSetupFormat(restored.setup.formatId)
-    setReady(true)
-  }, [commit])
-
   const begin = useCallback((setup: MockDraftConfig, pool: MockPokemon[]) => {
     const { config, notice } = fitBudget(setup, pool)
     const state = createMockDraft(config, pool)
     commit({ setup, state, startedAt: Date.now(), notice, completedTracked: false })
     analytics.mockStarted({ formatId: config.formatId, teams: config.teams })
   }, [commit])
+
+  useEffect(() => {
+    let live = true
+    const restored = loadSaved()
+    const url = new URL(window.location.href)
+    const seat = initialPracticeSlot(url.searchParams.get('slot'))
+    const instant = url.searchParams.get('start') === '1'
+
+    function readyWith(draft: SavedMock | null) {
+      if (instant) {
+        url.searchParams.delete('start')
+        window.history.replaceState(window.history.state, '', url.href)
+      }
+      if (!draft || draft !== savedRef.current) commit(draft)
+      if (draft) setSetupFormat(draft.setup.formatId)
+      setReady(true)
+    }
+
+    if (restored || !instant || seat === 'random') {
+      readyWith(restored)
+      return
+    }
+
+    loadPool(MOCK_DEFAULTS.formatId).then(pool => {
+      if (!live) return
+      const previous = loadSaved()
+      if (previous) return readyWith(previous)
+      const { teams, rosterSize } = MOCK_DEFAULTS
+      const budget = suggestedBudget(pool.map(p => p.cost), teams, rosterSize)
+      begin({
+        ...MOCK_DEFAULTS,
+        budget: budget ?? minimumMockBudget(pool, teams, rosterSize),
+        userSeat: Number(seat) - 1,
+        seed: newSeed(),
+      }, pool)
+      readyWith(savedRef.current)
+    }).catch(err => {
+      if (!live) return
+      setError(err instanceof Error ? err.message : 'Could not start practice. Please try again.')
+      readyWith(loadSaved())
+    })
+    return () => { live = false }
+  }, [begin, commit, loadPool])
 
   const start = async (setup: MockDraftConfig) => {
     setBusy(true)
@@ -168,13 +205,20 @@ export default function MockDraftPage() {
   }
 
   const quit = () => commit(null)
+  const page = useRef<HTMLDivElement>(null)
+  const stage = !ready ? 'loading' : !saved ? 'setup' : isComplete(saved.state) ? 'recap' : 'board'
+
+  useEffect(() => {
+    if (stage !== 'loading') page.current?.scrollIntoView?.({ block: 'start' })
+  }, [stage])
 
   return (
     <SidebarLayout>
-      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-4">
+      <div ref={page} className="mx-auto w-full min-w-0 max-w-5xl space-y-4 px-3 py-4 sm:px-4 sm:py-10">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Mock Draft</h1>
-        {!ready ? null : !saved ? (
+        {!ready ? <p role="status" className="text-muted-foreground">Preparing your draft…</p> : !saved ? (
           <MockSetup
+            initialSeat={initialPracticeSlot(new URLSearchParams(window.location.search).get('slot'))}
             onStart={start}
             busy={busy}
             error={error}
@@ -187,7 +231,7 @@ export default function MockDraftPage() {
         ) : (
           <MockBoard state={saved.state} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
         )}
-      </main>
+      </div>
     </SidebarLayout>
   )
 }

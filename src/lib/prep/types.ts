@@ -65,4 +65,5 @@ export interface PrepMon {
   set?: import('@/lib/pokepaste-parser').PokemonSet
   /** The set comes from the Build tab (wins over a pasted set); the tabs tag it "From your Build". */
   fromBuild?: true
+  buildSpreadInvalid?: true
 }

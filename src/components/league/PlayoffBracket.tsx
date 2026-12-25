@@ -1,6 +1,6 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ interface PlayoffBracketProps {
 }
 
 export const PlayoffBracket = memo(function PlayoffBracket({ tournament, onReportResult, className }: PlayoffBracketProps) {
+  const [selected, setSelected] = useState('')
   if (!tournament || tournament.rounds.length === 0) {
     return (
       <Card className={className}>
@@ -25,10 +26,16 @@ export const PlayoffBracket = memo(function PlayoffBracket({ tournament, onRepor
     )
   }
 
+  const rounds = tournament.rounds.filter(round => round.matches.length > 0)
+  const ready = rounds.findIndex(round => round.matches.some(match =>
+    match.status !== 'completed' && match.status !== 'bye' && match.participant1 && match.participant2
+  ))
+  const active = selected && rounds[Number(selected)] ? selected : String(ready >= 0 ? ready : rounds.length - 1)
+
   return (
     <Card className={className}>
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <Trophy className="h-4 w-4 text-yellow-500" />
           Playoffs — {formatName(tournament.format)}
           {tournament.winner && (
@@ -39,17 +46,22 @@ export const PlayoffBracket = memo(function PlayoffBracket({ tournament, onRepor
         </CardTitle>
         {onReportResult && !tournament.winner && (
           <p className="text-xs text-muted-foreground">
-            Click a team on a ready match to record them as the winner.
+            Select a team on a ready match to record them as the winner.
           </p>
         )}
       </CardHeader>
       <CardContent>
-        <div className="flex gap-3 sm:gap-6 overflow-x-auto pb-4 -mx-2 px-2 snap-x snap-mandatory">
-          {tournament.rounds
-            .filter(r => r.matches.length > 0)
-            .map(round => (
-              <RoundColumn key={round.roundNumber} round={round} onReportResult={onReportResult} />
-            ))}
+        <select aria-label="Playoff round" className="sm:hidden w-full min-h-11 border rounded-lg bg-background px-3 mb-4" value={active} onChange={event => setSelected(event.target.value)}>
+          {rounds.map((round, index) => (
+            <option value={index} key={index}>{round.name} {round.bracket}</option>
+          ))}
+        </select>
+        <div className="flex gap-6 sm:overflow-x-auto pb-4">
+          {rounds.map((round, index) => (
+            <div key={index} className={cn('w-full sm:w-auto sm:flex', String(index) !== active && 'hidden')}>
+              <RoundColumn round={round} onReportResult={onReportResult} />
+            </div>
+          ))}
         </div>
       </CardContent>
     </Card>

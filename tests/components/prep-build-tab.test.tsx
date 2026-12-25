@@ -64,7 +64,9 @@ describe('Prep Build tab', () => {
   it('sits right after Matchup doc', async () => {
     renderTab('build')
     const tabs = await screen.findAllByRole('tab')
-    expect(tabs.slice(0, 2).map(t => t.textContent)).toEqual(['Matchup doc', 'Build'])
+    // The compact labels are shorter, but the accessible names and order are shared.
+    expect(tabs[0]).toHaveAccessibleName('Matchup doc')
+    expect(tabs[1]).toHaveAccessibleName('Build')
   })
 
   it('chooses up to 6 and blocks a 7th with a message', async () => {
@@ -94,6 +96,11 @@ describe('Prep Build tab', () => {
     bring('Incineroar')
     const editor = document.querySelector('[data-set-editor="incineroar"]') as HTMLElement
     fireEvent.click(within(editor).getAllByRole('button')[0]) // open (closed below md)
+    const stats = within(editor).getByText(/Edit Stat Points/)
+    expect(stats.closest('details')).not.toHaveAttribute('open')
+    expect(within(editor).getByRole('button', { name: /converter/ })).toBeVisible()
+    fireEvent.click(stats)
+    expect(stats.closest('details')).toHaveAttribute('open')
     fireEvent.change(within(editor).getByLabelText('Incineroar Atk Stat Points'), { target: { value: '40' } })
     fireEvent.change(within(editor).getByLabelText('Incineroar HP Stat Points'), { target: { value: '20' } })
     fireEvent.change(within(editor).getByLabelText('Ability'), { target: { value: 'Intimidate' } })
@@ -124,6 +131,44 @@ describe('Prep Build tab', () => {
     await within(editor).findByText("Knock Off isn't in its known movepool; check it's legal")
     const slot2 = within(editor).getByLabelText('Incineroar move 2') as HTMLSelectElement
     expect(slot2.options[slot2.selectedIndex].text).toBe('Knock Off')
+  })
+
+  it('applies one paste across tabs and preserves the team on an unmatched import', async () => {
+    const first = renderTab('build')
+    await screen.findByRole('button', { name: 'Bring Incineroar' })
+    fireEvent.click(screen.getByRole('button', { name: /Import team/ }))
+    const input = screen.getByLabelText('Showdown team export text')
+    fireEvent.change(input, { target: { value: 'Incineroar @ Sitrus Berry\nAbility: Intimidate\n- Fake Out' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply team' }))
+    expect(stored().chosen).toEqual(['m0'])
+    expect(stored().sets.m0.item).toBe('Sitrus Berry')
+    fireEvent.change(input, { target: { value: 'Pikachu @ Light Ball\n- Thunderbolt' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply team' }))
+    expect(screen.getByText(/No matching sets/)).toBeVisible()
+    expect(stored().chosen).toEqual(['m0'])
+    first.unmount()
+    const damage = renderTab('calc')
+    await screen.findByText(/From your Build: Sitrus Berry/)
+    damage.unmount()
+    renderTab('games')
+    fireEvent.click(await screen.findByText(/My team · 1/))
+    expect(screen.getByText('Fake Out')).toBeVisible()
+  })
+
+  it('keeps linked moves and items when a spread is over budget', async () => {
+    localStorage.setItem('prep:test:build:me:them', JSON.stringify({
+      v: 2, statSystem: 'sp', chosen: ['m0'], bring4: [],
+      sets: { m0: { item: 'Life Orb', moves: ['fakeout'], invest: { hp: 32, atk: 32, spe: 32 } } },
+    }))
+    const view = renderTab('calc')
+    await screen.findByText('From your Build: Life Orb')
+    expect(screen.getByText(/Over budget/)).toBeVisible()
+    expect(screen.getAllByLabelText('Atk Stat Points')[0]).toHaveValue(0)
+    view.unmount()
+    renderTab('games')
+    fireEvent.click(await screen.findByText(/My team · 1/))
+    expect(screen.getByText('Fake Out')).toBeVisible()
+    expect(screen.getByText('Check spread in Build')).toBeVisible()
   })
 
   it('tolerates corrupt storage', async () => {

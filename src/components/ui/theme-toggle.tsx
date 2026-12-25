@@ -19,7 +19,7 @@ export function ThemeToggle() {
         <Button
           variant="outline"
           size="icon"
-          className="relative h-8 w-8 rounded-xl"
+          className="relative h-10 w-10 md:h-8 md:w-8 rounded-xl max-md:border-transparent max-md:bg-transparent max-md:shadow-none"
         >
           <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
           <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
@@ -29,7 +29,7 @@ export function ThemeToggle() {
       <DropdownMenuContent align="end">
         <DropdownMenuItem
           onClick={() => setTheme('light')}
-          className="cursor-pointer"
+          className="cursor-pointer max-md:min-h-11"
           suppressHydrationWarning
         >
           <Sun className="mr-2 h-4 w-4" />
@@ -38,7 +38,7 @@ export function ThemeToggle() {
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => setTheme('dark')}
-          className="cursor-pointer"
+          className="cursor-pointer max-md:min-h-11"
           suppressHydrationWarning
         >
           <Moon className="mr-2 h-4 w-4" />
@@ -47,7 +47,7 @@ export function ThemeToggle() {
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => setTheme('system')}
-          className="cursor-pointer"
+          className="cursor-pointer max-md:min-h-11"
           suppressHydrationWarning
         >
           <Monitor className="mr-2 h-4 w-4" />

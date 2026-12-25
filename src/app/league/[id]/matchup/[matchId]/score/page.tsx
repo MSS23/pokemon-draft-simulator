@@ -359,6 +359,9 @@ export default function MatchScorePage() {
 
   const homeColor = getTeamColor({ id: match.homeTeamId })
   const awayColor = getTeamColor({ id: match.awayTeamId })
+  // A match can be finalized by the commissioner without a KO log.
+  const finished = match.status === 'completed'
+  const displayed = finished ? { home: match.homeScore, away: match.awayScore } : score
   const myKOs = events.filter(e => e.scorerTeamId === userTeamId).length
   const oppKOs = events.length - myKOs - events.filter(e => e.scorerTeamId === null).length
 
@@ -367,13 +370,16 @@ export default function MatchScorePage() {
       <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-6xl">
         {/* Header */}
         <div className="flex items-center gap-2 mb-4">
-          <Button variant="ghost" size="icon" aria-label="Back to matchup" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to matchup" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Live Score · Week {match.weekNumber}</h1>
-            <p className="text-xs sm:text-sm text-muted-foreground truncate">
-              {league.name} · Tap a Pokémon on your team, then the opponent it KO&apos;d
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{finished ? 'Final Score' : 'Live Score'} · Week {match.weekNumber}</h1>
+            <p className="text-xs sm:text-sm text-muted-foreground break-words">
+              {league.name}
+              {canEdit && match.status !== 'completed' && (
+                <span className="block">Tap the scorer, then the opponent it KO&apos;d.</span>
+              )}
             </p>
           </div>
         </div>
@@ -384,7 +390,7 @@ export default function MatchScorePage() {
           style={{ borderColor: `rgb(${homeColor.rgb} / 0.4)` }}
         >
           <CardContent className="p-4 sm:p-5">
-            <div className="grid grid-cols-3 items-center gap-3">
+            <div className="grid grid-cols-[1fr_auto_1fr] sm:grid-cols-3 items-center gap-3">
               <div className="text-center min-w-0">
                 <div
                   className="inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider"
@@ -392,18 +398,18 @@ export default function MatchScorePage() {
                 >
                   Home
                 </div>
-                <div className="font-bold text-sm sm:text-base mt-1 truncate">{match.homeTeam.name}</div>
+                <div className="font-bold text-sm sm:text-base mt-1 break-words sm:truncate">{match.homeTeam.name}</div>
                 <div
                   className="font-mono font-black text-4xl sm:text-6xl tabular-nums"
                   style={{ color: homeColor.base }}
                 >
-                  {score.home}
+                  {displayed.home}
                 </div>
               </div>
               <div className="text-center text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                <div>KOs</div>
+                <div>{finished ? 'Score' : 'KOs'}</div>
                 <Trophy className="h-5 w-5 mx-auto my-1 opacity-60" />
-                <div className="text-[10px]">Live</div>
+                {match.status !== 'completed' && <div className="text-xs">Live</div>}
               </div>
               <div className="text-center min-w-0">
                 <div
@@ -412,12 +418,12 @@ export default function MatchScorePage() {
                 >
                   Away
                 </div>
-                <div className="font-bold text-sm sm:text-base mt-1 truncate">{match.awayTeam.name}</div>
+                <div className="font-bold text-sm sm:text-base mt-1 break-words sm:truncate">{match.awayTeam.name}</div>
                 <div
                   className="font-mono font-black text-4xl sm:text-6xl tabular-nums"
                   style={{ color: awayColor.base }}
                 >
-                  {score.away}
+                  {displayed.away}
                 </div>
               </div>
             </div>
@@ -431,10 +437,10 @@ export default function MatchScorePage() {
                 {activeScorerPickId && (
                   <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md border bg-muted/40">
                     <Crosshair className="h-3.5 w-3.5 text-primary animate-pulse" />
-                    <span className="truncate">
+                    <span className="min-w-0">
                       Now tap the opponent Pokémon they KO&apos;d
                     </span>
-                    <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => setActiveScorerPickId(null)}>
+                    <Button variant="ghost" size="sm" className="h-11 sm:h-6 px-2" onClick={() => setActiveScorerPickId(null)}>
                       Cancel
                     </Button>
                   </div>
@@ -443,7 +449,7 @@ export default function MatchScorePage() {
                   size="sm"
                   onClick={handleSubmitFinal}
                   disabled={submitting || events.length === 0}
-                  className="font-bold"
+                  className="font-bold min-h-11 sm:min-h-0"
                 >
                   {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Check className="h-4 w-4 mr-2" />}
                   Submit Final Score
@@ -495,7 +501,7 @@ export default function MatchScorePage() {
             </div>
             {events.length === 0 ? (
               <div className="text-sm text-muted-foreground text-center py-6">
-                No KOs yet. Tap a Pokémon on your team to start.
+                {finished || !canEdit ? 'No KOs were logged.' : 'No KOs yet. Tap a Pokémon on your team to start.'}
               </div>
             ) : (
               <ul className="space-y-1.5">
@@ -505,7 +511,7 @@ export default function MatchScorePage() {
                   const scorerColor = ev.scorerTeamId
                     ? getTeamColor({ id: ev.scorerTeamId })
                     : getTeamColor({ id: 'unknown' })
-                  const canUndo = canEdit && (ev.recordedBy === currentUserId || isCommissioner)
+                  const canUndo = !finished && canEdit && (ev.recordedBy === currentUserId || isCommissioner)
                   return (
                     <li
                       key={ev.id}
@@ -548,7 +554,7 @@ export default function MatchScorePage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-xs"
+                          className="h-11 sm:h-7 px-2 text-xs"
                           onClick={() => handleUndo(ev.id)}
                           aria-label="Undo this KO"
                         >
@@ -601,8 +607,8 @@ function RosterColumn({
         background: `linear-gradient(180deg, rgb(${color.rgb} / 0.05) 0%, transparent 100%)`,
       }}
     >
-      <div className="flex items-center justify-between mb-2">
-        <div>
+      <div className="flex items-center justify-between gap-1 mb-2">
+        <div className="min-w-0">
           <div className="text-[10px] uppercase tracking-[0.22em] font-bold" style={{ color: color.base }}>
             {label}
           </div>
@@ -642,7 +648,7 @@ function RosterColumn({
                 unoptimized
                 className="h-12 w-12 object-contain"
               />
-              <div className="text-[11px] font-semibold text-center leading-tight line-clamp-1 w-full">
+              <div className="text-xs font-semibold text-center leading-tight break-words w-full">
                 {formatPokemonName(p.pokemonName)}
               </div>
               <div className="flex items-center gap-1.5">

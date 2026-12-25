@@ -16,6 +16,7 @@ import { CreateTournamentModal } from '@/components/league/CreateTournamentModal
 import { notify } from '@/lib/notifications'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
+import { SeasonActions } from '@/components/draft/SeasonActions'
 import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { PokePasteExportButton } from '@/components/draft/PokePasteExport'
 import { ResultsAnalysis } from '@/components/draft/ResultsAnalysis'
@@ -156,7 +157,7 @@ export default function DraftResultsPage() {
     return {
       id: team.id,
       name: team.name,
-      userName: participant?.display_name || 'Unknown',
+      userName: (team as typeof team & { coach_display_name?: string | null }).coach_display_name?.trim() || participant?.display_name || 'Unknown',
       draftOrder: team.draft_order,
       picks: teamPicks,
       budgetRemaining: team.budget_remaining
@@ -184,7 +185,7 @@ export default function DraftResultsPage() {
   }))
 
   return (
-    <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
+    <div className="min-h-screen bg-background transition-colors duration-500">
       <div className="container mx-auto px-4 py-6">
         {/* Breadcrumb Navigation */}
         <div className="mb-4">
@@ -234,9 +235,9 @@ export default function DraftResultsPage() {
           )}
         </div>
 
-        {/* Post-Draft: League or Tournament */}
-        {!isCheckingLeague && (existingLeagueId || isHost) && (
-          <Card className="mb-6 border-2 border-yellow-500/50 bg-gradient-to-r from-yellow-50 to-orange-50 dark:from-yellow-950/20 dark:to-orange-950/20">
+        <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} />
+        {!isCheckingLeague && !existingLeagueId && isHost && (
+          <Card className="mb-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Trophy className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
@@ -337,7 +338,7 @@ export default function DraftResultsPage() {
                       <img
                         src={getPokemonAnimatedUrl(pick.pokemon_id, pick.pokemon_name)}
                         alt={pick.pokemon_name}
-                        className="w-16 h-16 drop-shadow-md"
+                        className="w-16 h-16 object-contain object-center"
                         loading="lazy"
                         onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemon_id, pick.pokemon_name) }}
                       />

@@ -21,7 +21,7 @@ const DRAFT_TYPE_CARDS: DraftTypeCard[] = [
     icon: Trophy,
     title: 'Tiered Draft',
     description:
-      'Pokemon are split into tiers by strength. Each tier costs a set amount of points. Pick from each tier to build a balanced roster.',
+      'Each team has the same number of slots in each tier. The host sets those limits before the draft.',
     pros: ['Balanced teams', 'Easy to understand', 'Fast picks'],
     cons: ['Less flexibility', 'Tier assignments can be debated'],
     bestFor: 'Competitive leagues',

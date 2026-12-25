@@ -52,6 +52,7 @@ interface OnTheClockHeroProps {
   /** Limit for this turn (penalty or normal); defaults to timeLimit. */
   turnLimitSec?: number
   /** One-row sticky bar (phones). */
+  auctionRoom?: boolean
   compact?: boolean
   className?: string
 }
@@ -78,6 +79,7 @@ export function OnTheClockHero({
   quietTimeZone,
   isPenaltyTurn = false,
   turnLimitSec,
+  auctionRoom = false,
   compact = false,
   className,
 }: OnTheClockHeroProps) {
@@ -95,10 +97,10 @@ export function OnTheClockHero({
 
   // Skips teams whose rosters are full and stops once no picks remain.
   const onDeck = useMemo(
-    () => draftStatus === 'completed'
+    () => auctionRoom || draftStatus === 'completed'
       ? []
       : upcomingSnakeTurns(sortedTeams, currentTurn, currentTeamId, Math.max(maxRounds, 1), 3, makeupQueue),
-    [currentTurn, currentTeamId, sortedTeams, maxRounds, draftStatus, makeupQueue]
+    [currentTurn, currentTeamId, sortedTeams, maxRounds, draftStatus, makeupQueue, auctionRoom]
   )
 
   // Real pick counts: skipped turns are not picks, and turns can pass teams x rounds.
@@ -161,20 +163,20 @@ export function OnTheClockHero({
   if (compact) {
     return (
       <div
-        className={cn('relative w-full overflow-hidden rounded-xl border-2 shadow-lg px-3 py-2', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
-        style={{ borderColor: `rgb(${teamColor.rgb} / 0.7)`, background: `linear-gradient(115deg, ${teamColor.gradient} 0%, #0b1220 70%)` }}
+        className={cn('relative w-full overflow-hidden rounded-xl border-l-4 bg-[#102239] px-4 py-2.5', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
+        style={{ borderColor: `rgb(${teamColor.rgb} / 0.7)` }}
         data-testid="on-the-clock-compact"
       >
         {liveRegion}
         <div className="flex items-center gap-2 min-w-0">
           <span className="h-2.5 w-2.5 rounded-full shrink-0 motion-safe:animate-pulse" style={{ background: teamColor.accent }} aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] uppercase tracking-[0.18em] text-white/70 font-bold truncate">
-              {makeupLabel ? `Make-up ${makeupLabel}` : `R${round} · P${pickInRound}`}{isUserTurn ? ' · You' : ''}
+            <div className="text-xs uppercase tracking-wider text-white/70 font-bold truncate">
+              {auctionRoom ? 'Auction' : makeupLabel ? `Make-up ${makeupLabel}` : `R${round} ${round % 2 ? '→' : '←'} · P${pickInRound}`}{isUserTurn ? ' · You' : ''}
             </div>
             <div className="text-sm font-black text-white truncate">{currentTeam?.name ?? '—'}</div>
           </div>
-          <div className={cn('font-mono tabular-nums font-black text-xl leading-none shrink-0 inline-flex items-center gap-1', clockTone)}>
+          <div className={cn('font-mono tabular-nums font-bold text-2xl md:text-3xl leading-none shrink-0 inline-flex items-center gap-1', clockTone)}>
             {frozen && !isUntimed && (isQuietPaused && !isPaused
               ? <Moon className="h-4 w-4" aria-hidden="true" />
               : <Pause className="h-4 w-4" aria-hidden="true" />)}

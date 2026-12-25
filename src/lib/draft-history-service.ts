@@ -123,6 +123,7 @@ export async function getPublicDrafts(options?: {
   status?: 'setup' | 'active' | 'completed' | 'paused'
   limit?: number
   offset?: number
+  lobby?: boolean
 }): Promise<Array<{
   roomCode: string
   name: string
@@ -130,6 +131,8 @@ export async function getPublicDrafts(options?: {
   maxTeams: number
   currentTeams: number
   format: string
+  formatId?: string
+  hasPassword: boolean
   createdAt: string
   updatedAt: string
   description: string | null
@@ -142,12 +145,16 @@ export async function getPublicDrafts(options?: {
 
   let query = supabase
     .from('drafts')
-    .select('*, teams(count)')
+    .select(`
+      room_code, name, status, max_teams, format, format_id:settings->>formatId,
+      created_at, updated_at, description, tags, spectator_count, has_password, teams(count)
+    `)
     .eq('is_public', true)
     .is('deleted_at', null)
-    .order('created_at', { ascending: false })
+    .order(options?.lobby ? 'updated_at' : 'created_at', { ascending: false })
     .range(offset, offset + limit - 1)
 
+  if (options?.lobby) query = query.in('status', ['setup', 'active'])
   if (status) {
     query = query.eq('status', status)
   }
@@ -166,6 +173,8 @@ export async function getPublicDrafts(options?: {
     maxTeams: draft.max_teams,
     currentTeams: (draft.teams as unknown as { count: number }[])?.[0]?.count || 0,
     format: draft.format,
+    formatId: draft.format_id ?? undefined,
+    hasPassword: !!draft.has_password,
     createdAt: draft.created_at,
     updatedAt: draft.updated_at,
     description: draft.description,

@@ -32,7 +32,7 @@ const FORMAT_EXPLANATIONS: Record<string, FormatExplainerEntry> = {
   tiered: {
     label: 'Tiered',
     description:
-      'Pokemon are assigned tiers (S through E) based on strength. Each tier costs a set number of points. Pick one from each tier or mix and match within your budget.',
+      'The host sets a roster limit for each tier. Once you fill those slots, choose from another tier.',
   },
 }
 
@@ -56,7 +56,7 @@ export function FormatExplainer({ formatKey, className }: FormatExplainerProps) 
           <HelpCircle className="h-3.5 w-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" className="w-72 text-sm">
+      <PopoverContent side="top" className="w-72 max-w-[calc(100vw-2rem)] text-sm">
         <p className="font-semibold text-xs uppercase tracking-wide text-primary mb-1.5">
           {entry.label}
         </p>

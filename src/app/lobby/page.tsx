@@ -1,281 +1,180 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { Card, CardContent } from '@/components/ui/card'
+import { useState } from 'react'
+import Link from 'next/link'
+import { useQuery } from '@tanstack/react-query'
+import { Eye, LockKeyhole, Plus, RefreshCw, Search, Users } from 'lucide-react'
+import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import {
-  Search, Users, Eye, Plus, Trophy,
-  RefreshCw, Zap, ArrowRight, Globe
-} from 'lucide-react'
-import { DraftService } from '@/lib/draft-service'
+import { getPublicDrafts } from '@/lib/draft-history-service'
 import { LeagueService } from '@/lib/league-service'
-import { SidebarLayout } from '@/components/layout/SidebarLayout'
-import { createLogger } from '@/lib/logger'
+import { getFormatById } from '@/lib/formats'
 import { isDraftLive } from '@/utils/draft'
-import type { League, Team } from '@/types'
+import { isValidRoomCode } from '@/lib/room-utils'
 
-const log = createLogger('LobbyPage')
+type PublicDraft = Awaited<ReturnType<typeof getPublicDrafts>>[number]
 
-interface PublicDraft {
-  roomCode: string
-  name: string
-  status: string
-  maxTeams: number
-  currentTeams: number
-  format: string
-  createdAt: string
-  updatedAt: string
-  description: string | null
-  tags: string[] | null
-  spectatorCount: number
+function roomStatus(draft: PublicDraft): keyof typeof priority {
+  if (draft.status === 'setup') return draft.currentTeams < draft.maxTeams ? 'Open' : 'Full'
+  return isDraftLive(draft.status, draft.updatedAt) ? 'Live' : 'Idle'
 }
 
-type PublicLeague = League & { teams: Team[]; teamCount: number; draftFormat: string }
+const priority = { Open: 0, Live: 1, Full: 2, Idle: 3 }
+const filters = ['All', 'Open', 'Live', 'Drafts', 'Leagues'] as const
+const refresh = { refetchInterval: 30_000, refetchOnWindowFocus: true, staleTime: 15_000, retry: 1 }
 
 export default function LobbyPage() {
-  const router = useRouter()
-  const [drafts, setDrafts] = useState<PublicDraft[]>([])
-  const [leagues, setLeagues] = useState<PublicLeague[]>([])
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<'all' | 'drafts' | 'leagues'>('all')
-  const [isLoading, setIsLoading] = useState(true)
-  // Use null on SSR/initial render so server and client agree; populate after mount.
-  // Avoids React hydration error #418 (text mismatch) from `new Date()` differing.
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null)
+  const [filter, setFilter] = useState<typeof filters[number]>('All')
+  const drafts = useQuery({
+    queryKey: ['lobby', 'drafts'],
+    queryFn: () => getPublicDrafts({ lobby: true, limit: 50 }),
+    ...refresh,
+  })
+  const leagues = useQuery({
+    queryKey: ['lobby', 'leagues'],
+    queryFn: () => LeagueService.getLobbyLeagues(),
+    ...refresh,
+  })
 
-  const loadData = async () => {
-    setIsLoading(true)
-    try {
-      const [draftsData, leaguesData] = await Promise.all([
-        DraftService.getPublicDrafts().catch(() => []),
-        LeagueService.getPublicLeagues().catch(() => [])
-      ])
-      setDrafts(draftsData as PublicDraft[])
-      setLeagues(leaguesData as PublicLeague[])
-      setLastRefresh(new Date())
-    } catch (err) {
-      log.error('Failed to load lobby data:', err)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => { loadData() }, [])
-
-  const activeDrafts = drafts.filter(d => d.status === 'active' || d.status === 'setup')
-  const activeLeagues = leagues.filter(l => l.status === 'active' || l.status === 'scheduled')
-
-  const filteredDrafts = activeDrafts.filter(d =>
-    !search || d.name.toLowerCase().includes(search.toLowerCase()) ||
-    d.format?.toLowerCase().includes(search.toLowerCase())
+  const query = search.trim().toLowerCase()
+  const rooms = (drafts.data ?? [])
+    .filter(d => isValidRoomCode(d.roomCode) && (d.status === 'setup' || d.status === 'active'))
+    .map(draft => ({
+      ...draft,
+      status: roomStatus(draft),
+      rules: draft.formatId ? getFormatById(draft.formatId)?.name : undefined,
+    }))
+    .sort((a, b) => priority[a.status] - priority[b.status])
+  const visibleRooms = rooms.filter(d =>
+    (filter === 'All' || filter === 'Drafts' || d.status === filter) &&
+    [d.name, d.format, d.rules, d.roomCode].some(value => value?.toLowerCase().includes(query))
   )
-  const filteredLeagues = activeLeagues.filter(l =>
-    !search || l.name.toLowerCase().includes(search.toLowerCase())
-  )
-
-  const totalActive = activeDrafts.length + activeLeagues.length
+  const visibleLeagues = (leagues.data ?? []).filter(l => l.name.toLowerCase().includes(query))
+  const showLeagues = filter === 'All' || filter === 'Leagues'
+  const showDrafts = filter !== 'Leagues'
+  const busy = drafts.isFetching || leagues.isFetching
+  const failed = [showDrafts && drafts.isError && 'drafts', showLeagues && leagues.isError && 'leagues'].filter(Boolean)
+  const reset = () => { setSearch(''); setFilter('All') }
 
   return (
     <SidebarLayout>
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        {/* Header */}
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <Globe className="h-5 w-5 text-primary" />
-            <h1 className="text-2xl font-bold">Public Lobby</h1>
-            {totalActive > 0 && (
-              <Badge variant="secondary">{totalActive} active</Badge>
-            )}
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Public Lobby</h1>
+            <p className="text-sm text-muted-foreground mt-1" role="status">
+              {drafts.isPending ? 'Checking rooms…' : drafts.isError ? 'Room availability may be out of date.' :
+                `${rooms.filter(d => d.status === 'Open').length} open to join · ${rooms.filter(d => d.status === 'Live').length} live now`}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Browse open drafts and leagues. Join one or create your own.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" className="max-md:h-11 max-md:px-2 max-md:text-xs"><Link href="/join-draft">Join by code</Link></Button>
+            <Button asChild className="hidden md:inline-flex"><Link href="/create-draft"><Plus />Create draft</Link></Button>
+          </div>
         </div>
-
-        {/* Quick Actions */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Button onClick={() => router.push('/create-draft')} className="flex-1">
-            <Plus className="h-4 w-4 mr-2" />
-            Create Draft
-          </Button>
-          <Button onClick={() => router.push('/join-draft')} variant="outline" className="flex-1">
-            <Users className="h-4 w-4 mr-2" />
-            Join by Code
-          </Button>
-        </div>
-
-        {/* Search & Filter */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-48">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search drafts and leagues..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10"
-            />
+            <Input type="search" aria-label="Search rooms and leagues" placeholder="Name, format or code"
+              value={search} onChange={e => setSearch(e.target.value)} className="pl-10 max-md:h-11" />
           </div>
-          <div className="flex gap-1">
-            {(['all', 'drafts', 'leagues'] as const).map((f) => (
-              <Button
-                key={f}
-                size="sm"
-                variant={filter === f ? 'default' : 'outline'}
-                onClick={() => setFilter(f)}
-                className="capitalize"
-              >
-                {f}
-              </Button>
+          <Button size="icon" className="max-md:size-11" variant="outline" aria-label="Refresh" disabled={busy}
+            onClick={() => { void drafts.refetch(); void leagues.refetch() }}>
+            <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
+          </Button>
+          <div role="group" aria-label="Show rooms" className="flex flex-wrap gap-1 w-full lg:w-auto">
+            {filters.map(f => (
+              <Button key={f} size="sm" className="max-md:h-11 max-md:flex-auto px-1 sm:px-3" aria-pressed={filter === f}
+                variant={filter === f ? 'default' : 'ghost'} onClick={() => setFilter(f)}>{f}</Button>
             ))}
-            <Button size="sm" variant="ghost" aria-label="Refresh" onClick={loadData} disabled={isLoading}>
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-            </Button>
           </div>
         </div>
-
-        {/* Live Drafts */}
-        {(filter === 'all' || filter === 'drafts') && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Zap className="h-4 w-4 text-yellow-500" />
-              <h2 className="font-semibold">Public Drafts</h2>
-              <Badge variant="outline" className="text-xs">{filteredDrafts.length}</Badge>
-            </div>
-
-            {filteredDrafts.length === 0 ? (
-              <Card>
-                <CardContent className="py-8 text-center text-muted-foreground">
-                  <p className="text-sm">No public drafts right now.</p>
-                  <Button
-                    variant="link"
-                    className="mt-2"
-                    onClick={() => router.push('/create-draft')}
-                  >
-                    Create the first one
-                    <ArrowRight className="h-3 w-3 ml-1" />
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid gap-3">
-                {filteredDrafts.map((draft) => (
-                  <Card
-                    key={draft.roomCode}
-                    className="hover:border-primary/50 transition-colors cursor-pointer"
-                    onClick={() => router.push(
-                      draft.status === 'setup' && draft.currentTeams < draft.maxTeams
-                        ? `/join-draft?code=${draft.roomCode}`
-                        : `/spectate/${draft.roomCode}`
-                    )}
-                  >
-                    <CardContent className="py-4">
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-sm">{draft.name}</span>
-                            <Badge
-                              variant={isDraftLive(draft.status, draft.updatedAt) ? 'default' : 'secondary'}
-                              className="text-[10px]"
-                            >
-                              {isDraftLive(draft.status, draft.updatedAt) ? 'LIVE' : draft.status === 'active' ? 'Idle' : draft.currentTeams >= draft.maxTeams ? 'Full' : 'Open'}
-                            </Badge>
+        {failed.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn’t refresh {failed.join(' and ')}. Use Refresh to try again.
+          </p>
+        )}
+        {showDrafts && (
+          <section className="space-y-3">
+            <h2 className="font-semibold">Public drafts</h2>
+            {drafts.isPending ? <p className="text-sm">Loading drafts…</p> : visibleRooms.length ? (
+              <ul className="rounded-2xl border divide-y bg-card">
+                {visibleRooms.map(room => {
+                  const open = room.status === 'Open'
+                  const free = room.maxTeams - room.currentTeams
+                  return (
+                    <li key={room.roomCode} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3 sm:p-4">
+                      <Link prefetch={false} href={open ? `/join-draft?code=${room.roomCode}` : `/spectate/${room.roomCode}`}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg hover:bg-muted/60 focus-visible:outline-ring">
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm break-words max-w-full">{room.name}</span>
+                            <Badge variant={room.status === 'Live' ? 'live' : 'secondary'}>{room.status}</Badge>
                           </div>
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1">
-                              <Users className="h-3 w-3" />
-                              {draft.currentTeams}/{draft.maxTeams}
-                            </span>
-                            {draft.format && (
-                              <span className="capitalize">{draft.format.replace(/-/g, ' ')}</span>
-                            )}
-                            {draft.spectatorCount > 0 && (
-                              <span className="flex items-center gap-1">
-                                <Eye className="h-3 w-3" />
-                                {draft.spectatorCount}
-                              </span>
-                            )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            <span className="flex items-center gap-1"><Users size={14} />{room.currentTeams}/{room.maxTeams} teams</span>
+                            <span className="capitalize">{room.format}</span>
+                            {room.rules && <span>{room.rules}</span>}
+                            {open && <span>{free} {free === 1 ? 'seat' : 'seats'} left</span>}
+                            {open && room.hasPassword && <span className="flex items-center gap-1"><LockKeyhole size={13} />Password required</span>}
+                            {room.spectatorCount > 0 && <span className="flex items-center gap-1"><Eye size={14} />{room.spectatorCount} watching</span>}
                           </div>
                         </div>
-                        <Button size="sm" variant="outline">
-                          {draft.status === 'setup' && draft.currentTeams < draft.maxTeams ? 'Join' : 'Watch'}
-                          <ArrowRight className="h-3 w-3 ml-1" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                        <span className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold ${open ? 'bg-primary text-primary-foreground' : 'border'}`}>
+                          {open ? 'Join' : 'Watch'}
+                        </span>
+                      </Link>
+                      {open && (
+                        <Link prefetch={false} href={`/spectate/${room.roomCode}`}
+                          aria-label={`Watch ${room.name}`}
+                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 text-sm font-semibold hover:bg-muted">
+                          <Eye size={16} aria-hidden />Watch
+                        </Link>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : !drafts.isError && (
+              <div className="rounded-xl bg-muted p-5 text-sm space-y-3">
+                <p>{query ? 'No drafts match your search.' : filter === 'Open' ? 'No rooms have open seats.'
+                  : filter === 'Live' ? 'No drafts are live right now.' : 'No public drafts right now.'}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(query || filter !== 'All') && <Button variant="outline" onClick={reset}>Clear filters</Button>}
+                  <Button asChild><Link href="/mock-draft">Practice against bots</Link></Button>
+                </div>
               </div>
             )}
-          </div>
+          </section>
         )}
-
-        {/* Active Leagues */}
-        {(filter === 'all' || filter === 'leagues') && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Trophy className="h-4 w-4 text-yellow-500" />
-              <h2 className="font-semibold">Active Leagues</h2>
-              <Badge variant="outline" className="text-xs">{filteredLeagues.length}</Badge>
-            </div>
-
-            {filteredLeagues.length === 0 ? (
-              <Card>
-                <CardContent className="py-8 text-center text-muted-foreground">
-                  <p className="text-sm">No public leagues right now.</p>
-                  <p className="text-xs mt-1">Leagues are created after completing a draft.</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid gap-3">
-                {filteredLeagues.map((league) => (
-                  <Card
-                    key={league.id}
-                    className="hover:border-primary/50 transition-colors cursor-pointer"
-                    onClick={() => router.push(`/league/${league.id}`)}
-                  >
-                    <CardContent className="py-4">
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-sm">{league.name}</span>
-                            <Badge variant="secondary" className="text-[10px] capitalize">
-                              {league.status}
-                            </Badge>
-                          </div>
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1">
-                              <Users className="h-3 w-3" />
-                              {league.teamCount || league.teams?.length || 0} teams
-                            </span>
-                            <span>Week {league.currentWeek || 1}</span>
-                          </div>
-                        </div>
-                        <Button size="sm" variant="outline">
-                          View
-                          <ArrowRight className="h-3 w-3 ml-1" />
-                        </Button>
+        {showLeagues && (
+          <section className="space-y-3">
+            <h2 className="font-semibold">Public leagues</h2>
+            {leagues.isPending ? <p className="text-sm">Loading leagues…</p> : visibleLeagues.length ? (
+              <ul className="rounded-2xl border divide-y bg-card">
+                {visibleLeagues.map(l => (
+                  <li key={l.id}>
+                    <Link prefetch={false} href={`/league/${l.id}`} className="flex items-center justify-between p-4 gap-4 hover:bg-muted/60">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm break-words">{l.name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{l.teamCount} teams · {l.status === 'scheduled' ? 'Scheduled' : `Week ${l.currentWeek || 1}`}</p>
                       </div>
-                    </CardContent>
-                  </Card>
+                      <span className="text-sm font-semibold">View</span>
+                    </Link>
+                  </li>
                 ))}
-              </div>
+              </ul>
+            ) : !leagues.isError && (
+              <p className="text-sm text-muted-foreground">
+                {query ? 'No leagues match your search.' : 'No public leagues right now.'}
+                {query && <Button variant="link" onClick={reset}>Clear search</Button>}
+              </p>
             )}
-          </div>
+          </section>
         )}
-
-        {/* Footer info */}
-        <div className="text-center text-xs text-muted-foreground pt-4">
-          {lastRefresh ? (
-            <span suppressHydrationWarning>
-              Last refreshed {lastRefresh.toLocaleTimeString()}
-            </span>
-          ) : (
-            <span>&nbsp;</span>
-          )}
-        </div>
       </div>
     </SidebarLayout>
   )

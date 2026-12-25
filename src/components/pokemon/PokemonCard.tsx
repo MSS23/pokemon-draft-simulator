@@ -1,7 +1,6 @@
 'use client'
 
 import React from 'react'
-import Image from 'next/image'
 import { Pokemon } from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -247,10 +246,10 @@ const PokemonCard = ({
             className={cn(
               "font-bold px-2 py-0.5 rounded-full shadow-md border-0 tabular-nums",
               size !== 'sm' && "text-xs",
-              pokemon.cost >= 25 ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white" :
-              pokemon.cost >= 20 ? "bg-gradient-to-br from-violet-400 to-purple-600 text-white" :
-              pokemon.cost >= 15 ? "bg-gradient-to-br from-sky-400 to-blue-500 text-white" :
-              pokemon.cost >= 10 ? "bg-gradient-to-br from-emerald-400 to-green-500 text-white" :
+              pokemon.cost >= 25 ? "bg-gradient-to-br from-amber-300 to-orange-400 text-slate-950" :
+              pokemon.cost >= 20 ? "bg-gradient-to-br from-violet-600 to-purple-700 text-white" :
+              pokemon.cost >= 15 ? "bg-gradient-to-br from-sky-600 to-blue-700 text-white" :
+              pokemon.cost >= 10 ? "bg-gradient-to-br from-emerald-300 to-green-400 text-slate-950" :
               "bg-white/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 backdrop-blur-sm border border-black/[0.06] dark:border-white/[0.1]"
             )}
           >
@@ -276,12 +275,13 @@ const PokemonCard = ({
             {isLoading && (
               <div className="absolute inset-0 m-3 rounded-xl bg-gray-100/60 dark:bg-muted/40 animate-pulse" />
             )}
-            <Image
+            {/* Animated sprites use their natural aspect ratio within the size cap. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
               src={imageUrl}
               alt={pokemon.name}
               width={IMAGE_SIZES[size]}
               height={IMAGE_SIZES[size]}
-              sizes={`${IMAGE_SIZES[size]}px`}
               loading="lazy"
               decoding="async"
               className={cn(
@@ -299,11 +299,6 @@ const PokemonCard = ({
               onClick={(e) => { e.stopPropagation(); onViewDetails?.(pokemon) }}
               onError={handleImageError}
               onLoad={handleImageLoad}
-              // Primary URL is an animated GIF from Showdown — Next's optimizer
-              // would strip the animation. Static fallbacks (PNG sprites) would
-              // benefit from optimization, but the URL switches at runtime so we
-              // keep this disabled for correctness.
-              unoptimized
             />
           </>
         ) : (

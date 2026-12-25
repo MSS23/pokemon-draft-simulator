@@ -57,3 +57,8 @@ describe('first image URL never 404s (measured live with scripts/check-sprites.t
     }
   })
 })
+
+it('never requests a sprite named Unknown while a pick is loading', () => {
+  expect(getPokemonImageChain('25', 'Unknown')).toEqual(getPokemonImageChain('25'))
+  expect(getPokemonAnimatedUrl('', 'Unknown')).toMatch(/^data:image\/svg/)
+})

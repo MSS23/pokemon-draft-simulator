@@ -19,9 +19,9 @@ import type { StatKey } from '@/lib/matchup-calc'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { parsePokePaste, toPokePaste } from '@/lib/pokepaste-parser'
 import { expandHiddenPower } from './flags'
-import type { Investment, PrepRules, StatSystem } from './format-rules'
+import { STAT_RULES, type Investment, type PrepRules, type StatSystem } from './format-rules'
 import { toId } from './ids'
-import { convertInvestment, evToSp, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
+import { convertInvestment, equivalentSpread, evToSp, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
 import type { PrepData, PrepMon } from './types'
 
 export const MAX_CHOSEN = 6
@@ -187,8 +187,18 @@ export function setWarnings(set: BuildSet, mon: Pick<PrepMon, 'name'>, data: Pre
 }
 
 /** EVs: line -> the format's unit, with a note when numbers were converted, are over the cap, or IVs were dropped. */
-export function pastedInvestment({ evs, ivs }: Pick<PokemonSet, 'evs' | 'ivs'>, rules: PrepRules): { invest: Investment; note?: string } {
+export function pastedInvestment({ evs, ivs, statSystem }: Pick<PokemonSet, 'evs' | 'ivs' | 'statSystem'>, rules: PrepRules): { invest: Investment; note?: string; error?: string } {
   const entries = STAT_KEYS.map(k => [k, Math.max(0, Math.floor(evs[k] ?? 0))] as const).filter(([, v]) => v > 0)
+  if (statSystem === 'sp') {
+    const source = Object.fromEntries(entries)
+    const invalid = spreadError(STAT_RULES.sp, source)
+    if (invalid) return { invest: {}, error: invalid }
+    if (rules.statSystem === 'sp') return { invest: source }
+    const invest = equivalentSpread(source, 'sp')
+    const error = spreadError(rules, invest)
+    if (error) return { invest: {}, error: `SP conversion exceeds the EV limit (${error})` }
+    return { invest, note: 'Stat Points converted to EVs using the level 50 equivalent' }
+  }
   if (rules.statSystem === 'ev') {
     const invest: Investment = Object.fromEntries(entries.map(([k, v]) => [k, Math.min(rules.perStat, v)]))
     const total = investedTotal(invest)
@@ -206,10 +216,17 @@ export function pastedInvestment({ evs, ivs }: Pick<PokemonSet, 'evs' | 'ivs'>, 
   return { invest, note: `EVs converted to Stat Points ((EV + 4) / 8): ${total} SP, over ${rules.total}, fix it before the calc uses it` }
 }
 
-/** Roster Pokemon a pasted species name refers to: same id, else one id starting with the other. */
+/** Roster Pokemon a pasted species name refers to: exact match, then a single unambiguous form. */
 export function matchMon<M extends Pick<PrepMon, 'name'>>(species: string, mons: M[]): M | undefined {
   const id = toId(species)
-  return mons.find(m => toId(m.name) === id) ?? mons.find(m => toId(m.name).startsWith(id) || id.startsWith(toId(m.name)))
+  if (!id) return undefined
+  const exact = mons.filter(m => toId(m.name) === id)
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined
+  // Only allow a form boundary. Mew must never match Mewtwo.
+  const baseOf = (base: string, form: string) => form.split(/[- ]/).some((_, i, parts) =>
+    i > 0 && toId(parts.slice(0, i).join('')) === base)
+  const forms = mons.filter(m => baseOf(id, m.name) || baseOf(toId(m.name), species))
+  return forms.length === 1 ? forms[0] : undefined
 }
 
 export interface ImportResult {
@@ -220,15 +237,21 @@ export interface ImportResult {
 
 /** Read a whole Showdown / PokePaste team into the build: matched sets replace those Pokemon's sets and become the chosen 6. */
 export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState, rules: PrepRules): ImportResult {
+  return importTeamSets(parsePokePaste(text), mons, state, rules)
+}
+
+export function importTeamSets(team: PokemonSet[], mons: PrepMon[], state: BuildState, rules: PrepRules): ImportResult & { matched: PokemonSet[] } {
+  const matched: PokemonSet[] = []
   const imported: ImportResult['imported'] = []
   const skipped: ImportResult['skipped'] = []
   const sets = { ...state.sets }
-  for (const p of parsePokePaste(text)) {
+  for (const p of team) {
     const mon = matchMon(p.name, mons)
     if (!mon) { skipped.push({ name: p.name, reason: 'not on your roster' }); continue }
     if (imported.some(i => i.pickId === mon.pickId)) { skipped.push({ name: p.name, reason: 'already in this paste' }); continue }
     if (imported.length >= MAX_CHOSEN) { skipped.push({ name: p.name, reason: `only ${MAX_CHOSEN} can be brought` }); continue }
-    const { invest, note } = pastedInvestment(p, rules)
+    const { invest, note, error } = pastedInvestment(p, rules)
+    if (error) { skipped.push({ name: p.name, reason: error }); continue }
     const tera = rules.tera ? teraType(p.teraType) : undefined
     sets[mon.pickId] = {
       item: p.item ?? '',
@@ -238,11 +261,12 @@ export function importTeamPaste(text: string, mons: PrepMon[], state: BuildState
       ...(tera && { tera }),
       moves: [...new Set(p.moves.map(toId))].slice(0, MAX_BRING),
     }
+    matched.push(p)
     imported.push({ pickId: mon.pickId, name: mon.name, note })
   }
-  if (!imported.length) return { state, imported, skipped }
+  if (!imported.length) return { state, imported, skipped, matched }
   const chosen = imported.map(i => i.pickId)
-  return { state: { ...state, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped }
+  return { state: { ...state, chosen, bring4: state.bring4.filter(id => chosen.includes(id)), sets }, imported, skipped, matched }
 }
 
 /** "charizard-mega-y" -> "Charizard-Mega-Y": Showdown spelling that re-imports to the same Pokemon. */
@@ -264,11 +288,17 @@ export function buildToPokemonSet(mon: Pick<PrepMon, 'name'>, set: BuildSet, dat
 }
 
 /** Showdown text for the chosen team, in bring order, at the format's level with real EVs (no Level line at 100, Showdown's default). */
-export function exportTeamPaste(state: BuildState, mons: PrepMon[], data: PrepData | null, rules: PrepRules): string {
+export function exportTeamPaste(
+  state: BuildState, mons: PrepMon[], data: PrepData | null, rules: PrepRules, output: StatSystem = 'ev',
+): string {
   return state.chosen.flatMap(id => {
     const mon = mons.find(m => m.pickId === id)
     if (!mon) return []
     const set = buildToPokemonSet(mon, state.sets[id] ?? defaultBuildSet(mon), data, rules)
+    if (output === 'sp') {
+      const spread = rules.statSystem === 'sp' ? set.evs : equivalentSpread(set.evs, 'ev')
+      return [toPokePaste({ ...set, statSystem: 'sp', evs: spread as Record<string, number> })]
+    }
     return [toPokePaste({ ...set, evs: toEvs(rules, set.evs) as Record<string, number> })]
   }).join('\n\n')
 }

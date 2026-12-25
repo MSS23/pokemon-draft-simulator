@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo, useDeferredValue } from 'react'
+import { PoolQuickFilters, type PoolQuickFiltersProps } from '@/components/draft/room/PoolQuickFilters'
 import { Pokemon } from '@/types'
 import PokemonCard from './PokemonCard'
 import { Input } from '@/components/ui/input'
@@ -35,6 +36,7 @@ interface PokemonGridProps {
   isLoading?: boolean
   className?: string
   cardSize?: 'sm' | 'md' | 'lg'
+  poolControls?: Omit<PoolQuickFiltersProps, 'matchCount' | 'open' | 'sortControl' | 'extraFilterCount' | 'onToggleFilters' | 'onClearExtra'>
   showFilters?: boolean
   showCost?: boolean
   showStats?: boolean
@@ -90,6 +92,7 @@ export default function PokemonGrid({
   isLoading = false,
   className,
   cardSize = 'md',
+  poolControls,
   showFilters = true,
   showCost = true,
   showStats = true,
@@ -139,8 +142,10 @@ export default function PokemonGrid({
     setGenerationFilter('all')
     setCategoryFilter('all')
     setCostFilter('all')
-    setSortBy('dex')
-    setSortDirection('asc')
+    if (!poolControls) {
+      setSortBy('dex')
+      setSortDirection('asc')
+    }
     setHpRange([0, 255])
     setAttackRange([0, 255])
     setDefenseRange([0, 255])
@@ -365,83 +370,101 @@ export default function PokemonGrid({
     )
   }
 
+  const sortControl = (
+    <Select value={sortValue} onValueChange={handleSortChange}>
+      <SelectTrigger aria-label="Sort Pokémon" className={poolControls ? "h-11 w-[155px] md:h-9" : "h-12 w-full sm:w-[180px]"}>
+        <SelectValue placeholder="Sort by..." />
+      </SelectTrigger>
+      <SelectContent>
+        {SORT_OPTIONS.map(option => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+
   return (
     <div className={cn('space-y-4 md:space-y-5 lg:space-y-6', className)}>
       {/* Filters */}
       {showFilters && (
         <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-              <Input
-                placeholder="Search by name, type, ability, or move..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 h-12 text-base"
-              />
-            </div>
-            <div className="flex gap-2 overflow-x-auto sm:overflow-visible flex-nowrap sm:flex-nowrap">
-              <Select value={sortValue} onValueChange={handleSortChange}>
-                <SelectTrigger className="h-12 w-full sm:w-[180px]">
-                  <SelectValue placeholder="Sort by..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {SORT_OPTIONS.map(option => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  onClick={() => setShowFiltersPanel(!showFiltersPanel)}
-                  aria-label={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : 'Filters'}
-                  aria-expanded={showFiltersPanel}
-                  className="h-12 px-3 sm:px-4"
-                >
-                  <Filter className="h-4 w-4 sm:mr-2" />
-                  <span className="hidden sm:inline">Filters</span>
-                  {activeFilterCount > 0 && (
-                    <Badge variant="secondary" className="ml-1 sm:ml-2 text-xs">
-                      {activeFilterCount}
-                    </Badge>
-                  )}
-                </Button>
-                {hasActiveFilters && (
+          {poolControls ? (
+            <PoolQuickFilters
+              {...poolControls}
+              sortControl={sortControl}
+              matchCount={displayPokemon.length}
+              extraFilterCount={activeFilterCount}
+              open={showFiltersPanel}
+              onToggleFilters={setShowFiltersPanel}
+              onClearExtra={clearAllFilters}
+            />
+          ) : (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                <Input
+                  placeholder="Search by name, type, ability, or move..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10 h-12 text-base"
+                />
+              </div>
+              <div className="flex gap-2 overflow-x-auto sm:overflow-visible flex-nowrap sm:flex-nowrap">
+                {sortControl}
+                <div className="flex gap-2">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="lg"
-                    onClick={clearAllFilters}
-                    className="h-12 px-3 text-muted-foreground"
+                    onClick={() => setShowFiltersPanel(!showFiltersPanel)}
+                    aria-label={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : 'Filters'}
+                    aria-expanded={showFiltersPanel}
+                    className="h-12 px-3 sm:px-4"
                   >
-                    Clear
+                    <Filter className="h-4 w-4 sm:mr-2" />
+                    <span className="hidden sm:inline">Filters</span>
+                    {activeFilterCount > 0 && (
+                      <Badge variant="secondary" className="ml-1 sm:ml-2 text-xs">
+                        {activeFilterCount}
+                      </Badge>
+                    )}
                   </Button>
-                )}
+                  {hasActiveFilters && (
+                    <Button
+                      variant="ghost"
+                      size="lg"
+                      onClick={clearAllFilters}
+                      className="h-12 px-3 text-muted-foreground"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {showFiltersPanel && (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 p-4 sm:p-6 bg-card rounded-xl border shadow-sm">
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-foreground">Type</label>
-                <Select value={typeFilter} onValueChange={setTypeFilter}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All types" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All types</SelectItem>
-                    {POKEMON_TYPES.map(type => (
-                      <SelectItem key={type} value={type} className="capitalize">
-                        {type.charAt(0).toUpperCase() + type.slice(1)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {!poolControls && (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-foreground">Type</label>
+                  <Select value={typeFilter} onValueChange={setTypeFilter}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All types" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All types</SelectItem>
+                      {POKEMON_TYPES.map(type => (
+                        <SelectItem key={type} value={type} className="capitalize">
+                          {type.charAt(0).toUpperCase() + type.slice(1)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-foreground">Generation</label>
@@ -474,23 +497,25 @@ export default function PokemonGrid({
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-foreground">Cost</label>
-                <Select value={costFilter} onValueChange={setCostFilter}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All costs" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All costs</SelectItem>
-                    <SelectItem value="0-5">0-5 pts</SelectItem>
-                    <SelectItem value="6-10">6-10 pts</SelectItem>
-                    <SelectItem value="11-15">11-15 pts</SelectItem>
-                    <SelectItem value="16-20">16-20 pts</SelectItem>
-                    <SelectItem value="21-25">21-25 pts</SelectItem>
-                    <SelectItem value="26">26+ pts</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {!poolControls && (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-foreground">Cost</label>
+                  <Select value={costFilter} onValueChange={setCostFilter}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All costs" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All costs</SelectItem>
+                      <SelectItem value="0-5">0-5 pts</SelectItem>
+                      <SelectItem value="6-10">6-10 pts</SelectItem>
+                      <SelectItem value="11-15">11-15 pts</SelectItem>
+                      <SelectItem value="16-20">16-20 pts</SelectItem>
+                      <SelectItem value="21-25">21-25 pts</SelectItem>
+                      <SelectItem value="26">26+ pts</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-foreground">Direction</label>
@@ -594,12 +619,12 @@ export default function PokemonGrid({
       <div className="flex items-center justify-between px-1 text-sm text-muted-foreground">
         <span>
           <span className="font-semibold text-foreground">{availableCount}</span> available
-          <span className="ml-1.5 text-xs">from {pokemon.length} in this format</span>
+          <span className="ml-1.5 text-xs">from {poolControls?.totalCount ?? pokemon.length} in this format</span>
           {draftedPokemonIds.length > 0 && (
             <span className="ml-1.5 text-xs">({draftedPokemonIds.length} drafted)</span>
           )}
         </span>
-        {hasActiveFilters && (
+        {!poolControls && hasActiveFilters && (
           <Button
             variant="ghost"
             size="sm"
@@ -706,9 +731,11 @@ export default function PokemonGrid({
           <p className="mt-1 max-w-md text-sm text-muted-foreground">
             Try another generation or category, or clear the filters to return to the full format pool.
           </p>
-          <Button variant="outline" size="sm" onClick={clearAllFilters} className="mt-4">
-            Clear filters
-          </Button>
+          {!poolControls && (
+            <Button variant="outline" size="sm" onClick={clearAllFilters} className="mt-4">
+              Clear filters
+            </Button>
+          )}
         </div>
       )}
     </div>

@@ -1,4 +1,7 @@
 'use client'
+import { reportedSeries } from '@/lib/league-standings'
+import { FixtureClock } from '@/components/league/FixtureClock'
+import { matchVideo } from '@/lib/match-video'
 
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -16,13 +19,14 @@ import { Input } from '@/components/ui/input'
 import { notify } from '@/lib/notifications'
 import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X, Crosshair } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
-import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
 import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { UserSessionService } from '@/lib/user-session'
+import { MatchupDetails } from '@/components/league/MatchupDetails'
+import { SpectatorMatch } from '@/components/league/SpectatorMatch'
 import { createLogger } from '@/lib/logger'
 import { MatchupStatTable } from '@/components/league/MatchupStatTable'
 import { MatchupTypeChart } from '@/components/league/MatchupTypeChart'
@@ -143,7 +147,7 @@ export default function MatchupPreviewPage() {
   const [pokemonTypes, setPokemonTypes] = useState<Map<string, string[]>>(new Map())
   const [pokemonStats, setPokemonStats] = useState<Map<string, BaseStats>>(new Map())
   const [showRecorder, setShowRecorder] = useState(false)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  const currentUserId = user?.id
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
@@ -154,15 +158,11 @@ export default function MatchupPreviewPage() {
   useEffect(() => {
     const load = async () => {
       try {
+        setIsLoading(true)
         // Get current user
-        let userId = user?.id
-        if (!userId) {
-          try {
-            const session = await UserSessionService.getOrCreateSession()
-            userId = session.userId
-          } catch { /* guest */ }
-        }
-        setCurrentUserId(userId || null)
+        const userId = user?.id
+        setIsCommissioner(false)
+        setMatchGames([])
 
         // Check commissioner status
         if (userId) {
@@ -212,6 +212,7 @@ export default function MatchupPreviewPage() {
           awayScore: matchData.away_score || 0,
           winnerTeamId: matchData.winner_team_id,
           battleFormat: matchData.battle_format || 'best_of_3',
+          youtubeUrl: matchVideo(matchData.youtube_url),
           notes: matchData.notes,
           createdAt: matchData.created_at,
           updatedAt: matchData.updated_at,
@@ -245,6 +246,8 @@ export default function MatchupPreviewPage() {
 
         setHomePicks(allPicks.filter(p => p.teamId === homeTeam.id))
         setAwayPicks(allPicks.filter(p => p.teamId === awayTeam.id))
+
+        if (!userId || (userId !== homeTeam.ownerId && userId !== awayTeam.ownerId)) return
 
         // Load pokemon statuses, H2H, forms in parallel
         const [homeStatusRes, awayStatusRes, h2hRes, homeFormRes, awayFormRes] = await Promise.all([
@@ -376,24 +379,61 @@ export default function MatchupPreviewPage() {
     home: { name: match.homeTeam.name, badge: homeColors?.badge || homeBadge },
     away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
   }
+  const series = reportedSeries(match)
+  const winner = match.status === 'completed'
+    ? [match.homeTeam, match.awayTeam].find(team => team.id === match.winnerTeamId)
+    : undefined
+  const scheduleControls = match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
+                  showReschedule ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
+                      <Input
+                        aria-label="New match date and time"
+                        type="datetime-local"
+                        value={rescheduleDate}
+                        onChange={(e) => setRescheduleDate(e.target.value)}
+                        className="h-11 sm:h-8 text-base sm:text-xs w-full sm:w-auto max-w-full"
+                      />
+                      <Button size="sm" className="h-11 sm:h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label="Cancel rescheduling" className="h-11 w-11 sm:h-8 sm:w-8 px-2" onClick={() => setShowReschedule(false)}>
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-1 h-11 sm:h-7 text-xs"
+                      onClick={() => {
+                        setRescheduleDate(toDatetimeLocal(match.scheduledDate))
+                        setShowReschedule(true)
+                      }}
+                    >
+                      <CalendarClock className="h-3.5 w-3.5 mr-1" />
+                      Reschedule
+                    </Button>
+                  )
+                )
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-6 max-w-5xl">
+      <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 max-w-5xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4 sm:mb-6 max-sm:[&>button]:min-h-11">
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div className="flex-1 min-w-[12rem]">
+          <div className="flex-1 min-w-[12rem] break-words">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
           </div>
+          {match.youtubeUrl && <a className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold text-primary" target="_blank" rel="noopener noreferrer" href={match.youtubeUrl}>Watch on YouTube ↗</a>}
           {canRecord && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11">
               <Button
                 variant="default"
                 onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -406,12 +446,12 @@ export default function MatchupPreviewPage() {
               </Button>
             </div>
           )}
-          {(currentUserTeamId || isCommissioner) && (
+          {currentUserTeamId && (
             <Button
               variant="outline"
+              className="min-h-11 flex-1 sm:flex-none"
               onClick={() => {
-                // Your side of the match is "your team"; a commissioner without a team preps home vs away.
-                const team = currentUserTeamId ?? match.homeTeamId
+                const team = currentUserTeamId
                 const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
                 router.push(`/league/${leagueId}/prep?team=${team}&opponent=${opponent}`)
               }}
@@ -420,7 +460,8 @@ export default function MatchupPreviewPage() {
               Prep this matchup
             </Button>
           )}
-          {!canRecord && match.status !== 'completed' && match.status !== 'cancelled' && (
+          {currentUserTeamId && <Button variant="outline" className="min-h-11" onClick={() => router.push('/league/' + leagueId + '/prep?tab=games&team=' + currentUserTeamId + '&opponent=' + (currentUserTeamId === match.homeTeamId ? match.awayTeamId : match.homeTeamId))}>Game notes</Button>}
+          {!canRecord && match.status === 'in_progress' && (
             <Button
               variant="outline"
               onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
@@ -431,58 +472,43 @@ export default function MatchupPreviewPage() {
           )}
         </div>
 
+        {!currentUserTeamId ? <>
+          <SpectatorMatch key={match.id} match={match} home={homePicks} away={awayPicks} games={matchGames} settings={league.settings} />
+          {scheduleControls}
+        </> : <>
         {/* Main Matchup Header */}
-        <Card className="mb-6">
-          <CardContent className="pt-6">
+        <Card className="mb-4 sm:mb-6">
+          <CardContent className="p-4 sm:p-6">
             {/* Phones: teams side by side, score block on its own row below. */}
-            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-4 sm:flex sm:items-center sm:justify-between sm:gap-0">
+            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2 sm:flex sm:items-center sm:justify-between sm:gap-0">
               <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${homeColors?.badge || ''}`}>
                   Home
                 </div>
-                <h2 className="text-xl font-bold break-words">{match.homeTeam.name}</h2>
-                {homeForm && (
-                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
-                    {homeForm.form.map((r, i) => (
-                      <span
-                        key={i}
-                        className={`w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold ${
-                          r === 'W' ? 'bg-green-500 dark:bg-green-600 text-white' :
-                          r === 'L' ? 'bg-red-500 dark:bg-red-600 text-white' :
-                          'bg-gray-400 dark:bg-gray-600 text-white'
-                        }`}
-                      >
-                        {r}
-                      </span>
-                    ))}
-                    {homeForm.streak.count > 0 && (
-                      <Badge variant="outline" className="ml-2 text-xs">
-                        {homeForm.streak.displayText}
-                      </Badge>
-                    )}
-                  </div>
-                )}
+                <h2 className="text-base sm:text-xl font-bold break-words">{match.homeTeam.name}</h2>
               </div>
 
               <div className="col-span-2 order-last sm:order-none text-center sm:px-6">
                 {match.status === 'completed' ? (
                   <div className="text-4xl font-bold tracking-tight tabular-nums">
-                    {match.homeScore} - {match.awayScore}
+                    {series ? series.join(' – ') : match.homeScore + ' – ' + match.awayScore}
+                    <p className="text-xs font-medium text-muted-foreground">{series ? 'Series · ' + match.homeScore + '–' + match.awayScore + ' KOs' : 'KOs'}</p>
                   </div>
                 ) : (
                   <div className="text-xl font-bold tracking-wider text-muted-foreground">VS</div>
                 )}
                 <Badge
                   variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}
-                  className="mt-2"
+                  className="mt-2 max-w-full whitespace-normal break-words"
                 >
-                  {match.status.replace('_', ' ')}
+                  {winner ? winner.name + ' won' : match.status.replace('_', ' ')}
                 </Badge>
                 {match.status === 'completed' && matchGames.length > 0 && (
                   <div className="mt-2 text-xs text-muted-foreground tabular-nums">
                     {matchGames.map(g => `G${g.gameNumber} ${g.homeTeamScore}-${g.awayTeamScore}`).join(' · ')}
                   </div>
                 )}
+                <FixtureClock match={match} />
                 {match.status !== 'completed' && (
                   <div className="mt-2 text-xs text-muted-foreground">
                     {match.scheduledDate
@@ -490,87 +516,36 @@ export default function MatchupPreviewPage() {
                       : 'No date set'}
                   </div>
                 )}
-                {match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
-                  showReschedule ? (
-                    <div className="mt-2 flex items-center justify-center gap-1">
-                      <Input
-                        type="datetime-local"
-                        value={rescheduleDate}
-                        onChange={(e) => setRescheduleDate(e.target.value)}
-                        className="h-8 text-xs w-auto"
-                      />
-                      <Button size="sm" className="h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
-                        Save
-                      </Button>
-                      <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setShowReschedule(false)}>
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mt-1 h-7 text-xs"
-                      onClick={() => {
-                        setRescheduleDate(toDatetimeLocal(match.scheduledDate))
-                        setShowReschedule(true)
-                      }}
-                    >
-                      <CalendarClock className="h-3.5 w-3.5 mr-1" />
-                      Reschedule
-                    </Button>
-                  )
-                )}
+                {scheduleControls}
               </div>
 
               <div className="flex-1 min-w-0 text-center">
                 <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${awayColors?.badge || ''}`}>
                   Away
                 </div>
-                <h2 className="text-xl font-bold break-words">{match.awayTeam.name}</h2>
-                {awayForm && (
-                  <div className="flex flex-wrap items-center justify-center gap-1 mt-2">
-                    {awayForm.form.map((r, i) => (
-                      <span
-                        key={i}
-                        className={`w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold ${
-                          r === 'W' ? 'bg-green-500 dark:bg-green-600 text-white' :
-                          r === 'L' ? 'bg-red-500 dark:bg-red-600 text-white' :
-                          'bg-gray-400 dark:bg-gray-600 text-white'
-                        }`}
-                      >
-                        {r}
-                      </span>
-                    ))}
-                    {awayForm.streak.count > 0 && (
-                      <Badge variant="outline" className="ml-2 text-xs">
-                        {awayForm.streak.displayText}
-                      </Badge>
-                    )}
-                  </div>
-                )}
+                <h2 className="text-base sm:text-xl font-bold break-words">{match.awayTeam.name}</h2>
               </div>
             </div>
           </CardContent>
         </Card>
 
         {/* Team Rosters Side by Side */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 sm:gap-4 sm:mb-6">
           {/* Home Roster */}
           <Card className={`border-l-4 ${homeColors?.border || ''}`}>
-            <CardHeader className="pb-3">
+            <CardHeader className="pb-3 max-sm:p-4 max-sm:pb-2">
               <CardTitle className="text-base flex items-center gap-2">
                 <Shield className="h-4 w-4" />
                 {match.homeTeam.name} Roster
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2">
+            <CardContent className="space-y-2 max-sm:px-4 max-sm:pb-4">
               {homePicks.map(pick => {
                 const status = homeStatuses.find(s => s.pickId === pick.id)
                 const types = pokemonTypes.get(pick.pokemonId) || []
                 return (
                   <div key={pick.id} className="flex items-center gap-3 p-2 rounded-lg border">
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={pick.pokemonId}
                       pokemonName={pick.pokemonName}
                       className="w-10 h-10 object-contain"
@@ -604,19 +579,19 @@ export default function MatchupPreviewPage() {
 
           {/* Away Roster */}
           <Card className={`border-l-4 ${awayColors?.border || ''}`}>
-            <CardHeader className="pb-3">
+            <CardHeader className="pb-3 max-sm:p-4 max-sm:pb-2">
               <CardTitle className="text-base flex items-center gap-2">
                 <Shield className="h-4 w-4" />
                 {match.awayTeam.name} Roster
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2">
+            <CardContent className="space-y-2 max-sm:px-4 max-sm:pb-4">
               {awayPicks.map(pick => {
                 const status = awayStatuses.find(s => s.pickId === pick.id)
                 const types = pokemonTypes.get(pick.pokemonId) || []
                 return (
                   <div key={pick.id} className="flex items-center gap-3 p-2 rounded-lg border">
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={pick.pokemonId}
                       pokemonName={pick.pokemonName}
                       className="w-10 h-10 object-contain"
@@ -649,174 +624,6 @@ export default function MatchupPreviewPage() {
           </Card>
         </div>
 
-        {/* Matchup document: base stats, speed tiers, damage calculator */}
-        <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
-        <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
-        <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
-
-        <MatchupTypeChart mons={typeChartMons} teams={matchupTeams} mySide={currentUserTeamId === match.awayTeamId ? 'away' : 'home'} />
-
-        {/* Type Coverage Comparison */}
-        <Card className="mb-6">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Zap className="h-4 w-4" />
-              Type Coverage
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-[1fr_80px_80px] gap-1 text-sm">
-              <div className="font-medium text-muted-foreground text-xs pb-1">Type</div>
-              <div className="font-medium text-center text-xs pb-1 truncate">{match.homeTeam.name}</div>
-              <div className="font-medium text-center text-xs pb-1 truncate">{match.awayTeam.name}</div>
-              {ALL_TYPES.map(type => (
-                <div key={type} className="contents">
-                  <div className="flex items-center gap-2 py-0.5">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: TYPE_COLORS[type] }}
-                    />
-                    <span className="capitalize text-xs">{type}</span>
-                  </div>
-                  <div className="text-center py-0.5">
-                    {homeCoverage.has(type) ? (
-                      <span className={`text-xs ${getMultiplierColor(homeCoverage.get(type)!)}`}>
-                        {formatMultiplier(homeCoverage.get(type)!)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">-</span>
-                    )}
-                  </div>
-                  <div className="text-center py-0.5">
-                    {awayCoverage.has(type) ? (
-                      <span className={`text-xs ${getMultiplierColor(awayCoverage.get(type)!)}`}>
-                        {formatMultiplier(awayCoverage.get(type)!)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">-</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-between mt-3 pt-3 border-t text-sm">
-              <div>
-                <span className="font-medium">{match.homeTeam.name}:</span>{' '}
-                <span className="text-muted-foreground">{[...homeCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
-              </div>
-              <div>
-                <span className="font-medium">{match.awayTeam.name}:</span>{' '}
-                <span className="text-muted-foreground">{[...awayCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Head-to-Head Record */}
-        {h2h && h2h.totalMatches > 0 && (
-          <Card className="mb-6">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Trophy className="h-4 w-4" />
-                Head-to-Head Record
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between mb-4">
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-green-500">{h2h.wins}</div>
-                  <div className="text-xs text-muted-foreground">Wins</div>
-                </div>
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-gray-400">{h2h.draws}</div>
-                  <div className="text-xs text-muted-foreground">Draws</div>
-                </div>
-                <div className="text-center flex-1">
-                  <div className="text-3xl font-bold tracking-tight tabular-nums text-red-500">{h2h.losses}</div>
-                  <div className="text-xs text-muted-foreground">Losses</div>
-                </div>
-              </div>
-              <div className="flex justify-between text-sm text-muted-foreground">
-                <span>Avg PF: {h2h.avgPointsFor.toFixed(1)}</span>
-                <span>Avg PA: {h2h.avgPointsAgainst.toFixed(1)}</span>
-              </div>
-              {h2h.lastMeeting && (
-                <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
-                  Last meeting: {h2h.lastMeeting.score} ({h2h.lastMeeting.winner})
-                </div>
-              )}
-              {/* Match history */}
-              {h2h.matches.length > 0 && (
-                <div className="mt-3 space-y-1">
-                  {h2h.matches.map(m => (
-                    <div key={m.matchId} className="flex items-center justify-between text-xs p-2 rounded border">
-                      <span className="text-muted-foreground">Wk {m.weekNumber}</span>
-                      <span className="font-medium">{m.homeTeam} {m.homeScore} - {m.awayScore} {m.awayTeam}</span>
-                      <Badge
-                        variant={m.winner === 'team_a' ? 'default' : m.winner === 'team_b' ? 'secondary' : 'outline'}
-                        className="text-[10px]"
-                      >
-                        {m.winner === 'team_a' ? match.homeTeam.name :
-                         m.winner === 'team_b' ? match.awayTeam.name : 'Draw'}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Team Form Comparison */}
-        {homeForm && awayForm && (
-          <Card className="mb-6">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <TrendingUp className="h-4 w-4" />
-                Team Form (Last 5)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-6">
-                <div>
-                  <h3 className="font-medium text-sm mb-2">{match.homeTeam.name}</h3>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Record</span>
-                      <span>{homeForm.last5Wins}W-{homeForm.last5Losses}L-{homeForm.last5Draws}D</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points For</span>
-                      <span>{homeForm.last5PointsFor}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points Against</span>
-                      <span>{homeForm.last5PointsAgainst}</span>
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="font-medium text-sm mb-2">{match.awayTeam.name}</h3>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Record</span>
-                      <span>{awayForm.last5Wins}W-{awayForm.last5Losses}L-{awayForm.last5Draws}D</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points For</span>
-                      <span>{awayForm.last5PointsFor}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Points Against</span>
-                      <span>{awayForm.last5PointsAgainst}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* KO breakdown — turn-by-turn log */}
         <KOBreakdownCard
           matchId={matchId}
@@ -828,10 +635,205 @@ export default function MatchupPreviewPage() {
           onScoreLive={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
           canScore={canRecord}
         />
+
+        <section className="my-6 space-y-2" aria-labelledby="matchup-analysis">
+          <h2 id="matchup-analysis" className="text-lg font-semibold">Matchup analysis</h2>
+          <MatchupDetails title="Base stats and speed tiers">
+            <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
+            <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />
+          </MatchupDetails>
+          <MatchupDetails title="Damage calculator">
+            <MatchupDamageCalc mons={matchupMons} teams={matchupTeams} />
+          </MatchupDetails>
+          <MatchupDetails title="Type matchups and coverage">
+            <MatchupTypeChart mons={typeChartMons} teams={matchupTeams} mySide={currentUserTeamId === match.awayTeamId ? 'away' : 'home'} />
+
+            {/* Type Coverage Comparison */}
+            <Card className="mb-6">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Zap className="h-4 w-4" />
+                  Type Coverage
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-[1fr_80px_80px] gap-1 text-sm">
+                  <div className="font-medium text-muted-foreground text-xs pb-1">Type</div>
+                  <div className="font-medium text-center text-xs pb-1 truncate">{match.homeTeam.name}</div>
+                  <div className="font-medium text-center text-xs pb-1 truncate">{match.awayTeam.name}</div>
+                  {ALL_TYPES.map(type => (
+                    <div key={type} className="contents">
+                      <div className="flex items-center gap-2 py-0.5">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: TYPE_COLORS[type] }}
+                        />
+                        <span className="capitalize text-xs">{type}</span>
+                      </div>
+                      <div className="text-center py-0.5">
+                        {homeCoverage.has(type) ? (
+                          <span className={`text-xs ${getMultiplierColor(homeCoverage.get(type)!)}`}>
+                            {formatMultiplier(homeCoverage.get(type)!)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </div>
+                      <div className="text-center py-0.5">
+                        {awayCoverage.has(type) ? (
+                          <span className={`text-xs ${getMultiplierColor(awayCoverage.get(type)!)}`}>
+                            {formatMultiplier(awayCoverage.get(type)!)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex justify-between mt-3 pt-3 border-t text-sm">
+                  <div>
+                    <span className="font-medium">{match.homeTeam.name}:</span>{' '}
+                    <span className="text-muted-foreground">{[...homeCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
+                  </div>
+                  <div>
+                    <span className="font-medium">{match.awayTeam.name}:</span>{' '}
+                    <span className="text-muted-foreground">{[...awayCoverage.values()].filter(m => m >= 2).length}/{ALL_TYPES.length} types SE</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </MatchupDetails>
+          {((h2h && h2h.totalMatches > 0) || (homeForm && awayForm)) && (
+            <MatchupDetails title="Head-to-head and recent form">
+              {/* Head-to-Head Record */}
+              {h2h && h2h.totalMatches > 0 && (
+                <Card className="mb-6">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Trophy className="h-4 w-4" />
+                      Head-to-Head Record
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-green-500">{h2h.wins}</div>
+                        <div className="text-xs text-muted-foreground">Wins</div>
+                      </div>
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-gray-400">{h2h.draws}</div>
+                        <div className="text-xs text-muted-foreground">Draws</div>
+                      </div>
+                      <div className="text-center flex-1">
+                        <div className="text-3xl font-bold tracking-tight tabular-nums text-red-500">{h2h.losses}</div>
+                        <div className="text-xs text-muted-foreground">Losses</div>
+                      </div>
+                    </div>
+                    <div className="flex justify-between text-sm text-muted-foreground">
+                      <span>Avg PF: {h2h.avgPointsFor.toFixed(1)}</span>
+                      <span>Avg PA: {h2h.avgPointsAgainst.toFixed(1)}</span>
+                    </div>
+                    {h2h.lastMeeting && (
+                      <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
+                        Last meeting: {h2h.lastMeeting.score} ({h2h.lastMeeting.winner})
+                      </div>
+                    )}
+                    {/* Match history */}
+                    {h2h.matches.length > 0 && (
+                      <div className="mt-3 space-y-1">
+                        {h2h.matches.map(m => (
+                          <div key={m.matchId} className="flex items-center justify-between text-xs p-2 rounded border">
+                            <span className="text-muted-foreground">Wk {m.weekNumber}</span>
+                            <span className="font-medium">{m.homeTeam} {m.homeScore} - {m.awayScore} {m.awayTeam}</span>
+                            <Badge
+                              variant={m.winner === 'team_a' ? 'default' : m.winner === 'team_b' ? 'secondary' : 'outline'}
+                              className="text-[10px]"
+                            >
+                              {m.winner === 'team_a' ? match.homeTeam.name :
+                               m.winner === 'team_b' ? match.awayTeam.name : 'Draw'}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Team Form Comparison */}
+              {homeForm && awayForm && (
+                <Card className="mb-6">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4" />
+                      Team Form (Last 5)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid gap-4 sm:grid-cols-2 sm:gap-6">
+                      <div>
+                        <h3 className="font-medium text-sm mb-2">{match.homeTeam.name}</h3>
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Record</span>
+                            <span>{homeForm.last5Wins}W-{homeForm.last5Losses}L-{homeForm.last5Draws}D</span>
+                          </div>
+                          <div className="flex flex-wrap justify-between gap-1">
+                            <span className="text-muted-foreground">Form</span>
+                            <span>{homeForm.form.join(' ') || '—'}</span>
+                          </div>
+                          <div className="flex flex-wrap justify-between gap-1">
+                            <span className="text-muted-foreground">Streak</span>
+                            <span>{homeForm.streak.displayText || '—'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points For</span>
+                            <span>{homeForm.last5PointsFor}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points Against</span>
+                            <span>{homeForm.last5PointsAgainst}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="font-medium text-sm mb-2">{match.awayTeam.name}</h3>
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Record</span>
+                            <span>{awayForm.last5Wins}W-{awayForm.last5Losses}L-{awayForm.last5Draws}D</span>
+                          </div>
+                          <div className="flex flex-wrap justify-between gap-1">
+                            <span className="text-muted-foreground">Form</span>
+                            <span>{awayForm.form.join(' ') || '—'}</span>
+                          </div>
+                          <div className="flex flex-wrap justify-between gap-1">
+                            <span className="text-muted-foreground">Streak</span>
+                            <span>{awayForm.streak.displayText || '—'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points For</span>
+                            <span>{awayForm.last5PointsFor}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">Points Against</span>
+                            <span>{awayForm.last5PointsAgainst}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </MatchupDetails>
+          )}
+        </section>
+        </>}
       </div>
 
       {/* Match Recorder Modal */}
-      {match && (
+      {canRecord && (
         <MatchRecorderModal
           isOpen={showRecorder}
           onClose={() => setShowRecorder(false)}
@@ -921,7 +923,7 @@ function KOBreakdownCard({
           </p>
         </div>
         {canScore && (
-          <Button size="sm" variant="outline" onClick={onScoreLive}>
+          <Button size="sm" variant="outline" className="min-h-11" onClick={onScoreLive}>
             <Swords className="h-3.5 w-3.5 mr-2" />
             Open scoring
           </Button>
@@ -948,7 +950,7 @@ function KOBreakdownCard({
                     {idx + 1}.
                   </span>
                   {scorer && (
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={scorer.pokemonId}
                       pokemonName={scorer.pokemonName}
                       className="w-7 h-7 object-contain shrink-0"
@@ -959,7 +961,7 @@ function KOBreakdownCard({
                   </span>
                   <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
                   {victim && (
-                    <PokemonSprite
+                    <LeagueIcon
                       pokemonId={victim.pokemonId}
                       pokemonName={victim.pokemonName}
                       className="w-7 h-7 object-contain shrink-0"

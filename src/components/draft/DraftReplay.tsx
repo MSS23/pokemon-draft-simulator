@@ -168,7 +168,7 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
       {currentPick && (
         <Card className={cn(
           'border-l-4 transition-all duration-300',
-          showReveal ? 'scale-[1.02] shadow-lg' : '',
+          showReveal ? 'ring-2 ring-primary/30' : '',
           teamColorMap.get(currentPick.team_id)?.border || 'border-l-primary'
         )}>
           <CardContent className="py-6">
@@ -182,10 +182,7 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
                   src={getPokemonAnimatedUrl(currentPick.pokemon_id, currentPick.pokemon_name)}
                   alt={currentPick.pokemon_name}
                   data-pokemon-id={currentPick.pokemon_id}
-                  className={cn(
-                    'w-24 h-24 drop-shadow-lg transition-all duration-300',
-                    showReveal ? 'scale-110' : ''
-                  )}
+                  key={currentPick.id} className="w-24 h-24 object-contain object-center"
                   onError={handleImageError}
                 />
               </div>
@@ -266,7 +263,7 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
                         src={getPokemonAnimatedUrl(pick.pokemon_id, pick.pokemon_name)}
                         alt={pick.pokemon_name}
                         data-pokemon-id={pick.pokemon_id}
-                        className="w-6 h-6"
+                        className="w-6 h-6 object-contain"
                         loading="lazy"
                         onError={handleImageError}
                       />

@@ -14,6 +14,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useParams, useRouter } from 'next/navigation'
+import { reportedSeries } from '@/lib/league-standings'
+import { TeamBrings, type Fixture } from '@/components/league/TeamBrings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -40,7 +42,6 @@ import {
   Activity,
   Brain,
   Lock,
-  Eye
 } from 'lucide-react'
 import type {
   AdvancedTeamStats,
@@ -48,13 +49,16 @@ import type {
 } from '@/lib/league-stats-service'
 import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
+import dynamic from 'next/dynamic'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { PokePasteExport } from '@/components/pokemon/PokePasteExport'
-import { formatEVs, type PokemonSet } from '@/lib/pokepaste-parser'
+import { formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 
 const log = createLogger('LeagueTeamPage')
 
 type ViewerRole = 'owner' | 'opponent' | 'spectator'
+
+const SpreadConverter = dynamic(() => import('@/components/prep/build/SpreadConverter').then(m => m.SpreadConverter))
 
 export default function TeamDetailPage() {
   const params = useParams()
@@ -81,11 +85,13 @@ export default function TeamDetailPage() {
 
   const [importedSets, setImportedSets] = useState<PokemonSet[]>([])
 
+  const [fixtures, setFixtures] = useState<Fixture[]>([])
   const [matchHistory, setMatchHistory] = useState<Array<{
     matchId: string
     weekNumber: number
     opponentId: string
     opponentName: string
+    games: string | null
     myScore: number
     theirScore: number
     result: 'W' | 'L' | 'D'
@@ -188,12 +194,14 @@ export default function TeamDetailPage() {
       }
 
       // Load match history
+      setFixtures([])
+      setMatchHistory([])
       try {
         const { data: matchRows } = await supabase
           .from('matches')
           .select('*')
           .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
-          .eq('status', 'completed')
+          .eq('league_id', leagueId)
           .order('week_number', { ascending: false })
 
         if (matchRows && matchRows.length > 0) {
@@ -206,13 +214,21 @@ export default function TeamDetailPage() {
             .in('id', [...new Set(opponentIds)])
 
           const teamNameMap = new Map((oppTeams || []).map(t => [t.id, t.name]))
-          setMatchHistory(matchRows.map(m => {
+          setFixtures(matchRows.filter(m => m.status !== "cancelled").map(m => {
+            const opponentId = m.home_team_id === teamId ? m.away_team_id : m.home_team_id
+            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || "Unknown" }
+          }))
+          setMatchHistory(matchRows.filter(m => m.status === "completed").map(m => {
             const isHome = m.home_team_id === teamId
             const opponentId = isHome ? m.away_team_id : m.home_team_id
+            const series = reportedSeries({ id: m.id, notes: m.notes, status: m.status,
+              homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
+              winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })
+            const games = series ? (isHome ? series : [...series].reverse()).join('–') : null
             const myScore = (isHome ? m.home_score : m.away_score) ?? 0
             const theirScore = (isHome ? m.away_score : m.home_score) ?? 0
             const result = m.winner_team_id === null ? 'D' : m.winner_team_id === teamId ? 'W' : 'L'
-            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || 'Unknown', myScore, theirScore, result }
+            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || 'Unknown', games, myScore, theirScore, result }
           }))
         }
       } catch (err) {
@@ -317,7 +333,7 @@ export default function TeamDetailPage() {
       <div className="container mx-auto px-4 py-6">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           {/* Team logo */}
@@ -332,7 +348,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{team.name}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words sm:truncate">{team.name}</h1>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}
@@ -345,7 +361,7 @@ export default function TeamDetailPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground truncate">
-              {stats.wins}-{stats.losses}-{stats.draws} &middot; {stats.totalPointsFor} PF, {stats.totalPointsAgainst} PA
+              {stats.wins}-{stats.losses}-{stats.draws} &middot; {viewerRole === 'owner' ? 'Your team' : viewerRole === 'opponent' ? 'Opponent' : 'Spectator view'}
               {team.coachDisplayName && <> &middot; Coach: {team.coachDisplayName}</>}
               {team.discordHandle && <> &middot; @{team.discordHandle}</>}
             </p>
@@ -363,57 +379,166 @@ export default function TeamDetailPage() {
         </div>
 
 
-        {/* Form Indicator */}
-        {form && (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Activity className="h-5 w-5" />
-                Current Form
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {form.form.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No games played yet</p>
-              ) : (
-              <div className="flex items-center gap-6">
-                <div className="flex gap-2">
-                  {form.form.map((result, index) => (
-                    <Badge
-                      key={index}
-                      variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
-                      className="text-lg px-3 py-1"
-                    >
-                      {result}
-                    </Badge>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`text-2xl font-bold tracking-tight tabular-nums ${getFormColor(form.formType)}`}>
-                    {form.formType === 'hot' ? '🔥' : form.formType === 'cold' ? '❄️' : '➖'}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {form.streak.displayText} streak
-                  </span>
-                </div>
-              </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
+        {/* Detailed Stats Tabs */}
+        <Tabs defaultValue="roster" className="space-y-4">
+          <TabsList className={`grid w-full h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            <TabsTrigger value="roster">Roster</TabsTrigger>
+            {viewerRole === 'owner' && (
+              <TabsTrigger value="stats"><span className="hidden sm:inline">Advanced&nbsp;</span>Stats</TabsTrigger>
+            )}
+            <TabsTrigger value="history"><span className="hidden sm:inline">Match&nbsp;</span>History</TabsTrigger>
+          </TabsList>
 
-        {/* Privacy indicator */}
-        {viewerRole !== 'owner' && (
-          <Alert className="mb-6">
-            <Eye className="h-4 w-4" />
-            <AlertDescription>
-              Viewing as {viewerRole === 'opponent' ? 'an opponent' : 'a spectator'}.
-              {viewerRole === 'spectator' && ' Some data like draft costs and detailed KO stats are hidden.'}
-              {viewerRole === 'opponent' && ' AI analysis and weakness data are hidden.'}
-            </AlertDescription>
-          </Alert>
-        )}
+          {/* Roster Tab */}
+          <TabsContent value="roster" className="space-y-4">
+            <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle>Full roster</CardTitle>
+                    <CardDescription>
+                      {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
+                    </CardDescription>
+                  </div>
+                  <PokePasteExport
+                    teamName={team.name}
+                    pokemon={picks.map(p => ({ name: p.pokemonName, pokemonId: p.pokemonId }))}
+                    sets={importedSets.length > 0 ? importedSets : undefined}
+                  />
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {picks.map(pick => {
+                    const koStats = pokemonKOStats.get(pick.id)
+                    const pokemonData = pokemonById?.get(pick.pokemonId)
+                    return (
+                      <RosterCard
+                        key={pick.id}
+                        pokemonId={pick.pokemonId}
+                        pokemonName={pick.pokemonName}
+                        primaryType={pokemonData?.types[0]?.name}
+                        secondaryType={pokemonData?.types[1]?.name}
+                        cost={pick.cost}
+                        showCost={viewerRole !== 'spectator'}
+                        kills={koStats?.kills}
+                        deaths={koStats?.deaths}
+                        matchesPlayed={koStats?.matchesPlayed}
+                        subtitle={pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}
+                      />
+                    )
+                  })}
+                </div>
 
+                {/* PokePaste Import - owner only */}
+                {viewerRole === 'owner' && (
+                  <div className="mt-6 pt-4 border-t">
+                    <SpreadConverter initial={{}} unit="ev" />
+                    <PokePasteImport
+                      onImport={(sets) => setImportedSets(sets)}
+                      existingPokemonNames={picks.map(p => p.pokemonName)}
+                    />
+                  </div>
+                )}
+
+                {/* Imported Sets Display */}
+                {importedSets.length > 0 && (
+                  <div className="mt-6 pt-4 border-t space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setImportedSets([])}
+                        className="h-11 sm:h-7 text-xs text-muted-foreground"
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                    <div className="grid gap-2">
+                      {picks.map(pick => {
+                        const set = importedSetsMap.get(pick.pokemonName.toLowerCase())
+                        if (!set) return null
+                        return (
+                          <div key={pick.id} className="p-3 rounded-lg bg-muted/50 border text-xs">
+                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                              <span className="font-semibold text-sm">{pick.pokemonName}</span>
+                              {set.item && (
+                                <Badge variant="outline" className="text-[10px] h-4">
+                                  {set.item}
+                                </Badge>
+                              )}
+                              {set.teraType && (
+                                <Badge variant="secondary" className="text-[10px] h-4">
+                                  Tera: {set.teraType}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-muted-foreground space-y-0.5">
+                              {set.ability && <div>Ability: {set.ability}</div>}
+                              {Object.keys(set.evs).length > 0 && (
+                                <div>{formatSpread(set)}</div>
+                              )}
+                              {set.nature && <div>{set.nature} Nature</div>}
+                              {set.moves.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {set.moves.map((m, j) => (
+                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
+                                      {m}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            {viewerRole === 'owner' && (
+                              <SpreadConverter initial={set.evs} unit={set.statSystem ?? 'ev'}
+                                onApply={(evs, unit) => setImportedSets(prev => prev.map(entry => entry === set
+                                  ? { ...entry, evs: evs as Record<string, number>, statSystem: unit === 'sp' ? 'sp' : undefined }
+                                  : entry))} />
+                            )}
+                          </div>
+                        )
+                      })}
+                      {/* Show unmatched imported sets */}
+                      {importedSets
+                        .filter(set => !picks.some(p => p.pokemonName.toLowerCase() === set.name.toLowerCase()))
+                        .map((set, i) => (
+                          <div key={`unmatched-${i}`} className="p-3 rounded-lg bg-muted/30 border border-dashed text-xs opacity-70">
+                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                              <span className="font-semibold text-sm">{set.name}</span>
+                              <Badge variant="outline" className="text-[10px] h-4 text-amber-600 border-amber-300 dark:text-amber-400 dark:border-amber-700">
+                                Not on team
+                              </Badge>
+                              {set.item && (
+                                <Badge variant="outline" className="text-[10px] h-4">
+                                  {set.item}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-muted-foreground space-y-0.5">
+                              {set.ability && <div>Ability: {set.ability}</div>}
+                              {set.moves.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {set.moves.map((m, j) => (
+                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
+                                      {m}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Advanced Stats Tab */}
+          <TabsContent value="stats" className="space-y-4">
         {/* AI Analysis Section - Owner only */}
         {viewerRole === 'owner' && (
         <Card className="mb-6">
@@ -545,158 +670,7 @@ export default function TeamDetailPage() {
           </Card>
         )}
 
-        {/* Detailed Stats Tabs */}
-        <Tabs defaultValue="roster" className="space-y-4">
-          <TabsList className={`grid w-full ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            <TabsTrigger value="roster">Roster</TabsTrigger>
-            {viewerRole === 'owner' && (
-              <TabsTrigger value="stats">Advanced Stats</TabsTrigger>
-            )}
-            <TabsTrigger value="history">Match History</TabsTrigger>
-          </TabsList>
 
-          {/* Roster Tab */}
-          <TabsContent value="roster" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle>Team Roster</CardTitle>
-                    <CardDescription>
-                      {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
-                    </CardDescription>
-                  </div>
-                  <PokePasteExport
-                    teamName={team.name}
-                    pokemon={picks.map(p => ({ name: p.pokemonName, pokemonId: p.pokemonId }))}
-                    sets={importedSets.length > 0 ? importedSets : undefined}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                  {picks.map(pick => {
-                    const koStats = pokemonKOStats.get(pick.id)
-                    const pokemonData = pokemonById?.get(pick.pokemonId)
-                    return (
-                      <RosterCard
-                        key={pick.id}
-                        pokemonId={pick.pokemonId}
-                        pokemonName={pick.pokemonName}
-                        primaryType={pokemonData?.types[0]?.name}
-                        secondaryType={pokemonData?.types[1]?.name}
-                        cost={pick.cost}
-                        showCost={viewerRole !== 'spectator'}
-                        kills={koStats?.kills}
-                        deaths={koStats?.deaths}
-                        matchesPlayed={koStats?.matchesPlayed}
-                        subtitle={pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}
-                      />
-                    )
-                  })}
-                </div>
-
-                {/* PokePaste Import - owner only */}
-                {viewerRole === 'owner' && (
-                  <div className="mt-6 pt-4 border-t">
-                    <PokePasteImport
-                      onImport={(sets) => setImportedSets(sets)}
-                      existingPokemonNames={picks.map(p => p.pokemonName)}
-                    />
-                  </div>
-                )}
-
-                {/* Imported Sets Display */}
-                {importedSets.length > 0 && (
-                  <div className="mt-6 pt-4 border-t space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setImportedSets([])}
-                        className="h-7 text-xs text-muted-foreground"
-                      >
-                        Clear
-                      </Button>
-                    </div>
-                    <div className="grid gap-2">
-                      {picks.map(pick => {
-                        const set = importedSetsMap.get(pick.pokemonName.toLowerCase())
-                        if (!set) return null
-                        return (
-                          <div key={pick.id} className="p-3 rounded-lg bg-muted/50 border text-xs">
-                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <span className="font-semibold text-sm">{pick.pokemonName}</span>
-                              {set.item && (
-                                <Badge variant="outline" className="text-[10px] h-4">
-                                  {set.item}
-                                </Badge>
-                              )}
-                              {set.teraType && (
-                                <Badge variant="secondary" className="text-[10px] h-4">
-                                  Tera: {set.teraType}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-muted-foreground space-y-0.5">
-                              {set.ability && <div>Ability: {set.ability}</div>}
-                              {Object.keys(set.evs).length > 0 && (
-                                <div>EVs: {formatEVs(set.evs)}</div>
-                              )}
-                              {set.nature && <div>{set.nature} Nature</div>}
-                              {set.moves.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {set.moves.map((m, j) => (
-                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
-                                      {m}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                      {/* Show unmatched imported sets */}
-                      {importedSets
-                        .filter(set => !picks.some(p => p.pokemonName.toLowerCase() === set.name.toLowerCase()))
-                        .map((set, i) => (
-                          <div key={`unmatched-${i}`} className="p-3 rounded-lg bg-muted/30 border border-dashed text-xs opacity-70">
-                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <span className="font-semibold text-sm">{set.name}</span>
-                              <Badge variant="outline" className="text-[10px] h-4 text-amber-600 border-amber-300 dark:text-amber-400 dark:border-amber-700">
-                                Not on team
-                              </Badge>
-                              {set.item && (
-                                <Badge variant="outline" className="text-[10px] h-4">
-                                  {set.item}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-muted-foreground space-y-0.5">
-                              {set.ability && <div>Ability: {set.ability}</div>}
-                              {set.moves.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {set.moves.map((m, j) => (
-                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
-                                      {m}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Advanced Stats Tab */}
-          <TabsContent value="stats" className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card>
                 <CardHeader>
@@ -795,6 +769,46 @@ export default function TeamDetailPage() {
 
           {/* Match History Tab */}
           <TabsContent value="history" className="space-y-3">
+        {/* Form Indicator */}
+        {form && form.form.length > 0 && (
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Activity className="h-5 w-5" />
+                Current Form
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {form.form.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No games played yet</p>
+              ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex gap-2">
+                  {form.form.map((result, index) => (
+                    <Badge
+                      key={index}
+                      variant={result === 'W' ? 'default' : result === 'L' ? 'destructive' : 'secondary'}
+                      className="text-lg px-3 py-1"
+                    >
+                      {result}
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-2xl font-bold tracking-tight tabular-nums ${getFormColor(form.formType)}`}>
+                    {form.formType === 'hot' ? '🔥' : form.formType === 'cold' ? '❄️' : '➖'}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {form.streak.displayText} streak
+                  </span>
+                </div>
+              </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+
             {matchHistory.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center text-muted-foreground">
@@ -809,13 +823,13 @@ export default function TeamDetailPage() {
                 <CardContent>
                   <div className="space-y-2">
                     {matchHistory.map(m => (
-                      <div
+                      <button type="button"
                         key={m.matchId}
-                        className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
+                        className="flex items-center justify-between w-full text-left gap-3 p-3 border rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
                         onClick={() => router.push(`/league/${leagueId}/matchup/${m.matchId}`)}
                       >
                         <div className="flex items-center gap-3">
-                          <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
+                          <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${
                             m.result === 'W' ? 'bg-green-600 text-white' :
                             m.result === 'L' ? 'bg-red-500 text-white' :
                             'bg-muted text-muted-foreground'
@@ -825,10 +839,11 @@ export default function TeamDetailPage() {
                             <div className="text-xs text-muted-foreground">Week {m.weekNumber}</div>
                           </div>
                         </div>
-                        <div className="text-right font-bold tabular-nums text-sm">
-                          {m.myScore} – {m.theirScore}
+                        <div className="shrink-0 text-right tabular-nums">
+                          {m.games && <div className="font-bold">{m.games}</div>}
+                          <div className="text-xs text-muted-foreground">{m.myScore}–{m.theirScore} KOs</div>
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </CardContent>

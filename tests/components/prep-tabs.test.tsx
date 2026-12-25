@@ -2,6 +2,7 @@
  * Render smoke test for the Matchup Prep tabs on the real prep data
  * (the page itself needs a signed-in league member).
  */
+import { useState } from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { PrepCalcTab, readCalc } from '@/components/league/prep/PrepCalcTab'
+import { PrepCalcTab, readCalc, calcAfterImport, defaultSide } from '@/components/league/prep/PrepCalcTab'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 
@@ -65,6 +66,24 @@ describe('Matchup Prep tabs', () => {
     expect(Number(first())).toBeLessThan(fastest)
   })
 
+  it('keeps the matchup and result together above stat editors when switching sides', () => {
+    function Calc() {
+      const [state, setState] = useState(() => readCalc(null, getPrepRules()))
+      return <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={state} setState={setState} />
+    }
+    render(<Calc />)
+    const attacker = screen.getByLabelText('Attacker')
+    const defender = screen.getByLabelText('Defender')
+    const result = document.querySelector('[data-calc-result]')!
+    const initial = result.textContent
+    expect(screen.getByLabelText('Move').compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(result.compareDocumentPosition(screen.getAllByRole('spinbutton')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Swap attacker and defender' }))
+    expect(attacker).toHaveValue('toxapex')
+    expect(defender).toHaveValue('sylveon')
+    expect(document.querySelector('[data-calc-result]')!.textContent).not.toEqual(initial)
+  })
+
   it('the calc shows a damage range, KO text and Commander for Dondozo', () => {
     render(<PrepCalcTab mine={mine} theirs={theirs} data={prep} state={readCalc(null, getPrepRules())} setState={() => {}} />)
     expect(screen.getAllByText(/\d+(\.\d)?% – \d+(\.\d)?%/).length).toBeGreaterThan(0)
@@ -106,4 +125,93 @@ describe('League hub cards', () => {
     expect(src.match(/(?<![\w:-])truncate(?![\w-])/g)).toBeNull()
     expect((src.match(/break-words sm:truncate/g) ?? []).length).toBeGreaterThanOrEqual(6)
   })
+})
+
+it('refreshes imported sets and moves while preserving the opponent on either side', () => {
+  const rules = getPrepRules()
+  const own = defaultSide(mine[1], 'attacker', rules)
+  const opponent = defaultSide(theirs[1], 'defender', rules)
+  const ids = mine.map(m => m.pickId)
+  const state = calcAfterImport({ attacker: own, defender: opponent, weather: 'none', moveId: 'moonblast', spread: false }, ['sylveon'], ids)
+  expect(state).toMatchObject({ weather: 'none', defender: opponent, attacker: undefined, moveId: undefined, spread: undefined })
+  const swapped = calcAfterImport({ attacker: opponent, defender: own, weather: 'auto', moveId: 'wavecrash' }, ['sylveon'], ids)
+  expect(swapped).toMatchObject({ attacker: opponent, moveId: 'wavecrash', defender: undefined })
+  const props = { mine: [...mine].reverse(), theirs, data: prep, setState: vi.fn() }
+  const view = render(<PrepCalcTab {...props} state={state} />)
+  expect(screen.getByLabelText('Attacker')).toHaveValue('sylveon')
+  expect(screen.getByLabelText('Move')).toHaveValue('hypervoice')
+  expect(screen.getByLabelText('Defender')).toHaveValue('dondozo')
+  view.rerender(<PrepCalcTab {...props} state={swapped} />)
+  expect(screen.getByLabelText('Defender')).toHaveValue('sylveon')
+  expect(screen.getByLabelText('Move')).toHaveValue('wavecrash')
+})
+
+it('refreshes Build fields after reload without discarding independent calculator choices', () => {
+  const rules = getPrepRules()
+  const original = { ...mine[0], fromBuild: true as const }
+  const edited = { ...original, set: { ...original.set!, evs: { hp: 12 }, moves: ['Quick Attack'] } }
+  let saved = readCalc({ weather: 'none' }, rules)
+  function Calc({ own }: { own: PrepMon }) {
+    const [state, setState] = useState(() => readCalc(JSON.parse(JSON.stringify(saved)), rules))
+    saved = state
+    return <PrepCalcTab mine={[own]} theirs={theirs} data={prep} state={state} setState={setState} />
+  }
+  const hp = (index = 0) => screen.getAllByLabelText('HP Stat Points')[index]
+  const first = render(<Calc own={original} />)
+  fireEvent.change(hp(), { target: { value: '7' } })
+  fireEvent.change(screen.getByLabelText('Move'), { target: { value: 'moonblast' } })
+  expect(hp()).toHaveValue(7)
+  expect(screen.getByLabelText('Move')).toHaveValue('moonblast')
+  first.unmount()
+  const view = render(<Calc own={edited} />)
+  expect(hp()).toHaveValue(12)
+  expect(screen.getByLabelText('Move')).toHaveValue('quickattack')
+  expect(saved.weather).toBe('none')
+  fireEvent.change(hp(), { target: { value: '6' } })
+  expect(hp()).toHaveValue(6)
+  fireEvent.click(screen.getByRole('button', { name: /Swap attacker/ }))
+  view.rerender(<Calc own={original} />)
+  expect(hp(1)).toHaveValue(32)
+})
+
+it('uses the actual Build species and both held items in Damage and the quick sheet', () => {
+  const pikachu = mon('pikachu', ['electric'], [35,55,40,50,50,90], ['Static'], {
+    fromBuild: true, set: { name: 'Pikachu', item: 'Light Ball', evs: {}, ivs: {}, moves: ['Thunderbolt'] },
+  })
+  const mew = mon('mew', ['psychic'], [100,100,100,100,100,100], ['Synchronize'], {
+    set: { name: 'Mew', evs: {}, ivs: {}, moves: [] },
+  })
+  function Calc({ item }: { item: string }) {
+    const [state, setState] = useState(() => readCalc({ weather: 'none' }, getPrepRules()))
+    return <PrepCalcTab mine={[{ ...pikachu, set: { ...pikachu.set!, item } }]} theirs={[mew]}
+      data={prep} state={state} setState={setState} />
+  }
+  const view = render(<Calc item="Light Ball" />)
+  const result = () => document.querySelector('[data-calc-result]')!
+  expect(result()).toHaveTextContent('60–72 of 175 HP')
+  expect(screen.getByRole('table')).toHaveTextContent('34.3–41.1%')
+  fireEvent.change(screen.getByLabelText('Attacker held item'), { target: { value: '' } })
+  expect(result()).toHaveTextContent('31–37 of 175 HP')
+  fireEvent.click(screen.getByRole('button', { name: /Use Build item/ }))
+  fireEvent.change(screen.getByLabelText('Defender held item'), { target: { value: 'Assault Vest' } })
+  expect(result()).not.toHaveTextContent('60–72 of 175 HP')
+  view.rerender(<Calc item="Leftovers" />)
+  expect(screen.getByLabelText('Attacker held item')).toHaveValue('Leftovers')
+})
+
+it('applies Light Screen to the main result and the opposing team quick sheet, then resets both', () => {
+  function Calc() {
+    const [state, setState] = useState(() => readCalc(null, getPrepRules()))
+    return <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={state} setState={setState} />
+  }
+  render(<Calc />)
+  const result = document.querySelector('[data-calc-result]')!
+  const sheet = screen.getByRole('table')
+  const base = [result.textContent, sheet.textContent]
+  fireEvent.click(screen.getByText('Battle conditions').closest('summary')!)
+  fireEvent.click(screen.getByLabelText('Light Screen'))
+  expect(result.textContent).not.toEqual(base[0])
+  expect(sheet.textContent).not.toEqual(base[1])
+  fireEvent.click(screen.getByText('Reset conditions'))
+  expect([result.textContent, sheet.textContent]).toEqual(base)
 })

@@ -7,9 +7,10 @@ import { SpeedLadder, SpeedToggles, useSpeedRows } from '@/components/league/pre
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
-  APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader, StatTile,
+  APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader,
 } from '@/components/team-hq/ui'
-import { useStoredState } from '@/hooks/useStoredState'
+import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
+import { usePrepState } from '@/components/prep/usePrepState'
 import { docTeamSummary, threatMap, weakSummary } from '@/lib/prep/matchup-doc'
 import type { SpeedOptions } from '@/lib/prep/speed-tiers'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
@@ -37,7 +38,7 @@ export interface MatchupDocProps {
   /** Movepools; null while loading or after an error (rosters, types and speed still render). */
   data: PrepData | null
   prepError?: Error | null
-  /** localStorage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
+  /** Prep storage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
   storeKey: string | null
 }
 
@@ -75,7 +76,7 @@ export function useDocNavTop(): number {
 
 function Section({ id, title, icon, hint, offset, children }: { id: string; title: string; icon: LucideIcon; hint?: ReactNode; offset: number; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} data-doc-section className="min-w-0 space-y-3" style={{ scrollMarginTop: offset }}>
+    <section id={id} aria-labelledby={`${id}-h`} data-doc-section className="min-w-0 space-y-2 sm:space-y-3" style={{ scrollMarginTop: offset }}>
       <SectionHeader id={`${id}-h`} as="h3" icon={icon} title={title} hint={hint} />
       {children}
     </section>
@@ -115,18 +116,52 @@ function useActiveSection(ids: readonly string[], offset: number): [string, (id:
   return [active, setActive]
 }
 
-/** Summary tiles for one team: Avg Speed, Avg BST, type holes. */
-function TeamTiles({ team, mons }: { team: DocTeam; mons: PrepMon[] }) {
-  const s = docTeamSummary(mons)
+const COMPARISONS = [
+  { key: 'avgSpeed', label: 'Avg Speed' },
+  { key: 'avgBst', label: 'Avg BST' },
+  { key: 'holes', label: 'Type holes' },
+] as const
+
+function TeamComparison({ myTeam, opponent, mine, theirs }: Pick<MatchupDocProps, 'myTeam' | 'opponent' | 'mine' | 'theirs'>) {
+  const sides = [{ team: myTeam, mons: mine }, { team: opponent, mons: theirs }].map(({ team, mons }) => ({
+    team,
+    summary: docTeamSummary(mons),
+    hasTypes: mons.some(m => m.types.length > 0),
+  }))
   return (
-    <div data-team-summary={team.id} className="min-w-0 space-y-2">
-      <TeamBadge team={team} />
-      <dl className="grid grid-cols-3 gap-2">
-        <StatTile label="Avg Speed" value={s.avgSpeed ?? '–'} />
-        <StatTile label="Avg BST" value={s.avgBst ?? '–'} />
-        <StatTile label="Type holes" value={s.holes} tone={s.holes >= 3 ? 'bad' : s.holes > 0 ? 'warn' : 'good'} />
-      </dl>
-    </div>
+    <table aria-label="Team comparison" className="w-full table-fixed text-center text-sm tabular-nums">
+      <thead>
+        <tr>
+          <th scope="col" className="w-[30%] text-left"><span className="sr-only">Stat</span></th>
+          {sides.map(({ team }) => (
+            <th key={team.id} scope="col" className="px-1 pb-2 align-bottom [overflow-wrap:anywhere]">
+              <TeamBadge team={team} />
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {COMPARISONS.map(({ key, label }) => (
+          <tr key={key} className="border-t">
+            <th scope="row" className="py-1.5 text-left text-xs font-medium text-muted-foreground sm:text-sm">
+              {key === 'avgBst' ? <abbr className="no-underline" title="Average base stat total">{label}</abbr> : label}
+            </th>
+            {sides.map(({ team, summary, hasTypes }) => {
+              const value = key === 'holes' && !hasTypes ? null : summary[key]
+              return (
+                <td key={team.id} className={cn('py-1.5 font-semibold sm:text-base',
+                  key === 'holes' && value !== null && (value >= 3
+                    ? 'text-red-700 dark:text-red-400'
+                    : value > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-green-700 dark:text-green-400'),
+                )}>
+                  {value ?? '–'}
+                </td>
+              )
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -142,7 +177,7 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
 export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey }: MatchupDocProps) {
   const rules = usePrepRules()
-  const [speedOpts, setSpeedOpts] = useStoredState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
+  const [speedOpts, setSpeedOpts, speedSync] = usePrepState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
   const both = mine.length > 0 && theirs.length > 0
   const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
   const speedRows = useSpeedRows(mine, theirs, speedOpts)
@@ -171,15 +206,10 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
   const section = (id: typeof DOC_SECTIONS[number]['id']) => ({ ...DOC_SECTIONS.find(s => s.id === id)!, offset: scrollOffset })
 
   return (
-    <article data-matchup-doc className="min-w-0 space-y-6">
-      <HQCard as="header" className="space-y-3">
-        <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight">
-          <TeamBadge team={myTeam} /> <span className="text-sm font-medium text-muted-foreground">vs</span> <TeamBadge team={opponent} />
-        </h2>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 sm:gap-4">
-          <TeamTiles team={myTeam} mons={mine} />
-          <TeamTiles team={opponent} mons={theirs} />
-        </div>
+    <article data-matchup-doc className="min-w-0 space-y-4 sm:space-y-6">
+      <HQCard as="header" className="space-y-2 sm:space-y-3">
+        <h2 className="text-lg font-bold tracking-tight">Matchup overview</h2>
+        <TeamComparison myTeam={myTeam} opponent={opponent} mine={mine} theirs={theirs} />
         <p className="text-xs text-muted-foreground">{rules.hints.summary}.</p>
       </HQCard>
 
@@ -188,7 +218,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         className="sticky z-40 -mx-4 h-11 border-b bg-background px-4 sm:mx-0 sm:px-0"
         style={{ top: navTop }}
       >
-        <ul ref={navList} className="flex h-full items-center gap-1 overflow-x-auto snap-x [scrollbar-width:none]">
+        <ul ref={navList} className="flex h-full items-center gap-0 sm:gap-1 overflow-x-auto snap-x [scrollbar-width:none]">
           {DOC_SECTIONS.map(s => (
             <li key={s.id} className="shrink-0 snap-start">
               <a
@@ -199,7 +229,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
                 className="group inline-flex h-11 items-center rounded-full focus-visible:outline-none"
               >
                 <span className={cn(
-                  'inline-flex h-8 items-center rounded-full px-3 text-sm font-medium transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                  'inline-flex h-8 items-center rounded-full px-1.5 text-xs font-medium transition-colors sm:px-3 sm:text-sm group-focus-visible:ring-2 group-focus-visible:ring-ring',
                   active === s.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground',
                 )}>
                   {s.label}
@@ -211,7 +241,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       </nav>
 
       <Section {...section('doc-rosters')}>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-4 lg:grid-cols-2">
           {[{ team: myTeam, mons: mine }, { team: opponent, mons: theirs }].map(({ team, mons }) => (
             <HQCard key={team.id} data-roster={team.id} className="py-1 sm:py-2">
               <CollapsibleBlock
@@ -223,7 +253,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
                 bodyClassName="pb-2"
               >
                 {mons.length
-                  ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">{mons.map(m => <MonCard key={m.pickId} mon={m} cost={costs?.get(m.pickId)} />)}</ul>
+                  ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">{mons.map(m => <MonCard data={data} key={m.pickId} mon={m} cost={costs?.get(m.pickId)} />)}</ul>
                   : <EmptyState icon={Users} text={`${team.name} has no drafted Pokémon yet.`} />}
               </CollapsibleBlock>
             </HQCard>
@@ -237,7 +267,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
             <p data-weak-summary className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
               <span className="font-semibold">They are weak to: </span>{weakSummary(theirs)}
             </p>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-4 xl:grid-cols-2">
               <TeamChart title={`${opponent.name}'s weaknesses`} side="them" mons={theirs} />
               <TeamChart title="Your weaknesses" side="you" mons={mine} collapsible />
             </div>
@@ -248,6 +278,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       <Section {...section('doc-speed')} hint={`${rules.hints.speed}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
         {both ? (
           <HQCard className="space-y-3">
+            <PrepSyncStatus sync={speedSync} label="Speed settings" />
             <SpeedToggles opts={speedOpts} setOpts={setSpeedOpts} />
             <SpeedLadder rows={speedRows} mine={mine} theirs={theirs} tintTheirs />
           </HQCard>

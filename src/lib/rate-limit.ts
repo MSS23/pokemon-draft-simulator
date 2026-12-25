@@ -49,6 +49,8 @@ export const RATE_LIMITS: Record<string, RateLimitRule> = {
   '/api/draft/create': { limit: 10, window: 3600000, prefix: 'rl:drafts' },
   '/api/draft/join': { limit: 30, window: 60000, prefix: 'rl:joins' },
   '/api/tournament/create': { limit: 10, window: 3600000, prefix: 'rl:tournaments' },
+  '/api/user/prep': { limit: 480, window: 60000, prefix: 'rl:prep' }, // Multiple independent editors autosave.
+  '/api/user/game-notes': { limit: 240, window: 60000, prefix: 'rl:game-notes' }, // 350 ms autosave plus reads
   '/api/user/export': { limit: 5, window: 3600000, prefix: 'rl:export' },
   '/api/user': { limit: 5, window: 60000, prefix: 'rl:user' },   // 5/min — tight: delete is destructive
   '/api/ai': { limit: 10, window: 3600000, prefix: 'rl:ai' },    // 10/hr — AI analysis is expensive

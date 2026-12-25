@@ -283,6 +283,7 @@ export interface Match {
   awayScore: number
   winnerTeamId: string | null
   battleFormat: string
+  youtubeUrl?: string | null
   notes: string | null
   createdAt: string
   updatedAt: string

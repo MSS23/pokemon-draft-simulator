@@ -131,9 +131,8 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
         role="dialog"
         aria-modal={isOpen}
         aria-labelledby="draft-activity-title"
-        // React 18 has no typed `inert`; '' sets the attribute, omitting it clears it.
-        // Keeps the off-screen drawer out of the tab order while closed.
-        {...(isOpen ? {} : { inert: '' as unknown as boolean })}
+        // React 18 and 19 disagree on inert props. Keep the closed drawer out of the tab order.
+        ref={node => { node?.toggleAttribute('inert', !isOpen) }}
         className={cn(
           'fixed top-0 right-0 h-full w-full sm:w-[380px] bg-background border-l shadow-2xl z-50 transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : 'translate-x-full'

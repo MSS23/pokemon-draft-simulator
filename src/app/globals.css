@@ -18,26 +18,28 @@
   }
 
   :root {
+    --app-header-height: 51px;
+    --mobile-nav-height: calc(4rem + env(safe-area-inset-bottom, 0px));
     /* Refined Crimson + Slate — Championship Arena palette */
-    --background: 220 14% 96%;
-    --foreground: 220 20% 10%;
+    --background: 216 26% 96%;
+    --foreground: 215 49% 14%;
     --card: 0 0% 100%;
-    --card-foreground: 220 20% 10%;
+    --card-foreground: 215 49% 14%;
     --popover: 0 0% 100%;
-    --popover-foreground: 220 20% 10%;
-    --primary: 347 77% 50%;
+    --popover-foreground: 215 49% 14%;
+    --primary: 344 83% 41%;
     --primary-foreground: 0 0% 100%;
     --secondary: 220 14% 93%;
-    --secondary-foreground: 220 20% 10%;
+    --secondary-foreground: 215 49% 14%;
     --muted: 220 14% 93%;
-    --muted-foreground: 220 9% 40%;
+    --muted-foreground: 215 19% 39%;
     --accent: 220 14% 93%;
-    --accent-foreground: 220 20% 10%;
-    --destructive: 0 84% 60%;
+    --accent-foreground: 215 49% 14%;
+    --destructive: 0 75% 40%;
     --destructive-foreground: 0 0% 98%;
-    --border: 220 13% 88%;
+    --border: 214 25% 87%;
     --input: 220 13% 88%;
-    --ring: 347 77% 50%;
+    --ring: 217 70% 42%;
     --chart-1: 347 77% 50%;
     --chart-2: 221 83% 53%;
     --chart-3: 48 96% 53%;
@@ -92,26 +94,26 @@
   }
 
   .dark {
-    --background: 225 15% 6%;
-    --foreground: 210 20% 95%;
-    --card: 225 14% 10%;
-    --card-foreground: 210 20% 95%;
-    --popover: 225 14% 10%;
-    --popover-foreground: 210 20% 95%;
-    --primary: 347 77% 56%;
-    --primary-foreground: 0 0% 100%;
+    --background: 216 43% 9%;
+    --foreground: 214 41% 97%;
+    --card: 214 38% 15%;
+    --card-foreground: 214 41% 97%;
+    --popover: 214 35% 19%;
+    --popover-foreground: 214 41% 97%;
+    --primary: 346 100% 73%;
+    --primary-foreground: 334 64% 9%;
     --secondary: 225 12% 14%;
-    --secondary-foreground: 210 20% 95%;
+    --secondary-foreground: 214 41% 97%;
     --muted: 225 12% 14%;
-    --muted-foreground: 220 10% 55%;
+    --muted-foreground: 214 29% 77%;
     --accent: 225 12% 14%;
-    --accent-foreground: 210 20% 95%;
+    --accent-foreground: 214 41% 97%;
     /* Bright enough for text-destructive on the dark background (was 0 63% 31%, 1.95:1). */
-    --destructive: 0 72% 51%;
+    --destructive: 0 90% 74%;
     --destructive-foreground: 0 0% 98%;
-    --border: 225 12% 16%;
+    --border: 215 27% 29%;
     --input: 225 12% 16%;
-    --ring: 347 77% 56%;
+    --ring: 213 100% 78%;
     --chart-1: 347 77% 56%;
     --chart-2: 217 91% 60%;
     --chart-3: 48 96% 53%;
@@ -187,18 +189,8 @@
 }
 
 @layer components {
-  /* Brand text — gradient sweep */
-  .brand-gradient-text {
-    background: linear-gradient(135deg, hsl(var(--brand-from)), hsl(var(--brand-via)), hsl(var(--brand-to)));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* Brand background — gradient */
-  .brand-gradient-bg {
-    background: linear-gradient(135deg, hsl(var(--brand-from)), hsl(var(--brand-to)));
-  }
+  .brand-gradient-text { color: hsl(var(--primary)); }
+  .brand-gradient-bg { background: hsl(var(--primary)); }
 
   /* Pokeball watermark — very subtle */
   .pokeball-bg {
@@ -687,20 +679,7 @@
     transition: opacity 0.3s ease;
   }
 
-  /* Subtle scan line effect for arena feel */
-  .scan-lines::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(0, 0, 0, 0.015) 2px,
-      rgba(0, 0, 0, 0.015) 4px
-    );
-    pointer-events: none;
-  }
+
 }
 
 /* Mobile draft room utilities */
@@ -718,4 +697,42 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+
+/* Reserve space only for the controls that are present on this route. */
+html {
+  scroll-padding-top: calc(var(--app-header-height) + 0.75rem);
+}
+
+@media (max-width: 767px) {
+  html:has([data-mobile-bottom-bar]):not(:has([data-mock-board])) {
+    scroll-padding-bottom: calc(var(--mobile-nav-height) + 0.75rem);
+  }
+
+  body:has([data-mobile-bottom-bar]):not(:has([data-mock-board])) > footer,
+  body:has([data-mobile-bottom-bar]):not(:has([data-mock-board])) #main + footer {
+    padding-bottom: calc(var(--mobile-nav-height) + 1rem);
+  }
+
+  [data-mobile-bottom-bar] {
+    height: var(--mobile-nav-height);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  body:has([data-mock-board]) [data-mobile-bottom-bar] {
+    display: none;
+  }
+
+  /* Keep the focused field readable without triggering iOS input zoom. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="submit"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+    min-width: 0;
+  }
+}
+
+@media (max-width: 767px) {
+  input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; }
 }

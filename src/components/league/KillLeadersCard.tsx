@@ -3,7 +3,7 @@
 /**
  * KillLeadersCard — top KO scorers across the league.
  *
- * Reads MatchKOService.getKOLeaderboard which already exists; surfaces it
+ * Uses the same season totals as the stats table
  * as a compact card you can drop on the league dashboard or standings page.
  *
  * The "League of Rage" sheet's "Kill Leaders" widget on each weekly tab
@@ -16,7 +16,7 @@ import Image from 'next/image'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Trophy, Loader2 } from 'lucide-react'
-import { MatchKOService } from '@/lib/match-ko-service'
+import { LeagueStatsService } from '@/lib/league-stats-service'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { getTeamColor } from '@/lib/team-colors'
 
@@ -51,7 +51,9 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
   useEffect(() => {
     let mounted = true
     setLoading(true)
-    MatchKOService.getKOLeaderboard(leagueId, limit)
+    LeagueStatsService.getLeaguePokemonStats(leagueId)
+      .then(stats => stats.filter(p => p.totalKOs > 0).sort((a,b) => b.totalKOs - a.totalKOs)
+        .slice(0, limit).map(p => ({ ...p, totalKos: p.totalKOs })))
       .then(rows => {
         if (mounted) {
           setLeaders(rows)
@@ -68,7 +70,7 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <Trophy className="h-4 w-4 text-amber-500" />
-          Kill Leaders
+          <Link href={`/league/${leagueId}/stats`}>Kill leaders →</Link>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -79,14 +81,13 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
           </div>
         ) : error || leaders.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-6">
-            No KOs logged yet. Once teams start scoring matches, the leaderboard will populate.
+            {error ? 'Could not load season stats.' : 'Record kills and faints when entering a result to start the leaderboard.'}
           </p>
         ) : (
           <ol className="space-y-1">
             {leaders.map((l, idx) => {
               const team = teams.find(t => t.id === l.teamId)
               const c = team ? getTeamColor(team) : getTeamColor({ id: l.teamId })
-              const kpg = l.matchesPlayed > 0 ? (l.totalKos / l.matchesPlayed).toFixed(2) : '—'
               return (
                 <li key={l.pickId}>
                   <Link
@@ -127,9 +128,7 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
                       >
                         {l.totalKos} KO
                       </Badge>
-                      <span className="text-[10px] text-muted-foreground tabular-nums mt-0.5">
-                        {kpg}/g
-                      </span>
+
                     </div>
                   </Link>
                 </li>

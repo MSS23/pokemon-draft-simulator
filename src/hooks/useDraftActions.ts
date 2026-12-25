@@ -1,5 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import type { QuietHours, TurnClockState } from '@/lib/draft-clock'
+import type { PriceCap } from '@/lib/draft-feasibility'
 import { Pokemon } from '@/types'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { UserSessionService } from '@/lib/user-session'
@@ -15,7 +17,8 @@ import { analytics } from '@/lib/analytics'
 
 const log = createLogger('useDraftActions')
 
-interface DraftUIState {
+export interface DraftUIState {
+  recordedPicks: DBDraftState['picks']
   roomCode: string
   status: 'waiting' | 'drafting' | 'completed' | 'paused'
   currentTurn: number
@@ -30,13 +33,14 @@ interface DraftUIState {
     budgetRemaining: number
     pickCosts: number[]
     pickTiers: Array<string | null>
+    /** picks.pick_order (the turn each pick was made on). */
     pickTurns: number[]
     pickTimes: string[]
     logoUrl?: string | null
+    /** teams.timeout_penalty_pending: next turn uses settings.skipPenaltySeconds. */
     penaltyPending: boolean
   }>
   participants: Array<{
-    /** participants.id (uuid); wishlist rows are keyed by it, not the user id */
     id?: string
     userId: string | null
     team_id: string | null
@@ -54,13 +58,24 @@ interface DraftUIState {
     customFormatId?: string
     scoringSystem?: 'budget' | 'tiered'
     tierConfig?: { tiers: import('@/types').TierDefinition[] }
+    allowUndos?: boolean
+    /** Clock left on the current turn when the host paused (settings.pausedRemainingSeconds). */
+    pausedRemainingSeconds?: number
+    quietHours?: QuietHours | null
+    skipPenaltySeconds?: number
+    timeoutAction?: 'autopick' | 'wishlist_then_skip'
+    priceCaps?: PriceCap[]
+    /** Server-owned pause/resume segments for the current turn (056). */
+    turnClock?: TurnClockState | null
   }
   timeRemaining: number
   draft: {
     id: string
+    name?: string
     custom_format_id?: string
     turn_started_at?: string
     status: string
+    host_id?: string | null
   }
 }
 

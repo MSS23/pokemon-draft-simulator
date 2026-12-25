@@ -5,7 +5,8 @@ import { Gauge } from 'lucide-react'
 import { DESKTOP_QUERY, HQCard, SectionHeader, ShowMoreButton } from '@/components/team-hq/ui'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { useStoredState } from '@/hooks/useStoredState'
+import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
+import { usePrepState } from '@/components/prep/usePrepState'
 import { speedTiers, type SpeedMon, type SpeedOptions, type SpeedRow } from '@/lib/prep/speed-tiers'
 import type { PrepMon } from '@/lib/prep/types'
 import { cn } from '@/lib/utils'
@@ -119,12 +120,13 @@ export function SpeedLadder({ rows, mine, theirs, tintTheirs = false }: { rows: 
 
 /** View 3: both teams in one speed list. Your pasted sets use their real spread. */
 export function PrepSpeedTab({ mine, theirs, storageKey }: { mine: PrepMon[]; theirs: PrepMon[]; storageKey: string | null }) {
-  const [opts, setOpts] = useStoredState<SpeedOptions>(storageKey && `${storageKey}:speed`, {})
+  const [opts, setOpts, speedSync] = usePrepState<SpeedOptions>(storageKey && `${storageKey}:speed`, {})
   const rows = useSpeedRows(mine, theirs, opts)
   const { hints } = usePrepRules()
   return (
     <HQCard className="space-y-3">
       <SectionHeader icon={Gauge} as="h3" title="Speed tiers" hint={`${hints.speed}${opts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`} />
+      <PrepSyncStatus sync={speedSync} label="Speed settings" />
       <SpeedToggles opts={opts} setOpts={setOpts} />
       <SpeedLadder rows={rows} mine={mine} theirs={theirs} />
     </HQCard>

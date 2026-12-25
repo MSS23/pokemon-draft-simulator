@@ -1,3 +1,4 @@
+import { matchVideo } from './match-video'
 import { supabase } from './supabase'
 import type {
   League,
@@ -66,6 +67,7 @@ function mapMatchRow(m: MatchRow): Match {
     awayScore: m.away_score,
     winnerTeamId: m.winner_team_id,
     battleFormat: m.battle_format,
+    youtubeUrl: matchVideo(m.youtube_url),
     notes: m.notes,
     createdAt: m.created_at,
     updatedAt: m.updated_at,
@@ -1482,6 +1484,28 @@ export class LeagueService {
         )
       }
     }
+  }
+
+  /** The lobby polls this list, so count teams without downloading their rosters. */
+  static async getLobbyLeagues() {
+    if (!supabase) throw new Error('Supabase not configured')
+
+    const { data, error } = await supabase.from('leagues')
+      .select('id, name, status, current_week, drafts!inner(is_public), league_teams(count)')
+      .eq('drafts.is_public', true)
+      .is('drafts.deleted_at', null)
+      .in('status', ['active', 'scheduled'])
+      .order('updated_at', { ascending: false })
+      .limit(30)
+    if (error) throw new Error('Failed to fetch public leagues')
+
+    return (data ?? []).map(row => ({
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      currentWeek: row.current_week,
+      teamCount: (row.league_teams as unknown as { count: number }[])[0]?.count ?? 0,
+    }))
   }
 
   /**

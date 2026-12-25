@@ -243,7 +243,7 @@ export default function WatchDraftsPage() {
 
           {/* Tabs: Drafts vs Leagues */}
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "drafts" | "leagues")}>
-            <TabsList className="w-full sm:w-auto">
+            <TabsList className="w-full sm:w-auto max-md:h-auto max-md:[&>button]:min-h-11 max-md:[&>button]:flex-1">
               <TabsTrigger value="drafts" className="flex items-center gap-1.5">
                 <Eye className="h-4 w-4" />
                 Drafts
@@ -258,18 +258,19 @@ export default function WatchDraftsPage() {
             <TabsContent value="drafts" className="space-y-6 mt-4">
               {/* Filters and Search */}
               <Card>
-                <CardContent className="pt-6">
-                  <div className="flex flex-col md:flex-row gap-4">
+                <CardContent className="p-3 sm:p-6">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] md:flex gap-2 md:gap-4 max-md:[&>div:first-child]:col-span-2 max-md:[&_button]:h-11 max-md:[&_button]:px-2">
                     <div className="flex-1 relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
-                        placeholder="Search by name, room code, or tags..."
+                        aria-label="Search by name, room code or tags"
+                        placeholder="Name, code or tag"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="pl-10"
                       />
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-1">
                       {(["all", "setup", "active"] as const).map(
                         (status) => (
                           <Button
@@ -429,18 +430,19 @@ export default function WatchDraftsPage() {
             <TabsContent value="leagues" className="space-y-6 mt-4">
               {/* Filters and Search */}
               <Card>
-                <CardContent className="pt-6">
-                  <div className="flex flex-col md:flex-row gap-4">
+                <CardContent className="p-3 sm:p-6">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] md:flex gap-2 md:gap-4 max-md:[&>div:first-child]:col-span-2 max-md:[&_button]:h-11 max-md:[&_button]:px-2">
                     <div className="flex-1 relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
-                        placeholder="Search leagues by name or format..."
+                        aria-label="Search leagues by name or format"
+                        placeholder="Name or format"
                         value={leagueSearch}
                         onChange={(e) => setLeagueSearch(e.target.value)}
                         className="pl-10"
                       />
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-1">
                       {(["all", "active", "scheduled", "completed"] as const).map(
                         (status) => (
                           <Button

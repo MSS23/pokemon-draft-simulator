@@ -186,6 +186,19 @@ describe('TradeService', () => {
       })
     })
 
+    it('keeps an accepted offer pending when the league requires admin approval', async () => {
+      mockSupabase.rpc.mockResolvedValue({ error: null })
+      const single = vi.fn().mockResolvedValue({ data: { league_id: 'league-1' }, error: null })
+      mockSupabase.from.mockReturnValue({ select: () => ({ eq: () => ({ single }) }) })
+
+      await TradeService.respondToTrade('trade-1', true, true)
+
+      expect(mockSupabase.rpc).toHaveBeenCalledTimes(1)
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('respond_to_trade', {
+        p_trade_id: 'trade-1', p_response: 'accepted',
+      })
+    })
+
     it('should route the response through the respond_to_trade RPC', async () => {
       mockSupabase.rpc.mockResolvedValue({ error: null })
 

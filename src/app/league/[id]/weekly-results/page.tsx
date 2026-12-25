@@ -315,13 +315,14 @@ export default function WeeklyResultsPage() {
     <div className="min-h-screen bg-background">
       <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-[1600px]">
         <div className="flex items-center gap-2 mb-4">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="h-8 w-8" onClick={() => router.push(`/league/${leagueId}`)}>
+          <Button variant="ghost" size="icon" aria-label="Back to league" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Weekly Results</h1>
-            <p className="text-xs sm:text-sm text-muted-foreground truncate">
-              {league.name} · {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'} · click a row to expand Pokémon-level breakdown
+            <p className="text-xs sm:text-sm text-muted-foreground break-words">
+              {league.name} · {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'}
+              <span className="block sm:inline sm:ml-2">Select a team for its Pokémon breakdown.</span>
             </p>
           </div>
         </div>
@@ -337,11 +338,11 @@ export default function WeeklyResultsPage() {
           </Card>
         ) : (
           <Card className="mt-4 overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Results by week">
               <table className="min-w-full text-xs border-collapse">
                 <thead>
                   <tr className="bg-muted/60">
-                    <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[200px]">
+                    <th className="sticky left-0 z-10 bg-muted px-3 py-2 text-left text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold border-r border-border min-w-[120px] sm:min-w-[200px]">
                       Team
                     </th>
                     {weekNumbers.map(w => (
@@ -352,7 +353,7 @@ export default function WeeklyResultsPage() {
                         Week {w}
                       </th>
                     ))}
-                    <th className="px-2 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold whitespace-nowrap border-l border-border bg-muted sticky right-0 z-10">
+                    <th className="px-2 py-2 text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-bold whitespace-nowrap border-l border-border bg-muted sm:sticky right-0 z-10">
                       Total
                     </th>
                   </tr>
@@ -370,28 +371,31 @@ export default function WeeklyResultsPage() {
                         <tr className="border-t border-border hover:bg-muted/20">
                           <th
                             scope="row"
-                            className="sticky left-0 z-10 px-3 py-2 text-left whitespace-nowrap border-r border-border backdrop-blur-sm cursor-pointer"
+                            className="sticky left-0 z-10 px-3 py-2 text-left whitespace-nowrap border-r border-border backdrop-blur-sm"
                             style={{
                               background: `linear-gradient(90deg, rgb(${c.rgb} / 0.18) 0%, rgb(${c.rgb} / 0.04) 100%), hsl(var(--card))`,
                               boxShadow: `inset 4px 0 0 0 ${c.base}`,
                             }}
-                            onClick={() => setExpandedTeam(isExpanded ? null : team.id)}
                           >
-                            <div className="flex items-center gap-2">
+                            <button
+                              className="flex items-center w-full gap-1 sm:gap-2 min-h-11 sm:min-h-0 text-left"
+                              aria-expanded={isExpanded}
+                              onClick={() => setExpandedTeam(isExpanded ? null : team.id)}
+                            >
                               <ChevronRight
                                 className={cn('h-3 w-3 transition-transform', isExpanded && 'rotate-90')}
                                 aria-hidden="true"
                               />
                               <span
-                                className="inline-flex h-6 w-6 items-center justify-center rounded text-[10px] font-black"
+                                className="hidden sm:inline-flex h-6 w-6 items-center justify-center rounded text-[10px] font-black"
                                 style={{ background: c.base, color: c.fg }}
                               >
                                 {team.abbreviation || team.draftOrder}
                               </span>
-                              <span className="font-semibold truncate max-w-[140px]">
+                              <span className="font-semibold whitespace-normal break-words max-w-[90px] sm:truncate sm:max-w-[140px]">
                                 {team.name}
                               </span>
-                            </div>
+                            </button>
                           </th>
                           {weekNumbers.map(w => {
                             const cell = cells.get(w)
@@ -433,7 +437,7 @@ export default function WeeklyResultsPage() {
                               </td>
                             )
                           })}
-                          <td className="border-l border-border bg-muted px-2 py-1 text-center sticky right-0 z-10">
+                          <td className="border-l border-border bg-muted px-2 py-1 text-center sm:sticky right-0 z-10">
                             <div className="font-bold text-xs tabular-nums">
                               {totals.w}-{totals.l}{totals.d > 0 ? `-${totals.d}` : ''}
                             </div>
@@ -489,7 +493,7 @@ export default function WeeklyResultsPage() {
                                 </td>
                               )
                             })}
-                            <td className="border-l border-border bg-muted sticky right-0 z-10 px-2 py-2 text-[10px] text-muted-foreground">
+                            <td className="border-l border-border bg-muted sm:sticky right-0 z-10 px-2 py-2 text-[10px] text-muted-foreground">
                               <div>PF: <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">{totals.pf}</span></div>
                               <div>PA: <span className="text-red-600 dark:text-red-400 tabular-nums">{totals.pa}</span></div>
                             </td>

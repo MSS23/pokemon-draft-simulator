@@ -67,13 +67,25 @@ describe('/draft/[id]/prep (no league)', () => {
 
   it('loads the draft by room code and preps your team against another', async () => {
     renderPage()
-    await screen.findByRole('tab', { name: 'Pokémon & moves' })
+    await screen.findByRole('tab', { name: 'Matchup doc' })
     expect(getDraftState).toHaveBeenCalledWith('abcdef')
     expect(screen.getByRole('heading', { name: 'Matchup Prep' })).toBeTruthy()
+    fireEvent.click(screen.getByText('Change'))
     expect(selected('Your team')).toBe('Bravo (you)')
     expect(selected('Opponent')).toBe('Alpha')
     expect(screen.getByText('Pokemon Champions Regulation M-C')).toBeTruthy()
     expect(screen.queryByText('Both teams need drafted Pokémon.')).toBeNull()
+  })
+
+  it('keeps secondary tools available from More and selects deep links', async () => {
+    nav.search = 'tab=moves'
+    renderPage()
+    expect(await screen.findByRole('tab', { name: 'Pokémon & moves', selected: true })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
+    const speed = await screen.findByRole('menuitem', { name: 'Speed tiers' })
+    expect(screen.getAllByRole('menuitem')).toHaveLength(5)
+    fireEvent.click(speed)
+    expect(await screen.findByRole('tab', { name: 'Speed tiers', selected: true })).toBeTruthy()
   })
 
   it('a failed load shows an error with Retry, and Retry loads the draft', async () => {
@@ -81,14 +93,15 @@ describe('/draft/[id]/prep (no league)', () => {
     renderPage()
     await screen.findByText('Failed to load draft')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await screen.findByRole('tab', { name: 'Pokémon & moves' })
+    await screen.findByRole('tab', { name: 'Matchup doc' })
     expect(getDraftState).toHaveBeenCalledTimes(2)
   })
 
   it('honours ?team= and ?opponent=', async () => {
     nav.search = 'team=t3&opponent=t1'
     renderPage()
-    await screen.findByRole('tab', { name: 'Pokémon & moves' })
+    await screen.findByRole('tab', { name: 'Matchup doc' })
+    fireEvent.click(screen.getByText('Change'))
     await waitFor(() => expect(selected('Your team')).toBe('Charlie'))
     expect(selected('Opponent')).toBe('Alpha')
   })

@@ -249,6 +249,7 @@ export default function FreeAgentsPage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
+        settings={league?.settings}
         leagueName={league?.name || 'Free Agents'}
         currentWeek={league?.currentWeek}
         totalWeeks={league?.totalWeeks}
@@ -275,7 +276,7 @@ export default function FreeAgentsPage() {
         )}
 
         <Tabs defaultValue="browse" className="space-y-4">
-          <TabsList>
+          <TabsList className="w-full sm:w-fit h-auto max-sm:[&>button]:min-h-11">
             <TabsTrigger value="browse" className="flex-1">
               <Search className="h-4 w-4 mr-1" />
               Browse
@@ -339,7 +340,7 @@ export default function FreeAgentsPage() {
 
                   {/* Drop selection (required) */}
                   <div className="mb-4">
-                    <label className="text-sm font-medium mb-2 block">
+                    <label htmlFor="drop-pick" className="text-sm font-medium mb-2 block">
                       Drop a Pokemon to swap (required):
                     </label>
                     {userTeamPicks.length === 0 ? (
@@ -347,9 +348,10 @@ export default function FreeAgentsPage() {
                     ) : (
                       <>
                         <select
+                          id="drop-pick"
                           value={dropPickId || ''}
                           onChange={e => setDropPickId(e.target.value || null)}
-                          className="w-full px-3 py-2 border rounded-md bg-background text-sm"
+                          className="w-full min-h-11 sm:min-h-0 px-3 py-2 border rounded-md bg-background text-base sm:text-sm"
                         >
                           <option value="">Select a Pokemon to drop...</option>
                           {userTeamPicks.map(pick => (
