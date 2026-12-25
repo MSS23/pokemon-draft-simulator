@@ -3,7 +3,7 @@ import { blockRemote } from './gate-page'
 
 // Screens that render signed out and without a database.
 const SCREENS = [
-  { name: 'home', path: '/', heading: /draft leagues for/i },
+  { name: 'home', path: '/', heading: /draft your team\.\s*run the league/i },
   { name: 'formats', path: '/formats', heading: /draft league formats/i },
   { name: 'format-reg-md', path: '/formats/vgc-reg-md', heading: /draft league$/i },
   { name: 'guide', path: '/guides/how-to-run-a-pokemon-draft-league', heading: /draft league/i },
