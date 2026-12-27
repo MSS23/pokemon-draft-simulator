@@ -57,13 +57,14 @@ export async function POST(
       if (!callerId) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
-      const { data: participant } = await createServiceRoleClient()
+      const { data: participant, error: participantError } = await createServiceRoleClient()
         .from('participants')
         .select('id')
         .eq('draft_id', id)
         .eq('user_id', callerId)
         .limit(1)
         .maybeSingle()
+      if (participantError) throw participantError
       if (!participant) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }

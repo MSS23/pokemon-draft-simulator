@@ -68,8 +68,7 @@ const TeamRoster = memo(function TeamRoster({
 
   return (
     <Card className={cn(
-      'w-full transition-all border-l-4',
-      teamColor.border,
+      'w-full transition-all',
       isUserTeam && 'ring-2 ring-primary shadow-md',
       isCurrentTeam && !isUserTeam && 'border-t-2 border-t-yellow-400',
       isCurrentTeam && isUserTeam && 'ring-2 ring-yellow-400 shadow-lg',

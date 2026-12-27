@@ -8,8 +8,8 @@ export default function Home() {
   return (
     <SidebarLayout>
       <HomeAuthRedirect />
-      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 lg:px-12 lg:pt-20">
-        <div className="mx-auto grid max-w-xl items-center gap-5 pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-4 sm:px-8 sm:py-6 lg:px-12 lg:pt-20">
+        <div className="mx-auto grid max-w-xl items-center gap-4 pb-6 sm:gap-5 sm:pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
           <div className="space-y-3 lg:row-span-2">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary">Pokémon Champions · Reg M-D</p>
             <h1 className="text-4xl font-bold leading-[1.08] tracking-[-0.045em] sm:text-5xl xl:text-[56px]">
@@ -27,7 +27,7 @@ export default function Home() {
             <SlotPreview />
           </div>
         </div>
-        <section aria-label="Sample league week" className="grid gap-4 border-y py-5 sm:grid-cols-3">
+        <section aria-label="Sample league week" className="grid gap-4 border-y py-4 sm:grid-cols-3 sm:py-5">
           {[
             ['Sample season · Week 3', 'Atlas vs Ember'],
             ['Final score', '4–0 · Atlas wins'],

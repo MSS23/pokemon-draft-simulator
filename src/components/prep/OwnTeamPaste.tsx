@@ -2,22 +2,42 @@
 
 import { useState } from 'react'
 import type { ImportResult } from '@/lib/prep/team-builder'
-import { parsePokePaste, type PokemonSet } from '@/lib/pokepaste-parser'
+import { showdownName } from '@/lib/prep/team-builder'
+import type { PrepRules } from '@/lib/prep/format-rules'
+import { parsePokePaste, toPokePaste, type PokemonSet } from '@/lib/pokepaste-parser'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
+import { usePrepRules } from './PrepRulesContext'
 
 export type TeamImport = (sets: PokemonSet[]) => ImportResult
 export type OwnTeam = Record<string, { item: string; moves: string[]; spread?: string }>
 
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
-export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
+/**
+ * The player's own team as Showdown text: the Build team when one is chosen, else the drafted
+ * Pokemon that have sets, else the drafted roster. Only `mine` is read, so a closed sheet (CTS)
+ * never shows the opponent's sets here.
+ */
+export function ownTeamText(mine: PrepMon[], rules: Pick<PrepRules, 'statSystem'>, chosen?: string[]): string {
+  const team = chosen?.length ? mine.filter(m => chosen.includes(m.pickId))
+    : mine.some(m => m.set) ? mine.filter(m => m.set) : mine
+  return team.slice(0, 6).map(mon => !mon.set ? showdownName(mon.name)
+    // Build sets hold the format's unit; label Stat Points so they re-import as Stat Points.
+    : toPokePaste(mon.fromBuild && rules.statSystem === 'sp' ? { ...mon.set, statSystem: 'sp' } : mon.set)).join('\n\n')
+}
+
+export function OwnTeamPaste({ mine, own, chosen, onImport, onTeamImport }: {
   onTeamImport?: TeamImport
   mine: PrepMon[]
   own?: OwnTeam
+  chosen?: string[]
   onImport: (team: OwnTeam) => void
 }) {
-  const [text, setText] = useState('')
+  const rules = usePrepRules()
+  // Autofill follows the draft and Build until the player types or pastes; then their text wins.
+  const [edited, setEdited] = useState<string | null>(null)
+  const text = edited ?? ownTeamText(mine, rules, chosen)
   const [message, report] = useState('')
   const roster = mine.filter(mon => own?.[mon.pickId])
   function apply(raw: string) {
@@ -26,7 +46,7 @@ export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
     if (!sets.length || sets.length > 6) return report('Paste one to six Pokémon in Showdown format.')
     if (onTeamImport) {
       const result = onTeamImport(sets)
-      if (result.imported.length && !result.skipped.length) setText('')
+      if (result.imported.length && !result.skipped.length) setEdited(null)
       report(result.skipped.length
         ? result.skipped.map(s => s.name + ' — ' + s.reason).join('. ')
         : 'Team ready in Build, Damage and Game Notes.')
@@ -43,7 +63,7 @@ export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
       next[matches[0].pickId] = { item: set.item ?? '', moves: set.moves }
     }
     onImport(next)
-    setText('')
+    setEdited('')
     report('Team ready for every game in this set.')
   }
   return <details className="rounded-xl border bg-card px-3">
@@ -51,7 +71,7 @@ export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
       {roster.length ? 'My team · ' + roster.length + (onTeamImport ? ' Pokémon' : ' imported') : 'Paste my team'}
     </summary>
     <div className="space-y-2 pb-3">
-      <p className="text-sm text-muted-foreground">{onTeamImport ? 'One paste updates Build, Damage and Game Notes. Choose leads and backups for each game.' : 'Paste your Showdown team once. Items and moves follow your picks in every game. Choose leads and backups separately.'}</p>
+      <p className="text-sm text-muted-foreground">{onTeamImport ? 'Filled from your draft and Build, in open and closed sheets. Edit it or paste a new team to update Build, Damage and Game Notes.' : 'Paste your Showdown team once. Items and moves follow your picks in every game. Choose leads and backups separately.'}</p>
       {roster.map(mon => {
         const set = own![mon.pickId]
         return <div key={mon.pickId} className="break-words text-sm">
@@ -60,18 +80,18 @@ export function OwnTeamPaste({ mine, own, onImport, onTeamImport }: {
           {set.spread && <p className="text-xs text-muted-foreground">{set.spread}</p>}
         </div>
       })}
-      <textarea aria-label="My Showdown team" rows={3} className="w-full rounded-lg border bg-background p-2 text-base"
+      <textarea aria-label="My Showdown team" rows={edited === null && text ? 8 : 3} className="w-full rounded-lg border bg-background p-2 text-base"
         placeholder="Sylveon @ Throat Spray" value={text}
         onPaste={event => {
           const raw = event.clipboardData.getData('text/plain')
-          if (!onTeamImport && !text && !roster.length && raw.trim()) {
+          if (!onTeamImport && edited === null && !roster.length && raw.trim()) {
             event.preventDefault()
-            setText(raw)
+            setEdited(raw)
             apply(raw)
           }
         }}
-        onChange={event => { setText(event.target.value); report('') }} />
-      {!!text.trim() && <button type="button" className="min-h-11 rounded-lg border px-3 text-sm font-semibold"
+        onChange={event => { setEdited(event.target.value); report('') }} />
+      {edited !== null && !!text.trim() && <button type="button" className="min-h-11 rounded-lg border px-3 text-sm font-semibold"
         onClick={() => apply(text)}>{roster.length ? 'Replace my team' : 'Import my team'}</button>}
       <p role="status" className="text-sm">{message}</p>
     </div>

@@ -537,7 +537,7 @@ export async function undoPickById(draftId: string, userId: string, pickId: stri
   }
 
   // Don't allow undoing old picks that would break the sequence
-  const lastPick = draftState.picks.sort((a, b) => b.pick_order - a.pick_order)[0]
+  const lastPick = draftState.picks.slice().sort((a, b) => b.pick_order - a.pick_order)[0]
   if (pick.pick_order !== lastPick.pick_order) {
     throw new Error('Can only undo the most recent pick')
   }

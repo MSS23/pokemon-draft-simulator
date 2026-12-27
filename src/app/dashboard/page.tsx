@@ -161,6 +161,8 @@ export default function DashboardPage() {
   const router = useRouter()
   const { user, loading: authLoading } = useAuth()
   const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
+  const [loadError, setLoadError] = useState(false)
   const [drafts, setDrafts] = useState<DraftSummary[]>([])
   // The list below stops at 50; the headline counts every draft, like /profile.
   const [totalDrafts, setTotalDrafts] = useState<number | null>(null)
@@ -215,8 +217,11 @@ export default function DashboardPage() {
       if (authLoading) return
       if (!user) { setLoading(false); return }
 
+      setLoading(true)
+      setLoadError(false)
+      setFetchError(null)
       try {
-        if (!supabase) { setDrafts([]); setLoading(false); return }
+        if (!supabase) throw new Error('Unavailable')
 
         const { data: userTeams, error: teamsError } = await supabase
           .from('teams')
@@ -230,10 +235,7 @@ export default function DashboardPage() {
           .order('drafts(updated_at)', { ascending: false })
           .limit(50)
 
-        if (teamsError) {
-          setFetchError(`Failed to load your drafts: ${teamsError.message}`)
-          setDrafts([]); setLoading(false); return
-        }
+        if (teamsError) throw teamsError
 
         const teams = ((userTeams ?? []) as unknown as TeamWithDraft[])
           .filter(t => !isTournamentPlaceholder(t.drafts?.settings))
@@ -243,7 +245,8 @@ export default function DashboardPage() {
         if (teamIds.length > 0) {
           const { data: picks, error: picksError } = await supabase
             .from('picks').select('team_id, pokemon_id, pokemon_name, pick_order').in('team_id', teamIds)
-          if (!picksError && picks) {
+          if (picksError) throw picksError
+          if (picks) {
             pickCounts = picks.reduce<Record<string, number>>((acc, pick) => {
               acc[pick.team_id] = (acc[pick.team_id] ?? 0) + 1
               return acc
@@ -332,8 +335,10 @@ export default function DashboardPage() {
         } catch (err) {
           setFetchError('Could not refresh league activity. Reload to try again.')
           log.error('Failed to load league data:', err)
+          throw err
         }
       } catch {
+        setLoadError(true)
         setFetchError('An unexpected error occurred. Please try again.')
         setDrafts([])
       } finally {
@@ -342,7 +347,7 @@ export default function DashboardPage() {
     }
 
     loadDashboardData()
-  }, [authLoading, user])
+  }, [authLoading, user, reload])
 
   useEffect(() => {
     const client = supabase
@@ -434,6 +439,18 @@ export default function DashboardPage() {
               </Button>
             </CardContent>
           </Card>
+        </div>
+      </SidebarLayout>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <SidebarLayout>
+        <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
+          <h1 className="text-xl font-bold">Could not load your dashboard</h1>
+          <p>Your saved records are unavailable right now. Please try again.</p>
+          <Button onClick={() => setReload(value => value + 1)}>Retry</Button>
         </div>
       </SidebarLayout>
     )

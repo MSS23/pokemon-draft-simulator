@@ -79,6 +79,8 @@ export function useDraftAuction({
   // Bumped by every live auction event, so a fetch that started before the
   // event cannot overwrite it with an older answer.
   const liveEventSeq = useRef(0)
+  const fetchSeq = useRef(0)
+  const appliedFetchSeq = useRef(0)
 
   // Load current auction for auction drafts
   const loadCurrentAuction = useCallback(async () => {
@@ -86,8 +88,10 @@ export function useDraftAuction({
 
       try {
         const seq = liveEventSeq.current
-        const auction = await DraftService.getCurrentAuction(roomCode.toLowerCase())
-        if (seq !== liveEventSeq.current) return
+        const request = ++fetchSeq.current
+        const auction = await DraftService.getCurrentAuction(roomCode.toLowerCase(), { throwOnError: true })
+        if (seq !== liveEventSeq.current || request < appliedFetchSeq.current) return
+        appliedFetchSeq.current = request
         setCurrentAuction(auction)
 
         if (auction && auction.status === 'active') {
@@ -283,27 +287,27 @@ export function useDraftAuction({
         startingBid,
         duration
       )
-      setCurrentAuction(await DraftService.getCurrentAuction(roomCode.toLowerCase()))
+      await loadCurrentAuction()
       notify.success('Auction Started!', `${pokemon.name} has been nominated for auction`, { duration: 3000 })
       setSelectedPokemon(null)
     } catch (err) {
       log.error('Error nominating Pokemon:', err)
       notify.error('Nomination Failed', friendlyError(err, 'Failed to nominate Pokemon'), { duration: 5000 })
     }
-  }, [roomCode, userId, setSelectedPokemon])
+  }, [roomCode, userId, setSelectedPokemon, loadCurrentAuction])
 
   const handlePlaceBid = useCallback(async (amount: number) => {
     if (!currentAuction) return
 
     try {
       await DraftService.placeBid(roomCode.toLowerCase(), userId, currentAuction.id, amount)
-      setCurrentAuction(await DraftService.getCurrentAuction(roomCode.toLowerCase()))
+      await loadCurrentAuction()
       notify.success('Bid Placed!', `You bid $${amount} on ${currentAuction.pokemon_name}`, { duration: 2000 })
     } catch (err) {
       log.error('Error placing bid:', err)
       notify.error('Bid Failed', friendlyError(err, 'Failed to place bid'))
     }
-  }, [currentAuction, roomCode, userId])
+  }, [currentAuction, roomCode, userId, loadCurrentAuction])
 
   const handleAuctionTimeExpired = useCallback(async () => {
     if (!currentAuction) return
@@ -317,6 +321,7 @@ export function useDraftAuction({
         await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
         const live = await DraftService.getCurrentAuction(roomCode.toLowerCase(), { throwOnError: true })
         if (!live || live.id !== currentAuction.id) {
+          await loadCurrentAuction()
           notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
           return
         }
@@ -324,19 +329,19 @@ export function useDraftAuction({
     } catch (err) {
       log.error('Error resolving auction:', err)
     }
-  }, [currentAuction, roomCode])
+  }, [currentAuction, roomCode, loadCurrentAuction])
 
   const handleExtendAuctionTime = useCallback(async (seconds: number) => {
     if (!currentAuction) return
 
     try {
       await DraftService.extendAuctionTime(roomCode.toLowerCase(), currentAuction.id, seconds)
-      setCurrentAuction(await DraftService.getCurrentAuction(roomCode.toLowerCase()))
+      await loadCurrentAuction()
       notify.info('Auction Extended', `Added ${seconds} seconds to the auction`, { duration: 2000 })
     } catch (err) {
       log.error('Error extending auction:', err)
     }
-  }, [currentAuction, roomCode])
+  }, [currentAuction, roomCode, loadCurrentAuction])
 
   return {
     currentAuction,

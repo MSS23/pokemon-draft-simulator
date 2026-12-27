@@ -5,7 +5,8 @@ import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { getFormatById } from '@/lib/formats'
 import { getServerFormatPool } from '@/lib/server-format-pool'
 import { FAN_DISCLAIMER, SITE_NAME, getFormatContent, jsonLd, listedFormats, ogImageUrl, siteUrl } from '@/lib/seo/format-content'
-import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
+import { formatPokemonName } from '@/utils/pokemon'
+import { FormatPoolSearch } from '@/components/formats/FormatPoolSearch'
 
 export const revalidate = 86400
 export const dynamicParams = false
@@ -76,7 +77,7 @@ export default async function FormatPage({ params }: Props) {
 
   return (
     <SidebarLayout>
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }} />
 
         <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
@@ -108,23 +109,7 @@ export default async function FormatPage({ params }: Props) {
 
         <section aria-labelledby="pool-heading" className="space-y-6">
           <h2 id="pool-heading" className="text-xl font-semibold">Legal Pokémon and point values</h2>
-          {tiers.map((tier) => (
-            <div key={tier.cost} className="space-y-2">
-              <h3 className="font-medium">
-                {tier.cost} {tier.cost === 1 ? 'point' : 'points'}{' '}
-                <span className="text-sm text-muted-foreground">({tier.list.length})</span>
-              </h3>
-              <ul className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {tier.list.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2 text-sm">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- static page, no client JS */}
-                    <img src={getPokemonSpriteUrl(p.id)} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 object-contain" />
-                    <span>{p.name}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <FormatPoolSearch tiers={tiers} />
         </section>
 
         <section aria-labelledby="faq-heading" className="space-y-4">
@@ -149,7 +134,7 @@ export default async function FormatPage({ params }: Props) {
           <Link href="/guides/how-to-run-a-pokemon-draft-league" className="text-primary hover:underline">How to run a draft league</Link>
         </p>
         <p className="text-xs text-muted-foreground">{FAN_DISCLAIMER}</p>
-      </main>
+      </div>
     </SidebarLayout>
   )
 }

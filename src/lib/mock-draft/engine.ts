@@ -31,6 +31,13 @@ export interface MockPokemon {
   cost: number
   /** Base stat total; the bots' value signal. */
   bst: number
+  /** Base Speed and abilities for the pool rows and filters; missing in saves from before they existed. */
+  speed?: number
+  abilities?: string[]
+  /** Base Attack, Special Attack and bulk (HP + Def + SpD) for the role filter. */
+  attack?: number
+  specialAttack?: number
+  bulk?: number
 }
 
 export interface MockDraftConfig {
@@ -71,6 +78,8 @@ export interface MockDraftState {
   picks: MockPick[]
   /** 1-based; the turn being played. */
   currentTurn: number
+  /** The user's queue, in priority order; drafted Pokemon leave it. */
+  queue?: string[]
 }
 
 export const MOCK_LIMITS = {
@@ -279,7 +288,35 @@ export function applyPick(state: MockDraftState, pokemonId: string): MockDraftSt
     teams,
     picks: [...state.picks, { pokemonId, seat, turn: state.currentTurn }],
     currentTurn: state.currentTurn + 1,
+    ...(state.queue && { queue: state.queue.filter((id) => id !== pokemonId) }),
   }
+}
+
+/** Replays the first `count` picks on a fresh draft with the same config, pool and queue. */
+function replay(state: MockDraftState, count: number): MockDraftState {
+  let next: MockDraftState = { ...createMockDraft(state.config, state.pool), queue: state.queue }
+  for (const pick of state.picks.slice(0, count)) next = applyPick(next, pick.pokemonId)
+  return next
+}
+
+/**
+ * Practice undo: back to just before the user's last pick, so the bot picks after it go too.
+ * Bots are seeded per turn, so they answer the same way unless the user picks differently.
+ * Null when the user has not picked yet.
+ */
+export function undoLastUserPick(state: MockDraftState): MockDraftState | null {
+  const index = state.picks.map((p) => p.seat).lastIndexOf(state.config.userSeat)
+  return index < 0 ? null : replay(state, index)
+}
+
+/** Turns until `seat` is on the clock (0 = now); null when it has no picks left. */
+export function picksUntilSeat(state: MockDraftState, seat: number): number | null {
+  const total = state.teams.length * state.config.rosterSize
+  if ((state.teams[seat]?.picks.length ?? Infinity) >= state.config.rosterSize) return null
+  for (let turn = state.currentTurn; turn <= total; turn++) {
+    if (snakeOrderForTurn(turn, state.teams.length) === seat + 1) return turn - state.currentTurn
+  }
+  return null
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -317,7 +354,9 @@ export function restoreMockDraft(value: unknown): MockDraftState | null {
       difficulty: c.difficulty === 'easy' ? 'easy' : 'normal',
       timerSeconds: typeof c.timerSeconds === 'number' && c.timerSeconds >= 0 ? c.timerSeconds : 0,
     }
-    let state = createMockDraft(config, value.pool)
+    const ids = new Set((value.pool as MockPokemon[]).map((p) => p.id))
+    const queue = Array.isArray(value.queue) ? [...new Set(value.queue.filter((id): id is string => typeof id === 'string' && ids.has(id)))] : undefined
+    let state: MockDraftState = { ...createMockDraft(config, value.pool), ...(queue && { queue }) }
     for (const pick of value.picks as Array<{ pokemonId: string }>) state = applyPick(state, pick.pokemonId)
     return state
   } catch {

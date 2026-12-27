@@ -1,1 +1,16 @@
-{"projectId":"prj_w5vCmsvWgH4IFP4Uh5XkXvANIQpl","orgId":"team_rL78k2HohoFP6Qhb9Amy8b5E","projectName":"pokemon-draft-simulator"}
+{
+  "projectId": "prj_w5vCmsvWgH4IFP4Uh5XkXvANIQpl",
+  "orgId": "team_rL78k2HohoFP6Qhb9Amy8b5E",
+  "projectName": "pokemon-draft-simulator",
+  "settings": {
+    "createdAt": 1759534471693,
+    "framework": "nextjs",
+    "devCommand": null,
+    "installCommand": null,
+    "buildCommand": null,
+    "outputDirectory": null,
+    "rootDirectory": null,
+    "directoryListing": false,
+    "nodeVersion": "22.x"
+  }
+}

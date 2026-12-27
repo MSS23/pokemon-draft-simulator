@@ -73,6 +73,7 @@ describe('mock draft flow', () => {
         expect(status.getAttribute('data-user-turn')).toBe('true')
         const enabled = screen.getAllByRole('button', { name: /^Draft / }).find((b) => !(b as HTMLButtonElement).disabled)!
         fireEvent.click(enabled)
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm pick' }))
       } else {
         // Nothing happens before 400 ms; every bot pick lands by 800 ms.
         await act(async () => { vi.advanceTimersByTime(399) })

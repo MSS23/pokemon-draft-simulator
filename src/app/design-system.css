@@ -1,0 +1,192 @@
+/*
+ * DraftPokemon design system layer ("Broadcast desk", Dec 2026).
+ * Loaded after globals.css, so these tokens win. Calm neutral chrome with three clear
+ * elevation steps; crimson only for the primary action, current state and focus.
+ * Type: Inter for UI/body, Sora for display headings. Plain CSS (no @layer): a second
+ * file cannot use Tailwind's @layer without its own @tailwind directives.
+ */
+
+:root {
+  --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
+  --font-ui: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Light: cool paper, white cards, clear muted step */
+  --background: 220 20% 97%;
+  --foreground: 224 28% 9%;
+  --card: 0 0% 100%;
+  --card-foreground: 224 28% 9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 224 28% 9%;
+  --secondary: 220 16% 93%;
+  --secondary-foreground: 224 28% 12%;
+  --muted: 220 16% 94%;
+  --muted-foreground: 222 10% 38%;
+  --accent: 220 16% 93%;
+  --accent-foreground: 224 28% 12%;
+  --border: 220 14% 87%;
+  --input: 220 14% 84%;
+  --radius: 0.625rem;
+
+  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 0 0 1px rgb(15 23 42 / 0.02);
+  --shadow-md: 0 6px 16px -6px rgb(15 23 42 / 0.12), 0 2px 4px -2px rgb(15 23 42 / 0.06);
+  --shadow-lg: 0 18px 40px -12px rgb(15 23 42 / 0.18), 0 4px 10px -6px rgb(15 23 42 / 0.08);
+  --surface-highlight: 0 0 #0000;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  /* Dark: three distinct steps instead of ~4% apart */
+  --background: 228 22% 5%;
+  --foreground: 220 25% 96%;
+  --card: 228 18% 8.5%;
+  --card-foreground: 220 25% 96%;
+  --popover: 228 18% 10%;
+  --popover-foreground: 220 25% 96%;
+  --secondary: 228 14% 13%;
+  --secondary-foreground: 220 25% 96%;
+  --muted: 228 14% 13%;
+  /* 64% lightness keeps 11-12px helper text above 4.5:1 on cards */
+  --muted-foreground: 222 12% 64%;
+  --accent: 228 14% 14%;
+  --accent-foreground: 220 25% 96%;
+  --border: 228 13% 16%;
+  --input: 228 13% 19%;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 20px -8px rgb(0 0 0 / 0.6), 0 2px 4px -2px rgb(0 0 0 / 0.4);
+  --shadow-lg: 0 20px 44px -12px rgb(0 0 0 / 0.7), 0 6px 12px -6px rgb(0 0 0 / 0.45);
+  --surface-highlight: inset 0 1px 0 0 hsl(0 0% 100% / 0.045);
+}
+
+/* ---------- Typography ---------- */
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: "cv11", "ss01", "ss03";
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+h1 { line-height: 1.08; }
+h2, h3 { line-height: 1.2; }
+
+p { text-wrap: pretty; }
+
+/* Numbers that sit in tables, clocks, budgets and costs line up */
+.font-mono,
+table,
+[role="timer"],
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: hsl(var(--primary) / 0.25);
+}
+
+/* ---------- Focus ---------- */
+/* One visible ring for every focusable element, links included. Components with their own
+   ring-* utilities keep them; this only replaces the browser default outline. */
+:where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+:where(input, select, textarea):focus-visible {
+  outline: none;
+}
+
+/* ---------- Surfaces ---------- */
+/* Inner top highlight lifts dark cards off the background without heavier shadows */
+.bg-card {
+  box-shadow: var(--surface-highlight), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+}
+
+/* Sticky app header: hairline + frosted, so content reads cleanly under it */
+header.sticky {
+  box-shadow: 0 1px 0 0 hsl(var(--border) / 0.6);
+}
+
+/* ---------- Scrollbars ---------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--foreground) / 0.18) transparent;
+}
+
+/* ---------- Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Concept: "the draft board is the product" ----------
+ * The snake-order board is what this product is, so it leads the home page on its own.
+ * No decorative gradients, glows, scan lines or watermarks; colour comes from the
+ * Pokemon types and team colours, and crimson marks the one action or current state.
+ * shortcut: the home markup (src/app/page.tsx) holds other uncommitted work, so this pass
+ * restyles it from here by class; move these rules into page.tsx when that file is free.
+ */
+.text-gradient,
+.brand-gradient-text {
+  background: none;
+  color: hsl(var(--primary));
+  -webkit-text-fill-color: currentColor;
+}
+
+/* Header: drop the gradient hairline above the bar */
+header.sticky > .bg-gradient-to-r {
+  display: none;
+}
+
+/* Home hero: plain background, decoration layers removed, the slot board carries it */
+.hero-dark {
+  background: hsl(var(--background));
+  min-height: auto;
+}
+.hero-dark > .absolute {
+  display: none;
+}
+
+/* Home sections below the hero: plain rows instead of a stack of identical rounded cards */
+.hero-dark ~ div .rounded-2xl.bg-card {
+  border-radius: 0;
+  border-width: 0 0 1px;
+  background: transparent;
+  box-shadow: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+.hero-dark ~ div .rounded-2xl.bg-card:hover {
+  box-shadow: none;
+  transform: none;
+}
+/* Feature icons: neutral tile, not an orange/violet/teal gradient */
+.hero-dark ~ div [class*="bg-gradient-to-br"] {
+  background: hsl(var(--muted));
+  box-shadow: none;
+}
+.hero-dark ~ div [class*="bg-gradient-to-br"] svg {
+  color: hsl(var(--foreground));
+}
+
+/* Template tells: ghost step numbers, gradient wash, and a crimson eyebrow over every heading */
+.hero-dark ~ div .rounded-2xl.bg-card > span.absolute,
+.hero-dark ~ div > .absolute.bg-gradient-to-b {
+  display: none;
+}
+.hero-dark ~ div p.uppercase.tracking-widest {
+  display: none;
+}

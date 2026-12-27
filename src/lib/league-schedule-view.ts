@@ -3,6 +3,17 @@ import type { Match, Team } from '@/types'
 type ScheduledMatch = Match & { homeTeam: Team; awayTeam: Team }
 export interface ScheduleWeek { weekNumber: number; matches: ScheduledMatch[] }
 
+export function nextOpponent(schedule: ScheduleWeek[], teamId: string): string | undefined {
+  for (const week of [...schedule].sort((a, b) => a.weekNumber - b.weekNumber)) {
+    for (const match of week.matches) {
+      if (match.status !== 'scheduled' && match.status !== 'in_progress') continue
+      if (match.homeTeamId === teamId) return match.awayTeamId
+      if (match.awayTeamId === teamId) return match.homeTeamId
+    }
+  }
+  return undefined
+}
+
 export type FixtureOutcome = 'W' | 'L' | 'D' | 'upcoming' | 'cancelled'
 
 export interface TeamFixture {

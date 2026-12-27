@@ -347,6 +347,13 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
       bstTiers: {
         680: 50, 600: 35, 550: 30, 500: 25, 450: 20, 400: 15, 350: 10, 300: 7, 0: 4,
       },
+      // BST overrates these: Slow Start halves Regigigas for five turns, and the
+      // single-ability Regi walls and slow pseudo-walls rarely see doubles play.
+      costOverrides: {
+        regigigas: 10,
+        regice: 20, regirock: 20, registeel: 25,
+        goodra: 25, florges: 25, vanilluxe: 15, gogoat: 15, aggron: 15,
+      },
       costMultiplier: 1.0,
       minCost: 4,
       maxCost: 50,
@@ -389,6 +396,13 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
       type: 'hybrid',
       bstTiers: {
         680: 50, 600: 35, 550: 30, 500: 25, 450: 20, 400: 15, 350: 10, 300: 7, 0: 4,
+      },
+      // BST overrates these: Slow Start halves Regigigas for five turns, and the
+      // single-ability Regi walls and slow pseudo-walls rarely see doubles play.
+      costOverrides: {
+        regigigas: 10,
+        regice: 20, regirock: 20, registeel: 25,
+        goodra: 25, florges: 25, vanilluxe: 15, gogoat: 15, aggron: 15,
       },
       costMultiplier: 1.0,
       minCost: 4,
@@ -433,6 +447,13 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
       bstTiers: {
         680: 50, 600: 35, 550: 30, 500: 25, 450: 20, 400: 15, 350: 10, 300: 7, 0: 4,
       },
+      // BST overrates these: Slow Start halves Regigigas for five turns, and the
+      // single-ability Regi walls and slow pseudo-walls rarely see doubles play.
+      costOverrides: {
+        regigigas: 10,
+        regice: 20, regirock: 20, registeel: 25,
+        goodra: 25, florges: 25, vanilluxe: 15, gogoat: 15, aggron: 15,
+      },
       costMultiplier: 1.0,
       minCost: 4,
       maxCost: 50,
@@ -476,6 +497,13 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
       type: 'hybrid',
       bstTiers: {
         680: 50, 600: 35, 550: 30, 500: 25, 450: 20, 400: 15, 350: 10, 300: 7, 0: 4,
+      },
+      // BST overrates these: Slow Start halves Regigigas for five turns, and the
+      // single-ability Regi walls and slow pseudo-walls rarely see doubles play.
+      costOverrides: {
+        regigigas: 10,
+        regice: 20, regirock: 20, registeel: 25,
+        goodra: 25, florges: 25, vanilluxe: 15, gogoat: 15, aggron: 15,
       },
       costMultiplier: 1.0,
       minCost: 4,

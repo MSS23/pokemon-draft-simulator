@@ -24,6 +24,7 @@ let tick = 0
 let beforeUpdate: ((table: string) => void) | null
 let failUpsert: string | null
 let noServiceKey = false
+let failSelect: string | null = null
 
 const conflictKeys: Record<string, string[]> = {
   league_teams: ['league_id', 'team_id'],
@@ -53,6 +54,7 @@ function query(table: string) {
     const rows = (tables[table] ??= [])
     const match = (r: Row) => filters.every(f => f(r))
     ops.push(`${table}.${op}`)
+    if (op === 'select' && failSelect === table) return { data: null, error: { message: 'lookup failed' } }
     if (op === 'select') return { data: rows.filter(match).map(r => structuredClone(r)), error: null }
     if (op === 'update') {
       beforeUpdate?.(table)
@@ -140,10 +142,40 @@ beforeEach(() => {
   beforeUpdate = null
   failUpsert = null
   noServiceKey = false
+  failSelect = null
   currentUser = 'host'
 })
 
 describe('/api/tournament/report', () => {
+  it('fails closed when match ownership cannot be checked', async () => {
+    const { semi1 } = seedReportFixture()
+    failSelect = 'teams'
+    const res = await post(report, { leagueId: LEAGUE, matchId: M1, winnerId: semi1.participant1!.teamId, score: { home: 2, away: 0 } })
+    expect(res.status).toBe(500)
+    expect(row(M1).status).toBe('scheduled')
+  })
+
+  it.each([null, [], 'invalid'])('rejects invalid body %j', async body => {
+    expect((await post(report, body)).status).toBe(400)
+  })
+  it('requires confirmation when the commissioner plays in the match', async () => {
+    const { semi1 } = seedReportFixture()
+    tables.teams.find(t => t.id === semi1.participant1!.teamId)!.owner_id = 'host'
+    const res = await post(report, { leagueId: LEAGUE, matchId: M1, winnerId: semi1.participant1!.teamId, score: { home: 2, away: 0 } })
+    expect(res.status).toBe(403)
+    expect(row(M1).status).toBe('scheduled')
+  })
+
+  it('uses the confirmed score when the commissioner is also a player', async () => {
+    const { semi1 } = seedReportFixture()
+    const winner = semi1.participant1!.teamId!
+    tables.teams.find(t => t.id === winner)!.owner_id = 'host'
+    Object.assign(row(M1), { status: 'completed', winner_team_id: winner, home_score: 2, away_score: 1 })
+    const res = await post(report, { leagueId: LEAGUE, matchId: M1, winnerId: winner, score: { home: 9, away: 0 } })
+    expect(res.status).toBe(200)
+    expect(storedBracket().rounds[0].matches[0].score).toEqual({ participant1: 2, participant2: 1 })
+  })
+
   it('F-01: a player cannot self-report an unconfirmed match', async () => {
     const { semi1 } = seedReportFixture()
     currentUser = `owner-${semi1.participant1!.teamId}`

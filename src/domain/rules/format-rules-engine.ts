@@ -96,12 +96,10 @@ export class FormatRulesEngine {
    * Get the cost for a Pokemon in this format
    */
   getCost(pokemon: Pokemon): number {
-    const pokemonId = pokemon.id.toLowerCase()
-
-    // Check cost overrides first
-    if (this.format.costConfig.costOverrides?.[pokemonId]) {
-      return this.format.costConfig.costOverrides[pokemonId]
-    }
+    // Overrides are written by slug ("flutter-mane"); ids are dex numbers, so check both.
+    const overrides = this.format.costConfig.costOverrides
+    const override = overrides?.[pokemon.id.toLowerCase()] ?? overrides?.[pokemon.name.toLowerCase()]
+    if (override) return override
 
     // BST-based costing
     if (this.format.costConfig.type === 'bst' || this.format.costConfig.type === 'hybrid') {

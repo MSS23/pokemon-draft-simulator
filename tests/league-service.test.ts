@@ -582,3 +582,27 @@ describe('LeagueService', () => {
     })
   })
 })
+
+describe('league read failures', () => {
+  it.each(['getUserLeagueStandings', 'getUpcomingMatches', 'getStandings'] as const)(
+    '%s propagates returned database errors', async method => {
+      const error = { message: 'Database unavailable', code: '08006' }
+      const query = {
+        select: () => query, eq: () => query, order: () => query,
+        then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data: null, error }).then(resolve),
+      }
+      mockSupabase.from.mockReturnValue(query)
+      await expect(LeagueService[method]('id')).rejects.toEqual(error)
+    },
+  )
+  it.each(['getUserLeagueStandings', 'getUpcomingMatches', 'getStandings'] as const)(
+    '%s preserves a genuinely empty successful result', async method => {
+      const query = {
+        select: () => query, eq: () => query, order: () => query,
+        then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+      }
+      mockSupabase.from.mockReturnValue(query)
+      await expect(LeagueService[method]('id')).resolves.toEqual([])
+    },
+  )
+})

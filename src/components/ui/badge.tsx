@@ -26,9 +26,9 @@ const badgeVariants = cva(
         host:
           "border-transparent bg-primary/10 text-primary font-semibold",
         live:
-          "border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shadow-[0_0_8px_-2px_rgb(16_185_129_/_0.3)]",
+          "border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
         energy:
-          "border-transparent bg-gradient-to-r from-[hsl(var(--brand-from)/0.15)] to-[hsl(var(--brand-to)/0.15)] text-primary",
+          "border-transparent bg-primary/10 text-primary",
       },
       size: {
         sm: "px-1.5 py-0 text-[10px]",

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   profile: null as null | { display_name: string },
   upserts: [] as Array<{ row: unknown; opts: unknown }>,
   rpcArgs: [] as Array<Record<string, unknown>>,
+  draftError: null as null | { message: string },
 }))
 
 vi.mock('@clerk/nextjs/server', () => ({
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabase-server', () => ({
       const builder: Record<string, unknown> = {}
       for (const m of ['select', 'eq', 'ilike', 'is']) builder[m] = () => builder
       builder.maybeSingle = async () => {
-        if (table === 'drafts') return { data: { id: 'draft-1', has_password: false, settings: {} }, error: null }
+        if (table === 'drafts') return { data: h.draftError ? null : { id: 'draft-1', has_password: false, settings: {} }, error: h.draftError }
         if (table === 'user_profiles') return { data: h.profile, error: null }
         return { data: null, error: null }
       }
@@ -50,6 +51,21 @@ describe('/api/draft/join display name + profile (L9)', () => {
     h.profile = null
     h.upserts = []
     h.rpcArgs = []
+    h.draftError = null
+  })
+
+  it.each([null, [], { roomCode: 123 }, { roomCode: 'abc123', teamName: {} }, { roomCode: 'abc123', password: 12 }, { roomCode: 'abc123', asSpectator: 'yes' }])('rejects malformed join details: %j', async body => {
+    const res = await POST(new NextRequest('http://localhost/api/draft/join', { method: 'POST', body: JSON.stringify(body) }))
+    expect(res.status).toBe(400)
+    expect(h.rpcArgs).toEqual([])
+  })
+
+  it('reports a temporary lookup failure without claiming the room is missing', async () => {
+    h.draftError = { message: 'private database failure' }
+    const res = await join()
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: 'Could not load this draft. Please try again.' })
+    expect(h.rpcArgs).toEqual([])
   })
 
   it('uses the Clerk username, never Player-user_3, and creates the missing profile', async () => {

@@ -21,6 +21,9 @@ const eslintConfig = [
       "public/workbox-*.js",
       "public/worker-*.js",
       "scripts/**",
+      // Gitignored local output and vendor skill dumps.
+      "gate-artifacts/**",
+      ".agents/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),

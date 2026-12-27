@@ -39,7 +39,7 @@ export default function DraftLeagueGuidePage() {
 
   return (
     <SidebarLayout>
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(article) }} />
         <article className="space-y-6 leading-relaxed">
           <h1 className="text-3xl font-bold">{HEADLINE}</h1>
@@ -141,7 +141,7 @@ export default function DraftLeagueGuidePage() {
           </div>
         </article>
         <p className="text-xs text-muted-foreground mt-10">{FAN_DISCLAIMER}</p>
-      </main>
+      </div>
     </SidebarLayout>
   )
 }

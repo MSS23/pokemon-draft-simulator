@@ -11,6 +11,7 @@
  */
 
 import { supabase } from './supabase'
+import { broadcastLeagueUpdate } from './league-broadcast'
 import type { WaiverClaim, Pick } from '@/types'
 
 
@@ -126,18 +127,8 @@ export class WaiverService {
 
     if (error) throw new Error(`Failed to submit claim: ${error?.message || 'Unknown error'}`)
 
-    // Broadcast roster invalidation so league pages refresh
-    try {
-      const ch = supabase.channel(`league-roster-invalidate:${leagueId}`, { config: { private: true } })
-      ch.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          ch.send({ type: 'broadcast', event: 'trade_update', payload: { event: 'waiver_completed', claimId } })
-            .catch(() => {})
-            .finally(() => supabase!.removeChannel(ch))
-        }
-      })
-    } catch { /* non-critical */ }
-
+    void broadcastLeagueUpdate(`league-roster-invalidate:${leagueId}`, { event: 'waiver_completed', claimId })
+      .catch(() => {})
     const { data: rawClaim } = await supabase
       .from('waiver_claims')
       .select('id, league_id, team_id, claimed_pokemon_id, claimed_pokemon_name, dropped_pick_id, status, waiver_priority, claimed_at, processed_at, notes, created_at')
@@ -277,3 +268,4 @@ export class WaiverService {
     }
   }
 }
+

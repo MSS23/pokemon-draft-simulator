@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { teamFixtures, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
+import { teamFixtures, nextOpponent, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 
 const team = (id: string) => ({ id, name: `Team ${id}` }) as never
@@ -18,6 +18,26 @@ const schedule: ScheduleWeek[] = [
   { weekNumber: 2, matches: [match('m3', 'C', 'A', { status: 'cancelled' }), match('m4', 'B', 'D')] },
   { weekNumber: 3, matches: [match('m5', 'A', 'D'), match('m6', 'B', 'C')] },
 ]
+
+describe('nextOpponent', () => {
+  it('skips completed and cancelled fixtures when choosing a prep opponent', () => {
+    expect(nextOpponent(schedule, 'A')).toBe('D')
+  })
+
+  it('uses week order, includes matches in progress, and handles away teams', () => {
+    const weeks = [
+      { weekNumber: 4, matches: [match('later', 'A', 'B')] },
+      { weekNumber: 3, matches: [match('now', 'C', 'A', { status: 'in_progress' })] },
+    ]
+    expect(nextOpponent(weeks, 'A')).toBe('C')
+    expect(weeks[0].weekNumber).toBe(4)
+  })
+
+  it('returns no default for a finished season or unknown team', () => {
+    expect(nextOpponent(schedule.slice(0, 2), 'A')).toBeUndefined()
+    expect(nextOpponent(schedule, 'missing')).toBeUndefined()
+  })
+})
 
 describe('teamFixtures', () => {
   it("lists one team's season in week order with opponent, side and outcome", () => {

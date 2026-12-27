@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock supabase
 vi.mock('@/lib/supabase', () => ({
+  prepareRealtimeAuth: vi.fn().mockResolvedValue({ signedIn: true, token: 'token' }),
   supabase: {
+    getChannels: vi.fn().mockReturnValue([]),
     from: vi.fn(),
     rpc: vi.fn(),
     channel: vi.fn().mockReturnValue({
@@ -659,3 +661,4 @@ describe('TradeService', () => {
     })
   })
 })
+

@@ -20,11 +20,9 @@ import {
 } from 'lucide-react'
 import { TOUR_OPEN_EVENT } from '@/components/tour/TourGuide'
 import { SidebarSection } from './SidebarSection'
-import Link from 'next/link'
 import { SidebarLink } from './SidebarLink'
 import { supabase } from '@/lib/supabase'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
@@ -110,9 +108,9 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
 
   return (
     <aside className="w-full md:w-56 bg-card/50 backdrop-blur-sm md:border-r border-border/50 flex flex-col flex-1 min-h-0 md:h-full max-md:overflow-y-auto">
-      {/* User */}
-      <div className="px-3 py-3 border-b border-border/50">
-        {user ? (
+      {/* User. Signed out, the header holds the only Sign In button. */}
+      {user && (
+        <div className="px-3 py-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">
             <Avatar className="h-8 w-8 ring-2 ring-primary/20">
               <AvatarImage src={user.user_metadata?.avatar_url} />
@@ -125,12 +123,8 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
               <div className="text-[11px] text-muted-foreground/70 truncate">{user.email}</div>
             </div>
           </div>
-        ) : (
-          <Button asChild className="w-full" size="sm" variant="brand">
-            <Link href="/sign-in">Sign In</Link>
-          </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Nav */}
       <nav role="navigation" aria-label="Main navigation" className="md:flex-1 md:overflow-y-auto px-2 py-3 space-y-0.5">

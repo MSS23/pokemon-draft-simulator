@@ -72,7 +72,14 @@ function save(saved: SavedMock | null) {
 }
 
 const toMockPool = (pokemon: Awaited<ReturnType<typeof fetchPokemonForFormat>>): MockPokemon[] =>
-  pokemon.map((p) => ({ id: p.id, name: p.name, types: p.types.map((t) => t.name), cost: p.cost, bst: p.stats?.total ?? 0 }))
+  pokemon.map((p) => ({
+    id: p.id, name: p.name, types: p.types.map((t) => t.name), cost: p.cost, bst: p.stats?.total ?? 0,
+    ...(p.stats && {
+      speed: p.stats.speed, attack: p.stats.attack, specialAttack: p.stats.specialAttack,
+      bulk: p.stats.hp + p.stats.defense + p.stats.specialDefense,
+    }),
+    abilities: p.abilities ?? [],
+  }))
 
 /** Points drafts need enough budget for every roster to fill; raise it if not. */
 function fitBudget(config: MockDraftConfig, pool: MockPokemon[]): { config: MockDraftConfig; notice: string | null } {

@@ -795,7 +795,7 @@ export class LeagueService {
   static async getStandings(leagueId: string): Promise<(Standing & { team: Team })[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    const { data: rawStandings } = await supabase
+    const { data: rawStandings, error: standingsError } = await supabase
       .from('standings')
       .select(`
         *,
@@ -804,6 +804,7 @@ export class LeagueService {
       .eq('league_id', leagueId)
       .order('rank', { ascending: true, nullsFirst: false })
 
+    if (standingsError) throw standingsError
     if (!rawStandings) return []
 
     // Cast to access joined team since Supabase Relationships config is empty
@@ -1665,7 +1666,7 @@ export class LeagueService {
       leagues: LeagueRow
     }
 
-    const { data: rawLeagueTeams } = await supabase
+    const { data: rawLeagueTeams, error: leagueTeamsError } = await supabase
       .from('league_teams')
       .select(`
         *,
@@ -1674,6 +1675,7 @@ export class LeagueService {
       `)
       .eq('teams.owner_id', userId)
 
+    if (leagueTeamsError) throw leagueTeamsError
     if (!rawLeagueTeams || rawLeagueTeams.length === 0) return []
 
     const leagueTeams = rawLeagueTeams as unknown as LeagueTeamJoin[]
@@ -1758,7 +1760,7 @@ export class LeagueService {
       leagues: LeagueRow
     }
 
-    const { data: rawLeagueTeams } = await supabase
+    const { data: rawLeagueTeams, error: leagueTeamsError } = await supabase
       .from('league_teams')
       .select(`
         *,
@@ -1767,6 +1769,7 @@ export class LeagueService {
       `)
       .eq('teams.owner_id', userId)
 
+    if (leagueTeamsError) throw leagueTeamsError
     if (!rawLeagueTeams || rawLeagueTeams.length === 0) return []
 
     const leagueTeams = rawLeagueTeams as unknown as LeagueTeamJoin[]

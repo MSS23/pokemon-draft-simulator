@@ -95,24 +95,23 @@ export function ErrorDisplay({
     return (
       <div
         className={cn(
-          'min-h-screen bg-gradient-to-br from-red-50 via-orange-50 to-red-50',
-          'dark:from-slate-900 dark:via-slate-800 dark:to-slate-900',
+          'min-h-screen bg-background',
           'flex items-center justify-center p-4',
           className
         )}
       >
         <Card className="max-w-md w-full shadow-xl">
           <CardHeader className="text-center">
-            <div className="mx-auto mb-4 p-3 bg-red-100 dark:bg-red-900/30 rounded-full w-fit">
-              <AlertCircle className="h-8 w-8 text-red-600 dark:text-red-400" aria-hidden="true" />
+            <div className="mx-auto mb-4 p-3 bg-destructive/10 rounded-full w-fit">
+              <AlertCircle className="h-8 w-8 text-destructive" aria-hidden="true" />
             </div>
             <CardTitle className="text-xl">{title}</CardTitle>
             <CardDescription className="mt-2">{errorMessage}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {showStack && error?.stack && (
-              <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-lg">
-                <p className="text-xs font-mono text-gray-600 dark:text-gray-400 whitespace-pre-wrap break-all">
+              <div className="p-3 bg-muted rounded-lg">
+                <p className="text-xs font-mono text-muted-foreground whitespace-pre-wrap break-all">
                   {error.stack}
                 </p>
               </div>
@@ -158,7 +157,7 @@ export function ErrorDisplay({
     >
       <CardHeader>
         <div className="flex items-start gap-3">
-          <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" aria-hidden="true" />
+          <AlertCircle className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" aria-hidden="true" />
           <div className="flex-1 min-w-0">
             <CardTitle className="text-red-900 dark:text-red-300 text-base">
               {title}
@@ -183,8 +182,8 @@ export function ErrorDisplay({
       {(onRetry || showStack) && (
         <CardContent className="space-y-3">
           {showStack && error?.stack && (
-            <div className="p-3 bg-white dark:bg-gray-900 rounded-lg border border-red-200 dark:border-red-800">
-              <p className="text-xs font-mono text-gray-600 dark:text-gray-400 whitespace-pre-wrap break-all">
+            <div className="p-3 bg-background rounded-lg border border-red-200 dark:border-red-800">
+              <p className="text-xs font-mono text-muted-foreground whitespace-pre-wrap break-all">
                 {error.stack}
               </p>
             </div>

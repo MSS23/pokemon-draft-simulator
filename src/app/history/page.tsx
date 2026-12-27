@@ -112,6 +112,8 @@ export default function HistoryPage() {
   const { user, loading: authLoading } = useAuth()
 
   const [loading, setLoading] = useState(true)
+  const [reload, setReload] = useState(0)
+  const [loadError, setLoadError] = useState(false)
   const [drafts, setDrafts] = useState<CompletedDraft[]>([])
   const [leagues, setLeagues] = useState<LeagueHistory[]>([])
   const [leaguePicks, setLeaguePicks] = useState<Record<string, PokemonPick[]>>({})
@@ -129,16 +131,13 @@ export default function HistoryPage() {
     }
     loadAllHistory(user.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, user])
+  }, [authLoading, user, reload])
 
   async function loadAllHistory(userId: string) {
-    if (!supabase) {
-      log.error('Supabase not available')
-      setLoading(false)
-      return
-    }
-
+    setLoading(true)
+    setLoadError(false)
     try {
+      if (!supabase) throw new Error('Unavailable')
       // Fetch drafts and leagues in parallel
       const [draftsResult, leaguesResult] = await Promise.all([
         loadCompletedDrafts(userId),
@@ -155,6 +154,7 @@ export default function HistoryPage() {
       }
     } catch (err) {
       log.error('Unexpected error loading history:', err)
+      setLoadError(true)
     } finally {
       setLoading(false)
     }
@@ -193,8 +193,7 @@ export default function HistoryPage() {
       .limit(50)
 
     if (error) {
-      log.error('Error loading completed drafts:', error)
-      return []
+      throw error
     }
 
     // Batch-fetch team counts, pick counts, and picks data
@@ -214,6 +213,8 @@ export default function HistoryPage() {
             .eq('team_id', team.id),
         ])
 
+        if (teamCountRes.error) throw teamCountRes.error
+        if (picksRes.error) throw picksRes.error
         const picks = (picksRes.data || []) as PokemonPick[]
 
         return {
@@ -259,8 +260,8 @@ export default function HistoryPage() {
       error: { message: string } | null
     }
 
-    if (error || !leagueData || leagueData.length === 0) {
-      if (error) log.error('Error fetching league history:', error)
+    if (error) throw error
+    if (!leagueData || leagueData.length === 0) {
       return { leagues: [], picks: {} }
     }
 
@@ -271,6 +272,7 @@ export default function HistoryPage() {
       .select('id, pokemon_id, pokemon_name, team_id')
       .in('team_id', teamIds)
 
+    if (picksError) throw picksError
     const picksByTeam: Record<string, PokemonPick[]> = {}
     if (!picksError && picksData) {
       ;(picksData as PokemonPick[]).forEach((pick) => {
@@ -414,6 +416,18 @@ export default function HistoryPage() {
           onClose={() => setAuthModalOpen(false)}
           redirectTo="/history"
         />
+      </SidebarLayout>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <SidebarLayout>
+        <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
+          <h1 className="text-xl font-bold">Could not load your history</h1>
+          <p>Your saved records are unavailable right now. Please try again.</p>
+          <Button onClick={() => setReload(value => value + 1)}>Retry</Button>
+        </div>
       </SidebarLayout>
     )
   }

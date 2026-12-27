@@ -45,6 +45,7 @@ interface ProfileStats {
 export default function ProfilePage() {
   const { user, loading: authLoading } = useAuth()
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [stats, setStats] = useState<ProfileStats>({
     totalDrafts: 0,
@@ -68,60 +69,71 @@ export default function ProfilePage() {
   }, [authLoading, user])
 
   async function loadProfileAndStats(userId: string) {
-    if (!supabase) { setLoading(false); return }
+    setLoading(true)
+    setLoadError(false)
+    try {
+      if (!supabase) throw new Error('Profile unavailable')
 
-    const [profileRes, teamsRes] = await Promise.all([
-      supabase.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
-      supabase
-        .from('teams')
-        .select('id, drafts!inner(id, status, settings)')
-        .eq('owner_id', userId)
-        .is('drafts.deleted_at', null),
-    ])
+      const [profileRes, teamsRes] = await Promise.all([
+        supabase.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
+        supabase
+          .from('teams')
+          .select('id, drafts!inner(id, status, settings)')
+          .eq('owner_id', userId)
+          .is('drafts.deleted_at', null),
+      ])
 
-    if (profileRes.data) {
-      setProfile(profileRes.data as unknown as UserProfile)
-    } else {
-      // Build a default profile from auth metadata
-      setProfile({
-        user_id: userId,
-        username: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
-        display_name: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
-        avatar_url: user?.user_metadata?.avatar_url || null,
-        favorite_pokemon: null,
-        bio: null,
-        twitter_profile: null,
-        twitch_channel: null,
-      })
+      if (profileRes.error) throw profileRes.error
+      if (teamsRes.error) throw teamsRes.error
+
+      if (profileRes.data) {
+        setProfile(profileRes.data as unknown as UserProfile)
+      } else {
+        // Build a default profile from auth metadata
+        setProfile({
+          user_id: userId,
+          username: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
+          display_name: user?.user_metadata?.display_name || user?.email?.split('@')[0] || '',
+          avatar_url: user?.user_metadata?.avatar_url || null,
+          favorite_pokemon: null,
+          bio: null,
+          twitter_profile: null,
+          twitch_channel: null,
+        })
+      }
+
+      // Same set as the dashboard's "Total Drafts": tournament placeholder drafts are not drafts.
+      const teams = ((teamsRes.data ?? []) as unknown as { id: string; drafts: { id: string; status: string; settings: unknown } }[])
+        .filter(t => !isTournamentPlaceholder(t.drafts?.settings))
+      const teamIds = teams.map(t => t.id)
+      const totalDrafts = teams.length
+
+      let picksMade = 0
+      if (teamIds.length > 0) {
+        const { count, error } = await supabase
+          .from('picks')
+          .select('*', { count: 'exact', head: true })
+          .in('team_id', teamIds)
+        if (error) throw error
+        picksMade = count ?? 0
+      }
+
+      // League record: same source as the dashboard, so the two pages agree
+      const standings = await LeagueService.getUserLeagueStandings(userId)
+      const wins = standings.reduce((sum, s) => sum + s.wins, 0)
+      const losses = standings.reduce((sum, s) => sum + s.losses, 0)
+      const draws = standings.reduce((sum, s) => sum + s.draws, 0)
+      const activeLeagues = standings.filter(s => s.league.status === 'active').length
+
+      setStats({ totalDrafts, picksMade, leagueWins: wins, leagueLosses: losses, leagueDraws: draws, activeLeagues })
+
+      // Titles + season history (best-effort; page renders without it)
+      PlayerProfileService.getCareer(userId).then(setCareer).catch(() => {})
+    } catch {
+      setLoadError(true)
+    } finally {
+      setLoading(false)
     }
-
-    // Same set as the dashboard's "Total Drafts": tournament placeholder drafts are not drafts.
-    const teams = ((teamsRes.data ?? []) as unknown as { id: string; drafts: { id: string; status: string; settings: unknown } }[])
-      .filter(t => !isTournamentPlaceholder(t.drafts?.settings))
-    const teamIds = teams.map(t => t.id)
-    const totalDrafts = teams.length
-
-    let picksMade = 0
-    if (teamIds.length > 0) {
-      const { count } = await supabase
-        .from('picks')
-        .select('*', { count: 'exact', head: true })
-        .in('team_id', teamIds)
-      picksMade = count ?? 0
-    }
-
-    // League record: same source as the dashboard, so the two pages agree
-    const standings = await LeagueService.getUserLeagueStandings(userId).catch(() => [])
-    const wins = standings.reduce((sum, s) => sum + s.wins, 0)
-    const losses = standings.reduce((sum, s) => sum + s.losses, 0)
-    const draws = standings.reduce((sum, s) => sum + s.draws, 0)
-    const activeLeagues = standings.filter(s => s.league.status === 'active').length
-
-    setStats({ totalDrafts, picksMade, leagueWins: wins, leagueLosses: losses, leagueDraws: draws, activeLeagues })
-    setLoading(false)
-
-    // Titles + season history (best-effort; page renders without it)
-    PlayerProfileService.getCareer(userId).then(setCareer).catch(() => {})
   }
 
   if (authLoading || loading) {
@@ -147,6 +159,18 @@ export default function ProfilePage() {
             </CardContent>
           </Card>
           <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} redirectTo="/profile" />
+        </div>
+      </SidebarLayout>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <SidebarLayout>
+        <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
+          <h1 className="text-xl font-bold">Could not load your profile</h1>
+          <p>Please try again. Your saved profile and records have not changed.</p>
+          <Button onClick={() => loadProfileAndStats(user.id)}>Retry</Button>
         </div>
       </SidebarLayout>
     )

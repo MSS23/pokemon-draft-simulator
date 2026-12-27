@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Sora, JetBrains_Mono } from "next/font/google";
+import Link from "next/link";
+import { Inter, Sora, JetBrains_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
+import "./design-system.css";
 import { ClerkAppearanceProvider } from "@/components/providers/ClerkAppearanceProvider";
 import QueryProvider from "@/components/providers/QueryProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
@@ -23,6 +25,48 @@ const sora = Sora({
   subsets: ["latin"],
   display: "swap",
 });
+
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const FOOTER_SECTIONS: { title: string; links: { href: string; label: string }[] }[] = [
+  {
+    title: "Play",
+    links: [
+      { href: "/create-draft", label: "New draft" },
+      { href: "/join-draft", label: "Join a draft" },
+      { href: "/mock-draft", label: "Mock draft" },
+      { href: "/watch-drafts", label: "Watch live" },
+    ],
+  },
+  {
+    title: "Compete",
+    links: [
+      { href: "/lobby", label: "Lobby" },
+      { href: "/create-tournament", label: "New tournament" },
+      { href: "/join-tournament", label: "Join a tournament" },
+    ],
+  },
+  {
+    title: "Learn",
+    links: [
+      { href: "/formats", label: "Formats" },
+      { href: "/guides/how-to-run-a-pokemon-draft-league", label: "Run a draft league" },
+      { href: "/about", label: "About" },
+      { href: "/feedback", label: "Feedback" },
+    ],
+  },
+  {
+    title: "Legal",
+    links: [
+      { href: "/terms", label: "Terms" },
+      { href: "/privacy", label: "Privacy" },
+    ],
+  },
+];
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
@@ -90,8 +134,8 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${sora.variable} ${jetbrainsMono.variable} font-sans antialiased`}
-        style={{ fontFamily: 'var(--font-sora), system-ui, sans-serif' }}
+        className={`${inter.variable} ${sora.variable} ${jetbrainsMono.variable} font-sans antialiased`}
+        style={{ fontFamily: 'var(--font-inter), system-ui, sans-serif' }}
         suppressHydrationWarning
       >
         <ClerkAppearanceProvider>
@@ -108,22 +152,46 @@ export default async function RootLayout({
                     <QueryProvider>
                       <a
                         href="#main"
-                        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded focus:bg-background focus:px-3 focus:py-2 focus:ring-2"
+                        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:shadow-lg focus:ring-2 focus:ring-ring"
                       >
                         Skip to content
                       </a>
                       <Header />
                       <TourProvider />
                       <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)] md:[body:has([data-feedback-fab])_&]:pb-20">{children}</main>
-                      <footer className="border-t border-border/50 py-5 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-20 text-center text-xs text-slate-600 dark:text-slate-400 px-4">
-                        <div className="flex items-center justify-center gap-5 flex-wrap">
-                          <a href="/terms" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Terms</a>
-                          <a href="/privacy" className="hover:text-slate-900 dark:hover:text-slate-100 transition-colors duration-150">Privacy</a>
-                          <span>&copy; {new Date().getFullYear()} DraftPokemon</span>
+                      <footer className="border-t border-border/60 bg-card/40 px-4 pt-10 pb-8 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-24 text-sm">
+                        <div className="mx-auto max-w-5xl">
+                          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4">
+                            {FOOTER_SECTIONS.map((section) => (
+                              <div key={section.title}>
+                                <h2 className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                                  {section.title}
+                                </h2>
+                                <ul className="mt-3 space-y-1">
+                                  {section.links.map((link) => (
+                                    <li key={link.href}>
+                                      <Link
+                                        href={link.href}
+                                        className="inline-flex min-h-8 items-center text-foreground/80 transition-colors duration-150 hover:text-foreground"
+                                      >
+                                        {link.label}
+                                      </Link>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            ))}
+                          </nav>
+                          <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                            <span className="font-display font-semibold text-foreground">
+                              Draft<span className="text-primary">Pokemon</span>
+                              <span className="ml-2 font-sans font-normal text-muted-foreground">&copy; {new Date().getFullYear()}</span>
+                            </span>
+                            <p>
+                              DraftPokemon is a fan-made tool, not affiliated with Nintendo, Game Freak or The Pokémon Company.
+                            </p>
+                          </div>
                         </div>
-                        <p className="mt-2 text-[11px] text-muted-foreground">
-                          DraftPokemon is a fan-made tool, not affiliated with Nintendo, Game Freak or The Pokémon Company.
-                        </p>
                       </footer>
                     </QueryProvider>
                   </AuthProvider>

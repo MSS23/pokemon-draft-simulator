@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { OwnTeamPaste } from '@/components/prep/OwnTeamPaste'
 import { GameSide } from '@/components/prep/GameSide'
+import { parsePokePaste } from '@/lib/pokepaste-parser'
 
 const mon = { name: 'sylveon', pickId: 'a', pokemonId: '700', abilities: [], types: [], stats: null }
 
@@ -78,4 +79,34 @@ it('keeps linked Build values current even over old manual items without changin
   expect(localStorage.getItem('test:linked:practice')).toBe(before)
   fireEvent.click(screen.getByText('Summary'))
   expect(screen.getByText('Leftovers')).toBeVisible()
+})
+
+it('autofills my own team in a closed sheet (CTS) without showing the opponent sets', () => {
+  const set = { name: 'Sylveon', item: 'Throat Spray', ability: 'Pixilate', moves: ['Hyper Voice', 'Protect'], evs: { hp: 32, spa: 32 }, ivs: {}, level: 50 }
+  const foe = { ...mon, name: 'incineroar', pickId: 'z', set: { name: 'Incineroar', item: 'Secret Sash', moves: ['Hidden Trick'], evs: {}, ivs: {} } }
+  render(<GameNotebook mine={[{ ...mon, fromBuild: true, set }, { ...mon, name: 'arbok', pickId: 'b' }]} chosen={['a']}
+    onTeamImport={vi.fn()} team="Home" opponent="Away" storage="test:cts" bestOf={3} theirs={[foe]} fixtures={[]} />)
+  expect(screen.getByRole('button', { name: 'Closed · CTS' })).toHaveAttribute('aria-pressed', 'true')
+  const paste = screen.getByLabelText('My Showdown team') as HTMLTextAreaElement
+  expect(paste.value).toBe('Sylveon @ Throat Spray\nAbility: Pixilate\nLevel: 50\nSPs: 32 HP / 32 SpA\n- Hyper Voice\n- Protect')
+  expect(paste.value).not.toMatch(/Secret Sash|Hidden Trick|Arbok/)
+  expect(screen.queryByRole('button', { name: /Import my team|Replace my team/, hidden: true })).toBeNull()
+  expect(parsePokePaste(paste.value)[0]).toMatchObject({ statSystem: 'sp', evs: { hp: 32, spa: 32 }, item: 'Throat Spray' })
+})
+
+it('fills from the drafted roster before any sets exist', () => {
+  render(<OwnTeamPaste mine={[mon, { ...mon, name: 'charizard-mega-y', pickId: 'c' }]} onImport={vi.fn()} onTeamImport={vi.fn()} />)
+  expect(screen.getByLabelText('My Showdown team')).toHaveValue('Sylveon\n\nCharizard-Mega-Y')
+})
+
+it('keeps a manual edit when Build changes afterwards', () => {
+  const props = { onImport: vi.fn(), onTeamImport: vi.fn() }
+  const set = { name: 'Sylveon', item: 'Leftovers', moves: ['Protect'], evs: {}, ivs: {} }
+  const view = render(<OwnTeamPaste {...props} mine={[{ ...mon, set }]} />)
+  const paste = screen.getByLabelText('My Showdown team')
+  expect(paste).toHaveValue('Sylveon @ Leftovers\n- Protect')
+  fireEvent.change(paste, { target: { value: 'Sylveon @ Throat Spray\n- Hyper Voice' } })
+  view.rerender(<OwnTeamPaste {...props} mine={[{ ...mon, set: { ...set, item: 'Choice Specs' } }]} />)
+  expect(paste).toHaveValue('Sylveon @ Throat Spray\n- Hyper Voice')
+  expect(screen.getByRole('button', { name: 'Import my team', hidden: true })).toBeInTheDocument()
 })

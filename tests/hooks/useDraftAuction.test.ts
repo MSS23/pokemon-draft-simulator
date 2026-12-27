@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
     draft: {
       getDraftState: vi.fn(async () => ({ draft: { id: 'draft-uuid' } })),
       getCurrentAuction: vi.fn(async (): Promise<unknown> => null),
+      placeBid: vi.fn(async () => {}),
     },
     supabase: {
       channel: vi.fn(() => {
@@ -142,6 +143,50 @@ describe('useDraftAuction live channel', () => {
     await act(async () => { h.channels[0].onChange({ eventType: 'INSERT', new: sableye }) })
     await act(async () => { release(null) })
     expect(result.current.currentAuction?.id).toBe('a5')
+  })
+
+  it('does not replace a newer refresh with an older response', async () => {
+    const { result } = render()
+    await flush()
+    let release: (v: unknown) => void = () => {}
+    h.draft.getCurrentAuction.mockReturnValueOnce(new Promise(r => { release = r }))
+    await act(async () => { h.channels[0].onStatus('SUBSCRIBED') })
+    h.draft.getCurrentAuction.mockResolvedValue({ ...sableye, current_bid: 25 })
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(result.current.currentAuction?.current_bid).toBe(25)
+    await act(async () => { release(sableye) })
+    expect(result.current.currentAuction?.current_bid).toBe(25)
+  })
+
+  it('keeps a live bid that arrives during the refresh after placing a bid', async () => {
+    h.draft.getCurrentAuction.mockResolvedValue(sableye)
+    const { result } = render()
+    await flush()
+    let release: (v: unknown) => void = () => {}
+    h.draft.getCurrentAuction.mockReturnValueOnce(new Promise(r => { release = r }))
+    let pending: Promise<void>
+    await act(async () => { pending = result.current.handlePlaceBid(11) })
+    await act(async () => {
+      h.channels[0].onChange({ eventType: 'UPDATE', new: { ...sableye, current_bid: 12 } })
+    })
+    await act(async () => {
+      release({ ...sableye, current_bid: 11 })
+      await pending!
+    })
+    expect(result.current.currentAuction?.current_bid).toBe(12)
+  })
+
+  it('applies an older successful response when a newer refresh fails', async () => {
+    const { result } = render()
+    await flush()
+    let release: (v: unknown) => void = () => {}
+    h.draft.getCurrentAuction.mockReturnValueOnce(new Promise(r => { release = r }))
+    await act(async () => { h.channels[0].onStatus('SUBSCRIBED') })
+    h.draft.getCurrentAuction.mockRejectedValueOnce(new Error('Temporary network failure'))
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(h.draft.getCurrentAuction).toHaveBeenLastCalledWith('abcdef', { throwOnError: true })
+    await act(async () => { release(sableye) })
+    expect(result.current.currentAuction?.current_bid).toBe(10)
   })
 })
 

@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 })
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Invalid report payload.' }, { status: 400 })
+  }
   const { leagueId, matchId, winnerId, score } = body
   if (!leagueId || !UUID_PATTERN.test(leagueId) || !matchId || !UUID_PATTERN.test(matchId)
       || !winnerId || typeof score?.home !== 'number' || typeof score?.away !== 'number') {
@@ -66,10 +69,13 @@ export async function POST(request: NextRequest) {
   }
 
   // Authorization: a participant of THIS match, or the commissioner/draft host
-  const { data: matchTeams } = await db
+  const { data: matchTeams, error: matchTeamsError } = await db
     .from('teams')
     .select('id, owner_id')
     .in('id', [match.home_team_id, match.away_team_id])
+  if (matchTeamsError) {
+    return NextResponse.json({ error: 'Could not verify match players. Try again.' }, { status: 500 })
+  }
   const isParticipant = (matchTeams ?? []).some(t => t.owner_id === userId)
 
   let isCommissioner = initialSettings.commissionerId === userId
@@ -84,12 +90,13 @@ export async function POST(request: NextRequest) {
 
   // A player may only advance a result both sides already confirmed (the
   // dual-confirmation flow marks the row completed with the agreed winner);
-  // only the host can record an unconfirmed match. Players advance with the
+  // only a host not playing this match can record it unconfirmed. Players advance with the
   // confirmed score, never one they supply here.
-  if (!isCommissioner && (match.status !== 'completed' || match.winner_team_id !== winnerId)) {
+  const canRecordUnconfirmed = isCommissioner && !isParticipant
+  if (!canRecordUnconfirmed && (match.status !== 'completed' || match.winner_team_id !== winnerId)) {
     return NextResponse.json({ error: 'Both players must confirm this result before the bracket advances.' }, { status: 403 })
   }
-  const finalScore = isCommissioner
+  const finalScore = canRecordUnconfirmed
     ? { home: score.home, away: score.away }
     : { home: match.home_score, away: match.away_score }
 

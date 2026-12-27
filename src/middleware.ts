@@ -219,7 +219,7 @@ export default clerkMiddleware(
       } catch {
         // Clerk will handle redirect to sign-in
         const signInUrl = new URL('/sign-in', request.url)
-        signInUrl.searchParams.set('redirect_url', request.url)
+        signInUrl.searchParams.set('redirect_url', `${request.nextUrl.pathname}${request.nextUrl.search}`)
         return NextResponse.redirect(signInUrl)
       }
     }
