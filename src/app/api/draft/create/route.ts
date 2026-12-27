@@ -24,6 +24,7 @@ import { createLogger } from '@/lib/logger'
 import { validateTierConfig } from '@/lib/tier-utils'
 import { createDraftRequestSchema, validateRequestBody } from '@/lib/schemas'
 import { createServiceRoleClient } from '@/lib/supabase-server'
+import { applyServerFormePricing } from '@/lib/league-rules/server-formes'
 import type { Database } from '@/lib/supabase'
 import type { TierDefinition } from '@/types'
 
@@ -111,6 +112,17 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     )
   }
+  // Separate forme pricing adds pool entries and an exclusivity rule that the snake pick
+  // path enforces; custom pools already price each forme they list.
+  const separateFormes = s.formePricing?.mode === 'separate'
+  if (separateFormes && (!isSnake || body.customFormat)) {
+    return NextResponse.json(
+      { error: 'Separate Mega / forme pricing applies to snake drafts with a built-in pool. A custom pool already prices each forme it lists.' },
+      { status: 400 },
+    )
+  }
+  const teraCaptains = s.teraCaptains?.enabled ? s.teraCaptains : undefined
+  const complexBans = s.complexBans?.length ? s.complexBans : undefined
   const priceCaps = isSnake && s.priceCaps?.length
     ? s.priceCaps.map((c) => (c.maxCost == null ? { minCost: c.minCost, maxCount: c.maxCount } : { minCost: c.minCost, maxCost: c.maxCost, maxCount: c.maxCount }))
     : undefined
@@ -194,6 +206,21 @@ export async function POST(request: NextRequest) {
     )
   }
 
+  // Formes join the pool after the feasibility check, which stays on the species-only pool
+  // (with exclusivity a species still fills one slot).
+  let formePricing: { mode: 'separate'; exclusive: boolean; prices: Record<string, number>; groups: Record<string, string> } | undefined
+  if (separateFormes && formatPool && s.formePricing) {
+    try {
+      const priced = await applyServerFormePricing(formatId, formatPool, s.formePricing)
+      formatPool = priced.pool
+      allowedPokemonIds = priced.pool.ids
+      formePricing = { mode: 'separate', exclusive: s.formePricing.exclusive, prices: s.formePricing.prices, groups: priced.groups }
+    } catch (error) {
+      log.error('Could not load the forme catalogue', error)
+      return NextResponse.json({ error: 'Separate forme pricing could not be set up right now. Please try again.' }, { status: 503 })
+    }
+  }
+
   // 5. Optional: insert custom_formats row first (FK target for drafts)
   let customFormatId: string | null = null
   if (body.customFormat) {
@@ -247,6 +274,9 @@ export async function POST(request: NextRequest) {
       timeoutAction,
       skipPenaltySeconds,
       priceCaps,
+      teraCaptains,
+      formePricing,
+      complexBans,
     },
   }
 

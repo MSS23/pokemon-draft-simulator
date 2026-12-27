@@ -78,10 +78,14 @@ async function deliver(db: Db, s: Settings, url: string | null, payloads: Discor
   return ok
 }
 
-/** Claims a one-off post key before sending.
- *  shortcut: read-then-write, so two calls in the same instant could both post; add a CAS RPC if that shows up. */
-async function claimKey(db: Db, s: Settings, key: string): Promise<boolean> {
+/** Claims a one-off post key before sending. The discord_claim_post_key RPC claims it in one
+ *  guarded UPDATE, so of two simultaneous dispatches only one posts. */
+export async function claimKey(db: Db, s: Settings, key: string): Promise<boolean> {
   if (s.posted_keys.includes(key)) return false
+  const rpc = await db.rpc('discord_claim_post_key', { p_draft_id: s.draft_id, p_key: key, p_keep: POSTED_KEYS_KEPT })
+  if (!rpc.error) return rpc.data === true
+  // Until migration 20261227160000 is applied the RPC is missing: keep the old read-then-write claim.
+  if (rpc.error.code !== 'PGRST202' && rpc.error.code !== '42883') return false
   const { error } = await db.from('discord_settings')
     .update({ posted_keys: [...s.posted_keys, key].slice(-POSTED_KEYS_KEPT) })
     .eq('draft_id', s.draft_id)
@@ -132,7 +136,8 @@ export function announceDraftProgress(db: Db, draftId: string): Promise<void | n
     const draftUrl = `${SITE}/draft/${draft.room_code ?? draft.id}`
     const teamName = (id: string) => teams.find(t => t.id === id)?.name ?? 'A coach'
     const countFor = (id: string) => picks.filter(p => p.team_id === id).length
-    const quiet = quietNow(s)
+    // No Discord-only quiet hours: the draft's night pause also silences mentions.
+    const quiet = s.quiet_hours ? quietNow(s) : quietHoursActive(new Date(), parseDraftClockSettings(draft.settings).quietHours)
 
     // Who is on the clock now (active snake drafts only).
     let next: { teamId: string; name: string; round: number; pick: number } | null = null

@@ -123,6 +123,7 @@ const isPublicRoute = createRouteMatcher([
   '/formats(.*)',
   '/guides(.*)',
   '/mock-draft(.*)',
+  '/vgc-draft(.*)',
   '/terms(.*)',
   '/privacy(.*)',
   '/feedback(.*)',
@@ -142,6 +143,9 @@ const isAuthRequiredApiRoute = createRouteMatcher([
   '/api/replay/(.*)',    // Showdown replay fetch — upstream request per call
   '/api/discord/(.*)',   // Discord dispatch nudges
   '/api/draft/(.*)/discord', // Discord settings (webhook URLs)
+  '/api/draft/(.*)/rules', // Commissioner power-rules
+  '/api/draft/(.*)/tera-captains', // Coach Tera Captain declarations
+  '/api/draft/(.*)/import-rosters', // Commissioner Google Sheets roster import
 ])
 
 // API routes that are explicitly public (no auth needed)
@@ -153,6 +157,7 @@ const isPublicApiRoute = createRouteMatcher([
   '/api/formats',       // Format list reads — public catalog (not /formats/sync)
   '/api/guest/(.*)',    // SEC-06: guest session endpoint — must be public for unauthenticated guests
   '/api/webhooks/(.*)', // Signed by the sender (Svix); verified in the route, never Clerk-session gated
+  '/api/pb/(.*)',       // Guest 1v1 Picks & Bans rooms: seat tokens, validated by the route
 ])
 
 // ============================================================================

@@ -231,6 +231,17 @@ test.describe('Smoke: public pages', () => {
     await assertNoFatalErrors(page, errors, 'join-draft')
   })
 
+  test('1v1 VGC draft /vgc-draft renders its heading signed out', async ({ page }) => {
+    const errors = attachErrorListeners(page)
+    const { status } = await gotoAndCollect(page, '/vgc-draft')
+
+    expect(status).toBeGreaterThanOrEqual(200)
+    expect(status).toBeLessThan(400)
+    await expect(page.getByRole('heading', { level: 1, name: '1v1 VGC Draft' })).toBeVisible({ timeout: 10_000 })
+
+    await assertNoFatalErrors(page, errors, 'vgc-draft')
+  })
+
   test('Lobby /lobby loads', async ({ page }) => {
     const errors = attachErrorListeners(page)
     const { status } = await gotoAndCollect(page, '/lobby')

@@ -16,6 +16,8 @@ import { useState, useEffect, useCallback, useMemo, useRef, useTransition } from
 import dynamic from 'next/dynamic'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
+import { useFormePricedPool } from '@/hooks/useFormePricedPool'
+import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -280,10 +282,17 @@ export default function DraftRoomPage() {
   // --- Pokemon data ---
   const formatId = draftState?.draftSettings?.formatId
   const customFormatId = draftState?.draft?.custom_format_id
-  const { data: pokemon, isLoading: pokemonLoading } = usePokemonListByFormat(
+  const { data: basePokemon, isLoading: pokemonLoading } = usePokemonListByFormat(
     formatId === 'custom' ? undefined : formatId,
     customFormatId,
     true
+  )
+  // Separate Mega / forme pricing adds formes to the pool; exclusivity takes drafted species' siblings out.
+  const { rules: leagueRules } = useLeagueRules(draftState?.draft?.id)
+  const { pokemon, formeLocks } = useFormePricedPool(basePokemon, leagueRules.formePricing, formatId, allDraftedIds)
+  const takenIds = useMemo(
+    () => (Object.keys(formeLocks).length ? [...allDraftedIds, ...Object.keys(formeLocks)] : allDraftedIds),
+    [allDraftedIds, formeLocks]
   )
 
   const legalPokemon = useMemo(() => {
@@ -292,8 +301,8 @@ export default function DraftRoomPage() {
   }, [pokemon])
 
   const availablePokemon = useMemo(() => {
-    return pokemon?.filter(p => p.isLegal && !allDraftedIds.includes(p.id)) || []
-  }, [pokemon, allDraftedIds])
+    return pokemon?.filter(p => p.isLegal && !takenIds.includes(p.id)) || []
+  }, [pokemon, takenIds])
 
   // Budget feasibility
   const budgetFeasibility = useMemo(() => {
@@ -927,7 +936,17 @@ export default function DraftRoomPage() {
     return `${latest.teamName} picked ${picked ? formatPokemonName(picked.name) : 'a Pokémon'}`
   }, [feedEntries, justPicked, pokemonById])
 
-  const draftedIdSet = useMemo(() => new Set(allDraftedIds), [allDraftedIds])
+  const draftedIdSet = useMemo(() => new Set(takenIds), [takenIds])
+  const takenByMap = useMemo(() => {
+    const ids = Object.keys(formeLocks)
+    if (!ids.length) return draftedByTeamMap
+    const map = { ...draftedByTeamMap }
+    for (const id of ids) {
+      const taken = pokemonById.get(formeLocks[id])
+      map[id] = taken ? `${formatPokemonName(taken.name)} taken` : 'Forme taken'
+    }
+    return map
+  }, [draftedByTeamMap, formeLocks, pokemonById])
   // "Learns move" filter: movepools load on first focus of the box (about 410 KB).
   const [learnsWanted, setLearnsWanted] = useState(false)
   const wantLearns = useCallback(() => setLearnsWanted(true), [])
@@ -1158,7 +1177,7 @@ export default function DraftRoomPage() {
               maxPokemonPerTeam={maxPicks}
               priceCaps={draftState.draftSettings.priceCaps}
               minPokemonCost={minPokemonCost}
-              draftedPokemonIds={allDraftedIds}
+              draftedPokemonIds={takenIds}
               autoDraft={autoDraftControl}
               searchPool={availablePokemon}
             />
@@ -1754,7 +1773,7 @@ export default function DraftRoomPage() {
               onPreDraft={!isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !!draftState?.userTeamId && !isSpectator ? actions.handleSetPreDraft : undefined}
               onClearPreDraft={!isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !!draftState?.userTeamId && !isSpectator ? (p) => { if (p.id === actions.preDraftPokemonId) actions.handleClearPreDraft() } : undefined}
               preDraftPokemonId={actions.preDraftPokemonId}
-              draftedPokemonIds={allDraftedIds}
+              draftedPokemonIds={takenIds}
               wishlistPokemonIds={wishlistPokemonIds}
               isLoading={pokemonLoading}
               cardSize="md"
@@ -1769,7 +1788,7 @@ export default function DraftRoomPage() {
               budgetRemaining={userTeam?.budgetRemaining}
               maxAffordableCost={draftState?.status === 'drafting' && draftState?.draftSettings?.scoringSystem !== 'tiered' ? budgetFeasibility?.maxAffordableCost : undefined}
               remainingSlots={draftState?.status === 'drafting' ? budgetFeasibility?.remainingSlots : undefined}
-              draftedByTeamMap={draftedByTeamMap}
+              draftedByTeamMap={takenByMap}
             />
           </EnhancedErrorBoundary>
         </div>
@@ -1781,7 +1800,7 @@ export default function DraftRoomPage() {
           onClose={() => actions.setIsDetailsOpen(false)}
           onSelect={needsSnapshot ? undefined : pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : undefined}
           selectLabel={pickAction === 'nominate' ? 'Nominate' : undefined}
-          isDrafted={actions.detailsPokemon && draftState ? allDraftedIds.includes(actions.detailsPokemon.id) : false}
+          isDrafted={actions.detailsPokemon && draftState ? takenIds.includes(actions.detailsPokemon.id) : false}
           isAtPickLimit={userTeam ? userTeam.picks.length >= (draftState?.draftSettings?.pokemonPerTeam || 6) : false}
           currentPicks={userTeam?.picks.length || 0}
           maxPicks={draftState?.draftSettings?.pokemonPerTeam || 6}
@@ -1877,7 +1896,7 @@ export default function DraftRoomPage() {
             maxPokemonPerTeam={maxPicks}
             priceCaps={draftState?.draftSettings?.priceCaps}
             minPokemonCost={minPokemonCost}
-            draftedPokemonIds={allDraftedIds}
+            draftedPokemonIds={takenIds}
             autoDraft={autoDraftControl}
             searchPool={availablePokemon}
             onAdd={actions.handleAddToWishlist}

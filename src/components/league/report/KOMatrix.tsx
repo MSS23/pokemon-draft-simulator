@@ -136,19 +136,19 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
               {SIDES.map(victimTeam => {
                 const killerTeam = otherTeam(victimTeam)
                 return (
+                  // Sprite-only KO-by headers keep each column 44px; the sticky name column scrolls the rest into view at 390px.
                   <div key={victimTeam} className="overflow-x-auto">
-                    <table className="w-full min-w-[20rem] border-separate border-spacing-1 text-xs">
-                      <caption className="pb-1 text-left text-sm font-semibold">Fainted: {names[victimTeam]}</caption>
+                    <table className="w-full border-separate border-spacing-1 text-xs">
+                      <caption className="pb-1 text-left text-sm font-semibold">Fainted on {names[victimTeam]}</caption>
                       <thead>
                         <tr>
-                          <th className="sticky left-0 bg-card text-left font-medium text-muted-foreground">Fainted ↓ / KO by →</th>
+                          <th className="sticky left-0 z-[1] bg-card text-left font-medium text-muted-foreground">Fainted ↓ / KO by →</th>
                           {game.brought[killerTeam].map(k => (
-                            <th key={k} scope="col" className="font-medium">
-                              <PokemonSprite pokemonId={mon(killerTeam, k)?.pokemonId ?? '0'} pokemonName={mon(killerTeam, k)?.name ?? k} className="mx-auto h-7 w-7 object-contain" lazy={false} />
-                              <span className="block max-w-[4.5rem] truncate">{name(killerTeam, k)}</span>
+                            <th key={k} scope="col" title={name(killerTeam, k)} aria-label={name(killerTeam, k)} className="w-11 font-medium">
+                              <PokemonSprite pokemonId={mon(killerTeam, k)?.pokemonId ?? '0'} pokemonName={mon(killerTeam, k)?.name ?? k} className="mx-auto h-8 w-8 object-contain" lazy={false} />
                             </th>
                           ))}
-                          <th scope="col" className="font-medium text-muted-foreground">No credit</th>
+                          <th scope="col" className="w-11 text-[11px] font-medium leading-tight text-muted-foreground">No credit</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -156,10 +156,10 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
                           const revived = game.revived?.includes(v)
                           return (
                             <tr key={v}>
-                              <th scope="row" className="sticky left-0 bg-card text-left font-medium">
+                              <th scope="row" className="sticky left-0 z-[1] bg-card text-left font-medium">
                                 <span className="flex items-center gap-1">
                                   <PokemonSprite pokemonId={mon(victimTeam, v)?.pokemonId ?? '0'} pokemonName={mon(victimTeam, v)?.name ?? v} className="h-7 w-7 shrink-0 object-contain" lazy={false} />
-                                  <span className="min-w-0 break-words">{name(victimTeam, v)}</span>
+                                  <span className="break-normal">{name(victimTeam, v)}</span>
                                 </span>
                                 <button type="button" aria-pressed={revived} onClick={() => onChange(toggleRevival(game, v))} className={cn('mt-0.5 text-[11px] underline-offset-2 hover:underline', revived ? 'font-semibold text-primary' : 'text-muted-foreground')}>
                                   {revived ? 'Revived ✓' : 'Revival?'}
@@ -194,6 +194,7 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
                   </div>
                 )
               })}
+              <p className="text-xs text-muted-foreground sm:hidden">Swipe a table sideways to reach every column, including No credit. Hold a sprite to see its name.</p>
               <p className="text-xs text-muted-foreground">D = direct KO, P = passive (hazards, status, weather). No credit = self-KO, recoil or forfeit.</p>
             </div>
           ) : (
@@ -222,7 +223,7 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
                   </ul>
                 </div>
               ))}
-              <p className="text-xs text-muted-foreground md:col-span-2">A side&apos;s kills can&apos;t exceed the other side&apos;s faints. Switching back to the matrix keeps these totals until you tap a cell.</p>
+              <p className="text-xs text-muted-foreground md:col-span-2">Kills entered here are recorded as direct KOs. A side&apos;s kills can&apos;t exceed the other side&apos;s faints. Switching back to the matrix keeps these totals until you tap a cell.</p>
             </div>
           )}
         </HQCard>

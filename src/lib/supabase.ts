@@ -1532,6 +1532,10 @@ export type Database = {
       }
     }
     Functions: {
+      discord_claim_post_key: {
+        Args: { p_draft_id: string; p_key: string; p_keep?: number }
+        Returns: boolean
+      }
       reset_draft: {
         Args: { p_draft_id: string }
         Returns: { success: boolean; error?: string }

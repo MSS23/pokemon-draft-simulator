@@ -17,6 +17,8 @@ import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
+import { LeagueRulesProvider } from '@/components/prep/LeagueRulesContext'
+import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { usePrepData } from '@/hooks/usePrepData'
 import { usePrepState } from './usePrepState'
@@ -65,10 +67,12 @@ export interface PrepWorkspaceProps {
   basePath: string
   /** Shown when there are fewer than two teams. */
   needTeamsText: string
+  /** Draft whose settings hold the league power-rules (complex bans, Tera Captains); they flag sets, never block them. */
+  leagueDraftId?: string | null
 }
 
 /** Matchup Prep body: team pickers, pasted sets, and the tabs. Used by league and draft prep pages. */
-export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
+export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText, leagueDraftId }: PrepWorkspaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const rules = useMemo(() => getPrepRules(formatId), [formatId])
@@ -240,10 +244,16 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   const ready = !!prep && !!pokemonById && mine.length > 0 && theirs.length > 0
   const docTeam = (id: string) => ({ id, name: teamName(id), colorIndex: teams.findIndex(t => t.id === id) })
   const costs = useMemo(() => new Map(picks.filter(p => p.cost !== undefined).map(p => [p.id, p.cost!])), [picks])
+  const { rules: leagueRules } = useLeagueRules(leagueDraftId)
+  const leagueValue = useMemo(() => {
+    const captains = (teamId && leagueRules.teraCaptainDeclarations[teamId]?.pickIds) || []
+    return { rules: leagueRules, captainNames: picks.filter(p => captains.includes(p.id)).map(p => p.pokemonName) }
+  }, [leagueRules, teamId, picks])
 
   // md:pb-24: the last notes and controls scroll clear of the floating Feedback button (shown from md).
   return (
     <PrepRulesProvider value={rules}>
+    <LeagueRulesProvider value={leagueValue}>
     <div className="container mx-auto px-4 pt-2 pb-4 md:pb-24 max-w-6xl space-y-3 sm:pt-4 sm:space-y-4">
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
         <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc]]} />
@@ -387,6 +397,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
       <p className="text-xs text-muted-foreground">Inspired by TeamBirb / ScicleX&apos;s Master Prep Doc.</p>
     </div>
+    </LeagueRulesProvider>
     </PrepRulesProvider>
   )
 }

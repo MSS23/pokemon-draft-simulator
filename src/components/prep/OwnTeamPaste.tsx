@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ImportResult } from '@/lib/prep/team-builder'
 import { showdownName } from '@/lib/prep/team-builder'
 import type { PrepRules } from '@/lib/prep/format-rules'
@@ -8,6 +8,8 @@ import { parsePokePaste, toPokePaste, type PokemonSet } from '@/lib/pokepaste-pa
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 import { usePrepRules } from './PrepRulesContext'
+import { usePrepLeagueRules } from './LeagueRulesContext'
+import { pasteViolations } from '@/lib/league-rules/legality'
 
 export type TeamImport = (sets: PokemonSet[]) => ImportResult
 export type OwnTeam = Record<string, { item: string; moves: string[]; spread?: string }>
@@ -38,6 +40,9 @@ export function OwnTeamPaste({ mine, own, chosen, onImport, onTeamImport }: {
   // Autofill follows the draft and Build until the player types or pastes; then their text wins.
   const [edited, setEdited] = useState<string | null>(null)
   const text = edited ?? ownTeamText(mine, rules, chosen)
+  // League rules flag the team; they never stop the autofill or an import.
+  const league = usePrepLeagueRules()
+  const flags = useMemo(() => pasteViolations(parsePokePaste(text), league.rules, league.captainNames), [text, league])
   const [message, report] = useState('')
   const roster = mine.filter(mon => own?.[mon.pickId])
   function apply(raw: string) {
@@ -93,6 +98,10 @@ export function OwnTeamPaste({ mine, own, chosen, onImport, onTeamImport }: {
         onChange={event => { setEdited(event.target.value); report('') }} />
       {edited !== null && !!text.trim() && <button type="button" className="min-h-11 rounded-lg border px-3 text-sm font-semibold"
         onClick={() => apply(text)}>{roster.length ? 'Replace my team' : 'Import my team'}</button>}
+      {flags.length > 0 && <div data-league-flags className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-2 text-sm">
+        <p className="font-semibold">Check these league rules</p>
+        <ul className="list-disc pl-5">{flags.map(flag => <li key={flag}>{flag}</li>)}</ul>
+      </div>}
       <p role="status" className="text-sm">{message}</p>
     </div>
   </details>

@@ -6,6 +6,7 @@
 
 import { z } from 'zod'
 import { isValidTimeZone, MAX_PICK_SECONDS, MIN_PICK_SECONDS } from '@/lib/draft-clock'
+import { complexBansSchema, formePricingInputSchema, teraCaptainRulesSchema } from '@/lib/league-rules/schema'
 
 // ============================================================================
 // Shared Primitives
@@ -63,6 +64,10 @@ export const createDraftRequestSchema = z.object({
     timeoutAction: z.enum(['autopick', 'wishlist_then_skip']).nullish(),
     skipPenaltySeconds: pickSecondsSchema('skipPenaltySeconds').nullish(),
     priceCaps: z.array(priceCapSchema).max(10).nullish(),
+    // Commissioner power-rules (src/lib/league-rules); absent = off.
+    teraCaptains: teraCaptainRulesSchema.nullish(),
+    formePricing: formePricingInputSchema.nullish(),
+    complexBans: complexBansSchema.nullish(),
     pokemonPerTeam: z.number().int().nullish(),
     budgetPerTeam: z.number().int().nullish(),
     formatId: z.string().max(100).nullish(),

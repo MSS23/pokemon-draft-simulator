@@ -531,7 +531,7 @@ function CreateDraftForm() {
             createLeague: formData.createLeague,
             splitIntoConferences: formData.splitIntoConferences,
             leagueWeeks: parseInt(formData.leagueWeeks),
-            ...leagueRulesPayload(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction"),
+            ...leagueRulesPayload(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction", !!customPricing),
           },
           isPublic: formData.isPublic,
           description: formData.description || null,
@@ -1108,6 +1108,8 @@ function CreateDraftForm() {
         onChange={setLeagueRules}
         timeLimit={parseInt(formData.timeLimit) || 0}
         isAuction={formData.draftType === "auction"}
+        formatId={formData.formatId}
+        customPool={!!customPricing}
       />
 
       {renderFeasibilityNotice()}
@@ -1334,7 +1336,7 @@ function CreateDraftForm() {
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Pick Timer</div>
               <div className="font-medium">{formatTimeLimit(formData.timeLimit)}</div>
-              {leagueRulesSummary(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction").map((line) => (
+              {leagueRulesSummary(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction", !!customPricing).map((line) => (
                 <div key={line} className="text-xs text-muted-foreground">{line}</div>
               ))}
             </div>

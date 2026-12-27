@@ -58,6 +58,8 @@ export const RATE_LIMITS: Record<string, RateLimitRule> = {
   '/api/feedback': { limit: 3, window: 3600000, prefix: 'rl:feedback' }, // Discord webhook spam guard
   '/api/replay': { limit: 30, window: 60000, prefix: 'rl:replay' }, // each call fetches a Showdown replay upstream
   '/api/discord': { limit: 120, window: 60000, prefix: 'rl:discord' }, // fire-and-forget nudges after picks and results
+  '/api/pb/rooms/create': { limit: 20, window: 3600000, prefix: 'rl:pb-create' }, // guest 1v1 rooms: rematches reuse the room
+  '/api/pb': { limit: 240, window: 60000, prefix: 'rl:pb' }, // 2 s polling (30/min per tab) plus actions; two players may share an IP
   // CDN-cached roster fan-out: high ceiling so bursts never 429, still caps
   // random-id misses that fetch PokeAPI upstream; in-memory to avoid a Redis
   // round-trip per sprite.

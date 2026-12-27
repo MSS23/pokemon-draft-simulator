@@ -19,9 +19,11 @@ export default function Home() {
               Play a free Pokémon snake, tiered or auction draft. Take your roster from opening week to playoffs.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
-            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/create-draft">Create draft</Link></Button>
-            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/join-draft">Join with code</Link></Button>
+          {/* Three across on phones: a second row would push the sample season under the bottom nav at 390x844. */}
+          <div className="grid grid-cols-3 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/create-draft">Create draft</Link></Button>
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/join-draft">Join with code</Link></Button>
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/vgc-draft">1v1 VGC Draft</Link></Button>
           </div>
           <div className="min-w-0 lg:col-start-2 lg:row-start-2">
             <SlotPreview />

@@ -35,6 +35,8 @@ import { fixtureDate, parseScheduleImport, planScheduleReplacement } from '@/lib
 import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
+import { SheetsImporter } from '@/components/sheets-import/SheetsImporter'
+import { LeaguePowerRulesPanel } from '@/components/league/LeaguePowerRulesPanel'
 
 const log = createLogger('CommissionerPage')
 
@@ -756,6 +758,8 @@ export default function CommissionerPage() {
                 </CardContent>
               </Card>
             )}
+            {league.draftId && <SheetsImporter purpose="rosters" draftId={league.draftId} />}
+            <LeaguePowerRulesPanel draftId={league.draftId} />
             {/* Roster Lock */}
             <Card>
               <CardHeader>

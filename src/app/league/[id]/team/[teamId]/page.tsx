@@ -51,6 +51,7 @@ import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
 import dynamic from 'next/dynamic'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
+import { TeraCaptainsCard } from '@/components/league/TeraCaptainsCard'
 import { PokePasteExport } from '@/components/pokemon/PokePasteExport'
 import { formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 
@@ -392,6 +393,7 @@ export default function TeamDetailPage() {
           {/* Roster Tab */}
           <TabsContent value="roster" className="space-y-4">
             <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
+            <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={viewerRole === 'owner'} />
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">

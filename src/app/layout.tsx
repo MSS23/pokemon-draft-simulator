@@ -39,6 +39,7 @@ const FOOTER_SECTIONS: { title: string; links: { href: string; label: string }[]
       { href: "/create-draft", label: "New draft" },
       { href: "/join-draft", label: "Join a draft" },
       { href: "/mock-draft", label: "Mock draft" },
+      { href: "/vgc-draft", label: "1v1 VGC draft" },
       { href: "/watch-drafts", label: "Watch live" },
     ],
   },

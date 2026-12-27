@@ -8,6 +8,9 @@ import {
 } from '@/components/team-hq/ui'
 import { SpreadConverter } from './SpreadConverter'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import { usePrepLeagueRules } from '@/components/prep/LeagueRulesContext'
+import { nameListed } from '@/lib/league-rules/names'
+import { setViolations } from '@/lib/league-rules/legality'
 import { expandHiddenPower } from '@/lib/prep/flags'
 import { STAT_RULES, type StatSystem } from '@/lib/prep/format-rules'
 import { computeStat, investedTotal, spreadError, toEvs, NATURE_NAMES, natureMod, TERA_TYPES } from '@/lib/prep/stats'
@@ -123,8 +126,12 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
   onChange: (fn: (s: BuildSet) => BuildSet) => void
 }) {
   const rules = usePrepRules()
+  const league = usePrepLeagueRules()
   const used = investedTotal(set.invest)
-  const errors = validateSet(set, mon, data, rules)
+  const errors = [...validateSet(set, mon, data, rules), ...setViolations(league.rules, {
+    species: mon.name, ability: set.ability, item: set.item,
+    moves: set.moves.map(id => data?.moves[id]?.name ?? id), teraType: rules.tera ? set.tera : undefined,
+  }, nameListed(league.captainNames, mon.name))]
   const warnings = setWarnings(set, mon, data)
   const nature = set.nature ?? 'Serious'
   const pool = data?.learnsets[mon.name]?.moves

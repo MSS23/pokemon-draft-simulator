@@ -51,6 +51,23 @@ describe('KOMatrix', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/already fainted/)
   })
 
+  it('labels each side "Fainted on <Team>", names sprite-only KO-by columns and keeps No credit', () => {
+    render(<Harness />)
+    for (const n of ['Incineroar', 'Dragonite', 'Garchomp', 'Mimikyu']) fireEvent.click(chip(n))
+    const away = screen.getByRole('table', { name: 'Fainted on Away Team' })
+    const headers = within(away).getAllByRole('columnheader')
+    expect(headers.map(h => h.getAttribute('aria-label') ?? h.textContent)).toEqual(['Fainted ↓ / KO by →', 'Incineroar', 'Dragonite', 'No credit'])
+    expect(headers[1].getAttribute('title')).toBe('Incineroar')
+    expect(screen.getByRole('table', { name: 'Fainted on Home Team' })).toBeTruthy()
+  })
+
+  it('says quick K/D kills are recorded as direct KOs', () => {
+    render(<Harness />)
+    for (const n of ['Incineroar', 'Dragonite', 'Garchomp', 'Mimikyu']) fireEvent.click(chip(n))
+    fireEvent.click(screen.getByRole('tab', { name: 'Quick K/D' }))
+    expect(screen.getByText(/recorded as direct KOs/)).toBeTruthy()
+  })
+
   it('caps the bring at bringSize', () => {
     render(<Harness bringSize={1} />)
     fireEvent.click(chip('Incineroar'))
