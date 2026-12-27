@@ -4,13 +4,16 @@
  * the quick K/D steppers and a parsed replay all produce it, so standings,
  * K/D and the MVP race treat every platform the same.
  */
-import { matchRosterEntry, sameSpecies, type FaintCause, type KillType, type ParsedGame, type Side } from '@/lib/showdown-replay'
+import { matchRosterEntry, sameSpecies, type FaintCause, type KillType, type ParsedGame, type RevealedSet, type Side } from '@/lib/showdown-replay'
 import type { YouTubeVideo } from '@/lib/match-video'
 import type { GameKOSides } from '@/lib/match-score'
 import { formatPokemonName } from '@/utils/pokemon'
 
 export type TeamSide = 'home' | 'away'
 export const otherTeam = (t: TeamSide): TeamSide => (t === 'home' ? 'away' : 'home')
+
+/** Revealed sets by pick id or "species:<Name>", per team. */
+export type RevealedByTeam = Record<TeamSide, Record<string, RevealedSet>>
 
 /** A drafted Pokemon as the report sees it. */
 export interface RosterMon { pickId: string; pokemonId: string; name: string }
@@ -40,6 +43,8 @@ export interface ReportGame {
   leads?: Record<TeamSide, string[]>
   /** Terastallizations seen in the game (replays only). */
   tera?: { team: TeamSide; mon: string; type: string }[]
+  /** Moves, item, ability and Tera each Pokemon showed (replays only). Present but empty = nothing shown; absent = not recorded. */
+  revealed?: RevealedByTeam
   events: ReportKO[]
   /** Quick mode: per-pick kills and deaths instead of who-killed-whom. */
   quick?: Record<string, { k: number; d: number }>
@@ -206,6 +211,7 @@ export function fromParsedGame(
   const teamOf = (side: Side): TeamSide => (side === homeSide ? 'home' : 'away')
   const keyOf = new Map<string, string>()
   const brought: Record<TeamSide, string[]> = { home: [], away: [] }
+  const revealed: RevealedByTeam = { home: {}, away: {} }
   for (const side of ['p1', 'p2'] as const) {
     const team = teamOf(side)
     const roster = rosters[team].map(r => ({ id: r.pickId, name: r.name }))
@@ -214,6 +220,7 @@ export function fromParsedGame(
       const key = entry?.id ?? `species:${mon.species}`
       keyOf.set(mon.id, key)
       if (mon.brought && !brought[team].includes(key)) brought[team].push(key)
+      if (mon.revealed) revealed[team][key] ??= mon.revealed
     }
   }
   const leads: Record<TeamSide, string[]> = { home: [], away: [] }
@@ -246,6 +253,7 @@ export function fromParsedGame(
     brought,
     ...(parsed.leads ? { leads } : {}),
     ...(tera.length ? { tera } : {}),
+    revealed,
     events,
     warnings: [...parsed.warnings],
   }
@@ -266,6 +274,8 @@ export interface SubmittedReport {
     brought?: Record<TeamSide, string[]>
     leads?: Record<TeamSide, string[]>
     tera?: { team: TeamSide; mon: string; type: string }[]
+    /** Absent in Switch games and in reports made before Batch 5. */
+    revealed?: RevealedByTeam
     kills: { name: string; direct: number; passive: number }[]
     events: ReportKO[]
     warnings: string[]
@@ -292,6 +302,7 @@ export function buildSubmittedReport(games: ReportGame[], rosters: Record<TeamSi
         brought: g.brought,
         ...(g.leads ? { leads: g.leads } : {}),
         ...(g.tera?.length ? { tera: g.tera } : {}),
+        ...(g.revealed ? { revealed: g.revealed } : {}),
         kills: [...tally.home, ...tally.away].filter(m => m.koCount > 0).map(m => ({ name: nameOf(m.pickId), direct: m.direct, passive: m.passive })),
         events: g.events,
         warnings: g.warnings,

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { getPrepRules } from '@/lib/prep/format-rules'
-import { battleSpeed, readSpeedOverrides, speedTiers, toggleSpeedOption, type SpeedMon } from '@/lib/prep/speed-tiers'
+import { battleSpeed, readSpeedOverrides, speedFacts, speedTiers, toggleSpeedOption, type SpeedMon } from '@/lib/prep/speed-tiers'
 import { toSpeedMon } from '@/components/league/prep/PrepSpeedTab'
 import type { PrepMon } from '@/lib/prep/types'
 
@@ -125,5 +125,58 @@ describe('reads on the opponent (spread and item overrides)', () => {
     const rows = speedTiers([them({ invest: 252, speNature: 1 })], GEN6, { theirParalysis: true })
     // Level 100, 252 EVs neutral base 100: 299; x0.25 = 74.75, rounded to 75.
     expect(rows[0].speed).toBe(75)
+  })
+})
+
+describe('scouted speed', () => {
+  const labels = (over: Partial<SpeedMon>, opts = {}) => speedTiers([them({ seen: true, ...over })], VGC, opts).map(r => `${r.label}: ${r.speed}`)
+
+  it('a seen Choice Scarf or Iron Ball changes the benchmarks and says so', () => {
+    expect(labels({ item: 'Choice Scarf' })).toEqual(['Max+, Scarf (seen): 250', 'Max neutral, Scarf (seen): 228'])
+    expect(labels({ item: 'Iron Ball' })[0]).toBe('Max+, Iron Ball (seen): 83')
+    expect(labels({ item: 'Leftovers' })).toEqual(['Max+: 167', 'Max neutral: 152'])
+  })
+
+  it('Booster Energy, Surge Surfer and Unburden get their speed; Unburden drops the item', () => {
+    expect(labels({ item: 'Booster Energy', abilities: ['Quark Drive'] })[0]).toBe('Max+, Booster (seen): 250')
+    expect(labels({ abilities: ['Surge Surfer'], abilitySeen: true })).toContain('Surge Surfer on Electric Terrain: 334')
+    expect(labels({ abilities: ['Unburden'], abilitySeen: true, item: 'Iron Ball' })).toContain('Unburden after its item is used: 334')
+    expect(speedTiers([them({ abilities: ['Unburden'] })], VGC)).toHaveLength(2) // not scouted: no extra row
+  })
+
+  it('a seen Booster Energy leaves no room for the "what if Choice Scarf" row', () => {
+    const all = { showAll: true }
+    const bundle = { abilities: ['Quark Drive'] }
+    expect(labels({ ...bundle, item: 'Booster Energy' }, all).some(l => l.includes('Scarf'))).toBe(false)
+    expect(labels({ ...bundle, item: 'Booster Energy' }, all)).toContain('Max+, Booster (seen): 250')
+    expect(labels(bundle, all)).toContain('Max+ Scarf: 250') // item not known: the row stays
+  })
+
+  it('a scouted set without an ability adds no ability row, and its item still counts', () => {
+    const mon: PrepMon = { pickId: 't1', pokemonId: '1', name: 'foe', types: [], abilities: ['Limber', 'Unburden', 'Surge Surfer'], stats: base }
+    const rows = (over: { item?: string; ability?: string }) => speedTiers(
+      [toSpeedMon('them', {}, { t1: { moves: ['Fake Out'], seen: { moves: ['Fake Out'], abilities: [] }, ...over } })(mon)], VGC).map(r => r.label)
+    expect(rows({})).toEqual(['Max+', 'Max neutral'])
+    expect(rows({ item: 'Choice Scarf' })).toEqual(['Max+, Scarf (seen)', 'Max neutral, Scarf (seen)'])
+    expect(rows({ ability: 'Unburden' })).toContain('Unburden after its item is used')
+    expect(rows({ ability: 'Unburden' })).not.toContain('Surge Surfer on Electric Terrain')
+  })
+
+  it('names only the facts that touch Speed', () => {
+    expect(speedFacts({ item: 'Choice Scarf', ability: 'Swift Swim' })).toEqual(['Choice Scarf', 'Swift Swim'])
+    expect(speedFacts({ item: 'Life Orb', ability: 'Rough Skin' })).toEqual([])
+  })
+
+  it('my read wins over the scouted item', () => {
+    const mon: PrepMon = { pickId: 't1', pokemonId: '1', name: 'foe', types: [], abilities: ['Blaze', 'Unburden'], stats: base }
+    const scouted = { t1: { item: 'Choice Scarf', ability: 'Unburden', moves: [], seen: { moves: [], abilities: [] } } }
+    expect(toSpeedMon('them', {}, scouted)(mon)).toMatchObject({ item: 'Choice Scarf', abilities: ['Unburden'], seen: true })
+    const read = (item: string) => toSpeedMon('them', { t1: { invest: 0, nature: 'neutral', item } }, scouted)(mon)
+    expect(read('Iron Ball')).toMatchObject({ invest: 0, item: 'Iron Ball' })
+    expect(read('Iron Ball').itemSeen).toBeUndefined()
+    // Blank in the editor means "Unknown", so the scouted item fills it and the row says so.
+    expect(read('')).toMatchObject({ invest: 0, item: 'Choice Scarf', itemSeen: true })
+    expect(speedTiers([read('')], VGC).map(r => r.label)).toContain('Your read, Scarf (seen)')
+    expect(toSpeedMon('you', {}, scouted)(mon).item).toBeUndefined()
   })
 })

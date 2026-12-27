@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateScouting, keyName, pickKeys, scoutGames, type ScoutMatchRow } from '@/lib/scouting'
+import { aggregateScouting, keyName, pickKeys, scoutGames, scoutWeeks, type ScoutMatchRow } from '@/lib/scouting'
 import { buildSubmittedReport, emptyGame, fromParsedGame, type ReportGame, type RosterMon } from '@/lib/match-report'
 import { parseShowdownLog } from '@/lib/showdown-replay'
 
@@ -141,5 +141,72 @@ describe('scouting from completed match reports', () => {
     expect(pickKeys(games)).not.toContain('species:Iron Hands')
     expect(keyName('species:Iron Hands', new Map())).toBe('Iron Hands')
     expect(keyName('o1', new Map([['o1', { name: 'Garchomp' }]]))).toBe('Garchomp')
+  })
+})
+
+describe('week by week', () => {
+  const game = (over: Record<string, unknown>) => ({ gameNumber: 1, winner: 'home', brought: { home: ['o1', 'o2'], away: ['m1p'] }, events: [], ...over })
+  const week = (n: number, games: unknown[], over: Partial<ScoutMatchRow> = {}): ScoutMatchRow => match({
+    id: `w${n}`, week_number: n, home_score: 2, away_score: 1, winner_team_id: OPP, ...over,
+    notes: { submissions: { home: { report: { games } } } },
+  })
+  const matches = [
+    week(1, [game({})], { away_team_id: 'kanto' }), // made before revealed sets were stored
+    week(2, [
+      game({
+        leads: { home: ['o1'], away: ['m1p'] }, tera: [{ team: 'home', mon: 'o1', type: 'Steel' }],
+        revealed: { home: { o1: { moves: ['Earthquake'], item: 'Life Orb', tera: 'Steel' } }, away: { m1p: { moves: ['Rock Slide'], item: 'Secret' } } },
+        events: [{ victim: 'm1p', victimTeam: 'away', killer: 'o1', credit: 'direct' }, { victim: 'o2', victimTeam: 'home', killer: 'm1p', credit: 'direct' }],
+      }),
+    ]),
+    // They play away here and lose on the recorded winner although the score reads level.
+    week(3, [game({ brought: { home: ['x'], away: ['o1'] }, revealed: { home: {}, away: { o1: { moves: ['Protect', 'Earthquake'], item: 'Choice Scarf', ability: 'Rough Skin' } } } })],
+      { home_team_id: 'johto', away_team_id: OPP, home_score: 1, away_score: 1, winner_team_id: 'johto' }),
+    match({ id: 'w4', week_number: 4, winner_team_id: null, notes: '' }), // completed with no report
+    week(5, [game({})], { status: 'scheduled' }),
+  ]
+  const games = scoutGames(matches, OPP)
+
+  it('lists every completed match, latest first, with opponent, score and result from their side', () => {
+    expect(scoutWeeks(matches, OPP, games).map(w => [w.weekNumber, w.opponentTeamId, w.score, w.result, w.games.length])).toEqual([
+      [4, ME, null, null, 0],
+      [3, 'johto', [1, 1], 'lost', 1],
+      [2, ME, [2, 1], 'won', 1],
+      [1, 'kanto', [2, 1], 'won', 1],
+    ])
+  })
+
+  it('keeps brings, leads, Tera, KOs, deaths and reveals per week', () => {
+    const [g] = scoutWeeks(matches, OPP, games).find(w => w.weekNumber === 2)!.games
+    expect(g).toMatchObject({ mons: ['o1', 'o2'], leads: ['o1'], tera: [{ mon: 'o1', type: 'Steel' }] })
+    expect(g.stats).toEqual({ o1: { direct: 1, passive: 0, faints: 0 }, o2: { direct: 0, passive: 0, faints: 1 } })
+    expect(g.revealed).toEqual({ o1: { moves: ['Earthquake'], item: 'Life Orb', tera: 'Steel' } }) // never the other side's
+  })
+
+  it('merges what was shown over the weeks, latest week first', () => {
+    const chomp = aggregateScouting(games).mons.find(m => m.key === 'o1')!
+    expect(chomp.weeks).toEqual([1, 2, 3])
+    expect(chomp.revealed).toEqual({
+      items: [{ value: 'Choice Scarf', weeks: [3] }, { value: 'Life Orb', weeks: [2] }],
+      abilities: [{ value: 'Rough Skin', weeks: [3] }],
+      moves: [{ value: 'Earthquake', weeks: [3, 2] }, { value: 'Protect', weeks: [3] }],
+      tera: [{ value: 'Steel', weeks: [2] }],
+    })
+  })
+
+  it('an older report loads as "not recorded", and malformed reveals are dropped', () => {
+    expect(games.find(g => g.weekNumber === 1)!.revealed).toBeNull()
+    const [bad] = scoutGames([week(6, [game({ revealed: { home: { o1: { moves: 'x', item: 7 }, o2: null } } })])], OPP)
+    expect(bad.revealed).toEqual({ o1: { moves: [] } })
+  })
+
+  it('reads every revealed name as one line, whatever was stored', () => {
+    const evil = 'Leftovers\r\nAbility: Fake\n- Fake Move'
+    const [g] = scoutGames([week(6, [game({
+      tera: [{ team: 'home', mon: 'o1', type: 'Steel\n- Fake Move' }, { team: 'home', mon: 'o1', type: '\n' }],
+      revealed: { home: { o1: { item: evil, ability: '- Rough\u2028Skin', tera: 'Steel\u0000', moves: ['\n- Protect', '\n', 7] } } },
+    })])], OPP)
+    expect(g.revealed).toEqual({ o1: { item: 'Leftovers Ability: Fake - Fake Move', ability: 'Rough Skin', tera: 'Steel', moves: ['Protect'] } })
+    expect(g.tera).toEqual([{ mon: 'o1', type: 'Steel - Fake Move' }])
   })
 })

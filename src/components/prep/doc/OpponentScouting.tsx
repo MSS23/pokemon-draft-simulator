@@ -1,22 +1,41 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import Link from 'next/link'
-import { Binoculars, ExternalLink } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Binoculars } from 'lucide-react'
+import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
+import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import type { ScoutingBookState } from '@/components/prep/useScoutingBook'
 import { Button } from '@/components/ui/button'
-import { EmptyState, HQCard, LoadingLine, MonChip, SectionHeader, StatusPill, TypeChip } from '@/components/team-hq/ui'
+import { EmptyState, HQCard, LoadingLine, MonChip, SectionHeader } from '@/components/team-hq/ui'
 import { LeagueService } from '@/lib/league-service'
-import { aggregateScouting, keyName, scoutGames, type ScoutReport } from '@/lib/scouting'
+import { NOTE_LIMITS } from '@/lib/prep/scouting-book'
+import { itemNames } from '@/lib/prep/team-builder'
+import type { PrepData, PrepMon } from '@/lib/prep/types'
+import { aggregateScouting, keyName, scoutGames, scoutWeeks, type ScoutReport, type ScoutWeek } from '@/lib/scouting'
+import { ScoutHistory, type HistoryNote } from './ScoutHistory'
+import { ScoutRosterRow, SourceMark } from './ScoutRosterRow'
 
-type Loaded = { report: ScoutReport; picks: Map<string, { name: string; pokemonId: string }> }
+type Loaded = { report: ScoutReport; weeks: ScoutWeek[]; picks: Map<string, { name: string; pokemonId: string }> }
+
+const ITEM_LIST = 'scout-items'
+const weekNumbers = (games: ScoutReport['games']) => [...new Set(games.map(g => g.weekNumber))]
 
 /**
- * Opponent scouting for the Matchup doc: who they brought, led with and
- * Terastallized, their K/D, and every past replay and VOD. Built only from
- * completed match reports (what was seen in play), never from their prep,
- * Build sets or team sheets.
+ * Opponent scouting for the Matchup doc: what every drafted Pokemon showed in past weeks, a
+ * week-by-week history, and my private notes for games without a replay. Built only from
+ * completed match reports and those notes, never from their prep, Build sets or team sheets.
  */
-export function OpponentScouting({ leagueId, opponentTeamId, opponentName }: { leagueId: string; opponentTeamId: string; opponentName: string }) {
+export function OpponentScouting({ leagueId, opponentTeamId, opponentName, theirs, scouting, data: prep, teamName }: {
+  leagueId: string
+  opponentTeamId: string
+  opponentName: string
+  /** Their drafted roster: every Pokemon gets a row. Only its species is read, never a set. */
+  theirs: PrepMon[]
+  scouting: ScoutingBookState
+  data: PrepData | null
+  teamName: (id: string) => string
+}) {
+  const rules = usePrepRules()
   const [data, setData] = useState<Loaded | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -27,86 +46,99 @@ export function OpponentScouting({ leagueId, opponentTeamId, opponentName }: { l
     setFailed(false)
     LeagueService.getTeamScoutingData(opponentTeamId)
       .then(({ matches, legacy, picks }) => {
-        if (active) setData({ report: aggregateScouting(scoutGames(matches, opponentTeamId, legacy)), picks })
+        if (!active) return
+        const games = scoutGames(matches, opponentTeamId, legacy)
+        setData({ report: aggregateScouting(games), weeks: scoutWeeks(matches, opponentTeamId, games), picks })
       })
       .catch(() => { if (active) setFailed(true) })
     return () => { active = false }
   }, [opponentTeamId, attempt])
 
+  const items = useMemo(() => itemNames(rules).map(i => <option key={i} value={i} />), [rules])
   const titleId = `scouting-${opponentTeamId}`
   const report = data?.report
-  const name = (key: string) => keyName(key, data?.picks ?? new Map())
-  const reports = report ? new Set(report.games.map(g => g.matchId)).size : 0
+  const weeks = data?.weeks ?? []
+  const notes = scouting.book.notes
+  const roster = new Map(theirs.map(m => [m.pickId, m]))
+  const seen = new Map((report?.mons ?? []).map(m => [m.key, m]))
+  const others = (report?.mons ?? []).filter(m => !roster.has(m.key))
+  const withData = weekNumbers((report?.games ?? []).filter(g => g.mons.length > 0))
+  const withBringList = weekNumbers((report?.games ?? []).filter(g => g.source === 'brought'))
+  const notedWeeks = theirs.flatMap(m => Object.entries(notes[m.pickId]?.weeks ?? {}))
+    .filter(([w, e]) => e.brought && !withBringList.includes(Number(w))).map(([w]) => Number(w))
+  const weekChoices = weeks.length
+    ? weeks.filter((w, i) => weeks.findIndex(x => x.weekNumber === w.weekNumber) === i)
+      .map(w => ({ week: w.weekNumber, label: `Week ${w.weekNumber} vs ${teamName(w.opponentTeamId) || 'another team'}` }))
+    : Array.from({ length: NOTE_LIMITS.maxWeek }, (_, i) => ({ week: i + 1, label: `Week ${i + 1}` }))
+  const historyNotes: Record<number, HistoryNote[]> = {}
+  for (const m of theirs) {
+    for (const [week, entry] of Object.entries(notes[m.pickId]?.weeks ?? {})) {
+      (historyNotes[Number(week)] ??= []).push({ name: m.name, pokemonId: m.pokemonId, week: entry })
+    }
+  }
+  const monOf = (key: string) => {
+    const pick = roster.get(key) ?? data?.picks.get(key)
+    return { name: pick?.name ?? keyName(key, new Map()), pokemonId: pick?.pokemonId ?? null }
+  }
 
   return (
-    <HQCard aria-labelledby={titleId}>
+    <HQCard aria-labelledby={titleId} className="space-y-3">
       <SectionHeader
         id={titleId}
         icon={Binoculars}
         title={`Scouting: ${opponentName}`}
-        hint={report && report.gamesPlayed > 0 ? `${report.gamesPlayed} game${report.gamesPlayed === 1 ? '' : 's'} from ${reports} completed report${reports === 1 ? '' : 's'}` : 'From completed match reports'}
+        hint={report && report.gamesPlayed > 0
+          ? `${report.gamesPlayed} game${report.gamesPlayed === 1 ? '' : 's'} over ${weeks.length} completed match${weeks.length === 1 ? '' : 'es'}`
+          : 'From completed match reports'}
       />
       {failed ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <p>Could not load past match reports.</p>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <p role="alert">Could not load past match reports. Your notes still work.</p>
           <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setAttempt(n => n + 1)}>Retry</Button>
         </div>
       ) : !report ? (
-        <LoadingLine text="Loading past match reports…" className="mt-3" />
-      ) : report.gamesPlayed === 0 ? (
-        <EmptyState className="mt-3" icon={Binoculars} text={`No completed match reports for ${opponentName} yet.`} hint="Scouting fills in from confirmed results with a replay, a video or a KO report." />
-      ) : (
-        <div className="mt-3 space-y-4">
-          <ul className="divide-y" aria-label={`${opponentName} Pokémon seen in past games`}>
-            {report.mons.map(m => {
-              const pick = data?.picks.get(m.key)
-              return (
-                <li key={m.key} className="flex flex-col gap-1.5 py-2 sm:flex-row sm:items-center sm:gap-3">
-                  <MonChip id={pick?.pokemonId ?? null} name={name(m.key)} className="self-start text-sm sm:w-48 sm:shrink-0" />
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="tabular-nums"><span className="font-semibold">Brought {m.broughtGames + m.seenGames}/{report.gamesPlayed}</span>{m.seenGames > 0 && <span className="text-muted-foreground"> ({m.seenGames} seen scoring or fainting)</span>}</span>
-                    {report.leadGames > 0 && m.leads > 0 && <span className="tabular-nums text-muted-foreground">· Led {m.leads}/{report.leadGames}</span>}
-                    <span className="tabular-nums text-muted-foreground">· KOs {m.direct + m.passive}{m.passive > 0 ? ` (${m.direct} direct, ${m.passive} passive)` : ''} · Fainted {m.faints}</span>
-                    {m.tera.map((t, i) => (
-                      <span key={i} className="inline-flex items-center gap-1"><TypeChip type={t.type} /><span className="text-muted-foreground">Tera, Week {t.week}</span></span>
-                    ))}
-                  </div>
-                </li>
-              )
-            })}
+        <LoadingLine text="Loading past match reports…" />
+      ) : report.gamesPlayed === 0 && (
+        <EmptyState icon={Binoculars} text={`No completed match reports for ${opponentName} yet.`} hint="Watched them play on Switch or YouTube? Add your own notes below." />
+      )}
+
+      {(report || failed) && theirs.length > 0 && (
+        <div>
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><SourceMark source="replay" /><span aria-hidden>Replay</span></span>
+            <span className="inline-flex items-center gap-1"><SourceMark source="notes" /><span aria-hidden>Your notes, private to you</span></span>
+          </p>
+          <PrepSyncStatus sync={scouting.sync} label="Scouting notes" />
+          <ul className="divide-y" aria-label={`${opponentName} roster scouting`}>
+            {theirs.map(m => (
+              <ScoutRosterRow key={m.pickId} mon={m} seen={seen.get(m.pickId)} withData={withData} withBringList={withBringList} notedWeeks={notedWeeks}
+                games={report?.gamesPlayed ?? 0} leadGames={report?.leadGames ?? 0} loaded={!!report} scouting={scouting} data={prep} weeks={weekChoices} itemList={ITEM_LIST} />
+            ))}
           </ul>
-
-          <div>
-            <h4 className="text-xs font-semibold text-muted-foreground">Past games</h4>
-            <ul className="mt-1 divide-y">
-              {report.games.map(g => {
-                const links = report.links.filter(l => l.matchId === g.matchId && l.gameNumber === g.gameNumber)
-                return (
-                  <li key={`${g.matchId}-${g.gameNumber}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-sm">
-                    <Link href={`/league/${leagueId}/matchup/${g.matchId}`} className="inline-flex min-h-11 items-center font-medium underline-offset-2 hover:underline sm:min-h-0">
-                      Week {g.weekNumber}{g.gameNumber ? ` · Game ${g.gameNumber}` : ''}
-                    </Link>
-                    {g.won !== null && <StatusPill tone="neutral">{g.won ? `${opponentName} won` : `${opponentName} lost`}</StatusPill>}
-                    <span className="text-xs text-muted-foreground">{g.source === 'brought' ? 'Bring list' : 'Seen scoring or fainting'}</span>
-                    <span className="ml-auto flex gap-1">
-                      {links.map(l => (
-                        <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary underline-offset-2 hover:underline sm:min-h-8">
-                          {l.kind === 'replay' ? 'Replay' : 'VOD'}<ExternalLink className="h-3 w-3" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
-                        </a>
-                      ))}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-
-          {report.inferredGames > 0 && (
-            <p className="text-xs text-muted-foreground">Older reports have no bring list, so those games count only Pokémon seen scoring or fainting.</p>
-          )}
-          <p className="text-xs text-muted-foreground">Only what was seen in completed matches. {opponentName}&apos;s prep, Build sets and team sheets are never shown.</p>
+          <datalist id={ITEM_LIST}>{items}</datalist>
         </div>
       )}
+
+      {others.length > 0 && (
+        <div className="space-y-1">
+          <h4 className="text-xs font-semibold text-muted-foreground">Also seen, not on the current roster</h4>
+          <ul className="flex flex-wrap gap-1.5">
+            {others.map(m => { const { name, pokemonId } = monOf(m.key); return <li key={m.key}><MonChip id={pokemonId} name={name} tag={`${m.games} game${m.games === 1 ? '' : 's'}`} /></li> })}
+          </ul>
+        </div>
+      )}
+
+      {weeks.length > 0 && (
+        <div>
+          <h4 className="text-xs font-semibold text-muted-foreground">Week by week</h4>
+          <ScoutHistory weeks={weeks} leagueId={leagueId} teamName={teamName} monOf={monOf} notes={historyNotes} />
+        </div>
+      )}
+
+      {!!report?.inferredGames && (
+        <p className="text-xs text-muted-foreground">Reports without a bring list count only Pokémon seen scoring or fainting.</p>
+      )}
+      <p className="text-xs text-muted-foreground">Only what was seen in completed matches, and your own notes. {opponentName}&apos;s prep, Build sets and team sheets are never shown.</p>
     </HQCard>
   )
 }

@@ -10,6 +10,7 @@ import type { StatSystem } from '@/lib/prep/format-rules'
 import type { PrepMon } from '@/lib/prep/types'
 import { copyText } from './MyTeamCard'
 import { usePrepRules } from './PrepRulesContext'
+import { useScoutingBook } from './useScoutingBook'
 
 export const CALC_LINKS = [
   { label: 'Open Showdown calc', href: 'https://calc.pokemonshowdown.com/' },
@@ -18,7 +19,8 @@ export const CALC_LINKS = [
 
 /**
  * "Copy both teams for Showdown calc": my sets plus their roster as Showdown text, for an
- * outside calc's import box. Their side is species plus my own speed reads, never their prep.
+ * outside calc's import box. Their side is species, my own speed reads and the scouted sets
+ * I put in prep, never their prep.
  */
 export function CalcHandoff({ mine, theirs, storeKey, teamId, opponentId }: {
   mine: PrepMon[]
@@ -31,12 +33,14 @@ export function CalcHandoff({ mine, theirs, storeKey, teamId, opponentId }: {
   const id = useId().replace(/:/g, '')
   const field = useRef<HTMLTextAreaElement>(null)
   const { overrides } = useSpeedOverrides(storeKey, teamId, opponentId)
+  const { applied } = useScoutingBook(storeKey, teamId, opponentId).book
   const [unitChoice, setUnit] = useState<StatSystem>('ev')
   const unit = rules.statSystem === 'sp' ? unitChoice : 'ev'
   const [status, setStatus] = useState('')
-  const text = calcHandoffText(mine, theirs, overrides, rules, unit)
+  const text = calcHandoffText(mine, theirs, overrides, rules, unit, applied)
   const copy = (value: string, what: string) => copyText(value, field.current).then(s => setStatus(s === 'Copied.' ? `Copied ${what}.` : s))
   const reads = theirs.filter(m => overrides[m.pickId]).length
+  const scouted = theirs.filter(m => applied[m.pickId]).length
 
   return (
     <HQCard data-calc-handoff className="space-y-3">
@@ -44,7 +48,7 @@ export function CalcHandoff({ mine, theirs, storeKey, teamId, opponentId }: {
         icon={Calculator}
         as="h3"
         title="Calc handoff"
-        hint={`Your sets and their roster as Showdown text. Their side is species only${reads ? `, plus your ${reads} speed ${reads === 1 ? 'read' : 'reads'}` : ''}: never their prep.`}
+        hint={`Your sets and their roster as Showdown text. Their side is species only${reads ? `, plus your ${reads} speed ${reads === 1 ? 'read' : 'reads'}` : ''}${scouted ? `, plus ${scouted} scouted ${scouted === 1 ? 'set' : 'sets'} (named "Scouted")` : ''}: never their prep.`}
       />
       {rules.statSystem === 'sp' && (
         <div role="group" aria-label="Calc units" className="flex flex-wrap gap-2">

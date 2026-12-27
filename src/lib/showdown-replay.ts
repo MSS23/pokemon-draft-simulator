@@ -11,7 +11,7 @@
  * sheets): identities come from |switch| / |drag| / |replace| DETAILS.
  */
 
-export const PARSER_VERSION = 'showdown-1'
+export const PARSER_VERSION = 'showdown-2'
 export const DEFAULT_REPLAY_HOSTS = ['replay.pokemonshowdown.com']
 
 // ---------------------------------------------------------------------------
@@ -123,6 +123,16 @@ export const DEFAULT_KO_RULES: KORules = {
 export const RULES_VERSION = (rules: KORules) =>
   Object.values(rules).map(v => v[0]).join('')
 
+/** What a Pokemon showed in one game. Only facts from the battle log: nothing is guessed. */
+export interface RevealedSet {
+  /** Moves it used, in order, once each. */
+  moves: string[]
+  /** The item it brought (not one it was given by Trick, Thief...). */
+  item?: string
+  ability?: string
+  tera?: string
+}
+
 export interface ParsedPokemon {
   /** Stable per-game id: side + in-battle name. */
   id: string
@@ -134,6 +144,8 @@ export interface ParsedPokemon {
   revived: boolean
   directKOs: number
   passiveKOs: number
+  /** Absent when it showed nothing. */
+  revealed?: RevealedSet
 }
 
 export interface FaintEvent {
@@ -194,7 +206,17 @@ export interface ParseOptions {
 
 /** One stay on the field. Credits point at a stint, so an Illusion reveal can
  *  move everything done while disguised onto the real Pokemon. */
-interface Stint { monId: string; side: Side }
+interface Stint { monId: string; side: Side; /** Copied another Pokemon (Ditto): its moves and ability are not its own. */ transformed?: boolean }
+
+/**
+ * One line's worth of evidence, resolved after the log is read so an Illusion reveal moves it
+ * to the real Pokemon. `lost` = from here on what it holds (or its ability) is no longer its own.
+ */
+type Clue =
+  | { kind: 'move' | 'item' | 'ability' | 'tera'; by: Stint; value: string }
+  | { kind: 'itemLost' | 'abilityLost' | 'switchedIn' | 'megaEvolved'; by: Stint }
+  /** Trick / Switcheroo: each item shown belonged to the other side of the swap. */
+  | { kind: 'swap'; a: Stint; b: Stint; owned: { by: Stint; value: string }[] }
 
 interface Mon {
   id: string
@@ -220,6 +242,16 @@ const HAZARDS = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'g
 const WEATHER_DAMAGE = new Set(['sandstorm', 'hail'])
 const FOE_ITEMS = new Set(['rockyhelmet', 'jabocaberry', 'rowapberry'])
 
+/** Abilities that heal an ally: the only -heal lines whose [of] is the ability's owner. */
+const ALLY_HEAL = new Set(['hospitality'])
+/** Abilities that overwrite the ability of the Pokemon that touched them. */
+const OVERWRITE_ABILITY = new Set(['mummy', 'lingeringaroma', 'wanderingspirit'])
+/** "item: Life Orb" -> { kind: 'item', name: 'Life Orb' }. */
+function effectOf(text: string | undefined): { kind: 'item' | 'ability'; name: string } | null {
+  const m = text?.match(/^(item|ability):\s*(.+)$/)
+  return m ? { kind: m[1] as 'item' | 'ability', name: m[2].trim() } : null
+}
+
 const toId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 const speciesOf = (details: string) => details.split(',')[0].trim()
 const other = (side: Side): Side => (side === 'p1' ? 'p2' : 'p1')
@@ -241,6 +273,9 @@ function tags(parts: string[]): Record<string, string> {
   return out
 }
 
+/** Battle lines that can show part of a set. Chat, joins, raw HTML and messages may contain any text, so they never count. */
+const EVIDENCE_LINE = /^(?:move|cant|switch|drag|replace|detailschange|-(?!message$|hint$).+)$/
+
 export function parseShowdownLog(log: string, options: ParseOptions = {}): ParsedGame {
   const rules: KORules = { ...DEFAULT_KO_RULES, ...options.rules }
   const players: Record<Side, string> = { p1: '', p2: '' }
@@ -261,6 +296,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
   const megasUsed: ParsedGame['megasUsed'] = []
   let leads: Record<Side, string[]> | null = null
   const warnings: string[] = []
+  const clues: Clue[] = []
 
   let gameType: 'singles' | 'doubles' = 'singles'
   let format = ''
@@ -300,6 +336,99 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
     }
     const mon = monFor(p.side, p.name)
     return { monId: mon.id, side: p.side }
+  }
+
+  /** The Pokemon an ident names, only if it is already in the battle (never "p2: PlayerName"). */
+  const seenStint = (ident: string | undefined): Stint | undefined => {
+    const p = ident ? parseIdent(ident) : null
+    if (!p) return undefined
+    return (p.slot && slots.get(p.side + p.slot)) || (mons.has(`${p.side}:${p.name}`) ? { monId: `${p.side}:${p.name}`, side: p.side } : undefined)
+  }
+
+  const clue = (kind: 'move' | 'item' | 'ability' | 'tera', by: Stint | undefined, value: string | undefined) => {
+    if (!by || !value || value.startsWith('[')) return
+    if (by.transformed && (kind === 'move' || kind === 'ability')) return
+    if (kind === 'ability' && value.startsWith('Embody Aspect')) return // Ogerpon's Tera form, not the ability on its set
+    clues.push({ kind, by, value: value.trim() })
+  }
+  const lost = (kind: 'itemLost' | 'abilityLost', by: Stint | undefined) => { if (by) clues.push({ kind, by }) }
+  let swap: Extract<Clue, { kind: 'swap' }> | null = null
+
+  /** Reads what one log line shows about sets: moves, items, abilities, Tera. */
+  const readClues = (cmd: string, parts: string[], t: Record<string, string>) => {
+    const self = seenStint(parts[1])
+    const of = seenStint(t.of)
+    const from = effectOf(t.from)
+    const byTrick = /^move: (Trick|Switcheroo)$/i.test(t.from ?? '')
+
+    if (cmd === '-item' || cmd === '-enditem') {
+      if (byTrick) {
+        // "-item X" = X now holds its partner's item; "-enditem X" = X gave its own away.
+        const owner = !swap || !self ? undefined : cmd === '-enditem' ? self : swap.a.monId === self.monId ? swap.b : swap.a
+        if (swap && owner && parts[2]) swap.owned.push({ by: owner, value: parts[2] })
+        return
+      }
+      if (cmd === '-enditem') { clue('item', self, parts[2]); return lost('itemLost', self) }
+      if (t.from === undefined || toId(from?.name ?? '') === 'frisk') {
+        clue('item', self, parts[2])
+        if (from) clue('ability', of, from.name)
+        return
+      }
+      // Thief, Covet, Magician, Pickpocket, Bestow: the item was [of]'s. Harvest, Recycle, Pickup name nobody.
+      clue('item', of, parts[2])
+      lost('itemLost', of)
+      lost('itemLost', self)
+      if (from?.kind === 'ability') clue('ability', self, from.name)
+      return
+    }
+
+    if (cmd === '-ability') {
+      if (t.from === undefined) return clue('ability', self, parts[2])
+      // Trace, Receiver: the ability shown was [of]'s; the tag names this Pokemon's own.
+      if (from?.kind === 'ability') { clue('ability', self, from.name); clue('ability', of, parts[2]) }
+      return lost('abilityLost', self)
+    }
+    if (cmd === '-endability') { clue('ability', self, parts[2]); return lost('abilityLost', self) }
+
+    if (from?.kind === 'item') clue('item', of && FOE_ITEMS.has(toId(from.name)) ? of : self, from.name)
+    if (from?.kind === 'ability') {
+      const healsSelf = cmd === '-heal' && !ALLY_HEAL.has(toId(from.name))
+      clue('ability', of && !healsSelf ? of : self, from.name)
+    }
+
+    switch (cmd) {
+      case 'move': {
+        // A move called by another effect (Metronome, Dancer, Magic Bounce, Instruct) is not evidence; Sleep Talk calls its user's own.
+        const called = t.from !== undefined && !/^(move: )?Sleep Talk$/i.test(t.from)
+        const special = t.zeffect !== undefined || /^(G-)?Max /.test(parts[2] ?? '') || parts[2] === 'Struggle'
+        if (!called && !special) clue('move', self, parts[2])
+        break
+      }
+      case 'cant':
+      case '-block':
+      case '-activate': {
+        const effect = effectOf(parts[2])
+        if (effect) clue(effect.kind, self, effect.name)
+        if (effect && OVERWRITE_ABILITY.has(toId(effect.name))) lost('abilityLost', of)
+        if (/^move: (Trick|Switcheroo)$/i.test(parts[2] ?? '') && self && of) {
+          swap = { kind: 'swap', a: self, b: of, owned: [] }
+          clues.push(swap)
+        }
+        if (/^move: Skill Swap$/i.test(parts[2] ?? '')) { lost('abilityLost', self); lost('abilityLost', of) }
+        break
+      }
+      case '-mega':
+        // |-mega|POKEMON|SPECIES|STONE; the stone is empty for Rayquaza. Its ability is the Mega's from here.
+        clue('item', self, parts[3])
+        if (self) clues.push({ kind: 'megaEvolved', by: self })
+        break
+      case '-terastallize':
+        clue('tera', self, parts[2])
+        break
+      case '-transform':
+        if (self) self.transformed = true
+        break
+    }
   }
 
   const ruleCredit = (rule: keyof KORules | 'direct'): KillType => (rule === 'direct' ? 'direct' : rules[rule])
@@ -417,6 +546,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
     const parts = line.slice(1).split('|')
     const cmd = parts[0]
     const t = tags(parts.slice(1))
+    if (EVIDENCE_LINE.test(cmd)) readClues(cmd, parts, t)
     switch (cmd) {
       case 'player': {
         const side = parts[1] as Side
@@ -463,6 +593,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
         mon.stints += 1
         const stint: Stint = { monId: mon.id, side: p.side }
         slots.set(p.side + p.slot, stint)
+        clues.push({ kind: 'switchedIn', by: stint })
         justSwitched.add(mon.id)
         break
       }
@@ -692,6 +823,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
     return new Set(events.filter(e => e.victimSide === side && !e.undoneByRevival).map(e => e.victimId)).size
   }
 
+  const revealed = resolveClues(clues)
   const teams: Record<Side, ParsedPokemon[]> = { p1: [], p2: [] }
   for (const m of mons.values()) {
     if (m.stints === 0 && !preview[m.side].length) continue
@@ -704,6 +836,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
       revived: m.revived,
       directKOs: 0,
       passiveKOs: 0,
+      ...(revealed.has(m.id) ? { revealed: revealed.get(m.id) } : {}),
     })
   }
   // Team preview Pokemon that never came in still belong on the sheet.
@@ -740,6 +873,45 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
   }
   if (options.rosters) applyRosters(game, options.rosters)
   return recount(game)
+}
+
+/** Clues in log order -> what each Pokemon brought. The first own item and ability win; Mega Evolution drops the base ability, so only the Mega's own is kept. */
+function resolveClues(clues: readonly Clue[]): Map<string, RevealedSet> {
+  const out = new Map<string, RevealedSet>()
+  const itemGone = new Set<string>()
+  const abilityGone = new Set<string>()
+  const of = (id: string) => {
+    const set = out.get(id) ?? { moves: [] }
+    out.set(id, set)
+    return set
+  }
+  const ownItem = (id: string, value: string) => { if (!itemGone.has(id)) of(id).item ??= value }
+  for (const c of clues) {
+    if (c.kind === 'swap') {
+      for (const o of c.owned) ownItem(o.by.monId, o.value)
+      itemGone.add(c.a.monId).add(c.b.monId)
+      continue
+    }
+    const id = c.by.monId
+    switch (c.kind) {
+      case 'move': {
+        const set = of(id)
+        if (!set.moves.includes(c.value)) set.moves.push(c.value)
+        break
+      }
+      case 'item': ownItem(id, c.value); break
+      case 'ability':
+        if (!abilityGone.has(id)) of(id).ability ??= c.value
+        break
+      case 'tera': of(id).tera ??= c.value; break
+      case 'itemLost': itemGone.add(id); break
+      case 'abilityLost': abilityGone.add(id); break
+      // Leaving the field restores the ability (Skill Swap, Gastro Acid...); a lost item stays lost.
+      case 'switchedIn': abilityGone.delete(id); break
+      case 'megaEvolved': delete of(id).ability; abilityGone.delete(id); break
+    }
+  }
+  return out
 }
 
 /** Same species ignoring a Mega / hidden forme suffix ("Urshifu-*", "Froslass-Mega"). */

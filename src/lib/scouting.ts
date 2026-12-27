@@ -8,6 +8,9 @@
  * was observed in play: never prep, Build sets or team sheets (CTS privacy).
  */
 
+import { pasteField } from '@/lib/pokepaste-parser'
+import type { RevealedSet } from '@/lib/showdown-replay'
+
 export type BringSource = 'brought' | 'inferred'
 type Side = 'home' | 'away'
 
@@ -20,6 +23,9 @@ export interface ScoutMatchRow {
   away_team_id: string
   notes: string | null
   youtube_url?: string | null
+  home_score?: number | null
+  away_score?: number | null
+  winner_team_id?: string | null
 }
 
 /** Per-Pokemon numbers for one game. */
@@ -36,13 +42,23 @@ export interface ScoutGame {
   leads: string[]
   tera: { mon: string; type: string }[]
   stats: Record<string, MonLine>
+  /** What each Pokemon showed (replays); null when the report did not record it. */
+  revealed: Record<string, RevealedSet> | null
   won: boolean | null
   replayUrl?: string
   vodUrl?: string
 }
 
+/** One value seen in replays and the weeks it was seen in, latest first. */
+export interface Observed { value: string; weeks: number[] }
+/** Everything a Pokemon showed over past weeks, each list ordered latest week first. */
+export interface ObservedSet { items: Observed[]; abilities: Observed[]; moves: Observed[]; tera: Observed[] }
+
 export interface ScoutMon {
   key: string
+  /** Weeks it appeared in, ascending. */
+  weeks: number[]
+  revealed: ObservedSet
   /** Games this Pokemon appeared in (brought + seen). */
   games: number
   broughtGames: number
@@ -73,6 +89,30 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : [])
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
 const https = (v: unknown): string | undefined => (typeof v === 'string' && /^https:\/\/\S+$/.test(v) ? v : undefined)
+
+const MAX_TEXT = 60
+const MAX_MOVES = 12 // over 4 only for oddities such as Mimic; bounds a hand-edited report
+
+/** A stored name (item, ability, move, Tera Type) as one bounded line; undefined when nothing is left. */
+const text = (x: unknown): string | undefined => (typeof x === 'string' && pasteField(x).slice(0, MAX_TEXT).trim()) || undefined
+const isText = (x: string | undefined): x is string => !!x
+
+/** Stored `revealed[side]` -> valid sets; null when the report has none (older or Switch reports). */
+function readRevealed(v: unknown): Record<string, RevealedSet> | null {
+  if (!isObj(v)) return null
+  const out: Record<string, RevealedSet> = {}
+  for (const [key, set] of Object.entries(v)) {
+    if (!isObj(set)) continue
+    const item = text(set.item)
+    const ability = text(set.ability)
+    const tera = text(set.tera)
+    out[key] = {
+      moves: strings(set.moves).map(text).filter(isText).slice(0, MAX_MOVES),
+      ...(item && { item }), ...(ability && { ability }), ...(tera && { tera }),
+    }
+  }
+  return out
+}
 
 function parseNotes(notes: string | null): Record<string, unknown> {
   if (!notes) return {}
@@ -143,9 +183,12 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
         mons: brought.length ? brought : seen,
         leads: isObj(g.leads) ? strings(g.leads[side]) : [],
         tera: (Array.isArray(g.tera) ? g.tera.filter(isObj) : [])
-          .filter(t => t.team === side && typeof t.mon === 'string' && typeof t.type === 'string')
-          .map(t => ({ mon: t.mon as string, type: t.type as string })),
+          .flatMap(t => {
+            const type = text(t.type)
+            return t.team === side && typeof t.mon === 'string' && type ? [{ mon: t.mon, type }] : []
+          }),
         stats,
+        revealed: isObj(g.revealed) ? readRevealed(g.revealed[side]) : null,
         won: g.winner === side ? true : g.winner === other ? false : null,
         replayUrl: https(g.replayUrl),
         vodUrl: https(youtube?.url),
@@ -164,13 +207,37 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
       if (Object.keys(stats).length || replays.length || https(match.youtube_url)) {
         out.push({
           matchId: match.id, weekNumber: match.week_number, gameNumber: 0, source: 'inferred',
-          mons: Object.keys(stats), leads: [], tera: [], stats,
+          mons: Object.keys(stats), leads: [], tera: [], stats, revealed: null,
           won: null, replayUrl: replays[0], vodUrl: https(match.youtube_url),
         })
       }
     }
   }
   return out.sort((a, b) => a.weekNumber - b.weekNumber || a.gameNumber - b.gameNumber)
+}
+
+const latestFirst = (a: Observed, b: Observed) => b.weeks[0] - a.weeks[0] || b.weeks.length - a.weeks.length
+
+function observe(list: Observed[], value: string | undefined, week: number) {
+  if (!value) return
+  const seen = list.find(o => o.value.toLowerCase() === value.toLowerCase())
+  if (!seen) list.push({ value, weeks: [week] })
+  else if (!seen.weeks.includes(week)) seen.weeks = [...seen.weeks, week].sort((a, b) => b - a)
+}
+
+/** What one Pokemon showed over a set of games. Tera comes from the game's Tera list too, which older reports have. */
+export function observedSet(games: readonly ScoutGame[], key: string): ObservedSet {
+  const out: ObservedSet = { items: [], abilities: [], moves: [], tera: [] }
+  for (const g of games) {
+    const set = g.revealed?.[key]
+    observe(out.items, set?.item, g.weekNumber)
+    observe(out.abilities, set?.ability, g.weekNumber)
+    for (const m of set?.moves ?? []) observe(out.moves, m, g.weekNumber)
+    for (const t of g.tera) if (t.mon === key) observe(out.tera, t.type, g.weekNumber)
+    observe(out.tera, set?.tera, g.weekNumber)
+  }
+  for (const list of Object.values(out) as Observed[][]) list.sort(latestFirst)
+  return out
 }
 
 /** Per-Pokemon totals and every replay / VOD link over a team's games. */
@@ -180,9 +247,10 @@ export function aggregateScouting(games: readonly ScoutGame[]): ScoutReport {
   const seenUrls = new Set<string>()
   for (const g of games) {
     for (const key of new Set([...g.mons, ...Object.keys(g.stats)])) {
-      const m = mons.get(key) ?? { key, games: 0, broughtGames: 0, seenGames: 0, leads: 0, tera: [], direct: 0, passive: 0, faints: 0 }
+      const m = mons.get(key) ?? { key, weeks: [], revealed: observedSet(games, key), games: 0, broughtGames: 0, seenGames: 0, leads: 0, tera: [], direct: 0, passive: 0, faints: 0 }
       if (g.mons.includes(key)) {
         m.games += 1
+        if (!m.weeks.includes(g.weekNumber)) m.weeks.push(g.weekNumber)
         if (g.source === 'brought') m.broughtGames += 1
         else m.seenGames += 1
       }
@@ -208,9 +276,42 @@ export function aggregateScouting(games: readonly ScoutGame[]): ScoutReport {
   }
 }
 
+/** One completed match as the history shows it, from the scouted team's side. */
+export interface ScoutWeek {
+  matchId: string
+  weekNumber: number
+  /** The team they faced. */
+  opponentTeamId: string
+  /** Match score, theirs first; null when none was saved. */
+  score: [number, number] | null
+  /** From the match's winner, never the score. */
+  result: 'won' | 'lost' | null
+  /** Empty when the match has no report. */
+  games: ScoutGame[]
+}
+
+/** Every completed match of a team, latest week first, with its games. */
+export function scoutWeeks(matches: readonly ScoutMatchRow[], teamId: string, games: readonly ScoutGame[]): ScoutWeek[] {
+  return matches
+    .filter(m => m.status === 'completed' && (m.home_team_id === teamId || m.away_team_id === teamId))
+    .map((m): ScoutWeek => {
+      const home = m.home_team_id === teamId
+      const scores = home ? [m.home_score, m.away_score] : [m.away_score, m.home_score]
+      return {
+        matchId: m.id,
+        weekNumber: m.week_number,
+        opponentTeamId: home ? m.away_team_id : m.home_team_id,
+        score: typeof scores[0] === 'number' && typeof scores[1] === 'number' ? [scores[0], scores[1]] : null,
+        result: !m.winner_team_id ? null : m.winner_team_id === teamId ? 'won' : 'lost',
+        games: games.filter(g => g.matchId === m.id),
+      }
+    })
+    .sort((a, b) => b.weekNumber - a.weekNumber || a.matchId.localeCompare(b.matchId))
+}
+
 /** Pick ids a set of games refers to (for loading names); species keys are left out. */
 export const pickKeys = (games: readonly ScoutGame[]): string[] =>
-  [...new Set(games.flatMap(g => [...g.mons, ...g.leads, ...Object.keys(g.stats), ...g.tera.map(t => t.mon)]))].filter(k => !k.startsWith('species:'))
+  [...new Set(games.flatMap(g => [...g.mons, ...g.leads, ...Object.keys(g.stats), ...g.tera.map(t => t.mon), ...Object.keys(g.revealed ?? {})]))].filter(k => !k.startsWith('species:'))
 
 /** Display name for a key: the pick's Pokemon, or the species after "species:". */
 export function keyName(key: string, picks: ReadonlyMap<string, { name: string }>): string {

@@ -2008,7 +2008,7 @@ export class LeagueService {
     // teamId goes into a PostgREST filter string below, so it must be a plain uuid.
     if (!supabase || !/^[0-9a-f-]{36}$/i.test(teamId) || (matchIds && matchIds.length === 0)) return empty
     const base = supabase.from('matches')
-      .select('id, league_id, week_number, status, home_team_id, away_team_id, notes, youtube_url')
+      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url')
       .eq('status', 'completed')
     const { data: rows, error } = matchIds
       ? await base.in('id', matchIds)

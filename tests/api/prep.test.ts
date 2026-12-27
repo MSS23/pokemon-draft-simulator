@@ -65,6 +65,24 @@ it('rejects malformed or oversized writes', async () => {
   expect(query.from).not.toHaveBeenCalled()
 })
 
+const scoutingBook = {
+  v: 1,
+  notes: { p1: { item: 'Leftovers', ability: '', tera: 'Steel', moves: ['Protect', '', '', ''], weeks: { 3: { brought: true, note: 'Led it' }, 30: { brought: true, note: '' } } } },
+  applied: { p1: { item: 'Leftovers', moves: ['Protect'], seen: { moves: ['Protect'], abilities: [] }, previous: [{ moves: [], seen: { moves: [], abilities: [] } }] } },
+}
+
+it('refuses an oversized or malformed scouting book', async () => {
+  const note = scoutingBook.notes.p1
+  for (const bad of [
+    { ...note, moves: ['a', 'b', 'c', 'd', 'e'] },
+    { ...note, item: 'x'.repeat(41) },
+    { ...note, weeks: { 3: { brought: true, note: 'x'.repeat(201) } } },
+    { ...note, weeks: { 31: { brought: true, note: '' } } },
+    { ...note, extra: true },
+  ]) expect((await put(0, 'prep:league:user_me:scouting:one:two', { value: { ...scoutingBook, notes: { p1: bad } } })).status).toBe(400)
+  expect(query.from).not.toHaveBeenCalled()
+})
+
 it('isolates game notes and validates the expected value per editor', async () => {
   expect((await get('prep:league:user_me:games:one:two:practice')).status).toBe(400)
   expect((await put(0, key, { value: [] })).status).toBe(400)
@@ -75,6 +93,7 @@ it('isolates game notes and validates the expected value per editor', async () =
     'sets:one': [{ name: 'Arbok', moves: ['Protect'], evs: {}, ivs: {} }],
     'build:one:two': { chosen: ['one'] }, 'calc:one:two': { move: 'Protect' },
     'speed-overrides:one:two': { p1: { spe: 252, nature: 'Jolly', item: 'Choice Scarf' } },
+    'scouting:one:two': scoutingBook,
   })) {
     query.maybeSingle.mockResolvedValueOnce({ data: { version: 1, book: { value } } })
     expect((await put(0, 'prep:league:user_me:' + suffix, { value })).status).toBe(200)

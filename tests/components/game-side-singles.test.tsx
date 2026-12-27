@@ -30,6 +30,7 @@ describe('GameSide in singles', () => {
   it('has one lead, then 2nd to 6th, and allows six KOs a side', () => {
     render(<PrepRulesProvider value={SINGLES}><Side /></PrepRulesProvider>)
     for (const name of ['Lead', '2nd', '3rd', '4th', '5th', '6th']) expect(slot(name)).toBeInTheDocument()
+    expect(within(slot('Lead')).getByRole('option', { name: 'Pokémon' })).toHaveValue('') // short enough for a 390px slot
     expect(screen.queryByLabelText('Mine Lead 2')).toBeNull()
     expect(screen.queryByLabelText('Mine Backup 1')).toBeNull()
     select('Lead', 'p0')

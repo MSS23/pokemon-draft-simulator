@@ -329,7 +329,8 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
       {teams.length < 2 || !teamId || !opponentId ? (
         <EmptyState icon={Users} text={needTeamsText} />
       ) : (
-        <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
+        // Keyed by account and matchup: unsaved text in any tab (pastes, rental code) never outlives either.
+        <Tabs key={matchup} value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
           <div className="relative rounded-xl bg-muted/60">
             <TabsList aria-label="Matchup tools" className="grid h-auto grid-cols-4 bg-transparent">
               {TAB_LABELS.filter(([v]) => primary(v) || v === tab).map(([v, label]) => (
@@ -353,15 +354,15 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           <TabsContent value="doc" className="mt-4">
             {pokemonById
               ? <MatchupDoc myTeam={docTeam(teamId)} opponent={docTeam(opponentId)} mine={mine} theirs={theirs} costs={costs}
-                  data={prep} prepError={prepError} storeKey={store} chosen={build.chosen} leagueId={leagueId} />
+                  data={prep} prepError={prepError} storeKey={store} chosen={build.chosen} leagueId={leagueId} teamName={teamName} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
-            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
+            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
             {mine.length > 0 && <div className="mb-4"><MyTeamCard mine={mine} chosen={build.chosen} /></div>}
-            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
+            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
               bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />

@@ -6,11 +6,13 @@ import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
 import { SpeedPanel } from '@/components/league/prep/PrepSpeedTab'
 import { MyTeamCard } from '@/components/prep/MyTeamCard'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import { useScoutingBook } from '@/components/prep/useScoutingBook'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
   APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader,
 } from '@/components/team-hq/ui'
 import { docTeamSummary, threatMap, weakSummary } from '@/lib/prep/matchup-doc'
+import { seenUtility } from '@/lib/prep/scouting-book'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
@@ -44,7 +46,11 @@ export interface MatchupDocProps {
   chosen?: string[]
   /** League id: adds the Scouting section (the opponent's past results). */
   leagueId?: string
+  /** Team name by id, for the opponent's past matches. */
+  teamName?: (id: string) => string
 }
+
+const NO_NAME = () => ''
 
 export const DOC_SECTIONS = [
   { id: 'doc-rosters', label: 'Rosters', title: 'Rosters', icon: Users },
@@ -181,8 +187,11 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 }
 
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
-export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey, chosen = [], leagueId }: MatchupDocProps) {
+export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey, chosen = [], leagueId, teamName = NO_NAME }: MatchupDocProps) {
   const rules = usePrepRules()
+  const scouting = useScoutingBook(storeKey, myTeam.id, opponent.id)
+  const applied = scouting.book.applied
+  const seen = useMemo(() => seenUtility(applied), [applied])
   const both = mine.length > 0 && theirs.length > 0
   const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
   // Scouting reads league results: draft prep has no league, so no section.
@@ -286,13 +295,13 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       <Section {...section('doc-speed')} hint={rules.hints.speed}>
         {both ? (
           <HQCard>
-            <SpeedPanel mine={mine} theirs={theirs} storeKey={storeKey} teamId={myTeam.id} opponentId={opponent.id} tintTheirs />
+            <SpeedPanel mine={mine} theirs={theirs} storeKey={storeKey} teamId={myTeam.id} opponentId={opponent.id} scouted={applied} tintTheirs />
           </HQCard>
         ) : needBoth}
       </Section>
 
       <Section {...section('doc-utility')} hint={data ? undefined : prepError ? 'Abilities only: movepools did not load.' : 'Abilities only until movepools load.'}>
-        {both ? <UtilityMatrix mine={mine} theirs={theirs} data={data} myName={myTeam.name} theirName={opponent.name} /> : needBoth}
+        {both ? <UtilityMatrix mine={mine} theirs={theirs} data={data} myName={myTeam.name} theirName={opponent.name} seen={seen} /> : needBoth}
       </Section>
 
       <Section {...section('doc-moves')}>
@@ -312,7 +321,8 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
 
       {leagueId && (
         <Section {...section('doc-scouting')}>
-          <OpponentScouting leagueId={leagueId} opponentTeamId={opponent.id} opponentName={opponent.name} />
+          <OpponentScouting leagueId={leagueId} opponentTeamId={opponent.id} opponentName={opponent.name}
+            theirs={theirs} scouting={scouting} data={data} teamName={teamName} />
         </Section>
       )}
 

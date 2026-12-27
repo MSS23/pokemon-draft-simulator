@@ -124,3 +124,28 @@ describe('Showdown replay to report', () => {
     expect(score).toEqual({ home: 1, away: 1 })
   })
 })
+
+describe('revealed sets on a stored report', () => {
+  const log = [
+    '|player|p1|Kai|x|', '|player|p2|Luna|y|', '|gametype|singles|', '|gen|9',
+    '|switch|p1a: IH|Iron Hands, L50|100/100',
+    '|switch|p2a: Chompy|Garchomp, L50, M|100/100',
+    '|turn|1',
+    '|move|p2a: Chompy|Earthquake|p1a: IH',
+    '|move|p1a: IH|Fake Out|p2a: Chompy',
+    '|win|Luna',
+  ].join('\n')
+
+  it('keys them by pick, or species when off the roster, and stores them', () => {
+    const report = buildSubmittedReport([fromParsedGame(parseShowdownLog(log), 'p2', rosters, 1)], rosters)
+    const stored = JSON.parse(JSON.stringify(report)) as typeof report
+    expect(stored.games[0].revealed).toEqual({
+      home: { h1: { moves: ['Earthquake'] } },
+      away: { 'species:Iron Hands': { moves: ['Fake Out'] } },
+    })
+  })
+
+  it('a Switch report has no revealed key, so it reads as not recorded', () => {
+    expect(buildSubmittedReport([emptyGame(1)], rosters).games[0]).not.toHaveProperty('revealed')
+  })
+})

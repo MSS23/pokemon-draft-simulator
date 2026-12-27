@@ -139,7 +139,7 @@ export function GameSide({ title, mons: roster, own, linked, entries, onChange, 
                       <span className="text-sm font-medium text-primary">+ {name(index)}</span>}
                   </button>
                   <select id={`${heading}-${role}-${index}-mon`} name={`${heading}-${role}-${index}-mon`} aria-label={slot} className={control + ' pl-1 pr-6 text-sm font-semibold'} value={id} onChange={e => pick(role,index,id,e.target.value)}>
-                    <option value="">{id ? 'Remove' : 'Choose Pokémon'}</option>
+                    <option value="">{id ? 'Remove' : 'Pokémon'}</option>
                     {id && !mon && <option value={id}>Former pick</option>}
                     {mons.map(m => <option key={m.pickId} value={m.pickId} disabled={m.pickId !== id && !!entries[m.pickId]}>{formatPokemonName(m.name)}</option>)}
                   </select>

@@ -19,7 +19,7 @@ function Team({ state, game, seat, viewer, byId, compact = false }: { state: Ser
   const mons = teamOf(game, seat).map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)
   return (
     <div className="min-w-0">
-      <p className="text-sm font-semibold">{seat === viewer ? `You (${label(state, seat)})` : label(state, seat)}</p>
+      <p className="text-sm font-semibold">{seat === viewer && label(state, seat) !== 'You' ? `You (${label(state, seat)})` : label(state, seat)}</p>
       <ul className={compact ? 'mt-1 grid grid-cols-3 gap-x-1 gap-y-2' : 'mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6'}>
         {mons.map((p) => (
           <li key={p.id} className="flex min-w-0 flex-col items-center text-center">

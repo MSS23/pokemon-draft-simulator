@@ -86,14 +86,28 @@ export interface UtilityRow {
   role: UtilityRole
   you: PrepMon[]
   them: PrepMon[]
+  /** Pick ids on their side seen doing it in past games (scouted), not just able to. */
+  seen: string[]
 }
 
-/** Every role for the format with who fills it on each side. Ability roles work before movepools load. */
-export function utilityMatrix(mine: PrepMon[], theirs: PrepMon[], data: PrepData | null, rules: Pick<PrepRules, 'doubles'>): UtilityRow[] {
+/** Moves and abilities seen in past games, by opponent pick id. */
+export type SeenUtility = Record<string, { moves: string[]; abilities: string[] }>
+
+/**
+ * Every role for the format with who fills it on each side. Ability roles work before movepools load.
+ * A Pokemon seen filling a role is listed even when our movepool data lacks the move.
+ */
+export function utilityMatrix(mine: PrepMon[], theirs: PrepMon[], data: PrepData | null, rules: Pick<PrepRules, 'doubles'>, seen: SeenUtility = {}): UtilityRow[] {
   const kits = new Map([...mine, ...theirs].map(m => [m, kit(m, data)]))
-  return utilityRoles(rules).map(role => ({
-    role,
-    you: mine.filter(m => fills(role, kits.get(m)!, data)),
-    them: theirs.filter(m => fills(role, kits.get(m)!, data)),
-  }))
+  return utilityRoles(rules).map(role => {
+    const seenIds = theirs.filter(m => seen[m.pickId] && fills(role, {
+      moves: seen[m.pickId].moves.map(toId), abilities: seen[m.pickId].abilities.map(toId), fromSet: true,
+    }, data)).map(m => m.pickId)
+    return {
+      role,
+      you: mine.filter(m => fills(role, kits.get(m)!, data)),
+      them: theirs.filter(m => seenIds.includes(m.pickId) || fills(role, kits.get(m)!, data)),
+      seen: seenIds,
+    }
+  })
 }

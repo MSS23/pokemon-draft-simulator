@@ -3,6 +3,7 @@
  * Rental Team code check, and the printable team sheet rows.
  */
 import { describe, expect, it } from 'vitest'
+import { toSpeedMon } from '@/components/league/prep/PrepSpeedTab'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { calcHandoffText, teamSheetRows } from '@/lib/prep/exports'
 import { emptyBuild, formatRentalCode, parseRentalCode, readBuild } from '@/lib/prep/team-builder'
@@ -85,5 +86,47 @@ describe('teamSheetRows', () => {
   it('leaves Tera off in formats without it', () => {
     const rows = teamSheetRows({ ...build, statSystem: 'sp' }, [incineroar, garchomp], null, CHAMPIONS)
     expect(rows[1]).not.toHaveProperty('tera')
+  })
+})
+
+describe('scouted sets in the calc text', () => {
+  const scouted = { t1: { item: 'Choice Specs', ability: 'Protosynthesis', tera: 'Fairy', moves: ['Moonblast', 'Shadow Ball'], seen: { moves: [], abilities: [] } } }
+
+  it('writes only what was revealed, named Scouted, for the Pokemon put in prep', () => {
+    const { theirs } = calcHandoffText([], [theirSecret, dondozo], {}, VGC, 'ev', scouted)
+    const [flutter, zozo] = parsePokePaste(theirs)
+    expect(theirs).toMatch(/^Scouted \(Flutter.Mane\) @ Choice Specs/)
+    expect(flutter).toMatchObject({ item: 'Choice Specs', ability: 'Protosynthesis', teraType: 'Fairy', moves: ['Moonblast', 'Shadow Ball'] })
+    expect(theirs).not.toContain('Secret')
+    expect(theirs).not.toContain('EVs')
+    expect(zozo).toMatchObject({ name: 'Dondozo', moves: [] })
+    expect(theirs.match(/Scouted/g)).toHaveLength(1)
+  })
+
+  it('no stored value can add a line to an exported set', () => {
+    const evil = (s: string) => `${s}\r\n- Injected\u2028Ability: Injected`
+    const clean = calcHandoffText([], [theirSecret], {}, VGC, 'ev', scouted).theirs
+    const { theirs } = calcHandoffText([], [theirSecret], {}, VGC, 'ev', {
+      t1: { ...scouted.t1, item: evil('Choice Specs'), ability: evil('Protosynthesis'), tera: evil('Fairy'), moves: [evil('Moonblast'), '- Shadow Ball'] },
+    })
+    expect(theirs.split(/[\r\n\u2028]/)).toHaveLength(clean.split('\n').length)
+    expect(parsePokePaste(theirs)[0].moves).toHaveLength(2)
+    expect(theirs).toContain('\n- Shadow Ball')
+    const read = calcHandoffText([], [dondozo], { t2: { invest: 0, nature: 'neutral', item: evil('Leftovers') } }, VGC).theirs
+    expect(parsePokePaste(read)[0]).toMatchObject({ name: 'Dondozo', moves: [] })
+  })
+
+  it('a read with the item left blank keeps the scouted item, as the speed ladder does', () => {
+    const read = { t1: { invest: 252, nature: 'plus' as const, item: ' ' } }
+    const { theirs } = calcHandoffText([], [theirSecret], read, VGC, 'ev', scouted)
+    expect(parsePokePaste(theirs)[0].item).toBe('Choice Specs')
+    expect(toSpeedMon('them', read, scouted)({ ...theirSecret, set: undefined }).item).toBe('Choice Specs')
+  })
+
+  it('my read wins on item, and Tera stays out of a format without it', () => {
+    const read = { t1: { invest: 32, nature: 'plus' as const, item: 'Booster Energy' } }
+    const { theirs } = calcHandoffText([], [theirSecret], read, CHAMPIONS, 'ev', scouted)
+    expect(theirs).toMatch(/^Scouted \+ my read \(Flutter.Mane\) @ Booster Energy/)
+    expect(theirs).not.toContain('Tera Type')
   })
 })

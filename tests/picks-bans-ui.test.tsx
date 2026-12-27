@@ -91,6 +91,32 @@ describe('/vgc-draft practice', () => {
   })
 })
 
+describe('/vgc-draft small labels', () => {
+  const finished = (name: string) => {
+    let state: SeriesState = createSeries({ formatId: 'vgc-reg-md', bestOf: 1, mode: 'standard', sequence: VGC_STANDARD }, [{ name }, { name: 'Practice bot' }], 0)
+    for (let turn = currentTurn(state); turn; turn = currentTurn(state)) {
+      const id = POOL.find((p) => availability(state, p.id).kind === 'available')!.id
+      const r = applyAction(state, { type: turn.phase, seat: turn.seat, pokemonId: id }, LEGAL)
+      if (!r.ok) throw new Error(r.error)
+      state = r.state
+    }
+    window.localStorage.setItem('vgc-draft:practice:v1', JSON.stringify(state))
+    render(<VgcDraftPage />)
+  }
+
+  it('a player without a name is "You", never "You (You)"', async () => {
+    finished('You')
+    expect(await screen.findByRole('region', { name: /Game 1 result/ })).toHaveTextContent('You')
+    expect(screen.queryByText('You (You)')).toBeNull()
+  })
+
+  it('a named player keeps the name, and the type filter has room for "All types"', async () => {
+    finished('Kai')
+    expect((await screen.findAllByText('You (Kai)')).length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('Filter by type')).toHaveClass('min-w-[104px]')
+  })
+})
+
 describe('/vgc-draft rooms', () => {
   it('points to practice mode when online rooms are not available yet', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: 'rooms_unavailable' }), { status: 503 }))

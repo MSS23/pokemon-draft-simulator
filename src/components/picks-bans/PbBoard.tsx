@@ -17,7 +17,7 @@ import { PbResult, PbSeriesHistory } from './PbResult'
 
 const PAGE = 60
 const EAGER = 18
-const SELECT = 'h-11 min-w-0 rounded-md border bg-background px-2 text-base md:text-sm'
+const SELECT = 'h-11 min-w-[104px] rounded-md border bg-background px-2 text-base md:text-sm'
 
 export interface PbBoardProps {
   state: SeriesState

@@ -470,3 +470,216 @@ describe('parseShowdownLog: passive causes', () => {
     expect(g.warnings).toEqual([expect.stringContaining('no winner'), expect.stringContaining('random battle')])
   })
 })
+
+describe('revealed sets', () => {
+  const play = (p1: string[], p2: string[], lines: string[]) =>
+    parseShowdownLog([...head('[Gen 9] VGC', 'doubles', p1, p2), ...lines].join('\n'))
+
+  it('reads moves once each, item, ability, Tera and leads through a nickname', () => {
+    const g = play(['Garchomp', 'Incineroar'], ['Rillaboom', 'Flutter Mane'], [
+      '|switch|p1a: Chompy|Garchomp, L50, M|100/100',
+      '|switch|p1b: Kitty|Incineroar, L50, M|100/100',
+      '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+      '|switch|p2b: Flutter Mane|Flutter Mane, L50|100/100',
+      '|-ability|p1b: Kitty|Intimidate|boost',
+      '|-enditem|p2b: Flutter Mane|Booster Energy',
+      '|-activate|p2b: Flutter Mane|ability: Protosynthesis|[fromitem]',
+      '|turn|1',
+      '|-terastallize|p1a: Chompy|Steel',
+      '|move|p1a: Chompy|Earthquake|p2a: Rillaboom|[spread] p2a',
+      '|-damage|p2a: Rillaboom|50/100',
+      '|-damage|p1a: Chompy|90/100|[from] item: Life Orb',
+      '|move|p1a: Chompy|Earthquake|p2a: Rillaboom',
+      '|move|p1a: Chompy|Protect|p1a: Chompy',
+      '|win|Luna',
+    ])
+    expect(mon(g, 'p1', 'Garchomp').revealed).toEqual({ moves: ['Earthquake', 'Protect'], item: 'Life Orb', tera: 'Steel' })
+    expect(mon(g, 'p1', 'Incineroar').revealed).toEqual({ moves: [], ability: 'Intimidate' })
+    expect(mon(g, 'p2', 'Flutter Mane').revealed).toEqual({ moves: [], item: 'Booster Energy', ability: 'Protosynthesis' })
+    expect(mon(g, 'p2', 'Rillaboom').revealed).toBeUndefined()
+    expect(g.leads).toEqual({ p1: ['p1:Chompy', 'p1:Kitty'], p2: ['p2:Rillaboom', 'p2:Flutter Mane'] })
+  })
+
+  it('keeps one set through a Mega Evolution, with the stone as item and the Mega ability', () => {
+    const g = play(['Charizard'], ['Rillaboom'], [
+      '|switch|p1a: Zard|Charizard, L50, M|100/100',
+      '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+      '|turn|1',
+      '|detailschange|p1a: Zard|Charizard-Mega-Y, L50, M',
+      '|-mega|p1a: Zard|Charizard|Charizardite Y',
+      '|-weather|SunnyDay|[from] ability: Drought|[of] p1a: Zard',
+      '|move|p1a: Zard|Heat Wave|p2a: Rillaboom',
+      '|win|Luna',
+    ])
+    const zards = g.teams.p1.filter(p => p.species.startsWith('Charizard'))
+    expect(zards).toHaveLength(1)
+    expect(zards[0].revealed).toEqual({ moves: ['Heat Wave'], item: 'Charizardite Y', ability: 'Drought' })
+  })
+
+  const megaGame = (...after: string[]) => play(['Charizard'], ['Rillaboom'], [
+    '|switch|p1a: Zard|Charizard, L50, M|100/100',
+    '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+    '|-ability|p1a: Zard|Blaze',
+    '|turn|1',
+    '|detailschange|p1a: Zard|Charizard-Mega-Y, L50, M',
+    '|-mega|p1a: Zard|Charizard|Charizardite Y',
+    ...after,
+    '|win|Luna',
+  ]).teams.p1.find(p => p.species.startsWith('Charizard'))!.revealed
+
+  it('leaves a Mega\'s ability unknown when only the base ability was shown', () => {
+    expect(megaGame()).toEqual({ moves: [], item: 'Charizardite Y' })
+    expect(megaGame('|-weather|SunnyDay|[from] ability: Drought|[of] p1a: Zard')).toEqual({ moves: [], item: 'Charizardite Y', ability: 'Drought' })
+  })
+
+  describe('an ability lost on the field comes back when the Pokemon switches in again', () => {
+    const reveal = '|-activate|p1a: Zard|ability: Solar Power'
+    const start = [
+      '|switch|p1a: Zard|Charizard, L50, M|100/100',
+      '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+      '|turn|1',
+    ]
+    const back = (cmd: string) => ['|switch|p1a: Garchomp|Garchomp, L50, M|100/100', `|${cmd}|p1a: Zard|Charizard, L50, M|100/100`]
+    const ability = (...lines: string[]) => mon(play(['Charizard', 'Garchomp'], ['Rillaboom'], [...start, ...lines, '|win|Luna']), 'p1', 'Charizard').revealed?.ability
+
+    it.each([
+      ['Role Play', '|-ability|p1a: Zard|Grassy Surge|[from] move: Role Play|[of] p2a: Rillaboom'],
+      ['Skill Swap', '|-activate|p1a: Zard|move: Skill Swap|Grassy Surge|Solar Power|[of] p2a: Rillaboom'],
+      ['Gastro Acid', '|-endability|p1a: Zard'],
+      ['Mummy', '|-activate|p2a: Rillaboom|ability: Mummy|Solar Power|[of] p1a: Zard'],
+    ])('%s', (_, loss) => {
+      expect(ability(loss, reveal)).toBeUndefined() // still on the field: not its own ability
+      expect(ability(loss, ...back('switch'), reveal)).toBe('Solar Power')
+      expect(ability(loss, ...back('drag'), reveal)).toBe('Solar Power')
+    })
+
+    it('stays lost when another Pokemon switches in, and for the item', () => {
+      const partner = '|switch|p1b: Garchomp|Garchomp, L50, M|100/100'
+      expect(ability('|-endability|p1a: Zard', partner, reveal)).toBeUndefined()
+      const g = play(['Charizard', 'Garchomp'], ['Rillaboom'], [
+        ...start, '|-item|p1a: Zard|Leftovers|[from] move: Thief|[of] p2a: Rillaboom', ...back('switch'),
+        '|-heal|p1a: Zard|100/100|[from] item: Leftovers', '|win|Luna',
+      ])
+      expect(mon(g, 'p1', 'Charizard').revealed?.item).toBeUndefined()
+    })
+
+    it('records the Mega ability of a Mega that returns', () => {
+      const g = play(['Charizard', 'Garchomp'], ['Rillaboom'], [
+        ...start,
+        '|detailschange|p1a: Zard|Charizard-Mega-Y, L50, M',
+        '|-mega|p1a: Zard|Charizard|Charizardite Y',
+        '|-endability|p1a: Zard',
+        '|switch|p1a: Garchomp|Garchomp, L50, M|100/100',
+        '|switch|p1a: Zard|Charizard-Mega-Y, L50, M|100/100',
+        '|-weather|SunnyDay|[from] ability: Drought|[of] p1a: Zard',
+        '|win|Luna',
+      ])
+      expect(g.teams.p1.find(p => p.species.startsWith('Charizard'))!.revealed?.ability).toBe('Drought')
+    })
+
+    it('follows the real Pokemon through an Illusion', () => {
+      // Zoroark comes back disguised as Garchomp: its own marker clears once the Illusion ends, Garchomp's does not matter.
+      const g = play(['Zoroark', 'Garchomp'], ['Rillaboom'], [
+        '|switch|p1a: Zoroark|Zoroark, L50, M|100/100',
+        '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+        '|turn|1',
+        '|-endability|p1a: Zoroark',
+        '|switch|p1a: Garchomp|Garchomp, L50, M|100/100',
+        '|replace|p1a: Zoroark|Zoroark, L50, M',
+        '|-activate|p1a: Zoroark|ability: Illusion',
+        '|win|Luna',
+      ])
+      expect(mon(g, 'p1', 'Zoroark').revealed?.ability).toBe('Illusion')
+    })
+  })
+
+  it('takes no evidence from chat or other non-battle lines, and KO credit is unchanged', () => {
+    const lines = (noise: string[]) => [
+      '|switch|p1a: Garchomp|Garchomp, L50, M|100/100',
+      '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+      '|turn|1',
+      ...noise,
+      '|move|p1a: Garchomp|Earthquake|p2a: Rillaboom',
+      '|-damage|p2a: Rillaboom|0 fnt',
+      '|faint|p2a: Rillaboom',
+      '|win|Luna',
+    ]
+    const fake = '[from] ability: Sand Veil|[of] p1a: Garchomp'
+    const fakeItem = 'p1a: Garchomp|x|[from] item: Leftovers'
+    const noise = ['c|☆Kai', 'c:|1798450000|☆Kai', 'chat|☆Kai', 'j|☆Kai', 'J|☆Kai', 'l|☆Kai', 'L|☆Kai', 'n|☆Kai', 'raw', 'html', 'uhtml|x', 'uhtmlchange|x', 'inactive', 'inactiveoff', 'error', 'bigerror', 'message', '-message', '-hint', '', 'debug']
+      .flatMap(cmd => [`|${cmd}|${fake}`, `|${cmd.split('|')[0]}|${fakeItem}`])
+    const clean = play(['Garchomp'], ['Rillaboom'], lines([]))
+    const noisy = play(['Garchomp'], ['Rillaboom'], lines(noise))
+    expect(mon(noisy, 'p1', 'Garchomp').revealed).toEqual({ moves: ['Earthquake'] })
+    expect(noisy).toEqual(clean)
+    expect(kill(noisy, 'Rillaboom')).toMatchObject({ killer: 'Garchomp', credit: 'direct' })
+  })
+
+  it('gives moves used under Illusion to the real Pokemon', () => {
+    const g = play(['Incineroar', 'Zoroark'], ['Rillaboom'], [
+      '|switch|p1a: Incineroar|Incineroar, L50, M|100/100',
+      '|switch|p2a: Rillaboom|Rillaboom, L50, M|100/100',
+      '|turn|1',
+      '|move|p1a: Incineroar|Night Daze|p2a: Rillaboom',
+      '|replace|p1a: Zoroark|Zoroark, L50, M',
+      '|-end|p1a: Zoroark|Illusion',
+      '|win|Luna',
+    ])
+    expect(mon(g, 'p1', 'Zoroark').revealed?.moves).toEqual(['Night Daze'])
+    expect(mon(g, 'p1', 'Incineroar').revealed).toBeUndefined()
+  })
+
+  it('credits items to who brought them: Trick, Knock Off, Rocky Helmet', () => {
+    const g = play(['Gholdengo', 'Amoonguss'], ['Incineroar', 'Urshifu'], [
+      '|switch|p1a: Gholdengo|Gholdengo, L50|100/100',
+      '|switch|p1b: Amoonguss|Amoonguss, L50, M|100/100',
+      '|switch|p2a: Incineroar|Incineroar, L50, M|100/100',
+      '|switch|p2b: Urshifu|Urshifu, L50, M|100/100',
+      '|turn|1',
+      '|move|p1a: Gholdengo|Trick|p2a: Incineroar',
+      '|-activate|p1a: Gholdengo|move: Trick|[of] p2a: Incineroar',
+      '|-item|p2a: Incineroar|Choice Specs|[from] move: Trick',
+      '|-item|p1a: Gholdengo|Sitrus Berry|[from] move: Trick',
+      '|-enditem|p1a: Gholdengo|Sitrus Berry|[eat]',
+      '|move|p2b: Urshifu|U-turn|p1b: Amoonguss',
+      '|-damage|p2b: Urshifu|80/100|[from] item: Rocky Helmet|[of] p1b: Amoonguss',
+      '|move|p1b: Amoonguss|Knock Off|p2b: Urshifu',
+      '|-enditem|p2b: Urshifu|Focus Sash|[from] move: Knock Off|[of] p1b: Amoonguss',
+      '|win|Luna',
+    ])
+    expect(mon(g, 'p1', 'Gholdengo').revealed?.item).toBe('Choice Specs')
+    expect(mon(g, 'p2', 'Incineroar').revealed?.item).toBe('Sitrus Berry')
+    expect(mon(g, 'p1', 'Amoonguss').revealed?.item).toBe('Rocky Helmet')
+    expect(mon(g, 'p2', 'Urshifu').revealed?.item).toBe('Focus Sash')
+  })
+
+  it('ignores called and copied moves, and gives an absorbing ability to its owner', () => {
+    const g = play(['Clefable', 'Ditto'], ['Vaporeon'], [
+      '|switch|p1a: Clefable|Clefable, L50, F|100/100',
+      '|switch|p1b: Ditto|Ditto, L50|100/100',
+      '|switch|p2a: Vaporeon|Vaporeon, L50, M|60/100',
+      '|-transform|p1b: Ditto|p2a: Vaporeon|[from] ability: Imposter',
+      '|turn|1',
+      '|move|p1a: Clefable|Metronome|p1a: Clefable',
+      '|move|p1a: Clefable|Surf|p2a: Vaporeon|[from] move: Metronome',
+      '|-heal|p2a: Vaporeon|85/100|[from] ability: Water Absorb|[of] p1a: Clefable',
+      '|move|p1b: Ditto|Ice Beam|p2a: Vaporeon',
+      '|win|Luna',
+    ])
+    expect(mon(g, 'p1', 'Clefable').revealed).toEqual({ moves: ['Metronome'] })
+    expect(mon(g, 'p1', 'Ditto').revealed).toEqual({ moves: [], ability: 'Imposter' })
+    expect(mon(g, 'p2', 'Vaporeon').revealed).toEqual({ moves: [], ability: 'Water Absorb' })
+  })
+
+  it('does not take Ogerpon\'s Tera form ability as the one it brought', () => {
+    const g = play(['Ogerpon-Wellspring'], ['Vaporeon'], [
+      '|switch|p1a: Ogerpon|Ogerpon-Wellspring, L50, F|100/100',
+      '|switch|p2a: Vaporeon|Vaporeon, L50, M|100/100',
+      '|turn|1',
+      '|-terastallize|p1a: Ogerpon|Water',
+      '|-ability|p1a: Ogerpon|Embody Aspect (Wellspring)|boost',
+      '|win|Luna',
+    ])
+    expect(mon(g, 'p1', 'Ogerpon-Wellspring').revealed).toEqual({ moves: [], tera: 'Water' })
+  })
+})

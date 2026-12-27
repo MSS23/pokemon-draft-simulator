@@ -52,6 +52,12 @@ export interface SpeedMon {
   /** Your set's whole spread in the format's unit (the other stats decide Booster Energy). */
   spread?: Partial<BaseStats>
   item?: string
+  /** The item of a read left blank there and taken from the scouted set: its row says "(seen)". */
+  itemSeen?: true
+  /** The set is scouted: its item was seen in past games, not known for sure, so rows say "(seen)". */
+  seen?: true
+  /** `abilities` is the one ability scouted, not every possible one. */
+  abilitySeen?: true
   /** The set is from the Build tab: its row is labelled "From your Build". */
   fromBuild?: boolean
 }
@@ -128,10 +134,14 @@ export interface SpeedOverride {
   /** Speed SP or EVs in the format's unit. */
   invest: number
   nature: 'plus' | 'neutral' | 'minus'
+  /** '' = not known ("Unknown" in the editor), never "holds nothing": see readItem. */
   item: string
 }
 /** Keyed by the opponent's pick id. */
 export type SpeedOverrides = Record<string, SpeedOverride>
+
+/** The item of a read, or what is known from elsewhere when the read leaves it blank. The ladder and the calc text both use this. */
+export const readItem = (read: SpeedOverride, known: string | undefined): string | undefined => read.item.trim() || known
 
 export const SPEED_NATURE: Record<SpeedOverride['nature'], 0.9 | 1 | 1.1> = { plus: 1.1, neutral: 1, minus: 0.9 }
 
@@ -156,11 +166,26 @@ export function readSpeedOverrides(raw: unknown, rules: Pick<PrepRules, 'perStat
 const WEATHER_SPEED: Record<string, string> = {
   sandrush: 'sand', swiftswim: 'rain', chlorophyll: 'sun', slushrush: 'snow',
 }
+/** x2 abilities outside weather: they get a row only once scouted, so the plain ladder stays short. */
+const SEEN_ABILITY_SPEED: Record<string, string> = {
+  surgesurfer: 'on Electric Terrain', unburden: 'after its item is used',
+}
 const BOOSTER_ABILITIES = new Set(['protosynthesis', 'quarkdrive'])
 const ITEM_SPEED: Record<string, { mod: number; label: string }> = {
   choicescarf: { mod: 1.5, label: 'Scarf' },
   ironball: { mod: 0.5, label: 'Iron Ball' },
 }
+
+/** Of a scouted item and ability, the ones that change Speed ("Choice Scarf", "Swift Swim"). */
+export function speedFacts({ item, ability }: { item?: string; ability?: string }): string[] {
+  const i = toId(item ?? '')
+  const a = toId(ability ?? '')
+  return [
+    ...(item && (ITEM_SPEED[i] || i === 'boosterenergy') ? [item] : []),
+    ...(ability && (WEATHER_SPEED[a] || SEEN_ABILITY_SPEED[a] || BOOSTER_ABILITIES.has(a)) ? [ability] : []),
+  ]
+}
+
 const OTHER_STATS = ['atk', 'def', 'spa', 'spd'] as const
 
 interface BaseRow { label: string; stat: number; mods: number[]; stage?: number; best: boolean }
@@ -181,16 +206,26 @@ export function speedTiers(mons: SpeedMon[], rules: PrepRules, opts: SpeedOption
       const label = m.side === 'them' ? 'Your read' : m.fromBuild ? 'From your Build' : 'Your set'
       const stat = spe(m.invest, m.speNature ?? natureMod(m.nature, 'spe'))
       const item = ITEM_SPEED[toId(m.item ?? '')]
-      own.push(item ? row(`${label}, ${item.label}`, stat, [item.mod]) : row(label, stat))
+      own.push(item ? row(`${label}, ${item.label}${m.itemSeen ? ' (seen)' : ''}`, stat, [item.mod]) : row(label, stat))
     } else {
       const maxPlus = spe(rules.perStat, 1.1)
-      own.push(row('Max+', maxPlus), row('Max neutral', spe(rules.perStat)))
-      if (opts.showAll) own.push(row(`0 ${rules.unit} neutral`, spe(0)), row('Min-', spe(0, 0.9)), row('Max+ Scarf', maxPlus, [1.5]))
+      // A scouted Choice Scarf or Iron Ball applies to every benchmark; the spread stays unknown.
+      const item = m.seen && ITEM_SPEED[toId(m.item ?? '')]
+      const bench = (label: string, stat: number) => (item ? row(`${label}, ${item.label} (seen)`, stat, [item.mod]) : row(label, stat))
+      own.push(bench('Max+', maxPlus), bench('Max neutral', spe(rules.perStat)))
+      if (opts.showAll) {
+        own.push(bench(`0 ${rules.unit} neutral`, spe(0)), bench('Min-', spe(0, 0.9)))
+        // One item each: no "what if Scarf" row once Booster Energy is the item seen.
+        if (!item && toId(m.item ?? '') !== 'boosterenergy') own.push(row('Max+ Scarf', maxPlus, [1.5]))
+      }
     }
     const top = own[0]
     for (const a of m.abilities ?? []) {
       const weather = WEATHER_SPEED[toId(a)]
       if (weather) own.push({ ...top, label: `${a} in ${weather}`, mods: [...top.mods, 2] })
+      const when = m.abilitySeen && SEEN_ABILITY_SPEED[toId(a)]
+      // Unburden needs the item gone, so an item modifier never stacks with it.
+      if (when) own.push({ ...top, label: `${a} ${when}`, mods: toId(a) === 'unburden' ? [2] : [...top.mods, 2] })
     }
     const team = mons.filter(o => o.side === m.side).map(o => o.name)
     if (rules.doubles && commanderBoosts(m.name, team)) own.push({ ...top, label: 'Commander +2', stage: 2 })
@@ -205,7 +240,7 @@ export function speedTiers(mons: SpeedMon[], rules: PrepRules, opts: SpeedOption
         mods: [...r.mods, ...side.flatMap(c => c.mods ?? []), ...(boosted ? [1.5] : [])],
         paralysis: side.some(c => c.paralysis),
       }
-      rows.push({ name: m.name, side: m.side, label: boosted ? `${r.label}, Booster` : r.label, speed: battleSpeed(r.stat, change, rules.gen) })
+      rows.push({ name: m.name, side: m.side, label: boosted ? `${r.label}, Booster${(m.itemSeen || (m.seen && m.invest === undefined)) && !opts.booster ? ' (seen)' : ''}` : r.label, speed: battleSpeed(r.stat, change, rules.gen) })
     }
   }
   return rows.sort((a, b) => (opts.trickRoom ? a.speed - b.speed : b.speed - a.speed))

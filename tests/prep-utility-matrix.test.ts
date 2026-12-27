@@ -107,3 +107,20 @@ describe('weather and terrain rows', () => {
     expect(names(row(rows, 'weather').you)).toEqual(['garchomp'])
   })
 })
+
+describe('roles seen in past games', () => {
+  const rules = getPrepRules('vgc-reg-md')
+  const seen = { 'p-talonflame': { moves: ['Tailwind'], abilities: [] }, 'p-kleavor': { moves: ['Fake Out'], abilities: [] } }
+  const rows = utilityMatrix([garchomp], [kleavor, talonflame], data, rules, seen)
+
+  it('marks the Pokemon seen using it, apart from those that only learn it', () => {
+    expect(row(rows, 'tailwind').seen).toEqual(['p-talonflame'])
+    const plain = utilityMatrix([garchomp], [kleavor, talonflame], data, rules)
+    expect(names(row(plain, 'tailwind').them)).toEqual(['talonflame'])
+    expect(plain.flatMap(r => r.seen)).toEqual([])
+  })
+
+  it('a seen move counts even when our movepool data lacks it', () => {
+    expect(names(row(rows, 'fakeout').them)).toEqual(['kleavor'])
+  })
+})
