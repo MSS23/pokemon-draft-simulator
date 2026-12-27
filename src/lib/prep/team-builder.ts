@@ -58,7 +58,22 @@ export interface BuildState {
   /** Pick ids of the likely bring 4, a subset of chosen. */
   bring4: string[]
   sets: Record<string, BuildSet>
+  /** Switch Rental Team code for this built team, normalised (parseRentalCode). Private like the rest of the Build. */
+  rental?: string
 }
+
+/**
+ * A Switch Rental Team code, leniently: letters and digits, 6 to 20 of them once spaces and
+ * dashes are removed, upper-cased. The exact in-game format is unverified, so nothing stricter.
+ */
+export function parseRentalCode(input: string): { code: string } | { error: string } {
+  const code = input.replace(/[\s-]/g, '').toUpperCase()
+  if (!/^[A-Z0-9]{6,20}$/.test(code)) return { error: 'Use the letters and digits the game shows (6 to 20 of them).' }
+  return { code }
+}
+
+/** "ABCD1234EF" -> "ABCD 1234 EF", for reading aloud and the team sheet. */
+export const formatRentalCode = (code: string): string => code.match(/.{1,4}/g)?.join(' ') ?? code
 
 export const emptyBuild = (rules: PrepRules): BuildState => ({ v: 2, statSystem: rules.statSystem, chosen: [], bring4: [], sets: {} })
 
@@ -118,7 +133,8 @@ export function readBuild(raw: unknown, rules: PrepRules): BuildState {
       }
     }
   }
-  return { v: 2, statSystem: rules.statSystem, chosen, bring4, sets }
+  const rental = typeof r.rental === 'string' ? parseRentalCode(r.rental) : undefined
+  return { v: 2, statSystem: rules.statSystem, chosen, bring4, sets, ...(rental && 'code' in rental && { rental: rental.code }) }
 }
 
 /** A blank set: first ability, neutral nature, nothing invested, no moves. */

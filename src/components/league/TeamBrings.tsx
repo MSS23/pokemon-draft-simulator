@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import { formatPokemonName } from '@/utils/pokemon'
-import { supabase } from '@/lib/supabase'
-import { mergeSeriesTotals } from '@/lib/season-baseline'
+import { LeagueService } from '@/lib/league-service'
+import { keyName, scoutGames } from '@/lib/scouting'
 import type { Game } from '@/components/prep/GameNotebook'
 
 export type Fixture = { matchId: string; opponentId: string; weekNumber: number; opponentName: string }
@@ -28,6 +28,7 @@ function notes(key: string, side: 'mine' | 'theirs', picks: Mon[]): Entry[] {
   } catch { return [] }
 }
 
+/** "Pokémon brought": from each completed match report (its bring list, or who scored or fainted in older reports), then the viewer's own game notes. */
 export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
   fixtures: Fixture[]; picks: Mon[]; teamId: string; leagueId: string; userId?: string | null
 }) {
@@ -38,11 +39,15 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
     setEntries(null)
     select(0)
     async function read() {
-      if (!supabase || !fixtures.length) return []
-      const [league, events] = await Promise.all([
-        supabase.from('leagues').select('settings').eq('id', leagueId).maybeSingle(),
-        supabase.from('match_pokemon_kos').select('match_id, pick_id, scorer_pick_id, ko_count').in('match_id', fixtures.map(f => f.matchId))
-      ])
+      if (!fixtures.length) return []
+      const data = await LeagueService.getTeamScoutingData(teamId, fixtures.map(f => f.matchId))
+      const games = scoutGames(data.matches, teamId, data.legacy)
+      const roster = new Map(picks.map(p => [p.id, p]))
+      const monFor = (key: string): Mon => roster.get(key) ?? {
+        id: key,
+        pokemonName: keyName(key, data.picks),
+        pokemonId: data.picks.get(key)?.pokemonId ?? '0',
+      }
       return fixtures.flatMap(f => {
         const prefix = 'Week ' + f.weekNumber + ' vs ' + f.opponentName
         const key = 'prep:' + leagueId + ':' + userId + ':games:'
@@ -50,16 +55,12 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
           ...notes(key + teamId + ':' + f.opponentId + ':' + f.matchId, 'mine', picks),
           ...notes(key + f.opponentId + ':' + teamId + ':' + f.matchId, 'theirs', picks)
         ] : []
-        const rows = events.data?.filter(r => r.match_id === f.matchId) ?? []
-        const ids = new Set(rows.filter(r => r.ko_count > 0).flatMap(r => [r.pick_id, r.scorer_pick_id]))
-        if (!rows.length && !events.error) {
-          const kills = new Map<string, number>(), deaths = new Map<string, number>()
-          mergeSeriesTotals(league.data?.settings, [f.matchId], new Set(), kills, deaths)
-          kills.forEach((n,id) => { if (n || deaths.get(id)) ids.add(id) })
-        }
-        const mons = picks.filter(p => ids.has(p.id))
-        const series = mons.length ? [{ label: prefix, mons, source: 'Confirmed by KOs or faints across the series' }] : []
-        return [...series, ...local.map(e => ({ ...e, label: prefix + ' · ' + e.label }))]
+        const reported = games.filter(g => g.matchId === f.matchId && g.mons.length).map(g => ({
+          label: g.gameNumber ? prefix + ' · Game ' + g.gameNumber : prefix,
+          mons: g.mons.map(k => ({ ...monFor(k), role: g.leads.includes(k) ? 'Lead' : undefined })),
+          source: g.source === 'brought' ? 'Brought, from the match report' : 'Seen scoring or fainting' + (g.gameNumber ? '' : ' across the series'),
+        }))
+        return [...reported, ...local.map(e => ({ ...e, label: prefix + ' · ' + e.label }))]
       })
     }
     read().then(data => { if (active) setEntries(data) }).catch(() => { if (active) setEntries([]) })
@@ -72,7 +73,7 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
   return <section className="rounded-xl border bg-card p-4 space-y-3" aria-label="Pokémon brought">
     <h2 className="font-semibold">Pokémon brought</h2>
     {entries.length > 1 ?
-      <select aria-label="Match or game" className="block w-full min-w-0 truncate rounded-md border bg-background px-2 h-11 text-sm" value={index} onChange={e => select(Number(e.target.value))}>
+      <select id={'brings-' + teamId} name="brings-game" aria-label="Match or game" className="block w-full min-w-0 truncate rounded-md border bg-background px-2 h-11 text-sm" value={index} onChange={e => select(Number(e.target.value))}>
         {entries.map((e,i) => <option key={i} value={i}>{e.label}</option>)}
       </select> : <p className="text-sm">{entry.label}</p>}
     <ul className={'grid gap-x-2 gap-y-3 ' + (entry.mons.length <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6')}>

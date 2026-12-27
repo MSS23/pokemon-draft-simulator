@@ -26,6 +26,9 @@ import {
   type ExistingMatch,
   type ImportedFixture,
 } from './league-schedule-import'
+import { mergeSeriesTotals } from './season-baseline'
+import { pickKeys, scoutGames, type LegacyTotals, type ScoutMatchRow } from './scouting'
+import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('LeagueService')
@@ -938,6 +941,34 @@ export class LeagueService {
 
     if (error) throw new Error(`Failed to reschedule match: ${error.message}`)
     if (!data || data.length === 0) throw new Error('Only an unplayed match can be rescheduled')
+  }
+
+  /**
+   * Two-sided reschedule (reschedule_match RPC, migration 20261227180000): a
+   * coach proposes up to 3 times, the other coach accepts one, the
+   * commissioner sets the time. Before that migration is applied the RPC is
+   * missing: 'set' falls back to the commissioner-only direct update and the
+   * coach actions throw RescheduleUnavailableError.
+   */
+  static async rescheduleAction(matchId: string, action: RescheduleAction): Promise<{ notes: Record<string, unknown>; scheduledDate: string | null }> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { data, error } = await supabase.rpc('reschedule_match', {
+      p_match_id: matchId,
+      p_action: action.kind,
+      p_times: action.kind === 'propose' ? action.times : null,
+      p_proposal_id: action.kind === 'accept' ? action.proposalId : null,
+      p_time: action.kind === 'accept' || action.kind === 'set' ? action.time : null,
+    })
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        if (action.kind !== 'set') throw new RescheduleUnavailableError()
+        await this.rescheduleMatch(matchId, action.time)
+        return { notes: {}, scheduledDate: action.time }
+      }
+      throw new Error(error.message || 'Failed to reschedule match')
+    }
+    if (!data) throw new Error('Failed to reschedule match')
+    return { notes: { reschedule: data.reschedule }, scheduledDate: data.scheduledDate }
   }
 
   /**
@@ -1960,6 +1991,74 @@ export class LeagueService {
       .eq('league_id', leagueId)
       .eq('status', 'completed')
     return (count ?? 0) > 0
+  }
+
+  /**
+   * What scouting reads for one team: its completed matches (report JSON in
+   * notes, observed play only), legacy KO totals for matches without a report,
+   * and the picks those games name. RLS decides what the viewer may read.
+   * `matchIds` limits it to given fixtures (team page); otherwise every match of the team.
+   */
+  static async getTeamScoutingData(teamId: string, matchIds?: string[]): Promise<{
+    matches: ScoutMatchRow[]
+    legacy: LegacyTotals
+    picks: Map<string, { name: string; pokemonId: string }>
+  }> {
+    const empty = { matches: [], legacy: new Map(), picks: new Map() }
+    // teamId goes into a PostgREST filter string below, so it must be a plain uuid.
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(teamId) || (matchIds && matchIds.length === 0)) return empty
+    const base = supabase.from('matches')
+      .select('id, league_id, week_number, status, home_team_id, away_team_id, notes, youtube_url')
+      .eq('status', 'completed')
+    const { data: rows, error } = matchIds
+      ? await base.in('id', matchIds)
+      : await base.or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
+    if (error) throw new Error(`Failed to load match reports: ${error.message}`)
+    const matches = (rows ?? []) as ScoutMatchRow[]
+    if (!matches.length) return empty
+
+    const ids = matches.map(m => m.id)
+    const leagueId = (rows as { league_id: string }[])[0].league_id
+    const [kos, league] = await Promise.all([
+      supabase.from('match_pokemon_kos').select('match_id, pick_id, scorer_pick_id, ko_count').in('match_id', ids),
+      supabase.from('leagues').select('settings').eq('id', leagueId).maybeSingle(),
+    ])
+    const raw: LegacyTotals = new Map()
+    const add = (matchId: string, pick: string, k: number, d: number) => {
+      const totals = raw.get(matchId) ?? {}
+      const t = totals[pick] ?? { k: 0, d: 0 }
+      totals[pick] = { k: t.k + k, d: t.d + d }
+      raw.set(matchId, totals)
+    }
+    for (const r of (kos.data ?? []) as { match_id: string; pick_id: string | null; scorer_pick_id: string | null; ko_count: number }[]) {
+      // Kill rows carry the scorer; faint rows the victim (MatchKOService.recordMatchStats).
+      if (r.scorer_pick_id) add(r.match_id, r.scorer_pick_id, r.ko_count, 0)
+      else if (r.pick_id) add(r.match_id, r.pick_id, 0, r.ko_count)
+    }
+    for (const id of ids) {
+      if (raw.has(id)) continue
+      const kills = new Map<string, number>()
+      const deaths = new Map<string, number>()
+      mergeSeriesTotals(league.data?.settings, [id], new Set(), kills, deaths)
+      for (const pick of new Set([...kills.keys(), ...deaths.keys()])) add(id, pick, kills.get(pick) ?? 0, deaths.get(pick) ?? 0)
+    }
+
+    const pickIds = [...new Set([...pickKeys(scoutGames(matches, teamId)), ...[...raw.values()].flatMap(t => Object.keys(t))])]
+    const picks = new Map<string, { name: string; pokemonId: string }>()
+    const onTeam = new Set<string>()
+    if (pickIds.length) {
+      const { data } = await supabase.from('picks').select('id, team_id, pokemon_name, pokemon_id').in('id', pickIds)
+      for (const p of (data ?? []) as { id: string; team_id: string; pokemon_name: string; pokemon_id: string }[]) {
+        picks.set(p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id })
+        if (p.team_id === teamId) onTeam.add(p.id)
+      }
+    }
+    // Legacy totals name both teams' picks; keep this team's.
+    const legacy: LegacyTotals = new Map()
+    for (const [matchId, totals] of raw) {
+      legacy.set(matchId, Object.fromEntries(Object.entries(totals).filter(([pick]) => onTeam.has(pick))))
+    }
+    return { matches, legacy, picks }
   }
 
   /**

@@ -14,12 +14,13 @@ import {
 
 const label = (state: SeriesState, seat: Seat) => state.players[seat].name || 'Opponent'
 
-function Team({ state, game, seat, viewer, byId }: { state: SeriesState; game: PbGame; seat: Seat; viewer: Seat | null; byId: Map<string, MockPokemon> }) {
+/** `compact`: always 3 x 2, for the narrow series sidebar where 6 across made the names collide. */
+function Team({ state, game, seat, viewer, byId, compact = false }: { state: SeriesState; game: PbGame; seat: Seat; viewer: Seat | null; byId: Map<string, MockPokemon>; compact?: boolean }) {
   const mons = teamOf(game, seat).map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)
   return (
     <div className="min-w-0">
       <p className="text-sm font-semibold">{seat === viewer ? `You (${label(state, seat)})` : label(state, seat)}</p>
-      <ul className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6">
+      <ul className={compact ? 'mt-1 grid grid-cols-3 gap-x-1 gap-y-2' : 'mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6'}>
         {mons.map((p) => (
           <li key={p.id} className="flex min-w-0 flex-col items-center text-center">
             <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="h-10 w-10 object-contain" />
@@ -127,7 +128,7 @@ export function PbSeriesHistory({ state, seat, byId }: { state: SeriesState; sea
       {done.map((game, i) => (
         <div key={i} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
           <p className="text-xs text-muted-foreground">Game {i + 1}{game.winner !== null && ` · ${game.winner === seat ? 'You' : label(state, game.winner)} won`}</p>
-          {((seat === 1 ? [1, 0] : [0, 1]) as Seat[]).map((s) => <Team key={s} state={state} game={game} seat={s} viewer={seat} byId={byId} />)}
+          {((seat === 1 ? [1, 0] : [0, 1]) as Seat[]).map((s) => <Team key={s} state={state} game={game} seat={s} viewer={seat} byId={byId} compact />)}
         </div>
       ))}
     </section>

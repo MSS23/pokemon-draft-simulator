@@ -3,7 +3,7 @@ import { auth } from '@clerk/nextjs/server'
 import { z } from 'zod'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { isDiscordSnowflake, maskWebhookUrl, sendDiscordWebhook, validateDiscordWebhookUrl } from '@/lib/discord-webhook'
-import { loadDiscordSettings, postStandings, postWeeklyMatchups } from '@/lib/discord-dispatch'
+import { DRAFT_RESULTS_KEY, loadDiscordSettings, postDraftResults, postStandings, postWeeklyMatchups } from '@/lib/discord-dispatch'
 import { normalizeQuietHours } from '@/lib/draft-clock'
 import { createLogger } from '@/lib/logger'
 
@@ -13,7 +13,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const EVENTS = ['onTheClock', 'pickMade', 'trade', 'freeAgency', 'matchResult'] as const
+const EVENTS = ['onTheClock', 'pickMade', 'draftResults', 'trade', 'freeAgency', 'matchResult'] as const
 
 const reply = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -45,6 +45,8 @@ function view(row: Awaited<ReturnType<typeof loadDiscordSettings>>) {
     lastStatus: row?.last_status ?? null,
     lastError: row?.last_error ?? null,
     lastSentAt: row?.last_sent_at ?? null,
+    // The results launchpad's "posted" tick comes from the stored claim, not from the browser.
+    draftResultsPosted: row?.posted_keys?.includes(DRAFT_RESULTS_KEY) ?? false,
   }
 }
 
@@ -113,9 +115,10 @@ const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('testPing'), teamId: z.string().regex(UUID) }),
   z.strictObject({ action: z.literal('weekly'), leagueId: z.string().regex(UUID), week: z.number().int().min(1).max(52) }),
   z.strictObject({ action: z.literal('standings'), leagueId: z.string().regex(UUID) }),
+  z.strictObject({ action: z.literal('draftResults') }),
 ])
 
-/** Test message, test ping, or a commissioner's weekly matchups / standings post. */
+/** Test message, test ping, or a host / commissioner post: weekly matchups, standings, draft results. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const ctx = await authorize(id)
@@ -129,6 +132,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const result = body.action === 'weekly'
       ? await postWeeklyMatchups(ctx.db, body.leagueId, body.week)
       : await postStandings(ctx.db, body.leagueId)
+    return reply(result, result.ok ? 200 : 400)
+  }
+
+  if (body.action === 'draftResults') {
+    const result = await postDraftResults(ctx.db, id)
     return reply(result, result.ok ? 200 : 400)
   }
 

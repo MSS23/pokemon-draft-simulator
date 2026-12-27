@@ -40,4 +40,13 @@ describe('SheetsImporter (pool)', () => {
       stats: { totalPokemon: 2, minCost: 20, maxCost: 30, avgCost: 25 },
     })
   })
+
+  it('says "1 warning", not "1 warnings"', async () => {
+    render(<SheetsImporter purpose="pool" onApply={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Paste cells/ }))
+    fireEvent.change(screen.getByLabelText(/Paste cells copied/), { target: { value: '30 Points\t20 Points\nGarchomp\tGarchomp' } })
+    await screen.findByRole('list', { name: 'Import preview' })
+    expect(screen.getByText('1 warning')).toBeTruthy()
+    expect(screen.queryByText('1 warnings')).toBeNull()
+  })
 })

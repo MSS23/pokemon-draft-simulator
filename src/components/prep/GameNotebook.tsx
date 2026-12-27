@@ -25,7 +25,8 @@ type Props = {
 
 function validSide(side: Side) {
   return !!side && typeof side === 'object' && Object.values(side).every(e =>
-    e && ['lead','back'].includes(e.role) && (e.kos === null || (Number.isInteger(e.kos) && e.kos >= 0 && e.kos <= 4)))
+    // Up to 6 KOs: a singles game brings six a side (SLOT_LAYOUT).
+    e && ['lead','back'].includes(e.role) && (e.kos === null || (Number.isInteger(e.kos) && e.kos >= 0 && e.kos <= 6)))
 }
 
 function load(storage: string | null, format: 1 | 3): Book {

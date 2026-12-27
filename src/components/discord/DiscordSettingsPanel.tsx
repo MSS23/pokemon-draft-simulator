@@ -10,6 +10,7 @@ import { notify } from '@/lib/notifications'
 const EVENTS = [
   ['onTheClock', 'On the clock (mentions the coach)'],
   ['pickMade', 'Each pick'],
+  ['draftResults', 'Draft results (posted once, from the results page)'],
   ['trade', 'Trades'],
   ['freeAgency', 'Free agency'],
   ['matchResult', 'Match results'],
@@ -132,8 +133,8 @@ export function DiscordSettingsPanel({ draftId, teams }: { draftId: string; team
         <SectionHeader title="What to post" />
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {EVENTS.map(([key, label]) => (
-            <label key={key} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
-              <input type="checkbox" className="h-4 w-4" checked={events[key] !== false} onChange={e => setEvents(ev => ({ ...ev, [key]: e.target.checked }))} />
+            <label key={key} htmlFor={`discord-event-${key}`} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+              <input id={`discord-event-${key}`} name={`discord-event-${key}`} type="checkbox" className="h-4 w-4" checked={events[key] !== false} onChange={e => setEvents(ev => ({ ...ev, [key]: e.target.checked }))} />
               {label}
             </label>
           ))}

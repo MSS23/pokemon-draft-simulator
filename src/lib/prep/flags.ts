@@ -15,8 +15,22 @@ export interface FlagCategory {
   match?: (move: PrepMove) => boolean
 }
 
+/** Flag lists shared by the categories below and the utility matrix (utility-matrix.ts). */
+export const WEATHER_FLAGS = ['sunnyday', 'raindance', 'sandstorm', 'snowscape', 'hail',
+  'ab:Drought', 'ab:Drizzle', 'ab:Sand Stream', 'ab:Snow Warning', 'ab:Orichalcum Pulse']
+export const TERRAIN_FLAGS = ['electricterrain', 'grassyterrain', 'psychicterrain', 'mistyterrain',
+  'ab:Electric Surge', 'ab:Grassy Surge', 'ab:Psychic Surge', 'ab:Misty Surge', 'ab:Hadron Engine']
+export const OTHER_SPEED_FLAGS = ['icywind', 'electroweb', 'thunderwave', 'scaryface', 'bulldoze']
+/** Entry hazards, by the hazard they set (Stone Axe sets Stealth Rock, Ceaseless Edge Spikes, Toxic Debris Toxic Spikes). */
+export const HAZARD_FLAGS = {
+  stealthrock: ['stealthrock', 'stoneaxe'],
+  spikes: ['spikes', 'ceaselessedge'],
+  toxicspikes: ['toxicspikes', 'ab:Toxic Debris'],
+  stickyweb: ['stickyweb'],
+} as const
+
 export const FLAG_CATEGORIES: FlagCategory[] = [
-  { id: 'speed', label: 'Speed control', flags: ['tailwind', 'trickroom', 'icywind', 'electroweb', 'thunderwave', 'scaryface', 'bulldoze'] },
+  { id: 'speed', label: 'Speed control', flags: ['tailwind', 'trickroom', ...OTHER_SPEED_FLAGS] },
   { id: 'redirect', label: 'Redirection', flags: ['followme', 'ragepowder', 'ab:Lightning Rod', 'ab:Storm Drain'] },
   { id: 'fakeout', label: 'Fake Out', flags: ['fakeout'] },
   { id: 'protect', label: 'Protect variants', flags: ['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'silktrap', 'burningbulwark', 'wideguard', 'quickguard'] },
@@ -24,14 +38,21 @@ export const FLAG_CATEGORIES: FlagCategory[] = [
   { id: 'setup', label: 'Setup', flags: ['swordsdance', 'nastyplot', 'calmmind', 'dragondance', 'bulkup', 'quiverdance', 'shellsmash', 'bellydrum', 'irondefense', 'coil', 'shiftgear', 'victorydance', 'tidyup'] },
   { id: 'haze', label: 'Haze / stat reset', flags: ['haze', 'clearsmog'] },
   { id: 'screens', label: 'Screens', flags: ['reflect', 'lightscreen', 'auroraveil'] },
-  {
-    id: 'field', label: 'Weather / terrain',
-    flags: ['sunnyday', 'raindance', 'sandstorm', 'snowscape', 'electricterrain', 'grassyterrain', 'psychicterrain', 'mistyterrain',
-      'ab:Drought', 'ab:Drizzle', 'ab:Sand Stream', 'ab:Snow Warning', 'ab:Electric Surge', 'ab:Grassy Surge', 'ab:Psychic Surge', 'ab:Misty Surge'],
-  },
+  { id: 'field', label: 'Weather / terrain', flags: [...WEATHER_FLAGS, ...TERRAIN_FLAGS] },
   { id: 'spread', label: 'Spread attacks', match: m => m.spread && m.category !== 'Status' },
   { id: 'disruption', label: 'Disruption', flags: ['taunt', 'encore', 'imprison', 'disable', 'spore', 'sleeppowder'] },
   { id: 'pivot', label: 'Pivoting', flags: ['uturn', 'voltswitch', 'flipturn', 'partingshot', 'teleport', 'chillyreception', 'shedtail'] },
+]
+
+/**
+ * Prep adds these to the Pokémon & moves tab and the utility matrix. Team HQ role cards read
+ * FLAG_CATEGORIES only, because each of those needs role copy (team-analysis/roles.ts).
+ */
+export const PREP_FLAG_CATEGORIES: FlagCategory[] = [
+  ...FLAG_CATEGORIES,
+  { id: 'intimidate', label: 'Intimidate', flags: ['ab:Intimidate'] },
+  { id: 'hazards', label: 'Entry hazards', flags: Object.values(HAZARD_FLAGS).flat() },
+  { id: 'removal', label: 'Hazard removal', flags: ['defog', 'rapidspin', 'mortalspin', 'tidyup', 'courtchange'] },
 ]
 
 /** A team member: catalogue name (learnset key) and its abilities. */
@@ -63,10 +84,10 @@ export interface FlagRow {
 }
 
 /** Matrix rows: flagged moves against the team. Open-ended categories list only moves someone learns. */
-export function flagMatrix(team: FlagMon[], data: PrepData, opts: { categories?: string[]; hideEmpty?: boolean } = {}): FlagRow[] {
+export function flagMatrix(team: FlagMon[], data: PrepData, opts: { categories?: string[]; hideEmpty?: boolean; from?: FlagCategory[] } = {}): FlagRow[] {
   const teamMoves = [...new Set(team.flatMap(m => learnsetOf(data, m.name)))].sort()
   const rows: FlagRow[] = []
-  for (const c of FLAG_CATEGORIES) {
+  for (const c of opts.from ?? FLAG_CATEGORIES) {
     if (opts.categories && !opts.categories.includes(c.id)) continue
     const flags = c.flags ?? teamMoves.filter(id => data.moves[id] && c.match!(data.moves[id]))
     for (const flag of flags) {

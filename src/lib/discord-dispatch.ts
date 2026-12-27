@@ -11,6 +11,7 @@ import { createLogger } from '@/lib/logger'
 import { parseDraftClockSettings, turnDeadlineWithClock, type TurnClockState } from '@/lib/draft-clock'
 import { getPokemonImageChain, formatPokemonName } from '@/utils/pokemon'
 import {
+  draftResultsPayloads,
   matchResultPayload,
   onTheClockPayload,
   pickMadePayload,
@@ -39,7 +40,10 @@ export function afterResponse(task: () => Promise<unknown>): void {
 type Db = SupabaseClient<Database>
 type Settings = Database['public']['Tables']['discord_settings']['Row']
 
-export type DiscordEvent = 'onTheClock' | 'pickMade' | 'trade' | 'freeAgency' | 'matchResult' | 'weeklyMatchups' | 'standings'
+export type DiscordEvent = 'onTheClock' | 'pickMade' | 'draftResults' | 'trade' | 'freeAgency' | 'matchResult' | 'weeklyMatchups' | 'standings'
+
+/** posted_keys entry for the one draft-results post; the results launchpad reads it as "posted". */
+export const DRAFT_RESULTS_KEY = 'draftResults'
 
 const SITE = (process.env.NEXT_PUBLIC_SITE_URL || 'https://draftpokemon.com').replace(/\/+$/, '')
 const POSTED_KEYS_KEPT = 200
@@ -186,6 +190,52 @@ export function announceDraftProgress(db: Db, draftId: string): Promise<void | n
     }
     await deliver(db, s, s.draft_webhook_url, payloads)
   })
+}
+
+// ---------------------------------------------------------------------------
+// Draft: results (host / commissioner button on the results page)
+// ---------------------------------------------------------------------------
+
+/**
+ * Posts the finished draft's rosters once. The caller must already have
+ * checked the user is the host or commissioner. A failed delivery gives the
+ * claim back so the button can be pressed again.
+ */
+export async function postDraftResults(db: Db, draftId: string): Promise<{ ok: boolean; alreadyPosted?: boolean; error?: string }> {
+  const s = await loadDiscordSettings(db, draftId)
+  const url = s ? s.draft_webhook_url || s.league_webhook_url : null
+  if (!s || !url) return { ok: false, error: 'Connect a Discord webhook first.' }
+  if (!enabled(s, 'draftResults')) return { ok: false, error: 'Draft results posts are turned off in the Discord settings.' }
+
+  const [{ data: draft }, { data: teams }, { data: picks }, { data: participants }] = await Promise.all([
+    db.from('drafts').select('id, name, room_code, status').eq('id', draftId).maybeSingle(),
+    db.from('teams').select('id, name, budget_remaining, draft_order').eq('draft_id', draftId),
+    db.from('picks').select('team_id, pokemon_name, cost, pick_order').eq('draft_id', draftId).order('pick_order', { ascending: true }),
+    db.from('participants').select('team_id, display_name').eq('draft_id', draftId),
+  ])
+  if (!draft || !teams || !picks) return { ok: false, error: 'Could not read the draft.' }
+  if (draft.status !== 'completed') return { ok: false, error: 'The draft is not finished yet.' }
+  if (!(await claimKey(db, s, DRAFT_RESULTS_KEY))) return { ok: true, alreadyPosted: true }
+
+  const payloads = draftResultsPayloads({
+    draftName: draft.name || 'Draft',
+    resultsUrl: `${SITE}/draft/${draft.room_code ?? draft.id}/results`,
+    teams: [...teams].sort((a, b) => a.draft_order - b.draft_order).map(t => {
+      const mine = picks.filter(p => p.team_id === t.id)
+      return {
+        name: t.name,
+        coach: participants?.find(p => p.team_id === t.id)?.display_name ?? null,
+        picks: mine.map(p => ({ name: formatPokemonName(p.pokemon_name), cost: p.cost })),
+        spent: mine.reduce((n, p) => n + (p.cost ?? 0), 0),
+        budgetLeft: t.budget_remaining,
+      }
+    }),
+  })
+  if (await deliver(db, s, url, payloads)) return { ok: true }
+  // Give the claim back (re-read so a key claimed meanwhile is kept).
+  const { data: row } = await db.from('discord_settings').select('posted_keys').eq('draft_id', draftId).maybeSingle()
+  if (row) await db.from('discord_settings').update({ posted_keys: row.posted_keys.filter(k => k !== DRAFT_RESULTS_KEY) }).eq('draft_id', draftId)
+  return { ok: false, error: 'Discord did not accept the post. See the delivery status.' }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
@@ -26,6 +26,7 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
   bringSize: number
   onChange: (game: ReportGame) => void
 }) {
+  const uid = useId()
   const [mode, setMode] = useState<'matrix' | 'quick'>(game.quick ? 'quick' : 'matrix')
   const [error, setError] = useState<string | null>(null)
   const mon = (team: TeamSide, id: string) => rosters[team].find(r => r.pickId === id)
@@ -85,7 +86,8 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
         </div>
       </HQCard>
 
-      <HQCard>
+      {/* pt-5 on phones: clearance under the sticky score bar above. */}
+      <HQCard className="pt-5">
         <SectionHeader title="Who did each side bring?" hint={`Tap up to ${bringSize} per side.`} />
         <div className="mt-2 space-y-3">
           {SIDES.map(team => (
@@ -137,9 +139,11 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
                 const killerTeam = otherTeam(victimTeam)
                 return (
                   // Sprite-only KO-by headers keep each column 44px; the sticky name column scrolls the rest into view at 390px.
-                  <div key={victimTeam} className="overflow-x-auto">
-                    <table className="w-full border-separate border-spacing-1 text-xs">
-                      <caption className="pb-1 text-left text-sm font-semibold">Fainted on {names[victimTeam]}</caption>
+                  // The heading sits outside the scroller so it never scrolls away with the columns.
+                  <div key={victimTeam}>
+                    <h4 id={`${uid}-fainted-${victimTeam}`} className="pb-1 text-sm font-semibold">Fainted on {names[victimTeam]}</h4>
+                    <div className="overflow-x-auto">
+                    <table aria-labelledby={`${uid}-fainted-${victimTeam}`} className="w-full border-separate border-spacing-1 text-xs">
                       <thead>
                         <tr>
                           <th className="sticky left-0 z-[1] bg-card text-left font-medium text-muted-foreground">Fainted ↓ / KO by →</th>
@@ -191,6 +195,7 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
                         })}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 )
               })}

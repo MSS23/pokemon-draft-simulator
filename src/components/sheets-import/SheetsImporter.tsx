@@ -303,7 +303,7 @@ export function SheetsImporter(props: SheetsImporterProps) {
             <StatusPill tone="good">{counts.ready} ready</StatusPill>
             {toFix.length > 0 && <StatusPill tone="bad">{toFix.length} to fix</StatusPill>}
             {counts.leftOut > 0 && <StatusPill tone="neutral">{counts.leftOut} left out</StatusPill>}
-            {preview.issues.length > 0 && <StatusPill tone="warn">{preview.issues.length} warnings</StatusPill>}
+            {preview.issues.length > 0 && <StatusPill tone="warn">{preview.issues.length} {preview.issues.length === 1 ? 'warning' : 'warnings'}</StatusPill>}
             {pool && pool.teraBanned.length > 0 && <StatusPill tone="neutral">{pool.teraBanned.length} Tera banned</StatusPill>}
           </div>
 

@@ -74,6 +74,7 @@ it('isolates game notes and validates the expected value per editor', async () =
     'practice:one:two': { field: ['', '', '', ''], actions: [{}, {}, {}, {}], history: [], note: 'Turn 1' },
     'sets:one': [{ name: 'Arbok', moves: ['Protect'], evs: {}, ivs: {} }],
     'build:one:two': { chosen: ['one'] }, 'calc:one:two': { move: 'Protect' },
+    'speed-overrides:one:two': { p1: { spe: 252, nature: 'Jolly', item: 'Choice Scarf' } },
   })) {
     query.maybeSingle.mockResolvedValueOnce({ data: { version: 1, book: { value } } })
     expect((await put(0, 'prep:league:user_me:' + suffix, { value })).status).toBe(200)

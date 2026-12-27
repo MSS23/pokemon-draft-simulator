@@ -16,17 +16,30 @@ export type OwnTeam = Record<string, { item: string; moves: string[]; spread?: s
 
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+/** Which of my Pokemon the paste lists: the Build's chosen team, or the whole drafted roster. */
+export type TeamScope = 'build' | 'roster'
+
+/** The Pokemon a scope lists: the chosen Build team in bring order (when one is chosen), else every drafted one. */
+export function ownTeamMons(mine: PrepMon[], chosen?: string[], scope: TeamScope = 'build'): PrepMon[] {
+  if (scope === 'build' && chosen?.length) return chosen.flatMap(id => mine.filter(m => m.pickId === id))
+  return mine
+}
+
 /**
- * The player's own team as Showdown text: the Build team when one is chosen, else the drafted
- * Pokemon that have sets, else the drafted roster. Only `mine` is read, so a closed sheet (CTS)
- * never shows the opponent's sets here.
+ * The player's own team as Showdown text: a set where one exists (Build, then pasted), else the
+ * species alone, so a 10-Pokemon roster with 3 sets gives 10 entries. Only `mine` is read, so a
+ * closed sheet (CTS) never shows the opponent's sets here.
  */
-export function ownTeamText(mine: PrepMon[], rules: Pick<PrepRules, 'statSystem'>, chosen?: string[]): string {
-  const team = chosen?.length ? mine.filter(m => chosen.includes(m.pickId))
-    : mine.some(m => m.set) ? mine.filter(m => m.set) : mine
-  return team.slice(0, 6).map(mon => !mon.set ? showdownName(mon.name)
+export function ownTeamText(mine: PrepMon[], rules: Pick<PrepRules, 'statSystem'>, chosen?: string[], scope: TeamScope = 'build'): string {
+  return ownTeamMons(mine, chosen, scope).map(mon => !mon.set ? showdownName(mon.name)
     // Build sets hold the format's unit; label Stat Points so they re-import as Stat Points.
     : toPokePaste(mon.fromBuild && rules.statSystem === 'sp' ? { ...mon.set, statSystem: 'sp' } : mon.set)).join('\n\n')
+}
+
+/** League-rule flags on a paste (complex bans, Tera Captains). They only warn: the text stays filled. */
+export function useTeamFlags(text: string): string[] {
+  const league = usePrepLeagueRules()
+  return useMemo(() => pasteViolations(parsePokePaste(text), league.rules, league.captainNames), [text, league])
 }
 
 export function OwnTeamPaste({ mine, own, chosen, onImport, onTeamImport }: {
@@ -41,8 +54,7 @@ export function OwnTeamPaste({ mine, own, chosen, onImport, onTeamImport }: {
   const [edited, setEdited] = useState<string | null>(null)
   const text = edited ?? ownTeamText(mine, rules, chosen)
   // League rules flag the team; they never stop the autofill or an import.
-  const league = usePrepLeagueRules()
-  const flags = useMemo(() => pasteViolations(parsePokePaste(text), league.rules, league.captainNames), [text, league])
+  const flags = useTeamFlags(text)
   const [message, report] = useState('')
   const roster = mine.filter(mon => own?.[mon.pickId])
   function apply(raw: string) {

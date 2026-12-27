@@ -7,6 +7,7 @@ import {
   CollapsibleBlock, EmptyState, HQ_SELECT, HQCard, LoadingLine, MonChip, MoveChip, SectionHeader, StatusPill,
 } from '@/components/team-hq/ui'
 import { SpreadConverter } from './SpreadConverter'
+import { SwitchTeamPanel } from './SwitchTeamPanel'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { usePrepLeagueRules } from '@/components/prep/LeagueRulesContext'
 import { nameListed } from '@/lib/league-rules/names'
@@ -31,12 +32,14 @@ interface Props {
   build: BuildState
   onTeamImport?: (sets: PokemonSet[]) => ImportResult
   setBuild: (fn: (prev: BuildState) => BuildState) => void
+  /** My team's name, printed on the team sheet. */
+  teamName?: string
 }
 
 const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
 
 /** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
-export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport }: Props) {
+export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport, teamName = '' }: Props) {
   const rules = usePrepRules()
   const items = useMemo(() => itemNames(rules), [rules])
   const [notice, setNotice] = useState<string | null>(null)
@@ -111,6 +114,7 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamI
         </ul>
       )}
       <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} onTeamImport={onTeamImport} />
+      <SwitchTeamPanel build={build} setBuild={setBuild} roster={roster} data={data} teamName={teamName} />
       <datalist id={itemListId}>{items.map(i => <option key={i} value={i} />)}</datalist>
     </div>
   )

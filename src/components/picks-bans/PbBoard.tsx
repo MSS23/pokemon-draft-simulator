@@ -216,7 +216,7 @@ export function PbBoard({ state, pool, seat, onCommand, busy = false, locked = f
             <div className="flex gap-2">
               <Input id="pb-search" name="search" type="search" placeholder="Name, type or ability" aria-label="Search Pokémon"
                 value={search} onChange={(e) => { setSearch(e.target.value); setLimit(PAGE) }} className="h-11 text-base md:text-sm" />
-              <select id="pb-type" name="type" aria-label="Filter by type" value={type} onChange={(e) => { setType(e.target.value); setLimit(PAGE) }} className={SELECT}>
+              <select id="pb-type" name="type" aria-label="Filter by type" value={type} onChange={(e) => { setType(e.target.value); setLimit(PAGE) }} className={`${SELECT} pr-6`}>
                 <option value="">All types</option>
                 {types.map((t) => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
               </select>

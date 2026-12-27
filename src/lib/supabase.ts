@@ -1560,6 +1560,10 @@ export type Database = {
         Args: { p_match_id: string; p_side: 'home' | 'away'; p_submission: Record<string, unknown> }
         Returns: { notes: Record<string, unknown>; status: 'pending' | 'confirmed' | 'disputed' }
       }
+      reschedule_match: {
+        Args: { p_match_id: string; p_action: 'propose' | 'accept' | 'set'; p_times?: string[] | null; p_proposal_id?: string | null; p_time?: string | null }
+        Returns: { reschedule: { proposals: unknown[] }; scheduledDate: string | null }
+      }
       force_advance_week: {
         Args: { p_league_id: string }
         Returns: { currentWeek: number; status: string }

@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ArrowLeft, Home, Trophy, ChevronRight, Shield, Swords, ClipboardCopy, MessageSquare } from 'lucide-react'
+import { ArrowLeft, Home, ChevronRight, Shield, ClipboardCopy, MessageSquare } from 'lucide-react'
 import { isFeatureEnabled } from '@/lib/env'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { useAuth } from '@/contexts/AuthContext'
@@ -17,6 +17,7 @@ import { notify } from '@/lib/notifications'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
 import { SeasonActions } from '@/components/draft/SeasonActions'
+import { PostDraftLaunchpad } from '@/components/draft/PostDraftLaunchpad'
 import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { PokePasteExportButton } from '@/components/draft/PokePasteExport'
 import { ResultsAnalysis } from '@/components/draft/ResultsAnalysis'
@@ -32,11 +33,10 @@ export default function DraftResultsPage() {
   const [draftState, setDraftState] = useState<DBDraftState | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
-  const [existingLeagueId, setExistingLeagueId] = useState<string | null>(null)
-  const [existingLeagueType, setExistingLeagueType] = useState<string | null>(null)
+  // The league or knockout made from this draft; one state object so the launchpad's effects see a stable value.
+  const [league, setLeague] = useState<{ id: string; knockout: boolean; commissionerId: string | null } | null>(null)
   const [isLeagueModalOpen, setIsLeagueModalOpen] = useState(false)
   const [isTournamentModalOpen, setIsTournamentModalOpen] = useState(false)
-  const [isCheckingLeague, setIsCheckingLeague] = useState(false)
   const { user: authUser } = useAuth()
 
   useEffect(() => {
@@ -60,17 +60,14 @@ export default function DraftResultsPage() {
         setDraftState(dbState)
 
         // Check if league/tournament already exists for this draft
-        setIsCheckingLeague(true)
         try {
-          const league = await LeagueService.getLeagueByDraftId(dbState.draft.id)
-          if (league) {
-            setExistingLeagueId(league.id)
-            setExistingLeagueType(league.leagueType)
+          const found = await LeagueService.getLeagueByDraftId(dbState.draft.id)
+          if (found) {
+            const commissionerId = (found.settings as { commissionerId?: string } | null)?.commissionerId ?? dbState.draft.host_id ?? null
+            setLeague({ id: found.id, knockout: found.leagueType === 'knockout', commissionerId })
           }
         } catch (err) {
           log.error('Error checking for existing league:', err)
-        } finally {
-          setIsCheckingLeague(false)
         }
       } catch (err) {
         log.error('Error loading draft state:', err)
@@ -83,20 +80,19 @@ export default function DraftResultsPage() {
     loadDraftState()
   }, [roomCode])
 
-  // No longer auto-open — user chooses between league and tournament
-
+  // Stay on the results page after creating: the launchpad then shows the schedule and the next steps.
   const handleLeagueSuccess = (leagueId: string) => {
-    notify.success('League Created!', 'Your league has been created successfully')
-    setExistingLeagueId(leagueId)
-    setExistingLeagueType('single')
-    router.push(`/league/${leagueId}`)
+    setLeague({ id: leagueId, knockout: false, commissionerId: draftState?.draft.host_id ?? null })
+    notify.success('League Created!', 'The schedule is ready. Your next steps are below.', {
+      action: { label: 'Open league', onClick: () => router.push(`/league/${leagueId}`) },
+    })
   }
 
   const handleTournamentSuccess = (leagueId: string) => {
-    notify.success('Tournament Created!', 'Your knockout bracket is ready')
-    setExistingLeagueId(leagueId)
-    setExistingLeagueType('knockout')
-    router.push(`/tournament/${leagueId}`)
+    setLeague({ id: leagueId, knockout: true, commissionerId: draftState?.draft.host_id ?? null })
+    notify.success('Tournament Created!', 'Your knockout bracket is ready', {
+      action: { label: 'Open bracket', onClick: () => router.push(`/tournament/${leagueId}`) },
+    })
   }
 
   if (isLoading) {
@@ -173,6 +169,11 @@ export default function DraftResultsPage() {
   })()
   const pokemonPerTeam = draftState.draft.settings?.pokemonPerTeam || 6
 
+  const myTeam = teams.find(t => t.id === userTeamId)
+  const myRoster = myTeam
+    ? { teamName: myTeam.name, pokemonNames: draftState.picks.filter(p => p.team_id === myTeam.id).sort((a, b) => a.pick_order - b.pick_order).map(p => p.pokemon_name) }
+    : null
+
   const picks = draftState.picks.map(pick => ({
     id: pick.id,
     team_id: pick.team_id,
@@ -235,70 +236,20 @@ export default function DraftResultsPage() {
           )}
         </div>
 
+        <PostDraftLaunchpad
+          draftId={draftState.draft.id}
+          room={roomCode}
+          userId={authUser?.id ?? null}
+          isHost={isHost}
+          league={league}
+          myTeamId={userTeamId}
+          teams={teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length }))}
+          minRoster={pokemonPerTeam}
+          draftSettings={draftState.draft.settings}
+          myRoster={myRoster}
+          onCreateSeason={kind => (kind === 'league' ? setIsLeagueModalOpen(true) : setIsTournamentModalOpen(true))}
+        />
         <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} />
-        {!isCheckingLeague && !existingLeagueId && isHost && (
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Trophy className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
-                {existingLeagueId
-                  ? (existingLeagueType === 'knockout' ? 'Tournament Created' : 'League Created')
-                  : 'Continue to Competition'}
-              </CardTitle>
-              <CardDescription>
-                {existingLeagueId
-                  ? existingLeagueType === 'knockout'
-                    ? 'A knockout tournament bracket has been created. View the bracket and record match results.'
-                    : 'A league has been created from this draft. View standings, fixtures, and match results.'
-                  : 'Choose how you want to compete — a round-robin league season or a single-elimination knockout tournament.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {existingLeagueId ? (
-                <Button
-                  onClick={() => router.push(
-                    existingLeagueType === 'knockout'
-                      ? `/tournament/${existingLeagueId}`
-                      : `/league/${existingLeagueId}`
-                  )}
-                  className="w-full"
-                >
-                  {existingLeagueType === 'knockout'
-                    ? <><Swords className="mr-2 h-4 w-4" />View Tournament</>
-                    : <><Trophy className="mr-2 h-4 w-4" />View League</>
-                  }
-                </Button>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    onClick={() => setIsLeagueModalOpen(true)}
-                    className="p-4 border-2 rounded-lg text-left hover:border-primary hover:bg-primary/5 transition-colors"
-                  >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <Trophy className="h-5 w-5 text-yellow-500" />
-                      <span className="font-semibold">League Season</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Round-robin schedule with weekly fixtures, standings, and optional playoffs.
-                    </p>
-                  </button>
-                  <button
-                    onClick={() => setIsTournamentModalOpen(true)}
-                    className="p-4 border-2 rounded-lg text-left hover:border-red-500 hover:bg-red-500/5 transition-colors"
-                  >
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <Swords className="h-5 w-5 text-red-500" />
-                      <span className="font-semibold">Knockout Tournament</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Single elimination bracket — lose once and you&apos;re out. Up to 32 players.
-                    </p>
-                  </button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
 
         {/* Your Team Roster */}
         {userTeamId && (() => {
@@ -357,7 +308,7 @@ export default function DraftResultsPage() {
         })()}
 
         {/* Per-Team PokePaste Export */}
-        <Card className="mb-6">
+        <Card id="team-rosters" className="mb-6 scroll-mt-16">
           <CardHeader className="pb-3">
             <CardTitle className="text-lg flex items-center gap-2">
               <ClipboardCopy className="h-5 w-5" />
@@ -398,7 +349,7 @@ export default function DraftResultsPage() {
           viewerTeamId={userTeamId}
           maxPicks={pokemonPerTeam}
           budgetPerTeam={draftType === 'tiered' ? null : draftState.draft.budget_per_team}
-          leagueId={existingLeagueType === 'knockout' ? null : existingLeagueId}
+          leagueId={league && !league.knockout ? league.id : null}
           draftKey={roomCode}
         />
 

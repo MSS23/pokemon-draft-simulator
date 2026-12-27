@@ -4,7 +4,7 @@
  * the quick K/D steppers and a parsed replay all produce it, so standings,
  * K/D and the MVP race treat every platform the same.
  */
-import { matchRosterEntry, type FaintCause, type KillType, type ParsedGame, type Side } from '@/lib/showdown-replay'
+import { matchRosterEntry, sameSpecies, type FaintCause, type KillType, type ParsedGame, type Side } from '@/lib/showdown-replay'
 import type { YouTubeVideo } from '@/lib/match-video'
 import type { GameKOSides } from '@/lib/match-score'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -36,6 +36,10 @@ export interface ReportGame {
   youtube?: YouTubeVideo
   /** Pick ids each coach brought (Switch games; replays fill it from the log). */
   brought: Record<TeamSide, string[]>
+  /** Pokemon on the field at the start (replays only). */
+  leads?: Record<TeamSide, string[]>
+  /** Terastallizations seen in the game (replays only). */
+  tera?: { team: TeamSide; mon: string; type: string }[]
   events: ReportKO[]
   /** Quick mode: per-pick kills and deaths instead of who-killed-whom. */
   quick?: Record<string, { k: number; d: number }>
@@ -212,6 +216,17 @@ export function fromParsedGame(
       if (mon.brought && !brought[team].includes(key)) brought[team].push(key)
     }
   }
+  const leads: Record<TeamSide, string[]> = { home: [], away: [] }
+  for (const side of ['p1', 'p2'] as const) {
+    for (const id of parsed.leads?.[side] ?? []) {
+      const key = keyOf.get(id)
+      if (key && !leads[teamOf(side)].includes(key)) leads[teamOf(side)].push(key)
+    }
+  }
+  const tera = parsed.teraUsed.map(t => {
+    const mon = parsed.teams[t.side].find(m => sameSpecies(m.species, t.pokemon))
+    return { team: teamOf(t.side), mon: (mon && keyOf.get(mon.id)) ?? `species:${t.pokemon}`, type: t.type }
+  })
   const events: ReportKO[] = parsed.events.map(e => ({
     victim: keyOf.get(e.victimId) ?? `species:${e.victim}`,
     victimTeam: teamOf(e.victimSide),
@@ -229,6 +244,8 @@ export function fromParsedGame(
     replayId: parsed.replayId,
     replayUrl: parsed.replayUrl,
     brought,
+    ...(parsed.leads ? { leads } : {}),
+    ...(tera.length ? { tera } : {}),
     events,
     warnings: [...parsed.warnings],
   }
@@ -245,6 +262,10 @@ export interface SubmittedReport {
     winner: TeamSide | null
     replayUrl?: string
     youtube?: YouTubeVideo
+    /** Who each side brought (pick ids or species:<Name>); absent in reports made before Batch 4. */
+    brought?: Record<TeamSide, string[]>
+    leads?: Record<TeamSide, string[]>
+    tera?: { team: TeamSide; mon: string; type: string }[]
     kills: { name: string; direct: number; passive: number }[]
     events: ReportKO[]
     warnings: string[]
@@ -268,6 +289,9 @@ export function buildSubmittedReport(games: ReportGame[], rosters: Record<TeamSi
         winner: g.winner,
         ...(g.replayUrl ? { replayUrl: g.replayUrl } : {}),
         ...(g.youtube ? { youtube: g.youtube } : {}),
+        brought: g.brought,
+        ...(g.leads ? { leads: g.leads } : {}),
+        ...(g.tera?.length ? { tera: g.tera } : {}),
         kills: [...tally.home, ...tally.away].filter(m => m.koCount > 0).map(m => ({ name: nameOf(m.pickId), direct: m.direct, passive: m.passive })),
         events: g.events,
         warnings: g.warnings,

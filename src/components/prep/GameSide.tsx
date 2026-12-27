@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState } from 'react'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
+import { usePrepRules } from './PrepRulesContext'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -22,6 +23,29 @@ interface GameSideProps {
   moves?: Record<string, string[]>
   setMove?: (id: string, slot: number, value: string) => void
   onChange: (entries: Entries) => void
+}
+
+const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th', '6th']
+
+/**
+ * The bring per format. Doubles: 4, as two leads and two backups. Singles: up to 6, a lead
+ * then the rest in order. Both store the same entries ({ role, position }), so saved notes load in either.
+ */
+export const SLOT_LAYOUT: Record<'doubles' | 'singles', { total: number; groups: { role: Role; legend: string; count: number; name: (i: number) => string }[] }> = {
+  doubles: {
+    total: 4,
+    groups: [
+      { role: 'lead', legend: 'Leads', count: 2, name: i => 'Lead ' + (i + 1) },
+      { role: 'back', legend: 'Backups', count: 2, name: i => 'Backup ' + (i + 1) },
+    ],
+  },
+  singles: {
+    total: 6,
+    groups: [
+      { role: 'lead', legend: 'Lead', count: 1, name: () => 'Lead' },
+      { role: 'back', legend: 'Then, in order', count: 5, name: i => ORDINALS[i + 1] },
+    ],
+  },
 }
 
 const control = 'h-11 min-w-0 w-full rounded-lg border border-input bg-background px-2 text-base focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
@@ -48,6 +72,8 @@ function ObservedMoves({ mon, data, moves, setMove }: Pick<GameSideProps, 'data'
 
 export function GameSide({ title, mons: roster, own, linked, entries, onChange, items, setItem, itemList, openSheet, data, moves, setMove }: GameSideProps) {
   const mons = own ? [...roster.filter(m => own[m.pickId]), ...roster.filter(m => !own[m.pickId])] : roster
+  const layout = SLOT_LAYOUT[usePrepRules().doubles ? 'doubles' : 'singles']
+  const slotName = (role: Role, index: number) => layout.groups.find(g => g.role === role)!.name(index)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [slotChoice, choose] = useState<{ role: Role; index: number; id: string } | null>(null)
@@ -65,13 +91,13 @@ export function GameSide({ title, mons: roster, own, linked, entries, onChange, 
   }
   const selected = Object.entries(entries)
   const total = selected.reduce((sum, [, e]) => sum + (e.kos ?? 0), 0)
-  const complete = selected.length === 4 && selected.every(([, e]) => e.kos !== null)
+  const complete = selected.length === layout.total && selected.every(([, e]) => e.kos !== null)
   return (
     <section aria-label={title} className={'min-w-0 space-y-3 rounded-xl border bg-card p-3' + (setMove && !openSheet ? ' max-lg:order-first' : '')}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="min-w-0 break-words text-sm font-bold">{title}</h3>
         <span aria-live="polite" className="text-xs font-semibold tabular-nums text-primary">
-          {total} {complete ? 'KOs' : 'KOs logged'} · {selected.length}/4
+          {total} {complete ? 'KOs' : 'KOs logged'} · {selected.length}/{layout.total}
         </span>
       </div>
       {setMove && !openSheet && selected.length > 1 && (
@@ -91,45 +117,44 @@ export function GameSide({ title, mons: roster, own, linked, entries, onChange, 
           })}
         </nav>
       )}
-      {(['lead', 'back'] as const).map(role => {
-        const label = role === 'lead' ? 'Lead' : 'Backup'
+      {layout.groups.map(({ role, legend, count, name }) => {
         const pair = selected.filter(([, entry]) => entry.role === role)
         return (
-          <fieldset key={role} className="grid min-w-0 grid-cols-2 gap-2">
+          <fieldset key={role} className={'grid min-w-0 grid-cols-2 gap-2' + (count > 2 ? ' sm:grid-cols-3' : '')}>
             <legend className="mb-1 text-xs font-medium text-muted-foreground">
-              <span>{label}s</span>
+              <span>{legend}</span>
             </legend>
-            {[0, 1].map(index => {
+            {Array.from({ length: count }, (_, index) => {
               const id = pair.find(([,e],i) => (e.position ?? i) === index)?.[0] ?? ''
               const entry = entries[id]
               const myMoves = !setMove ? own?.[id]?.moves ?? mons.find(m => m.pickId === id)?.set?.moves : undefined
               const mon = mons.find(m => m.pickId === id)
-              const slot = title + ' ' + label + ' ' + (index + 1)
-              const max = 4 - total + (entry?.kos ?? 0)
+              const slot = title + ' ' + name(index)
+              const max = layout.total - total + (entry?.kos ?? 0)
               return (
                 <div key={index} className="min-w-0 rounded-xl border bg-muted/30 p-2 space-y-1">
                   <button type="button" aria-label={'Choose ' + slot} aria-haspopup="dialog" className="flex min-h-16 w-full items-center justify-center rounded-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => { choose({role,index,id}); dialog.current?.showModal() }}>
                     {mon ? <LeagueIcon pokemonId={mon.pokemonId} pokemonName={mon.name} className="h-16 w-16 object-contain" /> :
-                      <span className="text-sm font-medium text-primary">+ {label} {index + 1}</span>}
+                      <span className="text-sm font-medium text-primary">+ {name(index)}</span>}
                   </button>
-                  <select aria-label={slot} className={control + ' px-0 text-sm font-semibold'} value={id} onChange={e => pick(role,index,id,e.target.value)}>
+                  <select id={`${heading}-${role}-${index}-mon`} name={`${heading}-${role}-${index}-mon`} aria-label={slot} className={control + ' pl-1 pr-6 text-sm font-semibold'} value={id} onChange={e => pick(role,index,id,e.target.value)}>
                     <option value="">{id ? 'Remove' : 'Choose Pokémon'}</option>
                     {id && !mon && <option value={id}>Former pick</option>}
                     {mons.map(m => <option key={m.pickId} value={m.pickId} disabled={m.pickId !== id && !!entries[m.pickId]}>{formatPokemonName(m.name)}</option>)}
                   </select>
                   {linked?.has(id) && <p className="text-xs text-muted-foreground">Linked to Build</p>}
-                  {setItem && id && <input id={heading + '-' + id} list={itemList} className={control + ' scroll-mt-56'} aria-label={slot + ' item'} value={items?.[id] ?? own?.[id]?.item ?? mon?.set?.item ?? ''} placeholder={openSheet ? 'Sheet item' : 'Unknown item'} onChange={e => setItem(id,e.target.value)} />}
+                  {setItem && id && <input id={heading + '-' + id} name={heading + '-' + id + '-item'} list={itemList} className={control + ' scroll-mt-56'} aria-label={slot + ' item'} value={items?.[id] ?? own?.[id]?.item ?? mon?.set?.item ?? ''} placeholder={openSheet ? 'Sheet item' : 'Unknown item'} onChange={e => setItem(id,e.target.value)} />}
                   {!!myMoves?.length && <p className="break-words text-sm">{myMoves.join(' · ')}</p>}
                   {own?.[id]?.spread && <p className="text-xs text-muted-foreground">{own[id].spread}</p>}
                   {mon && setMove && !openSheet && <ObservedMoves key={id} mon={mon} data={data} moves={moves} setMove={setMove} />}
                   <div className="flex items-center gap-1"><span className="text-xs font-medium">KOs</span>
-                  <select aria-label={slot + ' KOs'} className={control} disabled={!entry} value={entry?.kos ?? ''} onChange={event => {
+                  <select id={`${heading}-${role}-${index}-kos`} name={`${heading}-${role}-${index}-kos`} aria-label={slot + ' KOs'} className={control} disabled={!entry} value={entry?.kos ?? ''} onChange={event => {
                     const kos = event.target.value === '' ? null : Number(event.target.value)
                     if (entry && (kos === null || kos <= max)) onChange({ ...entries, [id]: { ...entry, kos } })
                   }}>
                     <option value="">—</option>
-                    {[0, 1, 2, 3, 4].map(n => <option key={n} disabled={n > max} value={n}>{n}</option>)}
+                    {Array.from({ length: layout.total + 1 }, (_, n) => <option key={n} disabled={n > max} value={n}>{n}</option>)}
                   </select></div>
                 </div>
               )
@@ -139,7 +164,7 @@ export function GameSide({ title, mons: roster, own, linked, entries, onChange, 
       })}
       <dialog ref={dialog} aria-labelledby={heading} className="fixed inset-0 m-auto max-h-[85dvh] w-[min(94vw,32rem)] overflow-y-auto rounded-2xl border bg-card p-4 text-foreground backdrop:bg-black/60">
         <div className="flex items-center justify-between gap-2 pb-2">
-          <strong id={heading}>{title} · {slotChoice?.role === 'lead' ? 'Lead' : 'Backup'} {(slotChoice?.index ?? 0)+1}</strong>
+          <strong id={heading}>{title} · {slotName(slotChoice?.role ?? 'lead', slotChoice?.index ?? 0)}</strong>
           <button type="button" className="min-h-11 px-2 text-sm" onClick={() => dialog.current?.close()}>Close</button>
         </div>
         {slotChoice && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

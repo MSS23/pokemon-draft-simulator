@@ -171,6 +171,8 @@ export interface ParsedGame {
   teams: Record<Side, ParsedPokemon[]>
   events: FaintEvent[]
   teraUsed: { side: Side; pokemon: string; type: string; turn: number }[]
+  /** Pokemon on the field when turn 1 starts (ids into teams), per side. */
+  leads?: Record<Side, string[]>
   megasUsed: { side: Side; pokemon: string; turn: number }[]
   openTeamSheets: boolean
   warnings: string[]
@@ -257,6 +259,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
   const pendingEvents: { event: FaintEvent; killer?: Stint; victim: Stint }[] = []
   const teraUsed: ParsedGame['teraUsed'] = []
   const megasUsed: ParsedGame['megasUsed'] = []
+  let leads: Record<Side, string[]> | null = null
   const warnings: string[] = []
 
   let gameType: 'singles' | 'doubles' = 'singles'
@@ -444,6 +447,12 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
         break
       }
       case 'turn':
+        // The slots when turn 1 starts are the leads (after any Illusion reveal at the start).
+        if (!leads) {
+          const seen: Record<Side, string[]> = { p1: [], p2: [] }
+          for (const stint of slots.values()) if (!seen[stint.side].includes(stint.monId)) seen[stint.side].push(stint.monId)
+          leads = seen
+        }
         turn = Number(parts[1]) || turn
         break
       case 'switch':
@@ -722,6 +731,7 @@ export function parseShowdownLog(log: string, options: ParseOptions = {}): Parse
     teams,
     events,
     teraUsed,
+    ...(leads ? { leads } : {}),
     megasUsed,
     openTeamSheets,
     warnings,

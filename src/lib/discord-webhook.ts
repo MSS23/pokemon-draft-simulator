@@ -259,6 +259,63 @@ export function weeklyMatchupsPayloads(input: {
   }))
 }
 
+/** Discord's per-message cap on embeds. */
+export const MAX_EMBEDS_PER_MESSAGE = 10
+
+const embedChars = (e: DiscordEmbed) =>
+  (e.title?.length ?? 0) + (e.description?.length ?? 0) + (e.footer?.text.length ?? 0) + (e.author?.name.length ?? 0)
+  + (e.fields ?? []).reduce((n, f) => n + f.name.length + f.value.length, 0)
+
+/**
+ * Draft results: one embed per team (text roster with points, no sprites),
+ * split into messages of at most 10 embeds and 6000 characters. The results
+ * link sits in the first message's text: embeds sharing a url get merged by Discord.
+ */
+export function draftResultsPayloads(input: {
+  draftName: string
+  resultsUrl: string
+  teams: { name: string; coach?: string | null; picks: { name: string; cost?: number | null }[]; spent?: number | null; budgetLeft?: number | null }[]
+}): DiscordPayload[] {
+  // Room for the largest single embed: title + footer, so one team always fits a message.
+  const maxDescription = Math.min(LIMITS.description, LIMITS.total - LIMITS.title - 200)
+  const embeds: DiscordEmbed[] = input.teams.map((t) => {
+    const lines = t.picks.map((p, i) => `${i + 1}. ${escapeDiscord(p.name)}${hasNum(p.cost) ? ` (${p.cost})` : ''}`)
+    const footer = [
+      t.coach ? `Coach: ${escapeDiscord(t.coach)}` : null,
+      hasNum(t.spent) ? `Spent ${t.spent} pts` : null,
+      hasNum(t.budgetLeft) ? `${t.budgetLeft} left` : null,
+      `${t.picks.length} Pokémon`,
+    ].filter(Boolean).join(' · ')
+    return {
+      title: clamp(escapeDiscord(t.name), LIMITS.title),
+      description: clamp(lines.join('\n') || 'No picks', maxDescription),
+      footer: { text: clamp(footer, 200) },
+      color: DISCORD_COLORS.result,
+    }
+  })
+  const chunks: DiscordEmbed[][] = []
+  let chars = 0
+  for (const e of embeds) {
+    const size = embedChars(e)
+    const last = chunks[chunks.length - 1]
+    if (!last || last.length >= MAX_EMBEDS_PER_MESSAGE || chars + size > LIMITS.total) {
+      chunks.push([e])
+      chars = size
+    } else {
+      last.push(e)
+      chars += size
+    }
+  }
+  const link = safeLinkUrl(input.resultsUrl)
+  const header = clamp(`**Draft results: ${escapeDiscord(input.draftName)}**${link ? `\n${link}` : ''}`, 2000)
+  return chunks.map((chunk, i) => ({
+    username: USERNAME,
+    ...(i === 0 ? { content: header } : {}),
+    allowed_mentions: { parse: [] },
+    embeds: chunk,
+  }))
+}
+
 export function matchResultPayload(input: {
   week?: number | null
   homeName: string

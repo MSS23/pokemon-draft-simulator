@@ -1,6 +1,7 @@
 'use client'
 import { reportedSeries } from '@/lib/league-standings'
 import { FixtureClock } from '@/components/league/FixtureClock'
+import { RescheduleProposals, matchTimeLabel } from '@/components/league/RescheduleProposals'
 import { matchVideo } from '@/lib/match-video'
 
 import { useState, useEffect, useMemo } from 'react'
@@ -15,9 +16,7 @@ import { MatchKOService } from '@/lib/match-ko-service'
 import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
-import { Input } from '@/components/ui/input'
-import { notify } from '@/lib/notifications'
-import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, CalendarClock, X, Crosshair } from 'lucide-react'
+import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, Crosshair } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
@@ -111,14 +110,6 @@ function formatMultiplier(mult: number): string {
   return `x${mult}`
 }
 
-/** ISO timestamp → value for a datetime-local input (local time, minutes precision) */
-function toDatetimeLocal(iso: string | null): string {
-  const d = iso ? new Date(iso) : new Date()
-  if (isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 function getMultiplierColor(mult: number): string {
   if (mult >= 4) return 'text-green-500 dark:text-green-400 font-bold'
   if (mult >= 2) return 'text-green-600 dark:text-green-400 font-bold'
@@ -151,9 +142,6 @@ export default function MatchupPreviewPage() {
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
-  const [showReschedule, setShowReschedule] = useState(false)
-  const [rescheduleDate, setRescheduleDate] = useState('')
-  const [savingReschedule, setSavingReschedule] = useState(false)
 
   useEffect(() => {
     const load = async () => {
@@ -339,23 +327,6 @@ export default function MatchupPreviewPage() {
     return undefined
   }, [currentUserId, match])
 
-  const handleReschedule = async () => {
-    if (!match || !rescheduleDate) return
-    setSavingReschedule(true)
-    try {
-      const iso = new Date(rescheduleDate).toISOString()
-      await LeagueService.rescheduleMatch(matchId, iso)
-      setMatch(prev => prev ? { ...prev, scheduledDate: iso } : prev)
-      setShowReschedule(false)
-      notify.success('Match rescheduled', new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
-    } catch (err) {
-      log.error('Failed to reschedule match:', err)
-      notify.error('Reschedule failed', err instanceof Error ? err.message : 'Try again')
-    } finally {
-      setSavingReschedule(false)
-    }
-  }
-
   if (isLoading) return <LoadingScreen title="Loading Matchup..." description="Preparing matchup preview." />
   if (!league || !match) {
     return (
@@ -383,38 +354,14 @@ export default function MatchupPreviewPage() {
   const winner = match.status === 'completed'
     ? [match.homeTeam, match.awayTeam].find(team => team.id === match.winnerTeamId)
     : undefined
-  const scheduleControls = match.status !== 'completed' && match.status !== 'cancelled' && (currentUserTeamId || isCommissioner) && (
-                  showReschedule ? (
-                    <div className="mt-2 flex flex-wrap items-center justify-center gap-1">
-                      <Input
-                        aria-label="New match date and time"
-                        type="datetime-local"
-                        value={rescheduleDate}
-                        onChange={(e) => setRescheduleDate(e.target.value)}
-                        className="h-11 sm:h-8 text-base sm:text-xs w-full sm:w-auto max-w-full"
-                      />
-                      <Button size="sm" className="h-11 sm:h-8" disabled={savingReschedule || !rescheduleDate} onClick={handleReschedule}>
-                        Save
-                      </Button>
-                      <Button size="sm" variant="ghost" aria-label="Cancel rescheduling" className="h-11 w-11 sm:h-8 sm:w-8 px-2" onClick={() => setShowReschedule(false)}>
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mt-1 h-11 sm:h-7 text-xs"
-                      onClick={() => {
-                        setRescheduleDate(toDatetimeLocal(match.scheduledDate))
-                        setShowReschedule(true)
-                      }}
-                    >
-                      <CalendarClock className="h-3.5 w-3.5 mr-1" />
-                      Reschedule
-                    </Button>
-                  )
-                )
+  const scheduleControls = (
+    <RescheduleProposals
+      match={match}
+      userId={currentUserId ?? null}
+      isCommissioner={isCommissioner}
+      onChange={next => setMatch(prev => (prev ? { ...prev, scheduledDate: next.scheduledDate, notes: next.notes } : prev))}
+    />
+  )
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
@@ -514,9 +461,7 @@ export default function MatchupPreviewPage() {
                 <FixtureClock match={match} />
                 {match.status !== 'completed' && (
                   <div className="mt-2 text-xs text-muted-foreground">
-                    {match.scheduledDate
-                      ? new Date(match.scheduledDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-                      : 'No date set'}
+                    {match.scheduledDate ? matchTimeLabel(match.scheduledDate) : 'No date set'}
                   </div>
                 )}
                 {scheduleControls}

@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import { aggregateScouting, keyName, pickKeys, scoutGames, type ScoutMatchRow } from '@/lib/scouting'
+import { buildSubmittedReport, emptyGame, fromParsedGame, type ReportGame, type RosterMon } from '@/lib/match-report'
+import { parseShowdownLog } from '@/lib/showdown-replay'
+
+const OPP = 'team-opp'
+const ME = 'team-me'
+
+const match = (over: Omit<Partial<ScoutMatchRow>, 'notes'> & { notes: unknown }): ScoutMatchRow => ({
+  id: 'm1', week_number: 1, status: 'completed', home_team_id: OPP, away_team_id: ME, youtube_url: null,
+  ...over,
+  notes: typeof over.notes === 'string' ? over.notes : JSON.stringify(over.notes),
+})
+
+const rosters: Record<'home' | 'away', RosterMon[]> = {
+  home: [
+    { pickId: 'o1', pokemonId: '445', name: 'Garchomp' },
+    { pickId: 'o2', pokemonId: '727', name: 'Incineroar' },
+    { pickId: 'o3', pokemonId: '987', name: 'Flutter-Mane' },
+    { pickId: 'o4', pokemonId: '892', name: 'Urshifu' },
+    { pickId: 'o5', pokemonId: '149', name: 'Dragonite' },
+  ],
+  away: [
+    { pickId: 'm1p', pokemonId: '248', name: 'Tyranitar' },
+    { pickId: 'm2p', pokemonId: '681', name: 'Aegislash' },
+  ],
+}
+
+/** A Switch game with a bring list: o1-o4 brought, o3 (Flutter Mane) neither scored nor fainted. */
+function switchGame(): ReportGame {
+  return {
+    ...emptyGame(1, { videoId: 'abc', url: 'https://youtu.be/abc' }),
+    winner: 'home',
+    brought: { home: ['o1', 'o2', 'o3', 'o4'], away: ['m1p', 'm2p'] },
+    events: [
+      { victim: 'm1p', victimTeam: 'away', killer: 'o1', credit: 'direct' },
+      { victim: 'm2p', victimTeam: 'away', killer: 'o2', credit: 'passive' },
+      { victim: 'o4', victimTeam: 'home', killer: 'm1p', credit: 'direct' },
+    ],
+  }
+}
+
+describe('scouting from completed match reports', () => {
+  it('counts a brought Pokemon that never scored or fainted (bring list, not inference)', () => {
+    const report = buildSubmittedReport([switchGame()], rosters)
+    const games = scoutGames([match({ notes: { submissions: { home: { homeScore: 1, awayScore: 0, report } } } })], OPP)
+    expect(games).toHaveLength(1)
+    expect(games[0].source).toBe('brought')
+    expect(games[0].mons).toEqual(['o1', 'o2', 'o3', 'o4'])
+    const agg = aggregateScouting(games)
+    const flutter = agg.mons.find(m => m.key === 'o3')!
+    expect(flutter).toMatchObject({ games: 1, broughtGames: 1, seenGames: 0, direct: 0, faints: 0 })
+    expect(agg.mons.find(m => m.key === 'o1')).toMatchObject({ direct: 1, passive: 0, faints: 0 })
+    expect(agg.mons.find(m => m.key === 'o2')).toMatchObject({ direct: 0, passive: 1 })
+    expect(agg.mons.find(m => m.key === 'o4')).toMatchObject({ faints: 1 })
+    expect(agg.links).toEqual([{ matchId: 'm1', weekNumber: 1, gameNumber: 1, kind: 'vod', url: 'https://youtu.be/abc' }])
+    expect(games[0].won).toBe(true)
+  })
+
+  it('falls back to who scored or fainted when an older report has no bring list', () => {
+    const report = buildSubmittedReport([switchGame()], rosters)
+    // Reports made before bring lists were saved: strip the field.
+    const old = { ...report, games: report.games.map(({ brought: _b, ...g }) => g) }
+    const games = scoutGames([match({ notes: { submissions: { home: { report: old } } } })], OPP)
+    expect(games[0].source).toBe('inferred')
+    expect(games[0].mons.sort()).toEqual(['o1', 'o2', 'o4'])
+    const agg = aggregateScouting(games)
+    expect(agg.inferredGames).toBe(1)
+    expect(agg.mons.find(m => m.key === 'o1')).toMatchObject({ games: 1, broughtGames: 0, seenGames: 1 })
+    expect(agg.mons.find(m => m.key === 'o3')).toBeUndefined()
+  })
+
+  it('reads the side the team played and ignores matches that are not completed', () => {
+    const report = buildSubmittedReport([switchGame()], rosters)
+    const notes = { submissions: { away: { report } } }
+    const mine = scoutGames([match({ notes })], ME)
+    expect(mine[0].mons).toEqual(['m1p', 'm2p'])
+    expect(mine[0].won).toBe(false)
+    expect(scoutGames([match({ notes, status: 'scheduled' })], OPP)).toEqual([])
+    expect(scoutGames([match({ notes, home_team_id: 'x', away_team_id: 'y' })], OPP)).toEqual([])
+  })
+
+  it('uses the approved side when both coaches sent reports', () => {
+    const report = buildSubmittedReport([switchGame()], rosters)
+    const other = buildSubmittedReport([{ ...switchGame(), brought: { home: ['o5'], away: ['m1p'] }, events: [] }], rosters)
+    const games = scoutGames([match({ notes: { approvedSide: 'away', submissions: { home: { report }, away: { report: other } } } })], OPP)
+    expect(games[0].mons).toEqual(['o5'])
+  })
+
+  it('uses legacy KO totals for a completed match without a report, labelled as inferred', () => {
+    const legacy = new Map([['m1', { o1: { k: 2, d: 0 }, o5: { k: 0, d: 1 }, o3: { k: 0, d: 0 } }]])
+    const games = scoutGames([match({ notes: 'Cross-conference', youtube_url: 'https://youtu.be/v' })], OPP, legacy)
+    expect(games).toEqual([expect.objectContaining({ gameNumber: 0, source: 'inferred', mons: ['o1', 'o5'], vodUrl: 'https://youtu.be/v' })])
+  })
+
+  it('never surfaces prep, Build sets or team sheets stored beside the report (CTS privacy)', () => {
+    const report = buildSubmittedReport([switchGame()], rosters)
+    const notes = {
+      submissions: { home: { report, teamSheet: 'Garchomp @ Choice Scarf\nAbility: Rough Skin' } },
+      prep: { sets: { o1: { item: 'Choice Scarf' } } },
+      teamSheets: { [OPP]: 'Flutter Mane @ Booster Energy' },
+    }
+    const out = JSON.stringify(aggregateScouting(scoutGames([match({ notes })], OPP)))
+    expect(out).not.toMatch(/Choice Scarf|Booster Energy|Rough Skin|teamSheet/)
+  })
+
+  it('keeps leads and Tera from a parsed Showdown replay through the submission', () => {
+    const log = [
+      '|player|p1|Alice|', '|player|p2|Bob|', '|gametype|doubles|', '|gen|9|', '|tier|[Gen 9] VGC 2025 Reg H|',
+      '|poke|p1|Garchomp, L50|', '|poke|p1|Incineroar, L50|', '|poke|p1|Dragonite, L50|',
+      '|poke|p2|Tyranitar, L50|', '|poke|p2|Aegislash, L50|',
+      '|teampreview|4', '|start|',
+      '|switch|p1a: Garchomp|Garchomp, L50|100/100', '|switch|p1b: Incineroar|Incineroar, L50|100/100',
+      '|switch|p2a: Tyranitar|Tyranitar, L50|100/100', '|switch|p2b: Aegislash|Aegislash, L50|100/100',
+      '|turn|1',
+      '|-terastallize|p1a: Garchomp|Steel',
+      '|move|p1a: Garchomp|Earthquake|p2a: Tyranitar|[spread] p2a,p2b',
+      '|-damage|p2a: Tyranitar|0 fnt', '|faint|p2a: Tyranitar',
+      '|turn|2',
+      '|switch|p1b: Dragonite|Dragonite, L50|100/100',
+      '|-damage|p2b: Aegislash|0 fnt', '|faint|p2b: Aegislash',
+      '|win|Alice',
+    ].join('\n')
+    const parsed = parseShowdownLog(log)
+    expect(parsed.leads).toEqual({ p1: ['p1:Garchomp', 'p1:Incineroar'], p2: ['p2:Tyranitar', 'p2:Aegislash'] })
+    const game = { ...fromParsedGame(parsed, 'p1', rosters, 1), replayUrl: 'https://replay.pokemonshowdown.com/gen9vgc-1' }
+    const report = buildSubmittedReport([game], rosters)
+    expect(report.games[0].brought?.home.sort()).toEqual(['o1', 'o2', 'o5'])
+    expect(report.games[0].leads).toEqual({ home: ['o1', 'o2'], away: ['m1p', 'm2p'] })
+    expect(report.games[0].tera).toEqual([{ team: 'home', mon: 'o1', type: 'Steel' }])
+
+    const agg = aggregateScouting(scoutGames([match({ notes: { submissions: { home: { report } } } })], OPP))
+    expect(agg.leadGames).toBe(1)
+    expect(agg.mons.find(m => m.key === 'o1')).toMatchObject({ leads: 1, tera: [{ type: 'Steel', week: 1 }] })
+    expect(agg.mons.find(m => m.key === 'o5')).toMatchObject({ leads: 0, games: 1 })
+    expect(agg.links[0]).toMatchObject({ kind: 'replay', url: 'https://replay.pokemonshowdown.com/gen9vgc-1' })
+  })
+
+  it('names keys from picks or the species and lists pick ids to load', () => {
+    const games = scoutGames([match({ notes: { submissions: { home: { report: buildSubmittedReport([{ ...switchGame(), brought: { home: ['o1', 'species:Iron Hands'], away: [] } }], rosters) } } } })], OPP)
+    expect(pickKeys(games)).not.toContain('species:Iron Hands')
+    expect(keyName('species:Iron Hands', new Map())).toBe('Iron Hands')
+    expect(keyName('o1', new Map([['o1', { name: 'Garchomp' }]]))).toBe('Garchomp')
+  })
+})

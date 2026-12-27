@@ -16,6 +16,8 @@ import { TurnPractice } from './TurnPractice'
 import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
+import { MyTeamCard } from '@/components/prep/MyTeamCard'
+import { CalcHandoff } from '@/components/prep/CalcHandoff'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
 import { LeagueRulesProvider } from '@/components/prep/LeagueRulesContext'
 import { useLeagueRules } from '@/hooks/useLeagueRules'
@@ -69,10 +71,12 @@ export interface PrepWorkspaceProps {
   needTeamsText: string
   /** Draft whose settings hold the league power-rules (complex bans, Tera Captains); they flag sets, never block them. */
   leagueDraftId?: string | null
+  /** League id: adds the opponent's Scouting section to the Matchup doc. Draft prep has none. */
+  leagueId?: string
 }
 
 /** Matchup Prep body: team pickers, pasted sets, and the tabs. Used by league and draft prep pages. */
-export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText, leagueDraftId }: PrepWorkspaceProps) {
+export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText, leagueDraftId, leagueId }: PrepWorkspaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const rules = useMemo(() => getPrepRules(formatId), [formatId])
@@ -349,13 +353,14 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           <TabsContent value="doc" className="mt-4">
             {pokemonById
               ? <MatchupDoc myTeam={docTeam(teamId)} opponent={docTeam(opponentId)} mine={mine} theirs={theirs} costs={costs}
-                  data={prep} prepError={prepError} storeKey={store} />
+                  data={prep} prepError={prepError} storeKey={store} chosen={build.chosen} leagueId={leagueId} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
             <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
+            {mine.length > 0 && <div className="mb-4"><MyTeamCard mine={mine} chosen={build.chosen} /></div>}
             {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
@@ -364,7 +369,10 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById
-              ? <PrepBuildTab onTeamImport={importTeam} roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
+              ? <div className="space-y-4">
+                  <MyTeamCard mine={mine} chosen={build.chosen} />
+                  <PrepBuildTab onTeamImport={importTeam} roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} teamName={teamName(teamId)} />
+                </div>
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           {tab !== 'practice' && tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (
@@ -385,10 +393,13 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
                 <PrepTypesTab mine={mine} theirs={theirs} />
               </TabsContent>
               <TabsContent value="speed" className="mt-4">
-                <PrepSpeedTab mine={mine} theirs={theirs} storageKey={store} />
+                <PrepSpeedTab mine={mine} theirs={theirs} storageKey={store} teamId={teamId} opponentId={opponentId} />
               </TabsContent>
               <TabsContent value="calc" className="mt-4">
-                <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={calc} setState={setCalc} />
+                <div className="space-y-4">
+                  <CalcHandoff mine={mine} theirs={theirs} storeKey={store} teamId={teamId} opponentId={opponentId} />
+                  <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={calc} setState={setCalc} />
+                </div>
               </TabsContent>
             </>
           )}

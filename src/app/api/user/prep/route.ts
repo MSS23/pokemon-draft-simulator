@@ -26,6 +26,7 @@ const values = {
   'doc-notes': z.object({ plan: z.string(), leads: z.string(), mons: z.record(z.string(), z.string()) }),
   build: editor,
   calc: editor,
+  'speed-overrides': editor,
 }
 const payload = z.strictObject({
   key: z.string(),
@@ -56,7 +57,7 @@ async function handle(request: Request) {
     }
 
     const key = update?.key ?? new URL(request.url).searchParams.get('key') ?? ''
-    const match = /^prep:(?:draft:)?[\w-]+:([\w-]+):(team|opponent|speed|sets:[\w-]+|(?:calc|build|doc-notes|practice):[\w-]+:[\w-]+)$/.exec(key)
+    const match = /^prep:(?:draft:)?[\w-]+:([\w-]+):(team|opponent|speed|sets:[\w-]+|(?:calc|build|doc-notes|practice|speed-overrides):[\w-]+:[\w-]+)$/.exec(key)
     if (!match || key.length > 512) return reply({ error: 'Invalid key' }, 400)
     if (match[1] !== userId) return reply({ error: 'Forbidden' }, 403)
 
