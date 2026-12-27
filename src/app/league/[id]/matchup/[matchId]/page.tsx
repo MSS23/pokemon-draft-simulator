@@ -441,6 +441,9 @@ export default function MatchupPreviewPage() {
                 <Swords className="h-4 w-4 mr-2" />
                 Score Live
               </Button>
+              <Button variant="outline" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/report`)}>
+                Report result
+              </Button>
               <Button variant="outline" onClick={() => setShowRecorder(true)}>
                 Record Final
               </Button>

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { notifyDiscord } from '@/lib/discord-notify'
 import { broadcastLeagueUpdate } from './league-broadcast'
 import { createLogger } from '@/lib/logger'
 
@@ -204,6 +205,7 @@ export class TradeService {
       log.error('execute_trade failed:', rpcError)
       throw new Error(rpcError.message || 'Failed to execute trade')
     }
+    notifyDiscord('trade', tradeId)
 
     // Fetch league_id for broadcast
     const { data: trade } = await (supabase as SupabaseAny)

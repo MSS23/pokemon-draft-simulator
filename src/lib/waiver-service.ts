@@ -10,6 +10,7 @@
  * Note: waiver_claims is fully typed in the Database type in supabase.ts.
  */
 
+import { notifyDiscord } from '@/lib/discord-notify'
 import { supabase } from './supabase'
 import { broadcastLeagueUpdate } from './league-broadcast'
 import type { WaiverClaim, Pick } from '@/types'
@@ -126,6 +127,7 @@ export class WaiverService {
     } as never)
 
     if (error) throw new Error(`Failed to submit claim: ${error?.message || 'Unknown error'}`)
+    notifyDiscord('waiver', claimId as unknown as string)
 
     void broadcastLeagueUpdate(`league-roster-invalidate:${leagueId}`, { event: 'waiver_completed', claimId })
       .catch(() => {})

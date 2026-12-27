@@ -80,7 +80,7 @@ function buildCSP(nonce: string): string {
       clerkDomain,
       "https://clerk.draftpokemon.com https://api.clerk.com",
     ].filter(Boolean).join(' '),
-    ["frame-src 'self' https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://challenges.cloudflare.com", clerkDomain].filter(Boolean).join(' '),
+    ["frame-src 'self' https://accounts.google.com https://discord.com https://www.youtube-nocookie.com https://*.clerk.accounts.dev https://challenges.cloudflare.com", clerkDomain].filter(Boolean).join(' '),
     "frame-ancestors 'none'",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
@@ -139,6 +139,9 @@ const isAuthRequiredApiRoute = createRouteMatcher([
   '/api/push/(.*)',      // Push subscriptions — links device to a user
   '/api/formats/sync',  // Admin sync — mutation
   '/api/user/(.*)',      // User data mutations — handled at route level but defend in depth
+  '/api/replay/(.*)',    // Showdown replay fetch — upstream request per call
+  '/api/discord/(.*)',   // Discord dispatch nudges
+  '/api/draft/(.*)/discord', // Discord settings (webhook URLs)
 ])
 
 // API routes that are explicitly public (no auth needed)

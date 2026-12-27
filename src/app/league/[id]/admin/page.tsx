@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -742,6 +743,19 @@ export default function CommissionerPage() {
 
           {/* Settings Tab */}
           <TabsContent value="settings" className="space-y-4">
+            {league.draftId && (
+              <Card>
+                <CardContent className="flex flex-wrap items-center justify-between gap-2 py-4">
+                  <div>
+                    <p className="text-sm font-semibold">Discord</p>
+                    <p className="text-xs text-muted-foreground">Post picks, trades, results, matchups and standings to your server.</p>
+                  </div>
+                  <Button asChild variant="outline" className="min-h-11 sm:min-h-9">
+                    <Link href={`/draft/${league.draftId}/discord`}>Discord settings</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
             {/* Roster Lock */}
             <Card>
               <CardHeader>

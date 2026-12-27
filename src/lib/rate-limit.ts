@@ -56,6 +56,8 @@ export const RATE_LIMITS: Record<string, RateLimitRule> = {
   '/api/ai': { limit: 10, window: 3600000, prefix: 'rl:ai' },    // 10/hr — AI analysis is expensive
   '/api/sheets': { limit: 10, window: 60000, prefix: 'rl:sheets' }, // public proxy — prevent free use as a CSV fetcher
   '/api/feedback': { limit: 3, window: 3600000, prefix: 'rl:feedback' }, // Discord webhook spam guard
+  '/api/replay': { limit: 30, window: 60000, prefix: 'rl:replay' }, // each call fetches a Showdown replay upstream
+  '/api/discord': { limit: 120, window: 60000, prefix: 'rl:discord' }, // fire-and-forget nudges after picks and results
   // CDN-cached roster fan-out: high ceiling so bursts never 429, still caps
   // random-id misses that fetch PokeAPI upstream; in-memory to avoid a Redis
   // round-trip per sprite.

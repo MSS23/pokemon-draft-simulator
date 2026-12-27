@@ -382,6 +382,16 @@ export interface ExtendedLeagueSettings extends LeagueSettings {
   weeklyTradeDeadline?: boolean // Lock trades on Sunday (match day) each week
   adminOverrideTradeDeadline?: boolean // Admin can bypass trade deadline
   requireCommissionerApproval?: boolean // Require commissioner to approve trades
+  /** Where league games are played: picks the primary report action. Absent = 'both'. */
+  matchPlatform?: 'showdown' | 'switch' | 'both'
+  /** Hold agreed results for the commissioner (results with parser warnings are always held). */
+  requireResultApproval?: boolean
+  /** Pokemon each coach brings to a game (VGC 4, singles 6). Absent = 4 in doubles formats. */
+  bringSize?: number
+  /** Showdown KO credit rules (see DEFAULT_KO_RULES). */
+  koRules?: Partial<import('@/lib/showdown-replay').KORules>
+  /** Extra Showdown replay hosts (psim.us community servers only). */
+  replayHosts?: string[]
 }
 
 // Match with Pokemon KO stats (for detailed view)

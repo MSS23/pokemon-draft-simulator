@@ -7,6 +7,7 @@
 
 import { supabase } from './supabase'
 import { createLogger } from './logger'
+import { buildMatchGameRows, type GameResultInput } from './match-score'
 
 const log = createLogger('MatchKOService')
 
@@ -18,6 +19,48 @@ import type {
 import type { TeamPokemonStatusRow } from '@/types/supabase-helpers'
 
 export class MatchKOService {
+  /**
+   * Writes a confirmed match's per-game rows, kill tallies (scorer_pick_id),
+   * faints (victim pick_id) and each pick's match stats. Shared by the
+   * recorder modal and the match report page so both record the same way.
+   */
+  static async recordMatchStats(input: {
+    matchId: string
+    homeTeamId: string
+    awayTeamId: string
+    games: GameResultInput[]
+    gameKOs: Record<number, { home: Array<{ pickId: string; koCount: number; faintedCount: number; isDeath?: boolean }>; away: Array<{ pickId: string; koCount: number; faintedCount: number; isDeath?: boolean }> } | undefined>
+    picks: Pick[]
+    winnerTeamId: string | null
+  }): Promise<void> {
+    const { matchId, homeTeamId, awayTeamId, games, gameKOs, picks, winnerTeamId } = input
+    const hasRosters = picks.length > 0
+    await this.saveGameResults(buildMatchGameRows(matchId, games, gameKOs, homeTeamId, awayTeamId, hasRosters))
+
+    // Kills carry scorer attribution (scorer_pick_id); faints are victim rows (pick_id).
+    const pickIds = new Set(picks.map(p => p.id))
+    for (const game of games.filter(g => !g.isDnf && g.winnerTeamId !== null)) {
+      const data = gameKOs[game.gameNumber]
+      if (!data) continue
+      for (const side of ['home', 'away'] as const) {
+        const teamId = side === 'home' ? homeTeamId : awayTeamId
+        for (const ko of data[side]) {
+          if (!pickIds.has(ko.pickId)) continue // off-roster Pokemon from a replay: flagged, not recorded
+          if (ko.koCount > 0) {
+            await this.recordKillTally({ matchId, gameNumber: game.gameNumber, scorerPickId: ko.pickId, scorerTeamId: teamId, kills: ko.koCount })
+          }
+          if (ko.faintedCount > 0) {
+            await this.recordPokemonKO(matchId, game.gameNumber, ko.pickId, ko.faintedCount, ko.isDeath ?? false)
+          }
+        }
+      }
+    }
+
+    for (const pick of picks) {
+      await this.updatePokemonMatchStats(pick.id, pick.teamId === winnerTeamId)
+    }
+  }
+
   /**
    * Record a Pokemon KO/faint during a match
    *

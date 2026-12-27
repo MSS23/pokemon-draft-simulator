@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { auth } from '@clerk/nextjs/server'
 import { processDraftTick } from '@/lib/draft-tick'
+import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 
@@ -71,6 +72,9 @@ export async function POST(
     }
 
     const result = await processDraftTick(id)
+    if (result.action === 'auto_picked' || result.action === 'skipped') {
+      afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
+    }
     // detail can carry raw RPC error text; only the auto-picked species name
     // is meant for the client toast.
     const body = result.action === 'auto_picked'

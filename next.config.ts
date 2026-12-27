@@ -72,7 +72,7 @@ const nextConfig: NextConfig = {
       "img-src 'self' https: data: blob:",
       "font-src 'self' data:",
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://pokeapi.co https://raw.githubusercontent.com https://*.sentry.io https://*.ingest.sentry.io https://eu.i.posthog.com https://eu-assets.i.posthog.com https://vercel.live https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://clerk.draftpokemon.com https://api.clerk.com",
-      "frame-src 'self' https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://challenges.cloudflare.com",
+      "frame-src 'self' https://accounts.google.com https://discord.com https://www.youtube-nocookie.com https://*.clerk.accounts.dev https://challenges.cloudflare.com",
       // Framing is governed by CSP alone; a SAMEORIGIN X-Frame-Options header
       // contradicted this. OBS Browser Source loads /spectate/*/broadcast as a
       // top-level page, so it needs no frame allowance.

@@ -69,6 +69,41 @@ export function LeagueSettingsModal({
         </DialogHeader>
 
         <div className="space-y-6 py-4">
+          {/* Match platform: chooses the primary report action on match pages. */}
+          <div className="space-y-2">
+            <Label htmlFor="league-match-platform">Where games are played</Label>
+            <Select
+              value={settings.matchPlatform ?? 'both'}
+              onValueChange={(v) => setSettings(s => ({ ...s, matchPlatform: v as NonNullable<ExtendedLeagueSettings['matchPlatform']> }))}
+            >
+              <SelectTrigger id="league-match-platform">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="both">Showdown and Switch</SelectItem>
+                <SelectItem value="showdown">Showdown (paste replays)</SelectItem>
+                <SelectItem value="switch">Switch (YouTube VODs)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="league-result-approval">Match results</Label>
+            <Select
+              value={settings.requireResultApproval ? 'approve' : 'auto'}
+              onValueChange={(v) => setSettings(s => ({ ...s, requireResultApproval: v === 'approve' }))}
+            >
+              <SelectTrigger id="league-result-approval">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Final when both coaches agree</SelectItem>
+                <SelectItem value="approve">Commissioner approves every result</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Results with roster warnings always wait for you.</p>
+          </div>
+
           {/* Match Format */}
           <div className="space-y-2">
             <Label>Match Format</Label>

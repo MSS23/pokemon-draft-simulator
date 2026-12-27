@@ -47,6 +47,8 @@ interface MockBoardProps {
   onQuit?: () => void
 }
 
+const EAGER_POOL_ROWS = 12
+
 export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardProps) {
   const board = useRef<HTMLDivElement>(null)
   const poolScroll = useRef<HTMLDivElement>(null)
@@ -371,7 +373,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
           <CardHeader className="pb-2 space-y-2">
             <CardTitle className="text-base">Available Pokémon</CardTitle>
             <div className="flex gap-2">
-              <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Search name or ability" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
+              <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Name or ability" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
                 onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} />
               <select
                 id="mock-pool-type" name="type"
@@ -417,7 +419,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
             {/* Fixed height: bot picks remove rows inside this box, so the page never jumps. */}
             <div ref={poolScroll} data-pool-scroll className="h-[52dvh] min-h-72 overflow-y-auto overscroll-contain lg:h-[min(68vh,680px)]">
               <ul className="divide-y">
-                {visible.slice(0, limit).map((p) => {
+                {visible.slice(0, limit).map((p, row) => {
                   const legal = legalIds.has(p.id)
                   const queued = queue.includes(p.id)
                   const name = formatPokemonName(p.name)
@@ -436,7 +438,8 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                           !legal && 'opacity-50',
                         )}
                       >
-                        <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 shrink-0 object-contain" />
+                        {/* Rows in the first screen load at once: lazy loading inside this scroll box left them blank after a filter change. */}
+                        <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 shrink-0 object-contain" lazy={row >= EAGER_POOL_ROWS} />
                         <span className="flex-1 min-w-0">
                           <span className="block break-words text-sm font-medium sm:text-base">{name}</span>
                           <span className="flex flex-wrap items-center gap-1">

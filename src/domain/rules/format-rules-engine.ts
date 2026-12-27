@@ -9,6 +9,41 @@ import { getFormatById, type PokemonFormat } from '@/lib/formats'
 import type { Pokemon } from '@/types'
 import { FormatValidator } from '@/lib/format-validator'
 
+/**
+ * Key for matching a species name to a cost override: case, accents,
+ * punctuation and separators are ignored ("Farfetch'd" = "farfetchd",
+ * "Mr. Mime" = "mr-mime"), and a written-out gender suffix equals its short
+ * form ("Indeedee-Female" = "indeedee-f").
+ */
+export function overrideKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/♀/g, '-f')
+    .replace(/♂/g, '-m')
+    .replace(/[-_ ](female)$/, 'f')
+    .replace(/[-_ ](male)$/, 'm')
+    .replace(/[^a-z0-9]+/g, '')
+}
+
+const overrideIndex = new WeakMap<Record<string, number>, Map<string, number>>()
+
+/** Override for a species name. A male default form ("Basculegion-Male")
+ *  falls back to the species' own override when it has none. */
+export function overrideLookup(overrides: Record<string, number>, name: string): number | undefined {
+  let index = overrideIndex.get(overrides)
+  if (!index) {
+    index = new Map(Object.entries(overrides).map(([k, v]) => [overrideKey(k), v]))
+    overrideIndex.set(overrides, index)
+  }
+  const found = index.get(overrideKey(name))
+  if (found !== undefined) return found
+  const male = name.match(/^(.+)[-_ ]male$/i)
+  return male ? index.get(overrideKey(male[1])) : undefined
+}
+
 export interface ValidationResult {
   isLegal: boolean
   cost: number
@@ -98,7 +133,7 @@ export class FormatRulesEngine {
   getCost(pokemon: Pokemon): number {
     // Overrides are written by slug ("flutter-mane"); ids are dex numbers, so check both.
     const overrides = this.format.costConfig.costOverrides
-    const override = overrides?.[pokemon.id.toLowerCase()] ?? overrides?.[pokemon.name.toLowerCase()]
+    const override = overrides?.[pokemon.id.toLowerCase()] ?? (overrides && overrideLookup(overrides, pokemon.name))
     if (override) return override
 
     // BST-based costing

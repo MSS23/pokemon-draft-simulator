@@ -62,7 +62,7 @@ async function dynamicRoutes(userId: string): Promise<string[]> {
     const match = matches.find((m) => m.status === 'completed') ?? matches[0]
     if (match) {
       const matchup = `${base}/matchup/${match.id}`
-      routes.push(matchup, `${matchup}/score`, `${base}/team/${match.home_team_id}`)
+      routes.push(matchup, `${matchup}/score`, `${matchup}/report`, `${base}/team/${match.home_team_id}`)
     }
     else skip('league matchup')
   } else skip('league')
@@ -81,7 +81,7 @@ async function dynamicRoutes(userId: string): Promise<string[]> {
   const done = real.find((d) => d.id === league?.draft_id) ?? real.find((d) => d.host_id === userId)
   if (done) {
     const draft = `/draft/${String(done.room_code).toLowerCase()}`
-    routes.push(draft, `${draft}/results`, `${draft}/prep`)
+    routes.push(draft, `${draft}/results`, `${draft}/prep`, `${draft}/discord`)
   }
   else skip('completed draft results')
   const [room] = await db('drafts?is_public=eq.true&deleted_at=is.null&select=room_code&order=created_at.desc&limit=1')

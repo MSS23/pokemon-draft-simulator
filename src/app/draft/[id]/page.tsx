@@ -1335,6 +1335,14 @@ export default function DraftRoomPage() {
               </div>
             )}
 
+            {isHost && (
+              <p className="mt-3 text-sm">
+                <Link href={`/draft/${roomCode}/discord`} className="font-medium underline underline-offset-2">
+                  Post this draft to Discord
+                </Link>
+              </p>
+            )}
+
             <div className="mt-3 text-xs text-muted-foreground">
               {!isHost && !isAdmin && 'The host starts the draft once everyone has joined.'}
               {(isHost || isAdmin) && draftState.teams.length < 2 && (

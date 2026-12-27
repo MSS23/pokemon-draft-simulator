@@ -152,8 +152,10 @@ test('the practice board works on a phone', async ({ page, proof }) => {
   const bar = await page.getByRole('navigation', { name: 'Mobile navigation' }).boundingBox()
   const button = await page.getByRole('link', { name: 'Practice from slot 1' }).boundingBox()
   expect(button && bar && button.y + button.height <= bar.y).toBe(true)
-  const sample = await page.getByText('Sample season · Week 3').boundingBox()
-  expect(sample && bar && sample.y + sample.height <= bar.y, 'sample season row clears the bottom nav').toBe(true)
+  // The whole sample card (week, final score and standings), not only its first label.
+  const sample = await page.getByRole('region', { name: 'Sample league week' }).boundingBox()
+  await expect(page.getByText('Final score')).toBeInViewport({ ratio: 1 })
+  expect(sample && bar && sample.y + sample.height <= bar.y, 'sample season card clears the bottom nav').toBe(true)
   await proof('phone-before')
   await last.click()
   await expect(page.getByText('#8, #9 and #24')).toBeVisible()

@@ -1,4 +1,5 @@
 import { matchVideo } from './match-video'
+import { notifyDiscord } from './discord-notify'
 import { supabase } from './supabase'
 import type {
   League,
@@ -121,6 +122,8 @@ function mapLeagueRow(row: LeagueRow): League {
     updatedAt: row.updated_at,
   }
 }
+
+export type MatchConfirmationStatus = 'pending' | 'confirmed' | 'disputed' | 'awaiting_approval'
 
 export class LeagueService {
   /**
@@ -964,8 +967,9 @@ export class LeagueService {
       awayScore: number
       winnerTeamId: string | null
     },
-    replayUrls?: Record<string, string>
-  ): Promise<{ status: 'pending' | 'confirmed' | 'disputed' }> {
+    replayUrls?: Record<string, string>,
+    report?: { games: unknown[]; gameKOs: unknown; warnings: string[] }
+  ): Promise<{ status: MatchConfirmationStatus }> {
     if (!supabase) throw new Error('Supabase not configured')
 
     // Fetch current match
@@ -992,6 +996,12 @@ export class LeagueService {
     // Participants cannot UPDATE matches directly (migration 050), so replay
     // links ride along in this side's submission.
     if (replayUrls && Object.keys(replayUrls).length > 0) submission.replayUrls = replayUrls
+    // Match report detail (per-game source, KO events). Non-empty warnings make
+    // confirm_match_side hold an agreed result for the commissioner (migration 060).
+    if (report) {
+      submission.report = { games: report.games, gameKOs: report.gameKOs }
+      if (report.warnings.length) submission.warnings = report.warnings
+    }
 
     // confirm_match_side merges this side atomically, enforces side ownership,
     // and completes the match itself when both sides agree. The standings
@@ -1007,7 +1017,25 @@ export class LeagueService {
       throw new Error(rpcError?.message || 'Failed to submit match result')
     }
 
+    if (data.status === 'confirmed') notifyDiscord('match', matchId)
     return { status: data.status }
+  }
+
+  /**
+   * Commissioner completes an awaiting or disputed match from one side's
+   * submission (approve_match_result, migration 060).
+   */
+  static async approveMatchResult(matchId: string, side: 'home' | 'away'): Promise<void> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { error } = await (supabase.rpc as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ error: { message?: string; code?: string } | null }>)('approve_match_result', { p_match_id: matchId, p_side: side })
+    if (error) {
+      log.error('approve_match_result failed:', error)
+      if (error.code === 'PGRST202') throw new Error('Result approval needs a database update. Ask the site admin to apply migration 060.')
+      throw new Error(error.message || 'Failed to approve the result')
+    }
+    notifyDiscord('match', matchId)
   }
 
   /**
@@ -1016,7 +1044,7 @@ export class LeagueService {
   static async getMatchSubmissionStatus(matchId: string): Promise<{
     homeSubmitted: boolean
     awaySubmitted: boolean
-    confirmationStatus: 'none' | 'pending' | 'confirmed' | 'disputed'
+    confirmationStatus: 'none' | MatchConfirmationStatus
     homeSubmission?: { homeScore: number; awayScore: number; winnerTeamId: string | null }
     awaySubmission?: { homeScore: number; awayScore: number; winnerTeamId: string | null }
   }> {

@@ -40,6 +40,57 @@ export type Database = {
         Update: { version: number; book: object }
         Relationships: []
       }
+      /** Service role only (migration 060). Webhook URLs never reach the browser. */
+      discord_settings: {
+        Row: {
+          draft_id: string
+          draft_webhook_url: string | null
+          league_webhook_url: string | null
+          coach_discord_ids: Record<string, string>
+          quiet_hours: { start: string; end: string; timeZone: string } | null
+          events: Record<string, boolean>
+          last_pick_posted: number
+          last_turn_posted: number
+          posted_keys: string[]
+          failure_count: number
+          last_status: string | null
+          last_error: string | null
+          last_sent_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          draft_id: string
+          draft_webhook_url?: string | null
+          league_webhook_url?: string | null
+          coach_discord_ids?: Record<string, string>
+          quiet_hours?: { start: string; end: string; timeZone: string } | null
+          events?: Record<string, boolean>
+          last_pick_posted?: number
+          last_turn_posted?: number
+          posted_keys?: string[]
+          failure_count?: number
+          last_status?: string | null
+          last_error?: string | null
+          last_sent_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          draft_webhook_url?: string | null
+          league_webhook_url?: string | null
+          coach_discord_ids?: Record<string, string>
+          quiet_hours?: { start: string; end: string; timeZone: string } | null
+          events?: Record<string, boolean>
+          last_pick_posted?: number
+          last_turn_posted?: number
+          posted_keys?: string[]
+          failure_count?: number
+          last_status?: string | null
+          last_error?: string | null
+          last_sent_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       draft_passwords: {
         Row: {
           draft_id: string

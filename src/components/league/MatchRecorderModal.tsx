@@ -19,10 +19,10 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { LeagueService } from '@/lib/league-service'
+import { LeagueService, type MatchConfirmationStatus } from '@/lib/league-service'
 import { KnockoutService } from '@/lib/knockout-service'
 import { MatchKOService } from '@/lib/match-ko-service'
-import { computeCanonicalScore, buildMatchGameRows } from '@/lib/match-score'
+import { computeCanonicalScore } from '@/lib/match-score'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
@@ -87,7 +87,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
   const [replayUrls, setReplayUrls] = useState<Record<number, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [submissionResult, setSubmissionResult] = useState<'pending' | 'confirmed' | 'disputed' | null>(null)
+  const [submissionResult, setSubmissionResult] = useState<MatchConfirmationStatus | null>(null)
   // Set when the result is confirmed but the bracket update failed; retry re-reports only.
   const [bracketRetry, setBracketRetry] = useState<{ winnerId: string; score: { home: number; away: number } } | null>(null)
 
@@ -395,52 +395,15 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
     }
   }
 
-  const recordKOs = async (matchWinner: string | null) => {
-    // Persist per-game winners/scores (Bo3/Bo5 detail used to be lost)
-    const hasRosters = homeTeamPicks.length > 0 || awayTeamPicks.length > 0
-    await MatchKOService.saveGameResults(
-      buildMatchGameRows(match.id, games, gameKOs, match.homeTeamId, match.awayTeamId, hasRosters)
-    )
-
-    // Record per game: kills carry scorer attribution (scorer_pick_id), faints
-    // are victim rows (pick_id). The old code wrote the killer's pick into the
-    // victim column, which inverted every kill/death stat downstream.
-    for (const game of playedGames) {
-      const data = gameKOs[game.gameNumber]
-      if (!data) continue
-
-      for (const side of ['home', 'away'] as const) {
-        const teamId = side === 'home' ? match.homeTeamId : match.awayTeamId
-        for (const ko of data[side]) {
-          if (ko.koCount > 0) {
-            await MatchKOService.recordKillTally({
-              matchId: match.id,
-              gameNumber: game.gameNumber,
-              scorerPickId: ko.pickId,
-              scorerTeamId: teamId,
-              kills: ko.koCount,
-            })
-          }
-          if (ko.faintedCount > 0) {
-            await MatchKOService.recordPokemonKO(
-              match.id,
-              game.gameNumber,
-              ko.pickId,
-              ko.faintedCount,
-              ko.isDeath
-            )
-          }
-        }
-      }
-    }
-
-    // Update match stats for all picks
-    const allPicks = [...homeTeamPicks, ...awayTeamPicks]
-    for (const pick of allPicks) {
-      const wasOnWinningTeam = pick.teamId === matchWinner
-      await MatchKOService.updatePokemonMatchStats(pick.id, wasOnWinningTeam)
-    }
-  }
+  const recordKOs = (matchWinner: string | null) => MatchKOService.recordMatchStats({
+    matchId: match.id,
+    homeTeamId: match.homeTeamId,
+    awayTeamId: match.awayTeamId,
+    games,
+    gameKOs,
+    picks: [...homeTeamPicks, ...awayTeamPicks],
+    winnerTeamId: matchWinner,
+  })
 
   const canProceedToKOs = games.every(g => g.winnerTeamId !== null || g.isDnf)
   const matchWinner = calculateMatchWinner()
@@ -695,6 +658,14 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
                       {isSubmitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Retry bracket update
                     </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {submissionResult === 'awaiting_approval' && (
+                <Alert>
+                  <Clock className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>Both teams agree.</strong> The commissioner approves results in this league, so it is final once they do.
                   </AlertDescription>
                 </Alert>
               )}
