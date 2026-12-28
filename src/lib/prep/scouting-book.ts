@@ -5,13 +5,15 @@
  *
  * Privacy: only completed-match reports and this coach's own notes ever reach these types.
  */
+import { MAX_IMPORT_WEEKS } from '@/lib/league-schedule-import'
 import { pasteField } from '@/lib/pokepaste-parser'
 import type { Observed, ObservedSet } from '@/lib/scouting'
 import type { PrepRules } from './format-rules'
 import { toId } from './ids'
 import type { SeenUtility } from './utility-matrix'
 
-export const NOTE_LIMITS = { text: 40, weekNote: 200, moves: 4, maxWeek: 30, mons: 40, seen: 24, undo: 5 } as const
+/** Weeks go as far as a schedule import allows (client here, server through scouting-schema.ts). */
+export const NOTE_LIMITS = { text: 40, weekNote: 200, moves: 4, maxWeek: MAX_IMPORT_WEEKS, mons: 40, seen: 24, undo: 5 } as const
 
 export interface WeekNote { brought: boolean; note: string }
 

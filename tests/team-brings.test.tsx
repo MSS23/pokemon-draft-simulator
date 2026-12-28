@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase', () => ({
       in: () => Promise.resolve(result),
       or: () => Promise.resolve(result),
       maybeSingle: () => Promise.resolve({ data: tables[table] ?? null, error: null }),
+      then: (done: (v: unknown) => unknown) => Promise.resolve(result).then(done),
     }
     return q
   } },

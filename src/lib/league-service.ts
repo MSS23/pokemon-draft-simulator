@@ -27,7 +27,8 @@ import {
   type ImportedFixture,
 } from './league-schedule-import'
 import { mergeSeriesTotals } from './season-baseline'
-import { pickKeys, scoutGames, type LegacyTotals, type ScoutMatchRow } from './scouting'
+import type { MvpSource } from '@/lib/league-mvp'
+import { pickKeys, hasGameReport, ownerAtMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
 import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
 
@@ -2008,7 +2009,7 @@ export class LeagueService {
     // teamId goes into a PostgREST filter string below, so it must be a plain uuid.
     if (!supabase || !/^[0-9a-f-]{36}$/i.test(teamId) || (matchIds && matchIds.length === 0)) return empty
     const base = supabase.from('matches')
-      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url')
+      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url, scheduled_date, completed_at')
       .eq('status', 'completed')
     const { data: rows, error } = matchIds
       ? await base.in('id', matchIds)
@@ -2017,48 +2018,114 @@ export class LeagueService {
     const matches = (rows ?? []) as ScoutMatchRow[]
     if (!matches.length) return empty
 
-    const ids = matches.map(m => m.id)
-    const leagueId = (rows as { league_id: string }[])[0].league_id
-    const [kos, league] = await Promise.all([
-      supabase.from('match_pokemon_kos').select('match_id, pick_id, scorer_pick_id, ko_count').in('match_id', ids),
-      supabase.from('leagues').select('settings').eq('id', leagueId).maybeSingle(),
-    ])
-    const raw: LegacyTotals = new Map()
-    const add = (matchId: string, pick: string, k: number, d: number) => {
-      const totals = raw.get(matchId) ?? {}
-      const t = totals[pick] ?? { k: 0, d: 0 }
-      totals[pick] = { k: t.k + k, d: t.d + d }
-      raw.set(matchId, totals)
-    }
-    for (const r of (kos.data ?? []) as { match_id: string; pick_id: string | null; scorer_pick_id: string | null; ko_count: number }[]) {
-      // Kill rows carry the scorer; faint rows the victim (MatchKOService.recordMatchStats).
-      if (r.scorer_pick_id) add(r.match_id, r.scorer_pick_id, r.ko_count, 0)
-      else if (r.pick_id) add(r.match_id, r.pick_id, 0, r.ko_count)
-    }
-    for (const id of ids) {
-      if (raw.has(id)) continue
-      const kills = new Map<string, number>()
-      const deaths = new Map<string, number>()
-      mergeSeriesTotals(league.data?.settings, [id], new Set(), kills, deaths)
-      for (const pick of new Set([...kills.keys(), ...deaths.keys()])) add(id, pick, kills.get(pick) ?? 0, deaths.get(pick) ?? 0)
-    }
-
-    const pickIds = [...new Set([...pickKeys(scoutGames(matches, teamId)), ...[...raw.values()].flatMap(t => Object.keys(t))])]
+    const legacy = await this.legacyKoTotals(matches, (rows as { league_id: string }[])[0].league_id)
+    const pickIds = pickKeys(scoutGames(matches, teamId, legacy))
     const picks = new Map<string, { name: string; pokemonId: string }>()
-    const onTeam = new Set<string>()
     if (pickIds.length) {
-      const { data } = await supabase.from('picks').select('id, team_id, pokemon_name, pokemon_id').in('id', pickIds)
-      for (const p of (data ?? []) as { id: string; team_id: string; pokemon_name: string; pokemon_id: string }[]) {
-        picks.set(p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id })
-        if (p.team_id === teamId) onTeam.add(p.id)
-      }
-    }
-    // Legacy totals name both teams' picks; keep this team's.
-    const legacy: LegacyTotals = new Map()
-    for (const [matchId, totals] of raw) {
-      legacy.set(matchId, Object.fromEntries(Object.entries(totals).filter(([pick]) => onTeam.has(pick))))
+      const { data } = await supabase.from('picks').select('id, pokemon_name, pokemon_id').in('id', pickIds)
+      for (const p of data ?? []) picks.set(p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id })
     }
     return { matches, legacy, picks }
+  }
+
+  /**
+   * Whole-series K/D for the matches without a per-game report, by the team each Pokemon played for.
+   * Throws on a failed read: partial totals would look like real ones.
+   */
+  private static async legacyKoTotals(matches: ScoutMatchRow[], leagueId: string): Promise<LegacyTotals> {
+    const open = matches.filter(m => !hasGameReport(m))
+    if (!supabase || !open.length) return new Map()
+    const db = supabase
+    const ok = <T extends { error: { message: string } | null }>(result: T): T => {
+      if (result.error) throw new Error(`Failed to load KO totals: ${result.error.message}`)
+      return result
+    }
+    // 8 matches a request: a long Bo5 has about 120 rows, and a response stops at 1000.
+    const batches = Array.from({ length: Math.ceil(open.length / 8) }, (_, i) => open.slice(i * 8, i * 8 + 8).map(m => m.id))
+    const [league, ...kos] = await Promise.all([
+      db.from('leagues').select('draft_id, settings').eq('id', leagueId).maybeSingle().then(ok),
+      ...batches.map(ids => db.from('match_pokemon_kos')
+        .select('match_id, pick_id, team_id, scorer_pick_id, scorer_team_id, ko_count').in('match_id', ids).then(ok)),
+    ])
+
+    const out: LegacyTotals = new Map()
+    const add = (matchId: string, team: string, pick: string, k: number, d: number) => {
+      const teams = out.get(matchId) ?? {}
+      const t = (teams[team] ??= {})[pick] ?? { k: 0, d: 0 }
+      teams[team][pick] = { k: t.k + k, d: t.d + d }
+      out.set(matchId, teams)
+    }
+    const byId = new Map(open.map(m => [m.id, m]))
+    for (const row of kos.flatMap(k => k.data ?? [])) {
+      const match = byId.get(row.match_id)
+      if (!match || !row.team_id) continue
+      // Three kinds of row: a kill tally (scorer only), a faint (pick only) and a live-scored KO (both).
+      // team_id is the victim's team, or the scorer's on a tally.
+      if (row.scorer_pick_id) {
+        const opponent = row.team_id === match.home_team_id ? match.away_team_id : match.home_team_id
+        add(row.match_id, row.scorer_team_id ?? (row.pick_id ? opponent : row.team_id), row.scorer_pick_id, row.ko_count, 0)
+      }
+      if (row.pick_id) add(row.match_id, row.team_id, row.pick_id, 0, row.ko_count)
+    }
+
+    // Imported sheet totals name no team, so ownership comes from the roster and the trades since.
+    const sheet = open.filter(m => !out.has(m.id)).flatMap(match => {
+      const kills = new Map<string, number>()
+      const deaths = new Map<string, number>()
+      mergeSeriesTotals(league.data?.settings, [match.id], new Set(), kills, deaths)
+      return [...kills].map(([pick, k]) => ({ match, pick, k, d: deaths.get(pick) ?? 0 }))
+    })
+    if (sheet.length && league.data) {
+      const draftId = league.data.draft_id
+      const [picks, trades] = await Promise.all([
+        db.from('picks').select('id, team_id').eq('draft_id', draftId).then(ok),
+        // Every league of the draft: conferences and a knockout share its picks.
+        db.from('trades').select('team_a_id, team_b_id, team_a_gives, team_b_gives, completed_at, leagues!inner(draft_id)')
+          .eq('leagues.draft_id', draftId).eq('status', 'completed').then(ok),
+      ])
+      const owners = new Map((picks.data ?? []).map(p => [p.id, p.team_id]))
+      const past = (trades.data ?? []) as unknown as PastTrade[]
+      for (const { match, pick, k, d } of sheet) {
+        const team = ownerAtMatch(match, pick, owners.get(pick), past)
+        if (team) add(match.id, team, pick, k, d)
+      }
+    }
+    return out
+  }
+
+  /**
+   * MVP table (src/lib/league-mvp.ts): the league's completed matches, older KO totals and every
+   * pick of the draft (a traded Pokemon may now be on a team with no result yet). RLS decides what the viewer may read.
+   */
+  static async getLeagueScoutingData(leagueId: string): Promise<MvpSource> {
+    if (!supabase) throw new Error('Supabase not available')
+    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    const cols = 'id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url, scheduled_date, completed_at'
+    const [own, cross, league] = await Promise.all([
+      supabase.from('matches').select(cols).eq('league_id', leagueId).eq('status', 'completed'),
+      crossSourceId
+        ? supabase.from('matches').select(cols).eq('league_id', crossSourceId).eq('status', 'completed').like('notes', '%Cross-conference%')
+        : null,
+      supabase.from('leagues').select('draft_id').eq('id', leagueId).single(),
+    ])
+    const error = own.error ?? cross?.error ?? league.error
+    if (error) throw new Error(`Failed to load match reports: ${error.message}`)
+    const ownRows = (own.data ?? []) as ScoutMatchRow[]
+    const crossRows = (cross?.data ?? []) as ScoutMatchRow[]
+    const matches = [...ownRows, ...crossRows]
+    if (!matches.length) return { matches, legacy: new Map(), picks: new Map() }
+
+    const [ownTotals, crossTotals, picks] = await Promise.all([
+      this.legacyKoTotals(ownRows, leagueId),
+      this.legacyKoTotals(crossRows, crossSourceId ?? leagueId),
+      supabase.from('picks').select('id, pokemon_name, pokemon_id').eq('draft_id', league.data!.draft_id),
+    ])
+    if (picks.error) throw new Error(`Failed to load rosters: ${picks.error.message}`)
+    return {
+      matches,
+      legacy: new Map([...ownTotals, ...crossTotals]),
+      picks: new Map((picks.data ?? []).map(p => [p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id }])),
+    }
   }
 
   /**
@@ -2068,12 +2135,14 @@ export class LeagueService {
    */
   private static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
     if (!supabase) return null
-    const { data: own } = await supabase
+    const { data: own, error } = await supabase
       .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()
+    if (error) throw new Error(`Failed to load league: ${error.message}`)
     if (!own || own.league_type !== 'split_conference_b') return null
-    const { data: sibling } = await supabase
+    const { data: sibling, error: siblingError } = await supabase
       .from('leagues').select('id')
       .eq('draft_id', own.draft_id).eq('league_type', 'split_conference_a').maybeSingle()
+    if (siblingError) throw new Error(`Failed to load league: ${siblingError.message}`)
     return sibling?.id ?? null
   }
 

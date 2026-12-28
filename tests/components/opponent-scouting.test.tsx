@@ -79,7 +79,7 @@ describe('OpponentScouting', () => {
   it('lists what an older report without a bring list shows, labelled as inferred', async () => {
     getTeamScoutingData.mockResolvedValue(loaded({
       matches: [{ id: 'm1', week_number: 2, status: 'completed', home_team_id: 'opp', away_team_id: 'me', notes: null, youtube_url: 'https://www.youtube.com/watch?v=abc123DEF45' }],
-      legacy: new Map([['m1', { 'pick-gone': { k: 2, d: 1 } }]]),
+      legacy: new Map([['m1', { opp: { 'pick-gone': { k: 2, d: 1 } } }]]),
       picks: new Map([['pick-gone', { name: 'Dragonite', pokemonId: '149' }]]),
     }))
     render(wrap(<Doc />))

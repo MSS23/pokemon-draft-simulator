@@ -67,7 +67,7 @@ it('rejects malformed or oversized writes', async () => {
 
 const scoutingBook = {
   v: 1,
-  notes: { p1: { item: 'Leftovers', ability: '', tera: 'Steel', moves: ['Protect', '', '', ''], weeks: { 3: { brought: true, note: 'Led it' }, 30: { brought: true, note: '' } } } },
+  notes: { p1: { item: 'Leftovers', ability: '', tera: 'Steel', moves: ['Protect', '', '', ''], weeks: { 3: { brought: true, note: 'Led it' }, 52: { brought: true, note: '' } } } },
   applied: { p1: { item: 'Leftovers', moves: ['Protect'], seen: { moves: ['Protect'], abilities: [] }, previous: [{ moves: [], seen: { moves: [], abilities: [] } }] } },
 }
 
@@ -77,10 +77,26 @@ it('refuses an oversized or malformed scouting book', async () => {
     { ...note, moves: ['a', 'b', 'c', 'd', 'e'] },
     { ...note, item: 'x'.repeat(41) },
     { ...note, weeks: { 3: { brought: true, note: 'x'.repeat(201) } } },
-    { ...note, weeks: { 31: { brought: true, note: '' } } },
+    { ...note, weeks: { 53: { brought: true, note: '' } } },
     { ...note, extra: true },
   ]) expect((await put(0, 'prep:league:user_me:scouting:one:two', { value: { ...scoutingBook, notes: { p1: bad } } })).status).toBe(400)
   expect(query.from).not.toHaveBeenCalled()
+})
+
+it('refuses an oversized or malformed threat book or trainer record', async () => {
+  const [threats, trainer] = ['prep:league:user_me:threats:one:two', 'prep:account:user_me:trainer']
+  const pair = { rating: 'risky', note: 'ok', pins: ['A Tackle vs B: 1%–2% (Guaranteed 50HKO)'] }
+  for (const bad of [
+    { ...pair, rating: 'threat' }, { ...pair, note: 'x'.repeat(141) }, { ...pair, note: 'a\nb' }, { ...pair, extra: 1 },
+    { ...pair, pins: Array(7).fill('x') }, { ...pair, pins: ['x'.repeat(161)] },
+  ]) expect((await put(0, threats, { value: { v: 1, pairs: { 'm|t': bad } } })).status).toBe(400)
+  expect((await put(0, threats, { value: { v: 1, pairs: { nope: pair } } })).status).toBe(400)
+  expect((await put(0, trainer, { value: { player: 'x' } })).status).toBe(400)
+  expect((await put(0, 'prep:account:user_else:trainer', { value: {} })).status).toBe(403)
+  expect(query.from).not.toHaveBeenCalled()
+  query.maybeSingle.mockResolvedValue({ data: { version: 1, book: {} } })
+  expect((await put(0, threats, { value: { v: 1, pairs: { 'm|t': pair } } })).status).toBe(200)
+  expect((await put(0, trainer, { value: { player: 'Ash', profile: '', playerId: '', battleTeam: '' } })).status).toBe(200)
 })
 
 it('isolates game notes and validates the expected value per editor', async () => {

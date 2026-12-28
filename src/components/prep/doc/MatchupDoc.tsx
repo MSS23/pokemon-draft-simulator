@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, Binoculars, Gauge, NotebookPen, ShieldAlert, Swords, Users, Wrench, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Binoculars, Gauge, Grid3x3, NotebookPen, ShieldAlert, Swords, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
 import { SpeedPanel } from '@/components/league/prep/PrepSpeedTab'
 import { MyTeamCard } from '@/components/prep/MyTeamCard'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { useScoutingBook } from '@/components/prep/useScoutingBook'
+import type { ThreatBookState } from '@/components/prep/useThreatBook'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
   APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader,
@@ -20,6 +21,7 @@ import { DocNotes } from './DocNotes'
 import { MonCard } from './MonCard'
 import { OpponentScouting } from './OpponentScouting'
 import { TheirMoveCard } from './TheirMoves'
+import { ThreatMatrix } from './ThreatMatrix'
 import { ThreatsGlance } from './ThreatsGlance'
 import { UtilityMatrix } from './UtilityMatrix'
 
@@ -48,6 +50,10 @@ export interface MatchupDocProps {
   leagueId?: string
   /** Team name by id, for the opponent's past matches. */
   teamName?: (id: string) => string
+  /** My private ratings, notes and pins for this matchup. */
+  threats: ThreatBookState
+  /** Opens the damage calc on one pair of the threat matrix. */
+  onOpenCalc?: (minePick: string, theirPick: string) => void
 }
 
 const NO_NAME = () => ''
@@ -58,6 +64,7 @@ export const DOC_SECTIONS = [
   { id: 'doc-speed', label: 'Speed', title: 'Speed', icon: Gauge },
   { id: 'doc-utility', label: 'Utility', title: 'Utility: you vs them', icon: Wrench },
   { id: 'doc-moves', label: 'Their moves', title: 'Their moves', icon: Swords },
+  { id: 'doc-matrix', label: 'Matrix', title: 'Threat matrix', icon: Grid3x3 },
   { id: 'doc-threats', label: 'Threats', title: 'Threats at a glance', icon: AlertTriangle },
   { id: 'doc-scouting', label: 'Scouting', title: 'Scouting', icon: Binoculars },
   { id: 'doc-notes', label: 'Notes', title: 'Notes', icon: NotebookPen },
@@ -187,7 +194,7 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 }
 
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
-export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey, chosen = [], leagueId, teamName = NO_NAME }: MatchupDocProps) {
+export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey, chosen = [], leagueId, teamName = NO_NAME, threats, onOpenCalc }: MatchupDocProps) {
   const rules = usePrepRules()
   const scouting = useScoutingBook(storeKey, myTeam.id, opponent.id)
   const applied = scouting.book.applied
@@ -313,6 +320,10 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
             {theirs.map(m => <TheirMoveCard key={m.pickId} mon={m} mine={mine} data={data} />)}
           </ul>
         ) : <EmptyState icon={Users} text={`${opponent.name} has no drafted Pokémon yet.`} />}
+      </Section>
+
+      <Section {...section('doc-matrix')} hint="A starting hint for every pair. Change any of them to your own read.">
+        {both ? <ThreatMatrix mine={mine} theirs={theirs} chosen={chosen} data={data} scouted={applied} threats={threats} onOpenCalc={onOpenCalc} /> : needBoth}
       </Section>
 
       <Section {...section('doc-threats')}>

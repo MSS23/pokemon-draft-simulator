@@ -606,3 +606,61 @@ describe('league read failures', () => {
     },
   )
 })
+
+describe('getLeagueScoutingData', () => {
+  /** Every query on a table resolves to its rows; filters are recorded. */
+  const tables = (rows: Record<string, unknown>) => {
+    const calls: [string, string, unknown[]][] = []
+    mockSupabase.from.mockImplementation((table: string) => {
+      const query: Record<string, unknown> = {}
+      for (const method of ['select', 'eq', 'in', 'like', 'order']) query[method] = (...args: unknown[]) => { calls.push([table, method, args]); return query }
+      const result = { data: rows[table] ?? null, error: rows[`${table}Error`] ?? null }
+      query.maybeSingle = query.single = async () => result
+      query.then = (done: (v: unknown) => unknown) => Promise.resolve(result).then(done)
+      return query
+    })
+    return calls
+  }
+  const reported = { id: 'm1', status: 'completed', home_team_id: 'A', away_team_id: 'B', notes: JSON.stringify({ submissions: { home: { report: { games: [{ gameNumber: 1, brought: { home: ['a1'], away: ['b1'] }, events: [], winner: 'home' }] } } } }) }
+
+  it('reads older KO rows only for matches without a game report, by the team in the row', async () => {
+    const calls = tables({
+      leagues: { settings: {} },
+      matches: [reported, { ...reported, id: 'm2', notes: null }],
+      match_pokemon_kos: [
+        { match_id: 'm2', pick_id: 'b1', team_id: 'B', scorer_pick_id: 'a1', scorer_team_id: 'A', ko_count: 1 }, // live-scored
+        { match_id: 'm2', pick_id: 'b1', team_id: 'B', scorer_pick_id: 'a1', scorer_team_id: null, ko_count: 1 },
+        { match_id: 'm2', pick_id: null, team_id: 'A', scorer_pick_id: 'a1', scorer_team_id: 'A', ko_count: 3 }, // tally
+        { match_id: 'm2', pick_id: 'a1', team_id: 'A', scorer_pick_id: null, scorer_team_id: null, ko_count: 2 }, // faints
+      ],
+      // Traded to B since.
+      picks: [{ id: 'a1', team_id: 'B', pokemon_name: 'Garchomp', pokemon_id: '445' }],
+    })
+    const source = await LeagueService.getLeagueScoutingData('league-1')
+    expect(source.matches).toHaveLength(2)
+    expect([...source.legacy]).toEqual([['m2', { A: { a1: { k: 5, d: 2 } }, B: { b1: { k: 0, d: 2 } } }]])
+    expect(source.picks.get('a1')).toEqual({ name: 'Garchomp', pokemonId: '445' })
+    expect(calls).toContainEqual(['match_pokemon_kos', 'in', ['match_id', ['m2']]])
+    expect(calls).toContainEqual(['matches', 'eq', ['status', 'completed']])
+  })
+
+  it('credits imported sheet totals to the owner before a later trade', async () => {
+    tables({
+      leagues: { draft_id: 'd', settings: { seriesTotals: { m2: { a1: [4, 1], b1: [2, 3] } } } },
+      matches: [{ ...reported, id: 'm2', notes: null, completed_at: '2026-11-08T00:00:00Z' }],
+      match_pokemon_kos: [],
+      picks: [{ id: 'a1', team_id: 'B' }, { id: 'b1', team_id: 'B' }],
+      trades: [{ team_a_id: 'A', team_b_id: 'B', team_a_gives: ['a1'], team_b_gives: [], completed_at: '2026-11-15T00:00:00Z' }],
+    })
+    const { legacy } = await LeagueService.getLeagueScoutingData('league-1')
+    expect(legacy.get('m2')).toEqual({ A: { a1: { k: 4, d: 1 } }, B: { b1: { k: 2, d: 3 } } })
+  })
+
+  it.each(['leagues', 'matches', 'match_pokemon_kos', 'picks', 'trades'])('throws when %s cannot be read, so the page offers Try again', async table => {
+    tables({
+      leagues: { settings: { seriesTotals: { m2: { a1: [4, 1] } } } }, matches: [{ ...reported, id: 'm2', notes: null }],
+      match_pokemon_kos: [], picks: [], trades: [], [`${table}Error`]: { message: 'offline' },
+    })
+    await expect(LeagueService.getLeagueScoutingData('league-1')).rejects.toThrow('offline')
+  })
+})

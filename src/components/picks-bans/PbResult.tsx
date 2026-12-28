@@ -1,12 +1,12 @@
 'use client'
 
+import { useMemo } from 'react'
 import Link from 'next/link'
+import { PlayableExport } from '@/components/picks-bans/PlayableExport'
 import { Button } from '@/components/ui/button'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
-import { notify } from '@/lib/notifications'
 import { formatPokemonName } from '@/utils/pokemon'
 import type { MockPokemon } from '@/lib/mock-draft/engine'
-import { showdownPaste } from '@/lib/picks-bans/catalog'
 import {
   currentGame, gameStage, other, seriesScore, seriesWinner, teamOf,
   type PbCommand, type PbGame, type Seat, type SeriesState,
@@ -48,16 +48,10 @@ export function PbResult({ state, seat, byId, onCommand, busy }: {
   const mine = seat !== null ? game.reports[seat] : null
   const theirs = seat !== null ? game.reports[other(seat)] : null
 
-  const copyPaste = async () => {
-    if (seat === null) return
-    const names = teamOf(game, seat).map((id) => byId.get(id)?.name).filter((x): x is string => !!x)
-    try {
-      await navigator.clipboard.writeText(showdownPaste(names))
-      notify.success('Showdown paste copied')
-    } catch {
-      notify.error('Could not copy', 'Your browser blocked clipboard access.')
-    }
-  }
+  const myTeam = useMemo(
+    () => (seat === null ? [] : teamOf(game, seat).map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)),
+    [game, seat, byId],
+  )
 
   return (
     <section aria-label={`Game ${n} result`} className="space-y-3 rounded-xl border border-primary/60 p-3 sm:p-4">
@@ -109,8 +103,9 @@ export function PbResult({ state, seat, byId, onCommand, busy }: {
         {((seat === 1 ? [1, 0] : [0, 1]) as Seat[]).map((s) => <Team key={s} state={state} game={game} seat={s} viewer={seat} byId={byId} />)}
       </div>
 
+      {myTeam.length > 0 && <PlayableExport team={myTeam} formatId={state.config.formatId} />}
+
       <div className="flex flex-wrap gap-2">
-        {seat !== null && <Button variant="outline" className="h-11" onClick={copyPaste}>Copy Showdown paste</Button>}
         <Button asChild variant="ghost" className="h-11"><Link href="/mock-draft">Practice a snake draft</Link></Button>
         <Button asChild variant="ghost" className="h-11"><Link href={`/create-draft?format=${encodeURIComponent(state.config.formatId)}`}>Turn this into a league</Link></Button>
       </div>

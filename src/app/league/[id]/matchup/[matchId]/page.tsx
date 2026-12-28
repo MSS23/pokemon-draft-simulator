@@ -1,5 +1,7 @@
 'use client'
-import { reportedSeries } from '@/lib/league-standings'
+import { reportedSeries, seasonRecord } from '@/lib/league-standings'
+import { ShareCard } from '@/components/league/ShareCard'
+import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { FixtureClock } from '@/components/league/FixtureClock'
 import { RescheduleProposals, matchTimeLabel } from '@/components/league/RescheduleProposals'
 import { matchVideo } from '@/lib/match-video'
@@ -141,6 +143,8 @@ export default function MatchupPreviewPage() {
   const currentUserId = user?.id
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
+  const [records, setRecords] = useState<Map<string, string>>(new Map())
+  const { rules: leagueRules } = useLeagueRules(league?.draftId)
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
 
   useEffect(() => {
@@ -209,6 +213,11 @@ export default function MatchupPreviewPage() {
           awayTeam,
         }
         setMatch(fullMatch)
+
+        // Season records for the share card, best-effort (a cross-conference opponent may have none here).
+        LeagueService.getStandings(leagueId)
+          .then(rows => setRecords(new Map(rows.map(r => [r.teamId, seasonRecord(r)]))))
+          .catch(() => {})
 
         // Per-game results (Bo3/Bo5 breakdown), best-effort
         MatchKOService.getMatchGames(matchId).then(setMatchGames).catch(() => {})
@@ -362,6 +371,15 @@ export default function MatchupPreviewPage() {
       onChange={next => setMatch(prev => (prev ? { ...prev, scheduledDate: next.scheduledDate, notes: next.notes } : prev))}
     />
   )
+  const cardTeam = (team: Team, picks: Pick[]) => {
+    const captains = leagueRules.teraCaptainDeclarations[team.id]?.pickIds ?? []
+    return {
+      name: team.name,
+      record: records.get(team.id) ?? '',
+      color: teamColorMap.get(team.id)?.hex ?? '#f43f5e',
+      mons: picks.map(p => ({ id: p.pokemonId, name: p.pokemonName, captain: captains.includes(p.id) })),
+    }
+  }
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
 
   return (
@@ -420,6 +438,11 @@ export default function MatchupPreviewPage() {
               Watch Live
             </Button>
           )}
+        </div>
+
+        <div className="mb-4">
+          <ShareCard title="Matchup card" summary="A picture of this week's matchup, to post anywhere."
+            card={{ kind: 'matchup', league: league.name, week: match.weekNumber, home: cardTeam(match.homeTeam, homePicks), away: cardTeam(match.awayTeam, awayPicks) }} />
         </div>
 
         {!currentUserTeamId ? <>

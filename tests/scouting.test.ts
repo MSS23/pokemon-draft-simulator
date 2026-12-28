@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateScouting, keyName, pickKeys, scoutGames, scoutWeeks, type ScoutMatchRow } from '@/lib/scouting'
+import { aggregateScouting, keyName, ownerAtMatch, pickKeys, type PastTrade, scoutGames, scoutWeeks, type ScoutMatchRow } from '@/lib/scouting'
 import { buildSubmittedReport, emptyGame, fromParsedGame, type ReportGame, type RosterMon } from '@/lib/match-report'
 import { parseShowdownLog } from '@/lib/showdown-replay'
 
@@ -88,7 +88,7 @@ describe('scouting from completed match reports', () => {
   })
 
   it('uses legacy KO totals for a completed match without a report, labelled as inferred', () => {
-    const legacy = new Map([['m1', { o1: { k: 2, d: 0 }, o5: { k: 0, d: 1 }, o3: { k: 0, d: 0 } }]])
+    const legacy = new Map([['m1', { [OPP]: { o1: { k: 2, d: 0 }, o5: { k: 0, d: 1 }, o3: { k: 0, d: 0 } }, [ME]: { m1p: { k: 1, d: 2 } } }]])
     const games = scoutGames([match({ notes: 'Cross-conference', youtube_url: 'https://youtu.be/v' })], OPP, legacy)
     expect(games).toEqual([expect.objectContaining({ gameNumber: 0, source: 'inferred', mons: ['o1', 'o5'], vodUrl: 'https://youtu.be/v' })])
   })
@@ -142,6 +142,26 @@ describe('scouting from completed match reports', () => {
     expect(keyName('species:Iron Hands', new Map())).toBe('Iron Hands')
     expect(keyName('o1', new Map([['o1', { name: 'Garchomp' }]]))).toBe('Garchomp')
   })
+})
+
+describe('ownerAtMatch', () => {
+  const played = { home_team_id: 'A', away_team_id: 'B', scheduled_date: '2026-11-08T00:00:00Z', completed_at: '2026-12-20T00:00:00Z' }
+  const trade = (from: string, to: string, day: string): PastTrade =>
+    ({ team_a_id: from, team_b_id: to, team_a_gives: ['p'], team_b_gives: ['other'], completed_at: `2026-${day}T12:00:00+00:00` })
+  it('is the current owner when nothing was traded since', () => {
+    expect(ownerAtMatch(played, 'p', 'A', [])).toBe('A')
+    expect(ownerAtMatch(played, 'p', 'A', [trade('B', 'A', '11-01')])).toBe('A')
+  })
+  it('undoes later trades, to the opponent and through other teams', () => {
+    expect(ownerAtMatch(played, 'p', 'B', [trade('A', 'B', '11-15')])).toBe('A')
+    expect(ownerAtMatch(played, 'other', 'A', [trade('A', 'B', '11-15')])).toBe('B')
+    expect(ownerAtMatch(played, 'p', 'D', [trade('A', 'C', '11-15'), trade('C', 'D', '11-22')])).toBe('A')
+  })
+  it('without dates, takes the latest owner that played in the match', () => {
+    const undated = { ...played, scheduled_date: null, completed_at: null }
+    expect(ownerAtMatch(undated, 'p', 'C', [trade('A', 'C', '11-15')])).toBe('A')
+  })
+  it('is null when neither side owned it', () => expect(ownerAtMatch(played, 'p', 'C', [])).toBeNull())
 })
 
 describe('week by week', () => {

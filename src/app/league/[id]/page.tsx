@@ -26,6 +26,7 @@ const PlayoffBracket = dynamic(
   () => import('@/components/league/PlayoffBracket').then(m => ({ default: m.PlayoffBracket })),
   { ssr: false }
 )
+const LeagueMvp = dynamic(() => import('@/components/league/LeagueMvp').then(m => m.LeagueMvp), { ssr: false })
 import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
 import { SectionHeader } from '@/components/team-hq/ui'
@@ -48,6 +49,7 @@ import {
   ArrowLeft, Trophy, TrendingUp, Loader2,
   ChevronLeft, ChevronRight, CalendarDays, Megaphone, Info, Users,
 } from 'lucide-react'
+import { seasonRecord } from '@/lib/league-standings'
 import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { League, Match, Standing, Team, Pick, ExtendedLeagueSettings } from '@/types'
@@ -103,12 +105,18 @@ export default function LeaguePage() {
   const [standingsData, setStandingsData] = useState<{ matches: StandingsMatch[]; games: StandingsGame[]; gamesUnavailable: boolean }>({ matches: [], games: [], gamesUnavailable: false })
   const [standingsView, setStandingsView] = useState<'division' | 'overall'>('division')
 
+  const [board, setBoard] = useState<'standings' | 'mvp'>('standings')
+
   const { user } = useAuth()
 
   const tiebreak = readStandingsTiebreak(leagueSettings)
   const rankedStandings = useMemo(
     () => rankStandings(standings, standingsData.matches, tiebreak, standingsData.games),
     [standings, standingsData, tiebreak]
+  )
+  const mvpTeams = useMemo(
+    () => [...(league?.teams ?? []), ...(siblingLeague?.teams ?? [])].map(t => ({ id: t.id, name: t.name })),
+    [league, siblingLeague]
   )
   const divisionGroups = useMemo(
     () => groupByDivision(rankedStandings, r => r.row.team?.divisionName),
@@ -516,8 +524,31 @@ export default function LeaguePage() {
             </a>)}
           </details>
         )}
-        {/* Standings */}
-        <div className="mb-6">
+        {/* Standings and best performers share one place: two views of the season so far. */}
+        <div role="group" aria-label="League table" className="flex gap-0.5 rounded-lg border bg-muted p-0.5 text-sm">
+          {([['standings', 'Standings'], ['mvp', 'MVP']] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={board === value} onClick={() => setBoard(value)}
+              className={`min-h-11 flex-1 rounded-md px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${board === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {board === 'mvp' && (
+          <section aria-labelledby="mvp-title" className="space-y-3">
+            <h2 id="mvp-title" className="text-base font-semibold">Best performers</h2>
+            <LeagueMvp leagueId={leagueId} draftId={league.draftId} teams={mvpTeams} standings={{
+              league: league.name,
+              week: league.currentWeek || 1,
+              teams: rankedStandings.map(({ row, record }) => ({
+                name: row.team.name,
+                record: recordMode ? `${record.wins}-${record.losses}` : seasonRecord(row),
+                diff: recordMode ? record.gameDiff : row.pointDifferential,
+                color: teamColorMap.get(row.teamId)?.hex ?? '#3b82f6',
+              })),
+            }} />
+          </section>
+        )}
+        {board === 'standings' && <div className="mb-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold flex items-center gap-2">
@@ -605,7 +636,7 @@ export default function LeaguePage() {
               </CardContent>
             </Card>
           )}
-        </div>
+        </div>}
 
 
           </div>

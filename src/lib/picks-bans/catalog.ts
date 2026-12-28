@@ -20,6 +20,8 @@ export const toPbPool = (pokemon: Pokemon[]): MockPokemon[] =>
   pokemon.map((p) => ({
     id: p.id, name: p.name, types: p.types.map((t) => t.name), cost: p.cost, bst: p.stats?.total ?? 0,
     speed: p.stats?.speed, abilities: p.abilities ?? [],
+    attack: p.stats?.attack, specialAttack: p.stats?.specialAttack,
+    bulk: p.stats && p.stats.hp + p.stats.defense + p.stats.specialDefense,
   }))
 
 /** Species-only Showdown paste: one species line per Pokemon, blank line between. The pool holds species, never forms. */

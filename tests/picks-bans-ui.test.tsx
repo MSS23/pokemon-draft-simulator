@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('@/components/layout/SidebarLayout', () => ({
   SidebarLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => true, useIsMobile: () => false }))
 const POOL = Array.from({ length: 30 }, (_, i) => ({
   id: String(i + 1),
   name: `Mon${i + 1}`,
@@ -13,10 +15,18 @@ const POOL = Array.from({ length: 30 }, (_, i) => ({
   stats: { total: 400 + i, speed: 50 },
   abilities: [],
 }))
-vi.mock('@/lib/pokemon-api', () => ({ fetchPokemonForFormat: vi.fn(async () => POOL) }))
+vi.mock('@/lib/pokemon-api', () => ({
+  fetchPokemonForFormat: vi.fn(async () => POOL),
+  loadPrepData: vi.fn(async () => { throw new Error('no movepools in this test') }),
+}))
 
 import VgcDraftPage from '@/app/vgc-draft/page'
+import { fetchPokemonForFormat } from '@/lib/pokemon-api'
+import { parsePokePaste } from '@/lib/pokepaste-parser'
 import { applyAction, createSeries, currentTurn, availability, VGC_STANDARD, type SeriesState } from '@/lib/picks-bans/engine'
+
+const render = (ui: ReactNode) =>
+  renderUi(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
 
 const LEGAL = new Set(POOL.map((p) => p.id))
 
@@ -114,6 +124,56 @@ describe('/vgc-draft small labels', () => {
     finished('Kai')
     expect((await screen.findAllByText('You (Kai)')).length).toBeGreaterThan(0)
     expect(screen.getByLabelText('Filter by type')).toHaveClass('min-w-[104px]')
+  })
+})
+
+describe('/vgc-draft completion export', () => {
+  const CURATED = ['charizard', 'incineroar', 'rillaboom', 'sneasler', 'whimsicott', 'garchomp', 'kingambit', 'gholdengo', 'sinistcha', 'pelipper', 'milotic', 'sylveon', 'dragapult']
+  /** A finished one-game series: my picks are the first six curated species still free on my turns. */
+  const finish = async (names: string[], formatId = 'vgc-reg-mc') => {
+    const pool = POOL.map((p, i) => ({ ...p, name: names[i] ?? p.name, abilities: ['Blaze'] }))
+    vi.mocked(fetchPokemonForFormat).mockResolvedValue(pool as never)
+    let state: SeriesState = createSeries({ formatId, bestOf: 1, mode: 'standard', sequence: VGC_STANDARD }, [{ name: 'Kai' }, { name: 'Practice bot' }], 0)
+    for (let turn = currentTurn(state); turn; turn = currentTurn(state)) {
+      const free = POOL.filter((p) => availability(state, p.id).kind === 'available')
+      const mine = turn.phase === 'pick' && turn.seat === 0
+      const r = applyAction(state, { type: turn.phase, seat: turn.seat, pokemonId: (mine ? free[0] : free[free.length - 1]).id }, LEGAL)
+      if (!r.ok) throw new Error(r.error)
+      state = r.state
+    }
+    window.localStorage.setItem('vgc-draft:practice:v1', JSON.stringify(state))
+    render(<VgcDraftPage />)
+    return screen.findByRole('region', { name: /Game 1 result/ })
+  }
+  const writeText = vi.fn(async (_text: string) => {})
+  beforeEach(() => {
+    writeText.mockClear()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  })
+
+  it('copies six full sets in one click, and still offers the species-only list', async () => {
+    const result = await finish(CURATED)
+    fireEvent.click(within(result).getByRole('button', { name: 'Copy playable Showdown team' }))
+    const team = parsePokePaste(writeText.mock.calls[0][0])
+    expect(team.map((s) => s.name)).toEqual(['Charizard', 'Incineroar', 'Rillaboom', 'Sneasler', 'Whimsicott', 'Garchomp'])
+    expect(team.every((s) => s.moves.length === 4 && s.item && s.ability && s.nature)).toBe(true)
+    fireEvent.click(within(result).getByRole('button', { name: 'Species only' }))
+    expect(writeText.mock.calls[1][0]).toBe('Charizard\n\nIncineroar\n\nRillaboom\n\nSneasler\n\nWhimsicott\n\nGarchomp\n')
+  })
+
+  it('shows all six sets in the preview drawer', async () => {
+    const result = await finish(CURATED)
+    fireEvent.click(within(result).getByRole('button', { name: /^Preview sets/ }))
+    expect(result.querySelectorAll('[data-preview-set]')).toHaveLength(6)
+    expect(result).toHaveTextContent('Parting Shot')
+  })
+
+  it('without movepools it says so and keeps Species only', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    const result = await finish([], 'vgc-reg-mb') // the page keeps each format's pool, so not the one used above
+    expect(within(result).getByRole('button', { name: 'Copy playable Showdown team' })).toBeDisabled()
+    expect(within(result).getByRole('button', { name: 'Species only' })).toBeEnabled()
+    expect(await within(result).findByText(/Species only still works/, {}, { timeout: 4000 })).toBeVisible()
   })
 })
 

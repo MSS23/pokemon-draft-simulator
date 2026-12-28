@@ -26,6 +26,8 @@ export interface ScoutMatchRow {
   home_score?: number | null
   away_score?: number | null
   winner_team_id?: string | null
+  scheduled_date?: string | null
+  completed_at?: string | null
 }
 
 /** Per-Pokemon numbers for one game. */
@@ -82,8 +84,35 @@ export interface ScoutReport {
   games: ScoutGame[]
 }
 
-/** Legacy per-series K/D for one team (match_pokemon_kos rows or league seriesTotals), keyed by pick id. */
-export type LegacyTotals = Map<string, Record<string, { k: number; d: number }>>
+/**
+ * Legacy per-series K/D (match_pokemon_kos rows or league seriesTotals): match id -> team id -> pick id.
+ * The team is the one the Pokemon played for in that match, not its current owner.
+ */
+export type LegacyTotals = Map<string, Record<string, Record<string, { k: number; d: number }>>>
+
+/** A completed trade, as ownerAtMatch reads it. */
+export interface PastTrade { team_a_id: string; team_b_id: string; team_a_gives: string[]; team_b_gives: string[]; completed_at: string | null }
+
+/**
+ * The side of a past match a Pokemon played for: its current owner with every later trade undone.
+ * A match counts as played on the earlier of its scheduled and completed dates, because sheet results
+ * are entered afterwards. Null when neither side is known to have owned it.
+ */
+export function ownerAtMatch(
+  match: Pick<ScoutMatchRow, 'home_team_id' | 'away_team_id' | 'scheduled_date' | 'completed_at'>,
+  pickId: string, currentTeamId: string | undefined, trades: readonly PastTrade[],
+): string | null {
+  const played = Math.min(...[match.scheduled_date, match.completed_at].flatMap(d => (d ? [Date.parse(d)] : [])))
+  const inMatch = (team: string | undefined): team is string => team === match.home_team_id || team === match.away_team_id
+  const at = (t: PastTrade) => (t.completed_at ? Date.parse(t.completed_at) : 0)
+  let owner = currentTeamId
+  for (const t of [...trades].sort((a, b) => at(b) - at(a))) {
+    if (inMatch(owner) && at(t) <= played) break
+    if (t.team_a_gives.includes(pickId)) owner = t.team_a_id
+    else if (t.team_b_gives.includes(pickId)) owner = t.team_b_id
+  }
+  return inMatch(owner) ? owner : null
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : [])
@@ -130,6 +159,12 @@ function reportOf(notes: Record<string, unknown>): Record<string, unknown> | nul
   const withReport = (s: unknown) => (isObj(s) && isObj(s.report) && Array.isArray(s.report.games) ? s : null)
   const approved = notes.approvedSide === 'home' || notes.approvedSide === 'away' ? withReport(subs[notes.approvedSide]) : null
   return approved ?? withReport(subs.home) ?? withReport(subs.away)
+}
+
+/** The match has a per-game report, so older KO totals are not needed for it. */
+export const hasGameReport = (match: Pick<ScoutMatchRow, 'notes'>): boolean => {
+  const report = reportOf(parseNotes(match.notes))?.report
+  return isObj(report) && Array.isArray(report.games) && report.games.some(isObj)
 }
 
 function line(stats: Record<string, MonLine>, key: string): MonLine {
@@ -197,7 +232,7 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
 
     if (!games.length) {
       // No report detail: a whole-series record from legacy KO totals, if any.
-      const totals = legacy?.get(match.id) ?? {}
+      const totals = legacy?.get(match.id)?.[teamId] ?? {}
       const stats: Record<string, MonLine> = {}
       for (const [key, t] of Object.entries(totals)) {
         if (!num(t.k) && !num(t.d)) continue

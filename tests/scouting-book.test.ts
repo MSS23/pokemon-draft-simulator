@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applySet, broughtWeeks, EMPTY_BOOK, EMPTY_NOTE, mergeFacts, NOTE_LIMITS, readScoutingBook, sameApplied, scoutedSet, scoutingKey, seenUtility, undoSet,
 } from '@/lib/prep/scouting-book'
+import { MAX_IMPORT_WEEKS } from '@/lib/league-schedule-import'
 import { scoutingBookSchema } from '@/lib/prep/scouting-schema'
 import type { ObservedSet } from '@/lib/scouting'
 
@@ -42,6 +43,17 @@ describe('readScoutingBook', () => {
     })
     expect(notes.p1).toMatchObject({ item: 'Leftovers - Fake', ability: 'Rough Skin', tera: 'Steel ', moves: ['Protect', '', '', ''], weeks: { 2: { note: 'Led\nwon' } } })
     expect(applied.p1).toEqual({ item: 'A B', moves: ['C'], seen: { moves: ['D E'], abilities: [] }, previous: [{ item: 'F G', moves: [], seen: { moves: [], abilities: [] } }] })
+  })
+
+  it('keeps every week a schedule import can hold, on the client and the server; the week after is dropped and refused', () => {
+    expect(NOTE_LIMITS.maxWeek).toBe(MAX_IMPORT_WEEKS)
+    const entry = { brought: true, note: 'Late season' }
+    const book = readScoutingBook({ notes: { p1: { weeks: { 31: entry, 52: entry, 53: entry } } } })
+    expect(book.notes.p1.weeks).toEqual({ 31: entry, 52: entry })
+    expect(readScoutingBook(JSON.parse(JSON.stringify(book)))).toEqual(book)
+    expect(scoutingBookSchema.safeParse(book).success).toBe(true)
+    const late = { ...book, notes: { p1: { ...book.notes.p1, weeks: { 53: entry } } } }
+    expect(scoutingBookSchema.safeParse(late).success).toBe(false)
   })
 
   it('is kept per viewer, team and opponent, and only in memory without a store', () => {

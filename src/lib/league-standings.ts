@@ -38,6 +38,10 @@ export function readStandingsTiebreak(settings: unknown): StandingsTiebreak {
   return v === 'record_game_diff_h2h' ? v : DEFAULT_STANDINGS_TIEBREAK
 }
 
+/** "3-1", or "3-1-1" once there is a draw. */
+export const seasonRecord = (s: { wins: number; losses: number; draws: number }): string =>
+  `${s.wins}-${s.losses}${s.draws ? `-${s.draws}` : ''}`
+
 export interface StandingsMatch {
   id: string
   homeTeamId: string

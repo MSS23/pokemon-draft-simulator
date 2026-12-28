@@ -1,25 +1,28 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { Fragment, useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Gamepad2, Printer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CollapsibleBlock, EmptyState, HQCard, SectionHeader } from '@/components/team-hq/ui'
+import { TrainerForm, type TrainerState } from './TrainerForm'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { teamSheetRows, type TeamSheetRow } from '@/lib/prep/exports'
 import { formatRentalCode, parseRentalCode, type BuildState } from '@/lib/prep/team-builder'
+import { TRAINER_FIELDS, type TrainerInfo } from '@/lib/prep/trainer-info'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 
 /** While printing, only the sheet prints: everything else on the page is hidden. */
 const PRINT_CSS = '@media print { body > *:not([data-print-sheet]) { display: none !important; } [data-print-sheet] { display: block !important; } @page { margin: 12mm; } } @media screen { [data-print-sheet] { display: none; } }'
 
 /** A VGC-style team list: species, item, ability, Tera (formats with Tera), moves and level. */
-export function TeamSheet({ rows, teamName, formatLabel, rental, tera }: {
+export function TeamSheet({ rows, teamName, formatLabel, rental, tera, trainer }: {
   rows: TeamSheetRow[]
   teamName: string
   formatLabel: string
   rental?: string
   tera: boolean
+  trainer: TrainerInfo
 }) {
   return (
     <div data-team-sheet className="space-y-3 text-sm text-foreground print:text-black">
@@ -31,8 +34,12 @@ export function TeamSheet({ rows, teamName, formatLabel, rental, tera }: {
         {rental && <p className="text-xs">Rental code: <span className="font-mono font-semibold">{formatRentalCode(rental)}</span></p>}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-        <dt className="text-muted-foreground print:text-black">Player name</dt><dd className="border-b">&nbsp;</dd>
-        <dt className="text-muted-foreground print:text-black">Player ID</dt><dd className="border-b">&nbsp;</dd>
+        {TRAINER_FIELDS.map(f => (
+          <Fragment key={f.key}>
+            <dt className="text-muted-foreground print:text-black">{f.label}</dt>
+            <dd data-sheet-field={f.key} className="border-b break-words [overflow-wrap:anywhere]">{trainer[f.key].trim() || '\u00a0'}</dd>
+          </Fragment>
+        ))}
       </dl>
       <ol className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 print:grid-cols-2">
         {rows.map(r => (
@@ -55,12 +62,13 @@ export function TeamSheet({ rows, teamName, formatLabel, rental, tera }: {
 }
 
 /** Switch extras on Build: a private Rental Team code for this built team and a printable team sheet. */
-export function SwitchTeamPanel({ build, setBuild, roster, data, teamName }: {
+export function SwitchTeamPanel({ build, setBuild, roster, data, teamName, trainer }: {
   build: BuildState
   setBuild: (fn: (prev: BuildState) => BuildState) => void
   roster: PrepMon[]
   data: PrepData | null
   teamName: string
+  trainer: TrainerState
 }) {
   const rules = usePrepRules()
   const id = useId().replace(/:/g, '')
@@ -89,7 +97,7 @@ export function SwitchTeamPanel({ build, setBuild, roster, data, teamName }: {
     setDraft('')
     setMessage('Code removed.')
   }
-  const sheet = <TeamSheet rows={rows} teamName={teamName} formatLabel={rules.label} rental={build.rental} tera={rules.tera} />
+  const sheet = <TeamSheet rows={rows} teamName={teamName} formatLabel={rules.label} rental={build.rental} tera={rules.tera} trainer={trainer.info} />
 
   return (
     <HQCard data-switch-panel className="space-y-3">
@@ -106,6 +114,7 @@ export function SwitchTeamPanel({ build, setBuild, roster, data, teamName }: {
         <p className="text-xs text-muted-foreground">Private to you, never shown to your opponent. Checked loosely: letters and digits.</p>
         <p role="status" className="text-xs">{message}</p>
       </form>
+      <TrainerForm {...trainer} />
       <div className="border-t pt-1">
         <CollapsibleBlock title="Printable team sheet" icon={Printer} headingLevel="h4"
           summary={rows.length ? `${rows.length} Pokémon from your Build` : 'Choose who you bring first.'} bodyClassName="space-y-3 pb-2">

@@ -7,6 +7,7 @@ import { act, fireEvent, render, renderHook, screen, within } from '@testing-lib
 import { MatchupDoc, type MatchupDocProps } from '@/components/prep/doc/MatchupDoc'
 import { useMatchupNotes } from '@/components/prep/doc/useMatchupNotes'
 import { HitChips } from '@/components/prep/doc/HitChips'
+import { EMPTY_THREATS } from '@/lib/prep/threat-matrix'
 import type { PrepData, PrepMon, PrepMove } from '@/lib/prep/types'
 
 vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
@@ -57,6 +58,7 @@ const props = (over: Partial<MatchupDocProps> = {}): MatchupDocProps => ({
   costs: new Map([['p-garchomp', 18]]),
   data,
   storeKey: 'prep:l1:u1',
+  threats: { book: EMPTY_THREATS, sync: { cached: false, status: 'memory', resolve: () => {}, retry: async () => {} }, patch: () => {}, pin: () => {}, unpin: () => {} },
   ...over,
 })
 
@@ -66,7 +68,7 @@ describe('MatchupDoc', () => {
   it('renders every section for two small teams', () => {
     render(<MatchupDoc {...props()} />)
     const nav = screen.getByRole('navigation', { name: 'Matchup doc sections' })
-    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Rosters', 'Types', 'Speed', 'Utility', 'Their moves', 'Threats', 'Notes'])
+    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Rosters', 'Types', 'Speed', 'Utility', 'Their moves', 'Matrix', 'Threats', 'Notes'])
     for (const id of ['doc-rosters', 'doc-types', 'doc-speed', 'doc-moves', 'doc-threats', 'doc-notes']) expect(document.getElementById(id)).toBeTruthy()
 
     const comparison = within(screen.getByRole('table', { name: 'Team comparison' }))

@@ -11,6 +11,7 @@ import { SpeedPanel } from '@/components/league/prep/PrepSpeedTab'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { emptyBuild, type BuildState } from '@/lib/prep/team-builder'
+import { EMPTY_TRAINER } from '@/lib/prep/trainer-info'
 import type { PrepMon } from '@/lib/prep/types'
 
 vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
@@ -78,8 +79,9 @@ describe('Calc handoff', () => {
 
 function Panel({ initial }: { initial: BuildState }) {
   const [build, setBuild] = useState(initial)
+  const [info, setInfo] = useState(EMPTY_TRAINER)
   return wrap(<>
-    <SwitchTeamPanel build={build} setBuild={fn => setBuild(fn)} roster={mine} data={null} teamName="Alpha" />
+    <SwitchTeamPanel build={build} setBuild={fn => setBuild(fn)} roster={mine} data={null} teamName="Alpha" trainer={{ info, setInfo }} />
     <output data-testid="rental">{build.rental ?? ''}</output>
   </>)
 }
@@ -114,5 +116,23 @@ describe('Switch team panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Print team sheet' }))
     expect(print).toHaveBeenCalledOnce()
     expect(document.body.querySelector(':scope > [data-print-sheet] [data-sheet-row="Incineroar"]')).not.toBeNull()
+  })
+
+  it('fills the printed header from trainer info, and keeps the blank line for an empty or cleared field', () => {
+    vi.spyOn(window, 'print').mockImplementation(() => {})
+    render(<Panel initial={{ ...emptyBuild(VGC), chosen: ['m1'], sets: { m1: { item: '', ability: '', invest: {}, moves: [] } } }} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Printable team sheet/ }))
+    const field = (key: string) => document.querySelector(`[data-team-sheet] [data-sheet-field="${key}"]`)!.textContent
+    expect(['player', 'profile', 'playerId', 'battleTeam'].map(field)).toEqual(Array(4).fill('\u00a0'))
+    fireEvent.change(screen.getByLabelText('Player name'), { target: { value: '<img src=x>' } })
+    fireEvent.change(screen.getByLabelText('Player ID'), { target: { value: '1234567' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Print team sheet' }))
+    const printed = document.body.querySelector(':scope > [data-print-sheet]')!
+    expect(printed.textContent).toContain('<img src=x>')
+    expect(printed.querySelector('img')).toBeNull()
+    expect(printed.textContent).toContain('1234567')
+    expect(field('profile')).toBe('\u00a0')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear trainer info' }))
+    expect(field('player')).toBe('\u00a0')
   })
 })
