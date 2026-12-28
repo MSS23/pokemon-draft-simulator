@@ -17,6 +17,11 @@ function Harness({ onQuit }: { onQuit?: () => void }) {
 }
 
 describe('mock board practice controls', () => {
+  it('keeps the draft order inside the sticky bar, so scrolling never cuts the pills', () => {
+    render(<Harness />)
+    expect(screen.getByRole('list', { name: 'Draft order' }).closest('.sticky')).toContainElement(screen.getByRole('status'))
+  })
+
   it('shows speed, BST and abilities, and asks before drafting; the search clears after the pick', () => {
     render(<Harness />)
     const search = screen.getByLabelText('Search Pokémon')

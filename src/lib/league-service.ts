@@ -1589,10 +1589,16 @@ export class LeagueService {
     if (!isFinalSeries(bestOf(row), series[0], series[1])) throw new Error(`That is not a finished best of ${bestOf(row)}`)
     const notes = JSON.parse(row.notes!)
     const side = agreeingSide(notes.submissions, winnerId, series)
+    // An admin draw that approved neither side already turned the submissions down: the totals are the commissioner's own.
+    const settled = row.status === 'completed' && !row.winnerTeamId && notes.approvedSide === null
+    // No open submission and no early-ended series: nothing to turn down, so those totals stay.
+    const rejected = !side && (endedEarly(row) || (!settled && (!!notes.submissions?.home || !!notes.submissions?.away)))
     const { data: saved, error } = await supabase.from('matches').update({
       status: 'completed',
       winner_team_id: winnerId,
+      // KO totals of a report that does not count never stay on the match.
       ...(side && { home_score: notes.submissions[side].homeScore, away_score: notes.submissions[side].awayScore }),
+      ...(rejected && { home_score: 0, away_score: 0 }),
       completed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       notes: JSON.stringify({

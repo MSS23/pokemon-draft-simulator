@@ -89,4 +89,16 @@ describe('auction bidding', () => {
     expect(ring.className).toContain('motion-safe:animate-pulse')
     expect(ring.className).not.toMatch(/(^| )animate-/)
   })
+
+  it('turns the digits and the progress bar red with the ring, even on a lot that starts that short', async () => {
+    const colours = async (timeRemaining: number) => {
+      const { container, unmount } = await show({ timeRemaining })
+      const digits = screen.getByTestId('auction-clock').style.color
+      const bar = container.querySelector<HTMLElement>('[data-testid="auction-clock-bar"]')!.style.backgroundColor
+      unmount()
+      return [digits, bar]
+    }
+    expect(await colours(5)).toEqual(['hsl(var(--destructive))', 'hsl(var(--destructive))'])
+    expect(await colours(6)).toEqual(['#22c55e', '#22c55e'])
+  })
 })

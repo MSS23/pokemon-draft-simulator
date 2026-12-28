@@ -418,11 +418,13 @@ describe('saved bracket', () => {
       })
       it('completed too early anyway, it advances nobody and the commissioner can finish it on the bracket', async () => {
         const sent = { homeScore: 4, awayScore: 2, winnerTeamId: 't1', report: won(1, 0) }
-        Object.assign(db.matches[0], { status: 'completed', winner_team_id: 't1', notes: JSON.stringify({ bracketMatchId: semi, confirmationStatus: 'confirmed', submissions: { home: sent, away: sent } }) })
+        Object.assign(db.matches[0], { status: 'completed', winner_team_id: 't1', home_score: 4, away_score: 2, notes: JSON.stringify({ bracketMatchId: semi, confirmationStatus: 'confirmed', submissions: { home: sent, away: sent } }) })
         const t = await LeagueService.syncPlayoffs('L')
         expect(t.rounds[0].matches[0].status).toBe('pending')
         await byCommissioner('t4', 1, 2)
         await agreesOn('t4')
+        // Admin shows and preloads these columns: the rejected 4-2 is gone.
+        expect(db.matches[0]).toMatchObject({ home_score: 0, away_score: 0 })
         // KO rows saved from the early report are not this series'.
         const legacy = new Map([['m0', { t1: { p1: { k: 4, d: 0 } } }]])
         expect(scoutGames(db.matches as unknown as ScoutMatchRow[], 't1', legacy as never)).toEqual([])
@@ -436,6 +438,29 @@ describe('saved bracket', () => {
         db.matches.push({ ...plain, id: 'cup', league_id: 'K', notes: JSON.stringify({ bracketMatchId: semi }) })
         expect((await send('cup', 't1', 't1')).status).toBe('pending')
       })
+    })
+    it('keeps KO totals entered on their own when there is no report to reject', async () => {
+      // Admin saved a draw: KO totals, no winner, so the pairing is still pending.
+      Object.assign(db.matches[0], { status: 'completed', winner_team_id: null, home_score: 7, away_score: 5 })
+      await byCommissioner('t1', 2, 1)
+      await agreesOn('t1')
+      expect(db.matches[0]).toMatchObject({ home_score: 7, away_score: 5 })
+    })
+    it('keeps the KO totals of an admin draw that already turned a report down', async () => {
+      const sent = { homeScore: 4, awayScore: 2, winnerTeamId: 't1' }
+      db.matches[0].notes = JSON.stringify({ bracketMatchId: semi, confirmationStatus: 'pending', submissions: { home: sent } })
+      await LeagueService.writeDirectResult('m0', { homeScore: 7, awayScore: 5, winnerTeamId: null })
+      expect(JSON.parse(db.matches[0].notes as string)).toMatchObject({ approvedSide: null, submissions: { home: sent } })
+      await byCommissioner('t4', 1, 2)
+      await agreesOn('t4')
+      expect(db.matches[0]).toMatchObject({ home_score: 7, away_score: 5 })
+    })
+    it('clears KO totals when the coaches sent results and none matches', async () => {
+      const sent = { homeScore: 4, awayScore: 2, winnerTeamId: 't1' }
+      Object.assign(db.matches[0], { home_score: 4, away_score: 2, notes: JSON.stringify({ bracketMatchId: semi, confirmationStatus: 'disputed', submissions: { home: sent } }) })
+      await byCommissioner('t4', 1, 2)
+      await agreesOn('t4')
+      expect(db.matches[0]).toMatchObject({ home_score: 0, away_score: 0 })
     })
     it('refuses an unfinished, overlong or contradictory series', async () => {
       await expect(byCommissioner('t1', 1, 0)).rejects.toThrow('not a finished best of 3')

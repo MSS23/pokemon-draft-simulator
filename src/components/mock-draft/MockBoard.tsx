@@ -330,20 +330,21 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
             {avgPerSlot != null && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">avg {avgPerSlot}/slot</span>}
           </div>
         )}
-      </div>
 
-      {!done && (
-        <ol aria-label="Draft order" className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
-          {upcoming.map(({ turn, seat: s }) => (
-            <li key={turn} aria-current={turn === state.currentTurn ? 'step' : undefined}
-              className={cn('shrink-0 rounded-lg border px-2 py-1 text-xs tabular-nums',
-                s === userSeat ? 'border-primary bg-primary text-primary-foreground font-semibold' : 'bg-card',
-                turn === state.currentTurn && s !== userSeat && 'ring-2 ring-foreground/30')}>
-              #{turn} {state.teams[s].name}
-            </li>
-          ))}
-        </ol>
-      )}
+        {/* Inside the sticky bar: below it, scrolling cut the pills in half behind the bar. */}
+        {!done && (
+          <ol aria-label="Draft order" className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
+            {upcoming.map(({ turn, seat: s }) => (
+              <li key={turn} aria-current={turn === state.currentTurn ? 'step' : undefined}
+                className={cn('shrink-0 rounded-lg border px-2 py-1 text-xs tabular-nums',
+                  s === userSeat ? 'border-primary bg-primary text-primary-foreground font-semibold' : 'bg-card',
+                  turn === state.currentTurn && s !== userSeat && 'ring-2 ring-inset ring-foreground/30')}>
+                #{turn} {state.teams[s].name}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
 
       <TeamNeeds variant="strip" className="lg:hidden" roster={roster} prepData={prepData} formatId={state.config.formatId} />
 

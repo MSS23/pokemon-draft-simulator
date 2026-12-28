@@ -282,12 +282,22 @@ export function announceMatchResult(db: Db, matchId: string): Promise<void | nul
 export function readReport(notes: string | null): { replayUrls: string[]; vodUrls: string[]; topPerformer: string | null } {
   let parsed: Record<string, unknown> = {}
   try { parsed = notes ? JSON.parse(notes) : {} } catch { /* legacy plain-text note */ }
-  const subs = (parsed.submissions ?? {}) as Record<string, { report?: { games?: unknown[] }; replayUrls?: Record<string, string> }>
+  type Game = { gameNumber?: unknown; replayUrl?: unknown; youtube?: { url?: unknown }; kills?: Array<{ name?: unknown; direct?: unknown; passive?: unknown }> }
+  type Submission = { report?: { games?: Game[] }; replayUrls?: Record<string, unknown> }
+  const subs = (parsed.submissions ?? {}) as Record<string, Submission | undefined>
   // Same rule as reportOf in scouting.ts: a recorded approval counts that side only (null = neither), an open dispute nobody.
-  const sub = parsed.approvedSide !== undefined ? subs[String(parsed.approvedSide)]
-    : parsed.confirmationStatus === 'disputed' ? undefined : subs.home ?? subs.away
-  const games = (Array.isArray(sub?.report?.games) ? sub!.report!.games : []) as Array<{ replayUrl?: unknown; youtube?: { url?: unknown }; kills?: Array<{ name?: unknown; direct?: unknown; passive?: unknown }> }>
-  const replayUrls = [...games.map(g => g.replayUrl), ...Object.values(sub?.replayUrls ?? {})].filter(linkOk)
+  // Otherwise the coaches agreed: the side that sent game details, home first.
+  const agreed = parsed.approvedSide === undefined && parsed.confirmationStatus !== 'disputed'
+  const sub = agreed ? [subs.home, subs.away].find(s => s?.report?.games?.length) ?? subs.home ?? subs.away
+    : subs[String(parsed.approvedSide)]
+  const gamesOf = (s?: Submission) => Array.isArray(s?.report?.games) ? s.report.games : []
+  const replaysOf = (s?: Submission) => Object.fromEntries([
+    ...Object.entries(s?.replayUrls ?? {}),
+    ...gamesOf(s).map((g, i) => [String(g.gameNumber ?? i + 1), g.replayUrl] as const),
+  ].filter((e): e is [string, string] => linkOk(e[1])))
+  const games = gamesOf(sub)
+  // Agreed coaches may each have linked different games; for the same game the kept report's link wins.
+  const replayUrls = Object.values({ ...(agreed && { ...replaysOf(subs.home), ...replaysOf(subs.away) }), ...replaysOf(sub) })
   const vodUrls = games.map(g => g.youtube?.url).filter(linkOk)
   const tally = new Map<string, { direct: number; passive: number }>()
   for (const g of games) {

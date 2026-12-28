@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { draftSounds } from '@/lib/draft-sounds'
-import { getTimerColor, useReducedMotion } from '@/lib/draft-animations'
+import { getAuctionTimerColor, useReducedMotion } from '@/lib/draft-animations'
 import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
 import { syncServerClockOffset } from '@/lib/server-clock'
 
@@ -101,7 +101,7 @@ export default function AuctionTimer({
     }
   }, [auctionEndTime, isActive])
 
-  const timerColor = getTimerColor(timeRemaining, totalDuration || 60)
+  const timerColor = getAuctionTimerColor(timeRemaining, totalDuration || 60)
   const pct = totalDuration > 0 ? (timeRemaining / totalDuration) * 100 : 100
   const isCritical = timeRemaining <= 10 && timeRemaining > 0
   const isFinal = timeRemaining <= 5 && timeRemaining > 0

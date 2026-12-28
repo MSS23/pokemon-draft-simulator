@@ -22,7 +22,7 @@ import {
   celebrationVariants,
   useReducedMotion,
   REDUCED_MOTION_VARIANTS,
-  getTimerColor,
+  getAuctionTimerColor,
 } from '@/lib/draft-animations'
 import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
@@ -385,7 +385,7 @@ export default function AuctionBiddingInterface({
   }
 
   // Active auction
-  const timerColor = getTimerColor(timeRemaining, totalDuration.current || 60)
+  const timerColor = getAuctionTimerColor(timeRemaining, totalDuration.current || 60)
   const typedBid = Number(bidAmount)
   const typedProblem = userTeam && !rosterFull && !isUserWinning && bidAmount
     ? bidProblem(typedBid, { currentBid: currentAuction.current_bid, budget: userTeam.budgetRemaining, maxSafe })
@@ -430,6 +430,7 @@ export default function AuctionBiddingInterface({
           </div>
           <div className="flex items-center gap-2">
             <motion.span
+              data-testid="auction-clock"
               className="text-2xl font-mono font-black"
               style={{ color: timerColor }}
               animate={
@@ -452,6 +453,7 @@ export default function AuctionBiddingInterface({
         {/* Timer progress bar */}
         <div className="h-1 bg-muted">
           <motion.div
+            data-testid="auction-clock-bar"
             className="h-full"
             style={{ backgroundColor: timerColor }}
             animate={{
@@ -476,7 +478,7 @@ export default function AuctionBiddingInterface({
               exit={{ opacity: 0, scale: 0.8 }}
               transition={{ duration: 0.2 }}
             >
-              <span className="text-2xl md:text-3xl font-black text-red-400 drop-shadow-lg">
+              <span className="text-2xl md:text-3xl font-black text-destructive drop-shadow-lg">
                 {timeRemaining <= 2 ? 'Going twice...' : 'Going once...'}
               </span>
             </motion.div>
