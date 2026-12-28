@@ -11,6 +11,7 @@ import { FixtureClock } from '@/components/league/FixtureClock'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,34 +21,32 @@ import { LeagueService } from '@/lib/league-service'
 import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 import { LeagueSettingsModal } from '@/components/league/LeagueSettingsModal'
 import { StartPlayoffsModal } from '@/components/league/StartPlayoffsModal'
-// COST: PlayoffBracket renders only when a playoff exists — lazy-load so
+// COST: the playoffs render only when a bracket exists — lazy-load so
 // non-playoff visitors don't ship the chunk.
-const PlayoffBracket = dynamic(
-  () => import('@/components/league/PlayoffBracket').then(m => ({ default: m.PlayoffBracket })),
-  { ssr: false }
-)
+const LeaguePlayoffs = dynamic(() => import('@/components/league/LeaguePlayoffs').then(m => m.LeaguePlayoffs), { ssr: false })
 const LeagueMvp = dynamic(() => import('@/components/league/LeagueMvp').then(m => m.LeagueMvp), { ssr: false })
 import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
 import { SectionHeader } from '@/components/team-hq/ui'
+import { TiebreakersInfo } from '@/components/league/TiebreakersInfo'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 import { teamFixtures } from '@/lib/league-schedule-view'
 import {
   groupByDivision,
   rankStandings,
   readStandingsTiebreak,
-  standingsTiebreakOrder,
+  tieExplainer,
   type RankedRow,
   type StandingsGame,
   type StandingsMatch,
 } from '@/lib/league-standings'
-import { importTournament, type Tournament } from '@/lib/tournament-service'
+import type { Tournament } from '@/lib/tournament-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { KillLeadersCard } from '@/components/league/KillLeadersCard'
 import {
   ArrowLeft, Trophy, TrendingUp, Loader2,
-  ChevronLeft, ChevronRight, CalendarDays, Megaphone, Info, Users,
+  ChevronLeft, ChevronRight, CalendarDays, Megaphone, Users,
 } from 'lucide-react'
 import { seasonRecord } from '@/lib/league-standings'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -56,7 +55,6 @@ import type { League, Match, Standing, Team, Pick, ExtendedLeagueSettings } from
 import type { PickRow } from '@/types/supabase-helpers'
 import { CommissionerService, type Announcement } from '@/lib/commissioner-service'
 import { createLogger } from '@/lib/logger'
-import { notify } from '@/lib/notifications'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { countryFlag } from '@/lib/countries'
 import { PlayerProfileService } from '@/lib/player-profile-service'
@@ -94,6 +92,7 @@ export default function LeaguePage() {
   const [siblingLeague, setSiblingLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [siblingStandings, setSiblingStandings] = useState<(Standing & { team: Team })[]>([])
   const [siblingFixtures, setSiblingFixtures] = useState<(Match & { homeTeam: Team; awayTeam: Team })[]>([])
+  const [siblingFailed, setSiblingFailed] = useState(false)
   const [playoffTournament, setPlayoffTournament] = useState<Tournament | null>(null)
   const [showStartPlayoffs, setShowStartPlayoffs] = useState(false)
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
@@ -108,12 +107,28 @@ export default function LeaguePage() {
   const [board, setBoard] = useState<'standings' | 'mvp'>('standings')
 
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   const tiebreak = readStandingsTiebreak(leagueSettings)
   const rankedStandings = useMemo(
     () => rankStandings(standings, standingsData.matches, tiebreak, standingsData.games),
     [standings, standingsData, tiebreak]
   )
+  const points = useMemo(() => ({ win: leagueSettings?.pointsPerWin ?? 3, draw: leagueSettings?.pointsPerDraw ?? 1 }), [leagueSettings])
+  const explainTie = useMemo(
+    () => tieExplainer(rankedStandings, standingsData.matches, tiebreak, points),
+    [rankedStandings, standingsData, tiebreak, points]
+  )
+  const seasonMatches = useMemo(() => fullSchedule.flatMap(w => w.matches), [fullSchedule])
+  const teamColorMap = useMemo(
+    () => buildTeamColorMap([...(league?.teams ?? []), ...(siblingLeague?.teams ?? [])].map(t => t.id)),
+    [league, siblingLeague]
+  )
+  const teamHex = useCallback((id: string) => teamColorMap.get(id)?.hex ?? '#3b82f6', [teamColorMap])
+  const onPlayoffsChange = useCallback((t: Tournament, matchesChanged: boolean) => {
+    setPlayoffTournament(t)
+    if (matchesChanged) LeagueService.getFullSchedule(leagueId).then(setFullSchedule).catch(() => {})
+  }, [leagueId])
   const mvpTeams = useMemo(
     () => [...(league?.teams ?? []), ...(siblingLeague?.teams ?? [])].map(t => ({ id: t.id, name: t.name })),
     [league, siblingLeague]
@@ -250,15 +265,22 @@ export default function LeaguePage() {
 
       // Sibling conference
       if (leagueData.leagueType !== 'single') {
-        const sibling = await LeagueService.getSiblingConference(leagueId)
-        setSiblingLeague(sibling)
-        if (sibling) {
-          const [sibStandings, sibFixtures] = await Promise.all([
-            LeagueService.getStandings(sibling.id),
-            LeagueService.getWeekFixtures(sibling.id, leagueData.currentWeek || 1),
-          ])
-          setSiblingStandings(sibStandings)
-          setSiblingFixtures(sibFixtures)
+        // Its own try: this conference's page must still render when the other one cannot be read.
+        try {
+          const sibling = await LeagueService.getSiblingConference(leagueId)
+          setSiblingLeague(sibling)
+          if (sibling) {
+            const [sibStandings, sibFixtures] = await Promise.all([
+              LeagueService.getStandings(sibling.id),
+              LeagueService.getWeekFixtures(sibling.id, leagueData.currentWeek || 1),
+            ])
+            setSiblingStandings(sibStandings)
+            setSiblingFixtures(sibFixtures)
+          }
+          setSiblingFailed(false)
+        } catch (err) {
+          log.warn('Other conference unavailable:', err)
+          setSiblingFailed(true)
         }
       }
 
@@ -270,10 +292,7 @@ export default function LeaguePage() {
 
       // Playoff state
       try {
-        const playoffState = await LeagueService.getPlayoffState(leagueId)
-        if (playoffState) {
-          setPlayoffTournament(importTournament(JSON.stringify(playoffState)))
-        }
+        setPlayoffTournament(await LeagueService.getPlayoffState(leagueId))
       } catch { /* No playoffs yet */ }
     } catch (err) {
       log.error('Error loading league data:', err)
@@ -357,7 +376,6 @@ export default function LeaguePage() {
   }
 
   const allTeamIds = [...league.teams.map(t => t.id), ...(siblingLeague?.teams.map(t => t.id) || [])]
-  const teamColorMap = buildTeamColorMap(allTeamIds)
   const isConference = league.leagueType !== 'single'
   const recordMode = tiebreak === 'record_game_diff_h2h'
   // sm and up only: phones get stacked rows (StandingsRow).
@@ -396,7 +414,7 @@ export default function LeaguePage() {
       },
     ]
   }
-  const renderStandingRow = (entry: RankedRow<Standing & { team: Team }>, index: number, isLast: boolean) => {
+  const renderStandingRow = (entry: RankedRow<Standing & { team: Team }>, index: number, shown: RankedRow<Standing & { team: Team }>[], isLast: boolean) => {
     const standing = entry.row
     const colors = teamColorMap.get(standing.teamId)
     const teamIndex = allTeamIds.indexOf(standing.teamId)
@@ -420,6 +438,7 @@ export default function LeaguePage() {
         borderClass={colors?.border}
         gridClass={standingsGrid}
         stats={standingStats(entry)}
+        tieNote={shown[index + 1] && explainTie(entry, shown[index + 1])}
         scheduleOpen={scheduleOpen}
         onOpen={() => router.push(`/league/${leagueId}/team/${standing.teamId}`)}
         onToggleSchedule={() => setOpenScheduleTeamId(scheduleOpen ? null : standing.teamId)}
@@ -464,23 +483,12 @@ export default function LeaguePage() {
 
       <div className="mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-[1216px]">
 
-        {playoffTournament && <div className="mb-5">
-          <PlayoffBracket
-                  tournament={playoffTournament}
-                  onReportResult={isCommissioner ? async (matchId, winnerId) => {
-                    try {
-                      const updated = await LeagueService.reportPlayoffResult(leagueId, matchId, winnerId)
-                      setPlayoffTournament(updated)
-                      if (updated.winner) {
-                        notify.success('Champion crowned!', `${updated.winner.name} wins the playoffs`)
-                      }
-                    } catch (err) {
-                      notify.error('Failed to record result', err instanceof Error ? err.message : 'Unknown error')
-                    }
-                  } : undefined}
-                />
-
-        </div>}
+        {playoffTournament && league.leagueType !== 'knockout' && (
+          <div className="mb-5">
+            <LeaguePlayoffs leagueId={leagueId} leagueName={league.name} tournament={playoffTournament} matches={seasonMatches} teams={mvpTeams}
+              colorOf={teamHex} isCommissioner={isCommissioner} myTeamId={userTeamId} onChange={onPlayoffsChange} onReseed={() => setShowStartPlayoffs(true)} />
+          </div>
+        )}
         <div className="grid gap-5 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-5">
             <div className="flex flex-wrap gap-x-5 text-sm font-semibold text-primary">
@@ -554,10 +562,6 @@ export default function LeaguePage() {
               <h2 className="text-base font-semibold flex items-center gap-2">
                 <TrendingUp className="h-4 w-4" />
                 {isConference ? conferenceName + ' standings' : 'Standings'}
-                <span title={standingsTiebreakOrder(tiebreak)} className="text-muted-foreground">
-                  <Info className="h-3.5 w-3.5" aria-hidden />
-                  <span className="sr-only">{standingsTiebreakOrder(tiebreak)}</span>
-                </span>
               </h2>
               {tiebreak === 'record_game_diff_h2h' && (
                 <p className="text-xs text-muted-foreground">Record, then game difference, then head-to-head</p>
@@ -566,6 +570,8 @@ export default function LeaguePage() {
                 <p role="status" className="text-xs text-amber-700 dark:text-amber-400">Game data unavailable: standings may be estimated.</p>
               )}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            <TiebreakersInfo tiebreak={tiebreak} points={points} />
             {divisionGroups && standings.length > 0 && (
               <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label="Standings view">
                 {(['division', 'overall'] as const).map(view => (
@@ -581,6 +587,7 @@ export default function LeaguePage() {
                 ))}
               </div>
             )}
+            </div>
           </div>
 
           {standings.length === 0 ? (
@@ -629,10 +636,10 @@ export default function LeaguePage() {
                           className="px-3 sm:px-4 py-2 border-b bg-muted/40"
                         />
                         {group.rows.map((entry, i) =>
-                          renderStandingRow(entry, i, g === divisionGroups.length - 1 && i === group.rows.length - 1))}
+                          renderStandingRow(entry, i, group.rows, g === divisionGroups.length - 1 && i === group.rows.length - 1))}
                       </div>
                     ))
-                  : rankedStandings.map((entry, i) => renderStandingRow(entry, i, i === rankedStandings.length - 1))}
+                  : rankedStandings.map((entry, i) => renderStandingRow(entry, i, rankedStandings, i === rankedStandings.length - 1))}
               </CardContent>
             </Card>
           )}
@@ -975,6 +982,12 @@ export default function LeaguePage() {
         )}
 
         {/* Sibling conference */}
+        {isConference && siblingFailed && (
+          <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+            <span className="min-w-0">{siblingConferenceName} could not be loaded. Its teams are missing from this page, including the MVP table.</span>
+            <Button variant="outline" size="sm" className="h-11 md:h-9" onClick={() => void loadLeagueData()}>Try again</Button>
+          </div>
+        )}
         {isConference && siblingLeague && siblingStandings.length > 0 && (
           <div className="mb-6">
             <div className="flex items-center justify-between mb-3">
@@ -1034,14 +1047,14 @@ export default function LeaguePage() {
           </div>
         )}
 
-        {!playoffTournament && isCommissioner && (
+        {!playoffTournament && isCommissioner && league.leagueType !== 'knockout' && (
           <div className="mt-6">
             <button
               onClick={() => setShowStartPlayoffs(true)}
               className="w-full flex items-center justify-center gap-2 p-3 border border-dashed rounded-lg text-sm text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors"
             >
               <Trophy className="h-4 w-4" />
-              Start Playoffs
+              Seed playoffs
             </button>
           </div>
         )}
@@ -1063,8 +1076,8 @@ export default function LeaguePage() {
           onOpenChange={setShowStartPlayoffs}
           leagueId={leagueId}
           leagueName={league.name}
-          standings={standings}
-          onPlayoffsStarted={(json) => setPlayoffTournament(importTournament(json))}
+          ranked={rankedStandings.map(({ row, record }) => ({ id: row.teamId, name: row.team.name, record: seasonRecord(recordMode ? record : row) }))}
+          onSeeded={setPlayoffTournament}
         />
 
         {selectedMatch && leagueSettings && (
@@ -1077,7 +1090,7 @@ export default function LeaguePage() {
             currentUserTeamId={userTeamId}
             isCommissioner={isCommissioner}
             advanceTournamentBracket={league.leagueType === 'knockout'}
-            onSuccess={() => { setSelectedMatch(null); loadLeagueData() }}
+            onSuccess={() => { setSelectedMatch(null); loadLeagueData(); void queryClient.invalidateQueries({ queryKey: ['league-mvp'] }) }}
           />
         )}
       </div>

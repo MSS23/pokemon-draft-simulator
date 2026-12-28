@@ -12,24 +12,24 @@ import {
 const toPng = (canvas: HTMLCanvasElement) => new Promise<Blob>((resolve, reject) =>
   canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('No image'))), 'image/png'))
 
-/** A share card made in the browser: preview, "Download PNG" and "Copy image". */
-export function ShareCard({ card, title, summary }: { card: ShareCardData; title: string; summary: string }) {
+/** A share card made in the browser: preview, "Download PNG" and "Copy image". `loading` = its data is not final yet, so no export. */
+export function ShareCard({ card, title, summary, loading = false }: { card: ShareCardData; title: string; summary: string; loading?: boolean }) {
   return (
     <HQCard data-share-card={card.kind} className="py-1 sm:py-2">
       <CollapsibleBlock title={title} icon={ImageIcon} headingLevel="h3" summary={summary} bodyClassName="space-y-3 pb-2">
-        <CardPreview card={card} />
+        <CardPreview card={card} loading={loading} />
       </CollapsibleBlock>
     </HQCard>
   )
 }
 
-function CardPreview({ card: input }: { card: ShareCardData }) {
+function CardPreview({ card: input, loading }: { card: ShareCardData; loading: boolean }) {
   // The page may rebuild the same card on every render: redraw only when it says something new.
   const json = JSON.stringify(input)
   const card = useMemo(() => JSON.parse(json) as ShareCardData, [json])
   const canvas = useRef<HTMLCanvasElement>(null)
   const [readyFor, setReadyFor] = useState('')
-  const ready = readyFor === json
+  const ready = readyFor === json && !loading
 
   useEffect(() => {
     let live = true
@@ -78,7 +78,7 @@ function CardPreview({ card: input }: { card: ShareCardData }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" className="h-11 max-sm:flex-1" disabled={!ready} onClick={download}><Download className="mr-1 h-4 w-4" aria-hidden />Download PNG</Button>
         <Button type="button" variant="outline" className="h-11 max-sm:flex-1" disabled={!ready} onClick={copy}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy image</Button>
-        <span role="status" className="text-xs text-muted-foreground">{ready ? 'Made on your device. Nothing is uploaded.' : 'Loading sprites…'}</span>
+        <span role="status" className="text-xs text-muted-foreground">{ready ? 'Made on your device. Nothing is uploaded.' : loading ? 'Loading match reports…' : 'Loading sprites…'}</span>
       </div>
     </>
   )

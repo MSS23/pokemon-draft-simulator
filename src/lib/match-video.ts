@@ -5,19 +5,29 @@
  */
 
 const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com']
-const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/
+export const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/
+/** YouTube's longest upload is 12 hours, so no later start time is real. */
+export const MAX_VIDEO_SECONDS = 12 * 3600
 
 export interface YouTubeVideo { videoId: string; startSeconds?: number; url: string }
 
-/** "90", "90s", "1m30s", "1h2m3s", "1:30", "1:02:03" -> seconds; null when unreadable. */
+/** "90", "90s", "1m30s", "1h2m3s", "1:30", "1:02:03" -> seconds; null when unreadable or past 12 hours. */
 export function parseTimestamp(raw: string | null | undefined): number | null {
+  const seconds = readTimestamp(raw)
+  return seconds !== null && seconds <= MAX_VIDEO_SECONDS ? seconds : null
+}
+
+/** A typed bookmark time: MM:SS or H:MM:SS only, so "12" is never guessed to mean seconds or minutes. */
+export const parseClock = (raw: string): number | null => (raw.includes(':') ? parseTimestamp(raw) : null)
+
+function readTimestamp(raw: string | null | undefined): number | null {
   const t = (raw ?? '').trim().toLowerCase()
   if (!t) return null
   if (/^\d+$/.test(t)) return Number(t)
   const hms = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/)
   if (hms && (hms[1] || hms[2] || hms[3])) return Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0)
-  const clock = t.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/)
-  if (clock) return Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3])
+  const clock = t.match(/^(?:(\d+):)?(\d{1,2}):([0-5]\d)$/)
+  if (clock && !(clock[1] && Number(clock[2]) > 59)) return Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3])
   return null
 }
 
@@ -46,11 +56,22 @@ export function parseYouTubeUrl(raw: string | null | undefined): YouTubeVideo | 
   return { videoId: id, ...(start ? { startSeconds: start } : {}), url: watchUrl(id, start ?? undefined) }
 }
 
-export const watchUrl = (videoId: string, startSeconds?: number) =>
-  `https://youtu.be/${videoId}${startSeconds ? `?t=${startSeconds}` : ''}`
+/** Every video URL is built here from a checked id and whole seconds, never from the text a user pasted. */
+function checked(videoId: string, seconds?: number): [string, number] {
+  if (!VIDEO_ID.test(videoId)) throw new Error('Not a YouTube video id')
+  return [videoId, Number.isInteger(seconds) && seconds! >= 0 && seconds! <= MAX_VIDEO_SECONDS ? seconds! : 0]
+}
 
-export const embedUrl = (videoId: string, startSeconds?: number) =>
-  `https://www.youtube-nocookie.com/embed/${videoId}${startSeconds ? `?start=${startSeconds}` : ''}`
+export function watchUrl(videoId: string, startSeconds?: number): string {
+  const [id, t] = checked(videoId, startSeconds)
+  return `https://youtu.be/${id}${t ? `?t=${t}s` : ''}`
+}
+
+/** `autoplay` is for a jump the viewer asked for (a bookmark tap). */
+export function embedUrl(videoId: string, startSeconds?: number, autoplay = false): string {
+  const [id, start] = checked(videoId, startSeconds)
+  return `https://www.youtube-nocookie.com/embed/${id}${autoplay ? `?start=${start}&autoplay=1` : start ? `?start=${start}` : ''}`
+}
 
 export const thumbnailUrl = (videoId: string) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
 

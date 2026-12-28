@@ -33,7 +33,7 @@ function Doc({ roster = theirs }: { roster?: PrepMon[] }) {
   const scouting = useScoutingBook(STORE, 'me', 'opp')
   return (
     <>
-      <OpponentScouting leagueId="L1" opponentTeamId="opp" opponentName="Johto Jets" theirs={roster} scouting={scouting} data={null} teamName={id => names[id] ?? ''} />
+      <OpponentScouting storeKey={STORE} leagueId="L1" opponentTeamId="opp" opponentName="Johto Jets" theirs={roster} scouting={scouting} data={null} teamName={id => names[id] ?? ''} />
       <UtilityMatrix mine={[]} theirs={theirs} data={data} myName="Me" theirName="Johto Jets" seen={seenUtility(scouting.book.applied)} />
     </>
   )

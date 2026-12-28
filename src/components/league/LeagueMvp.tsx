@@ -8,10 +8,10 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, HQ_SELECT, HQCard, LoadingLine, ShowMoreButton } from '@/components/team-hq/ui'
 import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { MVP_FILTERS, MVP_SORTS, mvpRows, rankMvp, type MvpFilter, type MvpRow, type MvpSort, type MvpTeam } from '@/lib/league-mvp'
-import { LeagueService } from '@/lib/league-service'
 import type { StandingsCard } from '@/lib/share-card'
 import { cn } from '@/lib/utils'
 import { formatPokemonName } from '@/utils/pokemon'
+import { leagueMvpQuery } from './league-mvp-query'
 import { ShareCard } from './ShareCard'
 
 const SHOWN = 10
@@ -29,11 +29,7 @@ export interface LeagueMvpProps {
 
 /** Best performers over the league's completed match reports, and the standings share card. */
 export function LeagueMvp({ leagueId, draftId, teams, standings }: LeagueMvpProps) {
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['league-mvp', leagueId],
-    queryFn: () => LeagueService.getLeagueScoutingData(leagueId),
-    staleTime: 60_000,
-  })
+  const { data, isLoading, isError, fetchStatus, refetch } = useQuery(leagueMvpQuery(leagueId))
   const { rules } = useLeagueRules(draftId)
   const rows = useMemo(() => (data ? mvpRows(data, teams, rules.teraCaptainDeclarations) : []), [data, teams, rules])
 
@@ -44,10 +40,10 @@ export function LeagueMvp({ leagueId, draftId, teams, standings }: LeagueMvpProp
       <Button size="sm" variant="outline" className="h-11 md:h-8" onClick={() => void refetch()}>Try again</Button>
     </div>
   )
-  return <MvpBoard rows={rows} standings={standings} />
+  return <MvpBoard rows={rows} standings={standings} loading={fetchStatus !== 'idle'} />
 }
 
-export function MvpBoard({ rows, standings }: { rows: MvpRow[]; standings: LeagueMvpProps['standings'] }) {
+export function MvpBoard({ rows, standings, loading }: { rows: MvpRow[]; standings: LeagueMvpProps['standings']; loading?: boolean }) {
   const [sort, setSort] = useState<MvpSort>('kos')
   const [filter, setFilter] = useState<MvpFilter>('all')
   const [all, setAll] = useState(false)
@@ -124,7 +120,7 @@ export function MvpBoard({ rows, standings }: { rows: MvpRow[]; standings: Leagu
           <p className="text-xs text-muted-foreground"><span className="sm:hidden">Swipe the table for Bring % and Games. </span>From completed matches. Bring % uses only reports with a bring list; a result without a game report counts as one game.</p>
         </HQCard>
       )}
-      <ShareCard card={{ kind: 'standings', ...standings, leaders }} title="Standings card" summary="A picture of the table and the top three, to post anywhere." />
+      <ShareCard card={{ kind: 'standings', ...standings, leaders }} loading={loading} title="Standings card" summary="A picture of the table and the top three, to post anywhere." />
     </div>
   )
 }

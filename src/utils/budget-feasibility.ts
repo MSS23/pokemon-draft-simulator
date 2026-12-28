@@ -50,6 +50,34 @@ export function getMaxAffordableCost(
 }
 
 /**
+ * Highest auction bid that still leaves `minBid` for every other open slot, the same reserve the
+ * place_bid RPC enforces: budget - (openSlots - 1) * minBid, never below 0.
+ *
+ * @param openSlots - Slots left to fill INCLUDING the one this bid would fill
+ */
+export function maxSafeBid(budgetRemaining: number, openSlots: number, minBid = 1): number {
+  if (openSlots <= 0) return 0
+  return Math.max(0, budgetRemaining - (openSlots - 1) * minBid)
+}
+
+/** One-tap raises offered under the current bid. */
+export const QUICK_BIDS = [1, 2, 5] as const
+
+/** The lot timer turns urgent for its last 5 seconds. */
+export const isUrgent = (secondsLeft: number): boolean => secondsLeft > 0 && secondsLeft <= 5
+
+/** Why place_bid would refuse this amount, or null when it is fine. */
+export function bidProblem(
+  amount: number,
+  lot: { currentBid: number; budget: number; maxSafe: number },
+): string | null {
+  if (!Number.isInteger(amount) || amount <= lot.currentBid) return `Bid at least $${lot.currentBid + 1}`
+  if (amount > lot.budget) return 'Bid exceeds your remaining budget'
+  if (amount > lot.maxSafe) return `Over your max safe bid of $${lot.maxSafe}: you could not fill your other slots`
+  return null
+}
+
+/**
  * Checks whether picking a Pokemon at the given cost is safe —
  * meaning the player can still fill all remaining slots afterward.
  */

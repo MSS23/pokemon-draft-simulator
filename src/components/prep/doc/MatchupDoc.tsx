@@ -332,7 +332,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
 
       {leagueId && (
         <Section {...section('doc-scouting')}>
-          <OpponentScouting leagueId={leagueId} opponentTeamId={opponent.id} opponentName={opponent.name}
+          <OpponentScouting storeKey={storeKey} leagueId={leagueId} opponentTeamId={opponent.id} opponentName={opponent.name}
             theirs={theirs} scouting={scouting} data={data} teamName={teamName} />
         </Section>
       )}

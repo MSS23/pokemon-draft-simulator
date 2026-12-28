@@ -394,11 +394,10 @@ describe('LeagueService', () => {
     })
 
     it('should throw when update fails', async () => {
-      const mockEq = vi.fn().mockResolvedValue({
-        error: { message: 'Update failed' },
-      })
-      const mockUpdate = vi.fn().mockReturnValue({ eq: mockEq })
-      mockSupabase.from.mockReturnValue({ update: mockUpdate })
+      const select = vi.fn().mockResolvedValue({ data: null, error: { message: 'Update failed' } })
+      const mockUpdate = vi.fn().mockReturnValue({ eq: () => ({ eq: () => ({ select }) }) })
+      const single = vi.fn().mockResolvedValue({ data: { league_id: 'L', notes: null, status: 'scheduled', updated_at: 'v1' }, error: null })
+      mockSupabase.from.mockReturnValue({ update: mockUpdate, select: () => ({ eq: () => ({ single }) }) })
 
       await expect(
         LeagueService.updateMatchResult('match-1', {
@@ -662,5 +661,33 @@ describe('getLeagueScoutingData', () => {
       match_pokemon_kos: [], picks: [], trades: [], [`${table}Error`]: { message: 'offline' },
     })
     await expect(LeagueService.getLeagueScoutingData('league-1')).rejects.toThrow('offline')
+  })
+})
+
+describe('getTeamScoutingData', () => {
+  it('reads imported totals from each match\'s own league, not the first one', async () => {
+    const TEAM = '11111111-1111-4111-8111-111111111111'
+    const row = { status: 'completed', home_team_id: TEAM, away_team_id: 'B', winner_team_id: TEAM, notes: null }
+    const settings: Record<string, unknown> = {
+      season: { seriesTotals: { m1: { a1: [4, 1] } } },
+      knockout: { seriesTotals: { m2: { a1: [2, 3] } } },
+    }
+    mockSupabase.from.mockImplementation((table: string) => {
+      let id = ''
+      const query: Record<string, unknown> = {}
+      for (const method of ['select', 'in', 'or', 'order']) query[method] = () => query
+      query.eq = (column: string, value: string) => { if (column === 'id') id = value; return query }
+      const rows: Record<string, unknown> = {
+        matches: [{ ...row, id: 'm1', league_id: 'season', week_number: 1 }, { ...row, id: 'm2', league_id: 'knockout', week_number: 2 }],
+        picks: [{ id: 'a1', team_id: TEAM, pokemon_name: 'Garchomp', pokemon_id: '445' }],
+        match_pokemon_kos: [], trades: [],
+      }
+      query.maybeSingle = async () => ({ data: { draft_id: 'd', settings: settings[id] }, error: null })
+      query.then = (done: (v: unknown) => unknown) => Promise.resolve({ data: rows[table], error: null }).then(done)
+      return query
+    })
+    const { legacy } = await LeagueService.getTeamScoutingData(TEAM)
+    expect(legacy.get('m1')).toEqual({ [TEAM]: { a1: { k: 4, d: 1 } } })
+    expect(legacy.get('m2')).toEqual({ [TEAM]: { a1: { k: 2, d: 3 } } })
   })
 })

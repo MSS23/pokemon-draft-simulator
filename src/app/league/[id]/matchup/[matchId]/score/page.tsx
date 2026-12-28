@@ -289,6 +289,7 @@ export default function MatchScorePage() {
         score.home > score.away ? match.homeTeamId :
         score.away > score.home ? match.awayTeamId :
         null
+      const series: [number, number] = [score.home > score.away ? 1 : 0, score.away > score.home ? 1 : 0]
 
       // The live scorer scores a single game — persist it as game 1 so the
       // match keeps per-game detail like modal-recorded matches do.
@@ -308,6 +309,7 @@ export default function MatchScorePage() {
           homeScore: score.home,
           awayScore: score.away,
           winnerTeamId: winnerId,
+          series,
           status: 'completed',
         })
         await saveGameRow()
@@ -320,6 +322,7 @@ export default function MatchScorePage() {
         homeScore: score.home,
         awayScore: score.away,
         winnerTeamId: winnerId,
+        series,
       })
 
       if (res.status === 'confirmed') {

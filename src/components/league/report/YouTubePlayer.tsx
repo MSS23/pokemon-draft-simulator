@@ -9,9 +9,12 @@ import { embedUrl, thumbnailUrl, watchUrl, type YouTubeVideo } from '@/lib/match
  * embedding and the iframe cannot tell us, so "Can't play it here?" swaps to
  * the thumbnail and the Open on YouTube link is always shown.
  */
-export function YouTubePlayer({ video, seekTo }: { video: YouTubeVideo; seekTo?: number }) {
+/** `n` grows with every jump, so tapping the same bookmark twice reloads the player. */
+export interface Seek { at: number; n: number }
+
+export function YouTubePlayer({ video, seek }: { video: YouTubeVideo; seek?: Seek | null }) {
   const [thumbnailOnly, setThumbnailOnly] = useState(false)
-  const start = seekTo ?? video.startSeconds
+  const start = seek?.at ?? video.startSeconds
   const open = watchUrl(video.videoId, start)
   return (
     <div className="space-y-1.5">
@@ -26,11 +29,11 @@ export function YouTubePlayer({ video, seekTo }: { video: YouTubeVideo; seekTo?:
           </a>
         ) : (
           <iframe
-            key={`${video.videoId}-${start ?? 0}`}
-            src={embedUrl(video.videoId, start)}
+            key={`${video.videoId}-${start ?? 0}-${seek?.n ?? 0}`}
+            src={embedUrl(video.videoId, start, !!seek)}
             title="Match video"
             className="h-full w-full"
-            allow="encrypted-media; picture-in-picture; fullscreen"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             referrerPolicy="strict-origin-when-cross-origin"
             loading="lazy"
             onError={() => setThumbnailOnly(true)}

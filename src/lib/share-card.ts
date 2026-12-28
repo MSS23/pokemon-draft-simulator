@@ -24,7 +24,17 @@ export interface StandingsCard {
   /** Best first; the card shows the first three. */
   leaders: (CardMon & { team: string; kos: number; diff: number })[]
 }
-export type ShareCardData = MatchupCard | StandingsCard
+export interface PlayoffSide { name: string; seed?: number; score?: number; won: boolean }
+export interface PlayoffCard {
+  kind: 'playoff'
+  league: string
+  /** null until the final is played: the card is then the bracket so far. */
+  champion: { name: string; color: string } | null
+  mvp: (CardMon & { team: string; kos: number }) | null
+  /** First shown round to the final, at most three; null = not known yet. */
+  rounds: { name: string; matches: (readonly [PlayoffSide | null, PlayoffSide | null])[] }[]
+}
+export type ShareCardData = MatchupCard | StandingsCard | PlayoffCard
 
 /** The canvas calls a card uses, so tests can record them. */
 export type CardContext = Pick<CanvasRenderingContext2D,
@@ -47,22 +57,32 @@ const teamLabel = (t: CardTeam) => cardText(t.name) + (t.record && ` (${t.record
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 
 export const cardMons = (card: ShareCardData): CardMon[] =>
-  card.kind === 'matchup' ? [...card.home.mons, ...card.away.mons] : card.leaders.slice(0, 3)
+  card.kind === 'matchup' ? [...card.home.mons, ...card.away.mons]
+    : card.kind === 'playoff' ? (card.champion && card.mvp ? [card.mvp] : [])
+    : card.leaders.slice(0, 3)
 
 /** The card in words, for screen readers. */
 export function cardAlt(card: ShareCardData): string {
   if (card.kind === 'matchup') return cardTitle(card)
+  if (card.kind === 'playoff') {
+    const side = (s: PlayoffSide | null) => (s ? `${cardText(s.name)}${s.score === undefined ? '' : ` ${s.score}`}` : 'TBD')
+    return `${cardTitle(card)}. ${card.rounds.map(r => `${r.name}: ${r.matches.map(([a, b]) => `${side(a)} vs ${side(b)}`).join(', ')}`).join('. ')}.${
+      card.champion && card.mvp ? ` Playoffs MVP: ${formatPokemonName(card.mvp.name)}, ${card.mvp.kos} KOs.` : ''}`
+  }
   return `${cardTitle(card)}. ${card.teams.slice(0, 8).map((t, i) => `${i + 1}. ${cardText(t.name)} ${t.record}`).join(', ')}. Top performers: ${
     card.leaders.slice(0, 3).map(l => `${formatPokemonName(l.name)} ${l.kos} KOs`).join(', ') || 'none yet'}.`
 }
 
 export const cardTitle = (card: ShareCardData): string => card.kind === 'matchup'
   ? `Week ${card.week} · ${teamLabel(card.home)} vs ${teamLabel(card.away)}`
+  : card.kind === 'playoff' ? `${cardText(card.league)} · ${card.champion ? `Season Champion: ${cardText(card.champion.name)}` : 'Playoff bracket'}`
   : `${cardText(card.league)} · Standings after week ${card.week}`
 
 /** Safe file name: letters, digits and dashes only. */
 export const cardFileName = (card: ShareCardData): string => {
-  const parts = card.kind === 'matchup' ? [`week-${card.week}`, card.home.name, 'vs', card.away.name] : [card.league, 'standings', `week-${card.week}`]
+  const parts = card.kind === 'matchup' ? [`week-${card.week}`, card.home.name, 'vs', card.away.name]
+    : card.kind === 'playoff' ? [card.league, card.champion ? 'season champion' : 'playoff bracket']
+    : [card.league, 'standings', `week-${card.week}`]
   return `${parts.join('-').normalize('NFKD').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 80) || 'card'}.png`
 }
 
@@ -235,6 +255,97 @@ function drawStandings(pen: Pen, card: StandingsCard) {
   })
 }
 
+function trophy({ ctx }: Pen, x: number, y: number, r: number) {
+  ctx.fillStyle = '#fde047'
+  ctx.strokeStyle = '#fde047'
+  ctx.lineWidth = r * 0.16
+  for (const side of [-1, 1]) { ctx.beginPath(); ctx.arc(x + side * r * 0.62, y - r * 0.42, r * 0.3, 0, Math.PI * 2); ctx.stroke() }
+  ctx.beginPath()
+  ctx.moveTo(x - r * 0.62, y - r * 0.85); ctx.lineTo(x + r * 0.62, y - r * 0.85)
+  ctx.lineTo(x + r * 0.4, y); ctx.lineTo(x + r * 0.12, y + r * 0.25); ctx.lineTo(x + r * 0.12, y + r * 0.6)
+  ctx.lineTo(x - r * 0.12, y + r * 0.6); ctx.lineTo(x - r * 0.12, y + r * 0.25); ctx.lineTo(x - r * 0.4, y)
+  ctx.closePath(); ctx.fill()
+  ctx.fillRect(x - r * 0.45, y + r * 0.6, r * 0.9, r * 0.22)
+}
+
+function drawPlayoff(pen: Pen, card: PlayoffCard) {
+  const { ctx } = pen
+  ctx.textAlign = 'left'
+  ctx.fillStyle = INK
+  fitText(pen, cardText(card.league), 40, 50, 1120, 36, 22)
+  let top = 88
+  if (card.champion) {
+    const mvp = card.mvp
+    const width = mvp ? 680 : 1120
+    ctx.fillStyle = PANEL
+    ctx.fillRect(40, top, width, 150)
+    ctx.fillStyle = card.champion.color
+    ctx.fillRect(40, top, 8, 150)
+    trophy(pen, 122, top + 78, 54)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#fde047'
+    fitText(pen, 'Season Champion', 204, top + 44, width - 190, 24, 16, 600)
+    ctx.fillStyle = INK
+    fitText(pen, cardText(card.champion.name), 204, top + 96, width - 190, 50, 22)
+    if (mvp) {
+      ctx.fillStyle = PANEL
+      ctx.fillRect(740, top, 420, 150)
+      sprite(pen, mvp, 816, top + 75, 118)
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#fde047'
+      fitText(pen, 'Playoffs MVP', 892, top + 34, 256, 20, 14, 600)
+      ctx.fillStyle = INK
+      fitText(pen, cardText(formatPokemonName(mvp.name)), 892, top + 70, 256, 28, 18)
+      ctx.fillStyle = MUTED
+      fitText(pen, cardText(mvp.team), 892, top + 100, 256, 18, 13, 500)
+      fitText(pen, `${mvp.kos} KO${mvp.kos === 1 ? '' : 's'}`, 892, top + 126, 256, 18, 13, 600)
+    }
+    top += 170
+  }
+
+  const gap = 40
+  const rounds = card.rounds.slice(-3)
+  const width = Math.min(460, (1120 - gap * (rounds.length - 1)) / Math.max(1, rounds.length))
+  const left = 600 - (width * rounds.length + gap * (rounds.length - 1)) / 2
+  const first = top + 34
+  const height = 612 - first
+  rounds.forEach((round, r) => {
+    const x = left + r * (width + gap)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = MUTED
+    fitText(pen, round.name, x + width / 2, top + 14, width, 20, 14, 600)
+    const cell = height / round.matches.length
+    round.matches.forEach((match, m) => {
+      const mid = first + cell * (m + 0.5)
+      const row = Math.min(46, (cell - 12) / 2)
+      if (r > 0) {
+        // From each of the two pairings that feed this one.
+        ctx.strokeStyle = '#4b6890'
+        ctx.lineWidth = 2
+        for (const feeder of [mid - cell / 4, mid + cell / 4]) {
+          ctx.beginPath()
+          ctx.moveTo(x - gap, feeder); ctx.lineTo(x - gap / 2, feeder); ctx.lineTo(x - gap / 2, mid); ctx.lineTo(x, mid)
+          ctx.stroke()
+        }
+      }
+      match.forEach((side, i) => {
+        const y = mid - row + i * row
+        ctx.fillStyle = side?.won ? '#1f4a3a' : PANEL
+        ctx.fillRect(x, y, width, row - 2)
+        const size = Math.min(22, row * 0.6)
+        ctx.fillStyle = MUTED
+        ctx.textAlign = 'center'
+        if (side?.seed) fitText(pen, `${side.seed}`, x + 22, y + row / 2, 32, size * 0.8, 10, 600)
+        ctx.textAlign = 'left'
+        ctx.fillStyle = side?.won ? INK : MUTED
+        fitText(pen, side ? cardText(side.name) : 'TBD', x + 44, y + row / 2, width - 92, size, 13, side?.won ? 700 : 500)
+        ctx.textAlign = 'right'
+        if (side?.score !== undefined) fitText(pen, `${side.score}`, x + width - 16, y + row / 2, 32, size, 12)
+      })
+    })
+  })
+}
+
 /** Draws the whole card on a CARD_WIDTH x CARD_HEIGHT surface. Never throws for a missing sprite. */
 export function drawCard(ctx: CardContext, card: ShareCardData, sprites: Sprites, font = 'system-ui, sans-serif'): void {
   const pen: Pen = { ctx, sprites, font }
@@ -242,6 +353,7 @@ export function drawCard(ctx: CardContext, card: ShareCardData, sprites: Sprites
   ctx.fillStyle = '#0d1b2e'
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT)
   if (card.kind === 'matchup') drawMatchup(pen, card)
+  else if (card.kind === 'playoff') drawPlayoff(pen, card)
   else drawStandings(pen, card)
   ctx.globalAlpha = 0.6
   ctx.fillStyle = INK

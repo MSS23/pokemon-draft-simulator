@@ -33,7 +33,7 @@ export function TeamFixtureList({ leagueId, fixtures, currentWeek }: {
               className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className={`w-12 shrink-0 text-xs tabular-nums ${f.weekNumber === currentWeek ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>
-                Wk {f.weekNumber}
+                {f.playoffRound ? `PO ${f.playoffRound}` : `Wk ${f.weekNumber}`}
               </span>
               <span className="min-w-0 flex-1 truncate">
                 <span className="text-muted-foreground">{f.isHome ? 'vs' : 'at'}</span>{' '}

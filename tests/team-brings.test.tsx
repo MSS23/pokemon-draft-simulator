@@ -1,6 +1,7 @@
 import { it, vi, expect } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { TeamBrings } from '@/components/league/TeamBrings'
+import { LeagueService } from '@/lib/league-service'
 
 const HOME = '11111111-1111-4111-8111-111111111111'
 const AWAY = '22222222-2222-4222-8222-222222222222'
@@ -64,4 +65,20 @@ it('shows the bring list from a match report, including a Pokemon that never sco
   screen.getByText('Lead')
   screen.getByText('Brought, from the match report')
   screen.getByText('Week 1 vs Home · Game 1')
+})
+
+it('keeps the viewer\'s own game notes and warns when the match reports cannot be read', async () => {
+  const key = `prep:l:u:games:${HOME}:${AWAY}:${MATCH}`
+  localStorage.setItem(key, JSON.stringify({ format: 1, games: [{ theirs: { b: { role: 'lead' } } }] }))
+  const failed = vi.spyOn(LeagueService, 'getTeamScoutingData').mockRejectedValue(new Error('offline'))
+  try {
+    render(<TeamBrings userId="u" teamId={AWAY} leagueId="l" fixtures={fixtures} picks={picks} />)
+    await screen.findByText('Scrafty')
+    screen.getByText('Your game notes')
+    expect(screen.getByRole('status').textContent).toMatch(/could not be loaded, so only your own game notes/)
+    expect(screen.queryByText('No confirmed brings available.')).toBeNull()
+  } finally {
+    failed.mockRestore()
+    localStorage.removeItem(key)
+  }
 })

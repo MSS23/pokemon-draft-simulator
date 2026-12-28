@@ -57,6 +57,15 @@ describe.each([
     if (rules.tera) expect([...TERA_TYPES, 'Stellar']).toContain(preset.tera)
     else expect(preset.tera).toBeUndefined()
   })
+  it.each(Object.entries(presets))('%s holds Loaded Dice only with a multi-hit move', (_name, preset) => {
+    if (preset.items.includes('Loaded Dice')) expect(preset.moves.some(m => data.moves[toId(m)].multihit)).toBe(true)
+  })
+})
+
+it('gives Dragonite an item that suits its moves when Entei holds the Choice Band', () => {
+  const mons = new Map(pool('vgc-reg-i').map(m => [m.name, m]))
+  const sets = playableSets([mons.get('entei')!, mons.get('dragonite')!], gen9, 'vgc-reg-i')!
+  expect(sets.map(s => s.item)).toEqual(['Choice Band', 'Clear Amulet'])
 })
 
 describe('sets for every other legal species', () => {

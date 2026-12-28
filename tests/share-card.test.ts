@@ -1,6 +1,6 @@
 /** PNG share cards: what is drawn, text cleaning, and a sprite that will not load. */
 import { describe, expect, it, vi } from 'vitest'
-import { cardFileName, cardText, cardTitle, drawCard, initials, loadSprite, type CardContext, type MatchupCard, type Sprite, type StandingsCard } from '@/lib/share-card'
+import { cardAlt, cardFileName, cardMons, cardText, cardTitle, drawCard, initials, loadSprite, type CardContext, type MatchupCard, type PlayoffCard, type Sprite, type StandingsCard } from '@/lib/share-card'
 
 /** Records text and images; every character is 8 wide. */
 function recorder(drawImage: () => void = () => {}) {
@@ -113,5 +113,36 @@ describe('sprites', () => {
     await vi.advanceTimersByTimeAsync(7000)
     expect(await result).toBeNull()
     vi.useRealTimers()
+  })
+})
+
+describe('playoff card', () => {
+  const side = (name: string, seed: number, won = false, score?: number) => ({ name, seed, won, score })
+  const playoff: PlayoffCard = {
+    kind: 'playoff', league: 'Rage\nLeague', champion: { name: 'Evil\u0007 <b>Team</b>\u202E', color: '#3b82f6' },
+    mvp: { id: '445', name: 'garchomp', team: 'Alpha\r\nSquad', kos: 7 },
+    rounds: [
+      { name: 'Semifinals', matches: [[side('Evil\u0007 <b>Team</b>', 1, true, 2), side('Delta', 4, false, 1)], [side('Bravo', 2), side('Charlie', 3)]] },
+      { name: 'Finals', matches: [[side('Alpha', 1, true, 2), null]] },
+    ],
+  }
+  it('draws champion, MVP, bracket and footer as clean plain text, with initials when the sprite fails', () => {
+    const r = recorder()
+    expect(() => drawCard(r.ctx, playoff, new Map([['445', null]]))).not.toThrow()
+    for (const t of ['Rage League', 'Season Champion', 'Evil <b>Team</b>', 'Playoffs MVP', 'Garchomp', 'Alpha Squad', '7 KOs', 'GA', 'Semifinals', 'Finals', 'Charlie', 'TBD', 'draftpokemon.com']) expect(r.texts).toContain(t)
+    expect(r.texts.join('')).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u)
+    expect(cardFileName(playoff)).toBe('rage-league-season-champion.png')
+    expect(cardAlt(playoff)).toContain('Playoffs MVP: Garchomp, 7 KOs.')
+  })
+  it('survives a sprite that breaks while drawing, and shows only the bracket before the final', () => {
+    const broken = recorder(() => { throw new Error('tainted') })
+    expect(() => drawCard(broken.ctx, playoff, new Map([['445', img]]))).not.toThrow()
+    expect(broken.texts).toContain('GA')
+    const open = { ...playoff, champion: null }
+    const r = recorder()
+    drawCard(r.ctx, open, new Map())
+    expect(cardMons(open)).toEqual([])
+    expect(r.texts).not.toContain('Season Champion')
+    expect(cardTitle(open)).toBe('Rage League · Playoff bracket')
   })
 })

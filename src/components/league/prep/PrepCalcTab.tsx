@@ -10,7 +10,7 @@ import { damageRange, type BaseStats, type StatKey } from '@/lib/matchup-calc'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { autoWeather, commanderBoosts, type Weather } from '@/lib/prep/field'
 import { koText } from '@/lib/prep/ko'
-import { pairKey, pinLine, pinState } from '@/lib/prep/threat-matrix'
+import { hitsText, pairKey, pinLine, pinState } from '@/lib/prep/threat-matrix'
 import type { ThreatBookState } from '@/components/prep/useThreatBook'
 import { expandHiddenPower, resolveMoves } from '@/lib/prep/flags'
 import type { Investment, PrepRules, StatSystem } from '@/lib/prep/format-rules'
@@ -339,14 +339,14 @@ export function PrepCalcTab({ mine, theirs, data, state, setState, threats }: Pr
   // Pins belong to one of mine against one of theirs, whichever of them attacks.
   const pinKey = sideOf(attacker) === sideOf(defender) ? null
     : mine.includes(attacker) ? pairKey(attacker.pickId, defender.pickId) : pairKey(defender.pickId, attacker.pickId)
-  const line = result && move ? pinLine(attacker.name, move.name, defender.name, result) : ''
+  const hits = move?.multihit
+  const line = result && move ? pinLine(attacker.name, move.name, defender.name, result, hits) : ''
   const pin = threats && pinKey && line ? pinState(threats.book, pinKey, line) : null
 
   const hpLeftMin = result ? Math.max(0, 100 - result.maxPercent) : 100
   const hpLeftMax = result ? Math.max(0, 100 - result.minPercent) : 100
   const sheetIds = sheetMoves(attacker, data)
   const targets = (mine.includes(attacker) ? theirs : mine).filter(m => m.stats)
-  const hits = move?.multihit
 
   return (
     <div className="space-y-4">
@@ -403,7 +403,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState, threats }: Pr
                 <div className="absolute inset-y-0 left-0 bg-amber-400" style={{ width: `${hpLeftMax}%` }} />
                 <div className="absolute inset-y-0 left-0 bg-green-500" style={{ width: `${hpLeftMin}%` }} />
               </div>
-              {hits && <p className="text-xs text-muted-foreground">Per hit. {move.name} hits {hits[0] === hits[1] ? hits[0] : `${hits[0]}–${hits[1]}`} times.</p>}
+              {hits && <p className="text-xs text-muted-foreground">Per hit. {move.name} lands {hitsText(hits)}.</p>}
             </div>
           )}
           {result && move && move.basePower > 0 && threats && pinKey && pin && (

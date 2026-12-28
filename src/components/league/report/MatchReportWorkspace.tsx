@@ -12,9 +12,11 @@ import {
   type KORules, type ParsedGame, type Side,
 } from '@/lib/showdown-replay'
 import { emptyGame, fromParsedGame, gameErrors, type ReportGame, type RosterMon, type TeamSide } from '@/lib/match-report'
+import { gamesWon, isFinalSeries } from '@/lib/playoffs'
 import { KOMatrix } from './KOMatrix'
 import { ShowdownReview } from './ShowdownReview'
-import { YouTubePlayer } from './YouTubePlayer'
+import type { VodBookState } from '@/components/prep/useVodBook'
+import { VodPanel } from './VodPanel'
 
 export type MatchPlatform = 'showdown' | 'switch' | 'both'
 
@@ -44,7 +46,7 @@ async function loadReplay(url: string, leagueId: string | undefined): Promise<{ 
  * reviewed) or a YouTube VOD / no video (KO matrix). Layout: player left and
  * panel right from lg, stacked on phones.
  */
-export function MatchReportWorkspace({ names, rosters, bringSize, platform, leagueId, koRules, submitting, onSubmit }: {
+export function MatchReportWorkspace({ names, rosters, bringSize, platform, leagueId, koRules, submitting, onSubmit, vods, playoffBestOf }: {
   names: Record<TeamSide, string>
   rosters: Record<TeamSide, RosterMon[]>
   bringSize: number
@@ -53,6 +55,10 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   koRules?: Partial<KORules>
   submitting?: boolean
   onSubmit: (games: ReportGame[]) => void
+  /** My private bookmarks on this match's videos; null when signed out. */
+  vods?: VodBookState | null
+  /** A season playoff match: only a finished series of this length can be sent. */
+  playoffBestOf?: number
 }) {
   const [games, setGames] = useState<GameState[]>([{ report: emptyGame(1) }])
   const [active, setActive] = useState(0)
@@ -137,7 +143,8 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   }
 
   const errors = games.flatMap(g => gameErrors(g.report, bringSize))
-  const wins = (t: TeamSide) => games.filter(g => g.report.winner === t).length
+  const [homeWins, awayWins] = gamesWon(games.map(g => g.report))
+  const unfinished = !!playoffBestOf && !isFinalSeries(playoffBestOf, homeWins, awayWins)
   const showdownFirst = platform !== 'switch'
   const hasGame = !!current.parsed || !!current.report.youtube || current.report.brought.home.length > 0 || current.report.brought.away.length > 0
   const entryOpen = !current.parsed && (hasGame || manual)
@@ -174,7 +181,7 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
             Game {i + 1}{g.report.winner ? ` · ${names[g.report.winner]}` : ''}
           </Button>
         ))}
-        {games.length < MAX_GAMES && (
+        {games.length < (playoffBestOf ?? MAX_GAMES) && (
           <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-8" onClick={addGame}><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Add game</Button>
         )}
         {games.length > 1 && (
@@ -185,7 +192,7 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
       <div className={cn('grid grid-cols-1 gap-4', (current.report.youtube || current.parsed) && 'lg:grid-cols-[55fr_45fr]')}>
         {(current.report.youtube || current.parsed) && (
           <div className="space-y-2 lg:sticky lg:top-[60px] lg:self-start">
-            {current.report.youtube && <YouTubePlayer video={current.report.youtube} />}
+            {current.report.youtube && <VodPanel key={current.report.youtube.videoId} video={current.report.youtube} vods={vods} playerOpen />}
             {current.parsed?.replayUrl && (
               <HQCard>
                 <p className="text-sm font-semibold">{current.parsed.players.p1} vs {current.parsed.players.p2}</p>
@@ -239,10 +246,11 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
       <HQCard className="sticky bottom-0 z-10 md:static">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold tabular-nums">Series: {names.home} {wins('home')}–{wins('away')} {names.away}</p>
+            <p className="text-sm font-semibold tabular-nums">Series: {names.home} {homeWins}–{awayWins} {names.away}</p>
+            {unfinished && <p className="text-xs text-muted-foreground">Playoff best of {playoffBestOf}: send it once one team has won {Math.ceil(playoffBestOf / 2)}.</p>}
             {errors.length > 0 && <p className="text-xs text-muted-foreground">{errors[0]}{errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}</p>}
           </div>
-          <Button disabled={errors.length > 0 || submitting || wins('home') === wins('away')} className="min-h-11 sm:min-h-9" onClick={() => onSubmit(games.map(g => g.report))}>
+          <Button disabled={errors.length > 0 || submitting || unfinished || homeWins === awayWins} className="min-h-11 sm:min-h-9" onClick={() => onSubmit(games.map(g => g.report))}>
             {submitting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             Submit result
           </Button>

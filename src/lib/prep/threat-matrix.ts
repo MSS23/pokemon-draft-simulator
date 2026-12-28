@@ -104,10 +104,23 @@ export const removePin = (book: ThreatBook, key: string, line: string): ThreatBo
 export const pinsFor = (book: ThreatBook, minePick: string): string[] =>
   Object.entries(book.pairs).filter(([key]) => key.startsWith(`${minePick}|`)).flatMap(([, p]) => p.pins)
 
-/** "Incineroar Flare Blitz vs Rillaboom: 91.3%–108.7% (Possible OHKO)" */
-export function pinLine(attacker: string, move: string, defender: string, r: { minPercent: number; maxPercent: number; min: number; max: number; defenderHp: number }): string {
+/** "3–5 hits", "2 hits" */
+export const hitsText = ([min, max]: [number, number]): string => `${min === max ? min : `${min}–${max}`} hits`
+
+/**
+ * "Incineroar Flare Blitz vs Rillaboom: 91.3%–108.7% (Possible OHKO)". The calc prices one hit, so a
+ * multi-hit move reads "24.0%–28.1% per hit, 2–5 hits" with no KO text: one hit's KO chance is not the move's.
+ */
+export function pinLine(
+  attacker: string, move: string, defender: string,
+  r: { minPercent: number; maxPercent: number; min: number; max: number; defenderHp: number },
+  multihit?: [number, number],
+): string {
+  const damage = multihit
+    ? `${r.minPercent.toFixed(1)}%–${r.maxPercent.toFixed(1)}% per hit, ${hitsText(multihit)}`
+    : `${r.minPercent}%–${r.maxPercent}% (${koText(r.min, r.max, r.defenderHp)})`
   return oneLine(
-    `${formatPokemonName(attacker)} ${move} vs ${formatPokemonName(defender)}: ${r.minPercent}%–${r.maxPercent}% (${koText(r.min, r.max, r.defenderHp)})`,
+    `${formatPokemonName(attacker)} ${move} vs ${formatPokemonName(defender)}: ${damage}`,
     THREAT_LIMITS.line,
   )
 }

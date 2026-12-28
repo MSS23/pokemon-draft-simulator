@@ -143,7 +143,7 @@ export const GEN9_PRESETS: Record<string, Preset> = {
   gholdengo: p('Life Orb, Leftovers, Metal Coat', 'Good as Gold', 'Modest', EV_BULKY_SPA, 'Make It Rain, Shadow Ball, Nasty Plot, Protect', 'Water'),
   farigiraf: p('Electric Seed, Sitrus Berry, Safety Goggles', 'Armor Tail', 'Bold', EV_BULK, 'Trick Room, Psychic, Helping Hand, Protect', 'Water'),
   amoonguss: p('Rocky Helmet, Sitrus Berry, Mental Herb', 'Regenerator', 'Relaxed', EV_BULK, 'Spore, Rage Powder, Pollen Puff, Protect', 'Water'),
-  dragonite: p('Choice Band, Loaded Dice, Sharp Beak', 'Inner Focus', 'Adamant', EV_BULKY_ATK, 'Extreme Speed, Stomping Tantrum, Ice Spinner, Iron Head', 'Normal'),
+  dragonite: p('Choice Band, Clear Amulet, Lum Berry', 'Inner Focus', 'Adamant', EV_BULKY_ATK, 'Extreme Speed, Stomping Tantrum, Ice Spinner, Iron Head', 'Normal'),
   kingambit: p('Black Glasses, Life Orb, Leftovers', 'Defiant', 'Adamant', EV_BULKY_ATK, 'Kowtow Cleave, Sucker Punch, Iron Head, Protect', 'Dark'),
   whimsicott: p('Covert Cloak, Focus Sash, Mental Herb', 'Prankster', 'Timid', EV_FAST_SPA, 'Moonblast, Tailwind, Encore, Protect', 'Ghost'),
   dondozo: p('Leftovers, Sitrus Berry, Rocky Helmet', 'Unaware', 'Adamant', EV_BULKY_ATK, 'Wave Crash, Order Up, Earthquake, Protect', 'Grass'),

@@ -115,3 +115,18 @@ it('isolates game notes and validates the expected value per editor', async () =
     expect((await put(0, 'prep:league:user_me:' + suffix, { value })).status).toBe(200)
   }
 })
+
+it('keeps video bookmarks to their account and refuses malformed ones', async () => {
+  const vod = 'prep:league:user_me:vod:match-1'
+  const mark = { at: 754, note: 'Tailwind turn 3' }
+  const book = (id: string, marks: unknown) => ({ value: { v: 1, videos: { [id]: marks } } })
+  for (const bad of [
+    book('short', [mark]), book('https://evil', [mark]), book('mfPbV4Ox1bc', []), book('mfPbV4Ox1bc', Array(51).fill(mark)),
+    ...[{ ...mark, at: -1 }, { ...mark, at: 1.5 }, { ...mark, at: 43201 }, { ...mark, at: '5' }, { ...mark, note: 'a\nb' }, { ...mark, note: 'x'.repeat(141) }, { ...mark, extra: 1 }].map(m => book('mfPbV4Ox1bc', [m])),
+  ]) expect((await put(0, vod, bad)).status).toBe(400)
+  expect((await put(0, 'prep:league:user_else:vod:match-1', book('mfPbV4Ox1bc', [mark]))).status).toBe(403)
+  expect((await get('prep:league:user_else:vod:match-1')).status).toBe(403)
+  expect(query.from).not.toHaveBeenCalled()
+  query.maybeSingle.mockResolvedValue({ data: { version: 1, book: {} } })
+  expect((await put(0, vod, book('mfPbV4Ox1bc', [mark]))).status).toBe(200)
+})

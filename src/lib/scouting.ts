@@ -8,6 +8,7 @@
  * was observed in play: never prep, Build sets or team sheets (CTS privacy).
  */
 
+import { parseYouTubeUrl } from '@/lib/match-video'
 import { pasteField } from '@/lib/pokepaste-parser'
 import type { RevealedSet } from '@/lib/showdown-replay'
 
@@ -17,6 +18,8 @@ type Side = 'home' | 'away'
 /** The matches columns scouting reads. */
 export interface ScoutMatchRow {
   id: string
+  /** The league it was played in: a team's history can cross leagues. */
+  league_id?: string
   week_number: number
   status: string
   home_team_id: string
@@ -48,7 +51,8 @@ export interface ScoutGame {
   revealed: Record<string, RevealedSet> | null
   won: boolean | null
   replayUrl?: string
-  vodUrl?: string
+  /** Each different recording of the game, from either coach; the kept report's first. */
+  vodUrls: string[]
 }
 
 /** One value seen in replays and the weeks it was seen in, latest first. */
@@ -153,18 +157,44 @@ function parseNotes(notes: string | null): Record<string, unknown> {
   }
 }
 
-/** The submission whose report a completed match keeps: the approved side, else the side that sent a report. */
+/**
+ * The submission whose report a completed match keeps. Once a side is approved, only that side counts, even
+ * when it sent no report: the other one describes a result that was rejected. `approvedSide: null` = the
+ * commissioner entered another score than either coach, so neither counts. No approval recorded = the coaches
+ * agreed: the side that sent a report, home first.
+ */
 function reportOf(notes: Record<string, unknown>): Record<string, unknown> | null {
   const subs = isObj(notes.submissions) ? notes.submissions : {}
   const withReport = (s: unknown) => (isObj(s) && isObj(s.report) && Array.isArray(s.report.games) ? s : null)
-  const approved = notes.approvedSide === 'home' || notes.approvedSide === 'away' ? withReport(subs[notes.approvedSide]) : null
-  return approved ?? withReport(subs.home) ?? withReport(subs.away)
+  if (notes.approvedSide !== undefined) return withReport(subs[String(notes.approvedSide)])
+  // Completed over a dispute without an approval (overrides saved before they recorded one).
+  if (notes.confirmationStatus === 'disputed') return null
+  return withReport(subs.home) ?? withReport(subs.away)
+}
+
+/** The games of a submission that has a report. */
+const gamesOf = (sub: unknown): Record<string, unknown>[] =>
+  (isObj(sub) && isObj(sub.report) && Array.isArray(sub.report.games) ? sub.report.games.filter(isObj) : [])
+const gameNo = (g: Record<string, unknown>, i: number) => num(g.gameNumber) || i + 1
+
+/** Every different video both coaches attached, by game number; the kept report's first. */
+function videosByGame(notes: Record<string, unknown>): Map<number, string[]> {
+  const subs = isObj(notes.submissions) ? notes.submissions : {}
+  const out = new Map<number, string[]>()
+  const idOf = (url: string) => parseYouTubeUrl(url)?.videoId ?? url
+  for (const sub of new Set([reportOf(notes), subs.home, subs.away])) {
+    gamesOf(sub).forEach((g, i) => {
+      const url = isObj(g.youtube) ? https(g.youtube.url) : undefined
+      const urls = out.get(gameNo(g, i)) ?? []
+      if (url && !urls.some(u => idOf(u) === idOf(url))) out.set(gameNo(g, i), [...urls, url])
+    })
+  }
+  return out
 }
 
 /** The match has a per-game report, so older KO totals are not needed for it. */
 export const hasGameReport = (match: Pick<ScoutMatchRow, 'notes'>): boolean => {
-  const report = reportOf(parseNotes(match.notes))?.report
-  return isObj(report) && Array.isArray(report.games) && report.games.some(isObj)
+  return gamesOf(reportOf(parseNotes(match.notes))).length > 0
 }
 
 function line(stats: Record<string, MonLine>, key: string): MonLine {
@@ -182,11 +212,12 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
     const notes = parseNotes(match.notes)
     const sub = reportOf(notes)
     const report = sub && isObj(sub.report) ? sub.report : null
-    const games = report && Array.isArray(report.games) ? report.games.filter(isObj) : []
+    const games = gamesOf(sub)
+    const videos = videosByGame(notes)
     const gameKOs = report && isObj(report.gameKOs) ? report.gameKOs : {}
 
     games.forEach((g, i) => {
-      const gameNumber = num(g.gameNumber) || i + 1
+      const gameNumber = gameNo(g, i)
       const stats: Record<string, MonLine> = {}
       const tally = isObj(gameKOs[gameNumber]) ? gameKOs[gameNumber] as Record<string, unknown> : null
       const rows = tally && Array.isArray(tally[side]) ? (tally[side] as unknown[]).filter(isObj) : null
@@ -209,7 +240,6 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
       }
       const brought = isObj(g.brought) ? strings(g.brought[side]) : []
       const seen = Object.entries(stats).filter(([, l]) => l.direct + l.passive + l.faints > 0).map(([k]) => k)
-      const youtube = isObj(g.youtube) ? g.youtube : null
       out.push({
         matchId: match.id,
         weekNumber: match.week_number,
@@ -226,24 +256,26 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
         revealed: isObj(g.revealed) ? readRevealed(g.revealed[side]) : null,
         won: g.winner === side ? true : g.winner === other ? false : null,
         replayUrl: https(g.replayUrl),
-        vodUrl: https(youtube?.url),
+        vodUrls: videos.get(gameNumber) ?? [],
       })
     })
 
     if (!games.length) {
       // No report detail: a whole-series record from legacy KO totals, if any.
-      const totals = legacy?.get(match.id)?.[teamId] ?? {}
+      // koRowsRejected: a changed result dropped the report these rows were saved from.
+      const totals = notes.koRowsRejected ? {} : legacy?.get(match.id)?.[teamId] ?? {}
       const stats: Record<string, MonLine> = {}
       for (const [key, t] of Object.entries(totals)) {
         if (!num(t.k) && !num(t.d)) continue
         stats[key] = { direct: num(t.k), passive: 0, faints: num(t.d) }
       }
       const replays = sub && isObj(sub.replayUrls) ? Object.values(sub.replayUrls).map(https).filter((u): u is string => !!u) : []
-      if (Object.keys(stats).length || replays.length || https(match.youtube_url)) {
+      const vod = https(match.youtube_url)
+      if (Object.keys(stats).length || replays.length || vod) {
         out.push({
           matchId: match.id, weekNumber: match.week_number, gameNumber: 0, source: 'inferred',
           mons: Object.keys(stats), leads: [], tera: [], stats, revealed: null,
-          won: null, replayUrl: replays[0], vodUrl: https(match.youtube_url),
+          won: null, replayUrl: replays[0], vodUrls: vod ? [vod] : [],
         })
       }
     }
@@ -295,7 +327,7 @@ export function aggregateScouting(games: readonly ScoutGame[]): ScoutReport {
       for (const t of g.tera) if (t.mon === key) m.tera.push({ type: t.type, week: g.weekNumber })
       mons.set(key, m)
     }
-    for (const [kind, url] of [['replay', g.replayUrl], ['vod', g.vodUrl]] as const) {
+    for (const [kind, url] of [['replay', g.replayUrl] as const, ...g.vodUrls.map(u => ['vod', u] as const)]) {
       if (!url || seenUrls.has(url)) continue
       seenUrls.add(url)
       links.push({ matchId: g.matchId, weekNumber: g.weekNumber, gameNumber: g.gameNumber, kind, url })
@@ -314,6 +346,8 @@ export function aggregateScouting(games: readonly ScoutGame[]): ScoutReport {
 /** One completed match as the history shows it, from the scouted team's side. */
 export interface ScoutWeek {
   matchId: string
+  /** The league the match belongs to, which can differ from the one being prepped. */
+  leagueId?: string
   weekNumber: number
   /** The team they faced. */
   opponentTeamId: string
@@ -323,6 +357,8 @@ export interface ScoutWeek {
   result: 'won' | 'lost' | null
   /** Empty when the match has no report. */
   games: ScoutGame[]
+  /** Videos of games the kept report does not have: the other coach reported more games. */
+  otherVods: { gameNumber: number; url: string }[]
 }
 
 /** Every completed match of a team, latest week first, with its games. */
@@ -331,14 +367,18 @@ export function scoutWeeks(matches: readonly ScoutMatchRow[], teamId: string, ga
     .filter(m => m.status === 'completed' && (m.home_team_id === teamId || m.away_team_id === teamId))
     .map((m): ScoutWeek => {
       const home = m.home_team_id === teamId
+      const played = games.filter(g => g.matchId === m.id)
       const scores = home ? [m.home_score, m.away_score] : [m.away_score, m.home_score]
       return {
         matchId: m.id,
+        leagueId: m.league_id,
         weekNumber: m.week_number,
         opponentTeamId: home ? m.away_team_id : m.home_team_id,
         score: typeof scores[0] === 'number' && typeof scores[1] === 'number' ? [scores[0], scores[1]] : null,
         result: !m.winner_team_id ? null : m.winner_team_id === teamId ? 'won' : 'lost',
-        games: games.filter(g => g.matchId === m.id),
+        games: played,
+        otherVods: [...videosByGame(parseNotes(m.notes))].flatMap(([gameNumber, urls]) =>
+          (played.some(g => g.gameNumber === gameNumber) ? [] : urls.map(url => ({ gameNumber, url })))),
       }
     })
     .sort((a, b) => b.weekNumber - a.weekNumber || a.matchId.localeCompare(b.matchId))

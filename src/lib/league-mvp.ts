@@ -8,6 +8,7 @@
  * - A result with no per-game report is one whole-series record: its KOs count, as one game.
  * - One row per Pokemon and team, so a traded Pokemon keeps its numbers with each coach.
  */
+import { isPlayoffMatch } from '@/lib/league-standings'
 import { isMegaName, isMegaStone } from '@/lib/mock-draft/bot-strategy'
 import { aggregateScouting, scoutGames, type LegacyTotals, type ScoutMatchRow } from '@/lib/scouting'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -64,6 +65,12 @@ export function mvpRows({ matches, legacy, picks }: MvpSource, teams: readonly M
       }]
     })
   })
+}
+
+/** Most KOs in playoff matches only (ties as in rankMvp); null when no playoff report has a KO. */
+export function playoffMvp(source: MvpSource, teams: readonly MvpTeam[]): MvpRow | null {
+  const best = rankMvp(mvpRows({ ...source, matches: source.matches.filter(m => isPlayoffMatch(m.notes)) }, teams), 'kos')[0]
+  return best?.kos ? best : null
 }
 
 const VALUE: Record<MvpSort, (r: MvpRow) => number> = {

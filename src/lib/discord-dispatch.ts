@@ -283,8 +283,9 @@ export function readReport(notes: string | null): { replayUrls: string[]; vodUrl
   let parsed: Record<string, unknown> = {}
   try { parsed = notes ? JSON.parse(notes) : {} } catch { /* legacy plain-text note */ }
   const subs = (parsed.submissions ?? {}) as Record<string, { report?: { games?: unknown[] }; replayUrls?: Record<string, string> }>
-  const side = parsed.approvedSide === 'away' ? 'away' : 'home'
-  const sub = subs[side] ?? subs.home ?? subs.away
+  // Same rule as reportOf in scouting.ts: a recorded approval counts that side only (null = neither), an open dispute nobody.
+  const sub = parsed.approvedSide !== undefined ? subs[String(parsed.approvedSide)]
+    : parsed.confirmationStatus === 'disputed' ? undefined : subs.home ?? subs.away
   const games = (Array.isArray(sub?.report?.games) ? sub!.report!.games : []) as Array<{ replayUrl?: unknown; youtube?: { url?: unknown }; kills?: Array<{ name?: unknown; direct?: unknown; passive?: unknown }> }>
   const replayUrls = [...games.map(g => g.replayUrl), ...Object.values(sub?.replayUrls ?? {})].filter(linkOk)
   const vodUrls = games.map(g => g.youtube?.url).filter(linkOk)

@@ -311,6 +311,8 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
       // live KO scorer submits, so dual-confirmation agrees across tools);
       // games won only for rosterless room-code tournaments. W/L always
       // comes from winnerTeamId, never the score.
+      const wins = (teamId: string) => games.filter(g => g.winnerTeamId === teamId && !g.isDnf).length
+      const series: [number, number] = [wins(match.homeTeamId), wins(match.awayTeamId)]
       const hasRosters = homeTeamPicks.length > 0 || awayTeamPicks.length > 0
       const { home: homeScore, away: awayScore } = computeCanonicalScore(
         games, gameKOs, match.homeTeamId, match.awayTeamId, hasRosters
@@ -322,6 +324,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           homeScore,
           awayScore,
           winnerTeamId: matchWinner,
+          series,
         }, filledReplayUrls())
 
         setSubmissionResult(result.status)
@@ -355,6 +358,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           homeScore,
           awayScore,
           winnerTeamId: matchWinner,
+          series,
           status: 'completed',
         })
         if (advanceTournamentBracket && matchWinner) {

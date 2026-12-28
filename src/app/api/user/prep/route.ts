@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { scoutingBookSchema } from '@/lib/prep/scouting-schema'
 import { threatBookSchema } from '@/lib/prep/threat-schema'
 import { trainerSchema } from '@/lib/prep/trainer-info'
+import { vodBookSchema } from '@/lib/prep/vod-schema'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 
 const stats = z.record(z.string(), z.number())
@@ -33,6 +34,7 @@ const values = {
   scouting: scoutingBookSchema,
   threats: threatBookSchema,
   trainer: trainerSchema,
+  vod: vodBookSchema,
 }
 const payload = z.strictObject({
   key: z.string(),
@@ -63,7 +65,7 @@ async function handle(request: Request) {
     }
 
     const key = update?.key ?? new URL(request.url).searchParams.get('key') ?? ''
-    const match = /^prep:(?:draft:)?[\w-]+:([\w-]+):(team|opponent|speed|trainer|sets:[\w-]+|(?:calc|build|doc-notes|practice|speed-overrides|scouting|threats):[\w-]+:[\w-]+)$/.exec(key)
+    const match = /^prep:(?:draft:)?[\w-]+:([\w-]+):(team|opponent|speed|trainer|(?:sets|vod):[\w-]+|(?:calc|build|doc-notes|practice|speed-overrides|scouting|threats):[\w-]+:[\w-]+)$/.exec(key)
     if (!match || key.length > 512) return reply({ error: 'Invalid key' }, 400)
     if (match[1] !== userId) return reply({ error: 'Forbidden' }, 403)
 

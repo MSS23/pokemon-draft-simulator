@@ -5,7 +5,13 @@ import { ExternalLink } from 'lucide-react'
 import { CollapsibleBlock, MonChip, StatusPill, TypeChip } from '@/components/team-hq/ui'
 import type { ScoutNote } from '@/lib/prep/scouting-book'
 import { observedSet, type ScoutGame, type ScoutWeek } from '@/lib/scouting'
+import { VodPanel } from '@/components/league/report/VodPanel'
+import { useVodBook, type VodBookState } from '@/components/prep/useVodBook'
+import { parseYouTubeUrl } from '@/lib/match-video'
+import { accountOf, vodKey } from '@/lib/prep/vod-bookmarks'
 import { SourceMark } from './ScoutRosterRow'
+
+type MonOf = (key: string) => { name: string; pokemonId: string | null }
 
 export interface HistoryNote { name: string; pokemonId: string; week: ScoutNote['weeks'][string] }
 
@@ -19,7 +25,29 @@ function Outside({ href, label }: { href: string; label: string }) {
   )
 }
 
-function Game({ game, monOf }: { game: ScoutGame; monOf: (key: string) => { name: string; pokemonId: string | null } }) {
+/** One match's games with my bookmarks on its videos. Mounts only while its week is open. */
+function Games({ week, storeKey, leagueId, monOf }: { week: ScoutWeek; storeKey: string | null; leagueId: string; monOf: MonOf }) {
+  const key = vodKey(accountOf(storeKey), leagueId, week.matchId)
+  const vods = useVodBook(key)
+  return (
+    <>
+      {week.games.map(g => <Game key={g.gameNumber} game={g} monOf={monOf} vods={key ? vods : null} />)}
+      {week.otherVods.map(v => (
+        <section key={`${v.gameNumber}-${v.url}`} data-scout-game className="space-y-1.5">
+          <h5 className="text-xs font-semibold">Game {v.gameNumber} <span className="font-normal text-muted-foreground">video only, this game is not in the kept report</span></h5>
+          <Vod url={v.url} vods={key ? vods : null} />
+        </section>
+      ))}
+    </>
+  )
+}
+
+function Vod({ url, vods }: { url: string; vods: VodBookState | null }) {
+  const video = parseYouTubeUrl(url)
+  return video ? <VodPanel video={video} vods={vods} /> : <Outside href={url} label="Video" />
+}
+
+function Game({ game, monOf, vods }: { game: ScoutGame; vods: VodBookState | null; monOf: MonOf }) {
   return (
     <section data-scout-game className="space-y-1.5">
       <h5 className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -49,22 +77,26 @@ function Game({ game, monOf }: { game: ScoutGame; monOf: (key: string) => { name
         })}
       </ul>
       {!game.revealed && <p className="text-xs text-muted-foreground">Moves/items not recorded for this report.</p>}
-      {(game.replayUrl || game.vodUrl) && (
-        <p className="flex flex-wrap gap-x-4">
-          {game.replayUrl && <Outside href={game.replayUrl} label="Replay" />}
-          {game.vodUrl && <Outside href={game.vodUrl} label="Video" />}
-        </p>
-      )}
+      {game.replayUrl && <p><Outside href={game.replayUrl} label="Replay" /></p>}
+      {game.vodUrls.map((url, i) => (
+        <div key={url} className="space-y-1">
+          {game.vodUrls.length > 1 && <p className="text-xs font-semibold text-muted-foreground">Recording {i + 1} of {game.vodUrls.length}</p>}
+          <Vod url={url} vods={vods} />
+        </div>
+      ))}
     </section>
   )
 }
 
 /** The opponent's completed matches, latest week first: who they faced, the score and what they brought. */
-export function ScoutHistory({ weeks, leagueId, teamName, monOf, notes }: {
+export function ScoutHistory({ weeks, storeKey, leagueId, teamName, monOf, notes }: {
   weeks: ScoutWeek[]
+  /** My private prep key; null keeps bookmarks off. */
+  storeKey: string | null
+  /** The league being prepped; a week from another league carries its own. */
   leagueId: string
   teamName: (id: string) => string
-  monOf: (key: string) => { name: string; pokemonId: string | null }
+  monOf: MonOf
   /** My notes by week number. */
   notes: Record<number, HistoryNote[]>
 }) {
@@ -86,7 +118,7 @@ export function ScoutHistory({ weeks, leagueId, teamName, monOf, notes }: {
               headingLevel="h5"
               bodyClassName="space-y-3 pb-3"
             >
-              {w.games.map(g => <Game key={g.gameNumber} game={g} monOf={monOf} />)}
+              <Games week={w} storeKey={storeKey} leagueId={w.leagueId ?? leagueId} monOf={monOf} />
               {!w.games.length && <p className="text-xs text-muted-foreground">No match report for this week. Moves/items not recorded.</p>}
               {mine.length > 0 && (
                 <ul aria-label="Your notes" className="space-y-1 text-xs">
@@ -98,7 +130,7 @@ export function ScoutHistory({ weeks, leagueId, teamName, monOf, notes }: {
                   ))}
                 </ul>
               )}
-              <Link href={`/league/${leagueId}/matchup/${w.matchId}`} className={LINK}>Open Week {w.weekNumber} match</Link>
+              <Link href={`/league/${w.leagueId ?? leagueId}/matchup/${w.matchId}`} className={LINK}>Open Week {w.weekNumber} match</Link>
             </CollapsibleBlock>
           </li>
         )

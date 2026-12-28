@@ -34,19 +34,23 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
 }) {
   const [entries, setEntries] = useState<Entry[] | null>(null)
   const [index, select] = useState(0)
+  const [reportsFailed, setReportsFailed] = useState(false)
   useEffect(() => {
     let active = true
     setEntries(null)
+    setReportsFailed(false)
     select(0)
     async function read() {
       if (!fixtures.length) return []
-      const data = await LeagueService.getTeamScoutingData(teamId, fixtures.map(f => f.matchId))
-      const games = scoutGames(data.matches, teamId, data.legacy)
+      // The viewer's own notes are in this browser: a failed report read must not hide them.
+      const data = await LeagueService.getTeamScoutingData(teamId, fixtures.map(f => f.matchId)).catch(() => null)
+      if (active && !data) setReportsFailed(true)
+      const games = data ? scoutGames(data.matches, teamId, data.legacy) : []
       const roster = new Map(picks.map(p => [p.id, p]))
       const monFor = (key: string): Mon => roster.get(key) ?? {
         id: key,
-        pokemonName: keyName(key, data.picks),
-        pokemonId: data.picks.get(key)?.pokemonId ?? '0',
+        pokemonName: keyName(key, data?.picks ?? new Map()),
+        pokemonId: data?.picks.get(key)?.pokemonId ?? '0',
       }
       return fixtures.flatMap(f => {
         const prefix = 'Week ' + f.weekNumber + ' vs ' + f.opponentName
@@ -69,9 +73,15 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
 
   const entry = entries?.[index]
   if (!fixtures.length || !entries) return null
-  if (!entry) return <p className="text-sm text-muted-foreground">No confirmed brings available.</p>
+  const warning = reportsFailed && (
+    <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+      Match reports could not be loaded{entry ? ', so only your own game notes are shown' : ''}. Reload the page to try again.
+    </p>
+  )
+  if (!entry) return warning || <p className="text-sm text-muted-foreground">No confirmed brings available.</p>
   return <section className="rounded-xl border bg-card p-4 space-y-3" aria-label="Pokémon brought">
     <h2 className="font-semibold">Pokémon brought</h2>
+    {warning}
     {entries.length > 1 ?
       <select id={'brings-' + teamId} name="brings-game" aria-label="Match or game" className="block w-full min-w-0 truncate rounded-md border bg-background px-2 h-11 text-sm" value={index} onChange={e => select(Number(e.target.value))}>
         {entries.map((e,i) => <option key={i} value={i}>{e.label}</option>)}

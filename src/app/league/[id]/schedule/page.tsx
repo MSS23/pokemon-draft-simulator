@@ -9,6 +9,7 @@ import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { Trophy, CalendarDays, Filter, User } from 'lucide-react'
+import { weekLabel } from '@/lib/league-schedule-view'
 import type { League, Match, Team } from '@/types'
 import { getTeamColor } from '@/utils/team-colors'
 import { createLogger } from '@/lib/logger'
@@ -169,7 +170,7 @@ export default function SchedulePage() {
               <option value="all">All Weeks</option>
               {schedule.map(w => (
                 <option key={w.weekNumber} value={w.weekNumber}>
-                  Week {w.weekNumber}{w.weekNumber === currentWeek ? ' (Current)' : ''}
+                  {weekLabel(w)}{w.weekNumber === currentWeek ? ' (Current)' : ''}
                 </option>
               ))}
             </select>
@@ -253,7 +254,7 @@ export default function SchedulePage() {
                 <CardHeader className="py-3">
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base flex items-center gap-2">
-                      Week {week.weekNumber}
+                      {weekLabel(week)}
                       {status === 'current' && (
                         <Badge variant="default" size="sm">Current</Badge>
                       )}

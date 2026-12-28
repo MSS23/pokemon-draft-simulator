@@ -7,10 +7,15 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink } from 'lucide-rea
 import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { HQCard, SectionHeader, StatusPill } from '@/components/team-hq/ui'
+import { VodPanel } from '@/components/league/report/VodPanel'
+import { useVodBook } from '@/components/prep/useVodBook'
 import { MatchReportWorkspace, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
+import { parseYouTubeUrl } from '@/lib/match-video'
+import { vodKey } from '@/lib/prep/vod-bookmarks'
+import { bestOf, bracketMatchId } from '@/lib/playoffs'
 import { computeCanonicalScore, type GameResultInput } from '@/lib/match-score'
 import { buildSubmittedReport, type ReportGame, type RosterMon, type SubmittedReport, type TeamSide } from '@/lib/match-report'
 import { getPrepRules } from '@/lib/prep/format-rules'
@@ -33,11 +38,14 @@ interface Submission {
 
 interface Loaded {
   leagueName: string
+  matchLeagueId: string
   settings: ExtendedLeagueSettings
   formatId: string | null
   home: Team
   away: Team
   status: string
+  /** Series length of a season playoff match; undefined for any other. */
+  playoffBestOf?: number
   picks: DraftPick[]
   notes: { submissions?: Partial<Record<TeamSide, Submission>>; confirmationStatus?: string }
 }
@@ -57,6 +65,11 @@ export default function MatchReportPage() {
   const matchId = params.matchId as string
   const { user } = useAuth()
   const [data, setData] = useState<Loaded | null>(null)
+  // My private video bookmarks. The key carries the account, so a switch starts from that account's own, and
+  // the match's league, not the address's: a cross-conference match opens under either conference.
+  const bookmarkKey = vodKey(user?.id, data?.matchLeagueId, matchId)
+  const vodBook = useVodBook(bookmarkKey)
+  const vods = bookmarkKey ? vodBook : null
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -68,7 +81,7 @@ export default function MatchReportPage() {
       if (!supabase) throw new Error('Supabase not available')
       const league = await LeagueService.getLeague(leagueId)
       if (!league) { setLoadError('League not found.'); return }
-      const { data: m, error } = await supabase.from('matches').select('id, home_team_id, away_team_id, status, notes').eq('id', matchId).single()
+      const { data: m, error } = await supabase.from('matches').select('id, league_id, home_team_id, away_team_id, status, battle_format, notes').eq('id', matchId).single()
       if (error || !m) { setLoadError('Match not found.'); return }
       const team = async (id: string) => league.teams.find(t => t.id === id)
         ?? await supabase!.from('teams').select('*').eq('id', id).single().then(r => (r.data ? mapTeamRowFull(r.data) : null))
@@ -84,8 +97,11 @@ export default function MatchReportPage() {
         ? await supabase.from('drafts').select('settings, ruleset').eq('id', league.draftId).maybeSingle()
         : { data: null }
       const formatId = (draft?.settings as { formatId?: string } | null)?.formatId || draft?.ruleset || null
+      const playoff = !!bracketMatchId(m.notes) && !!(await LeagueService.getPlayoffState(m.league_id))
       setData({
+        playoffBestOf: playoff ? bestOf({ battleFormat: m.battle_format }) : undefined,
         leagueName: league.name,
+        matchLeagueId: m.league_id,
         settings: (league.settings ?? {}) as ExtendedLeagueSettings,
         formatId,
         home, away, status: m.status, picks, notes: parseNotes(m.notes),
@@ -123,6 +139,10 @@ export default function MatchReportPage() {
   const subs = notes.submissions ?? {}
   const confirmation = notes.confirmationStatus ?? 'none'
   const done = data.status === 'completed' || data.status === 'cancelled'
+  const videos = [...new Map([subs.home, subs.away].flatMap(s => s?.report?.games ?? []).flatMap(g => {
+    const video = parseYouTubeUrl(g.youtube?.url)
+    return video ? [[video.videoId, { video, game: g.gameNumber }] as const] : []
+  })).values()]
   const canSubmit = !done && (!!mySide || isCommissioner)
 
   const recordStats = async (games: GameResultInput[], gameKOs: SubmittedReport['gameKOs'], winnerTeamId: string | null) => {
@@ -212,7 +232,7 @@ export default function MatchReportPage() {
 
       {(subs.home || subs.away) && (
         <HQCard>
-          <SectionHeader title="Submitted results" hint={confirmation === 'awaiting_approval' || confirmation === 'disputed' ? 'The commissioner approves one side to finish the match.' : undefined} />
+          <SectionHeader title="Submitted results" hint={!done && (confirmation === 'awaiting_approval' || confirmation === 'disputed') ? 'The commissioner approves one side to finish the match.' : undefined} />
           <div className="mt-2 grid gap-3 md:grid-cols-2">
             {(['home', 'away'] as const).map(side => {
               const sub = subs[side]
@@ -250,6 +270,20 @@ export default function MatchReportPage() {
         </HQCard>
       )}
 
+      {videos.length > 0 && (
+        <HQCard>
+          <SectionHeader title="Match videos" />
+          <div className="mt-2 grid gap-4 md:grid-cols-2">
+            {videos.map(({ video, game }) => (
+              <div key={`${bookmarkKey}-${video.videoId}`} className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold text-muted-foreground">Game {game}</p>
+                <VodPanel video={video} vods={vods} playerOpen={done} />
+              </div>
+            ))}
+          </div>
+        </HQCard>
+      )}
+
       {done ? (
         <HQCard>
           <p className="text-sm">This match is {data.status}. <Link className="text-primary hover:underline" href={`/league/${leagueId}/matchup/${matchId}`}>See the recap</Link>.</p>
@@ -260,6 +294,7 @@ export default function MatchReportPage() {
         </HQCard>
       ) : (
         <MatchReportWorkspace
+          vods={vods}
           names={names}
           rosters={rosters}
           bringSize={bringSize}
@@ -267,6 +302,7 @@ export default function MatchReportPage() {
           leagueId={leagueId}
           koRules={settings.koRules}
           submitting={submitting}
+          playoffBestOf={data.playoffBestOf}
           onSubmit={games => void submit(games)}
         />
       )}

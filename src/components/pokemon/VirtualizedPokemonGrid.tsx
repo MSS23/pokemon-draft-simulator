@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Pokemon } from '@/types'
 import PokemonCard from './PokemonCard'
@@ -29,6 +29,18 @@ interface VirtualizedPokemonGridProps {
   isTiered?: boolean
   tierConfig?: { tiers: import('@/types').TierDefinition[] }
   tierUsage?: Record<string, number>
+  /** Keyboard highlight (usePoolKeyboard). */
+  highlightedId?: string | null
+}
+
+/** One pool card with the keyboard highlight. The ring is an overlay, so card heights never change. */
+export function PoolCell({ id, highlighted, children }: { id: string; highlighted: boolean; children: ReactNode }) {
+  return (
+    <div data-pool-id={id} data-highlighted={highlighted || undefined} className="relative min-w-0 scroll-mt-40">
+      {children}
+      {highlighted && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 rounded-2xl ring-4 ring-inset ring-primary" />}
+    </div>
+  )
 }
 
 /**
@@ -119,6 +131,7 @@ export default function VirtualizedPokemonGrid({
   isTiered,
   tierConfig,
   tierUsage = {},
+  highlightedId,
 }: VirtualizedPokemonGridProps) {
   const parentRef = useRef<HTMLDivElement>(null)
 
@@ -155,6 +168,23 @@ export default function VirtualizedPokemonGrid({
     overscan: 3, // Render 3 extra rows above and below viewport
   })
 
+  // The highlight can land on a row that is not mounted (the pool was scrolled with the mouse). Bring the row in
+  // by index (centred, clear of the sticky turn banner), then its card into view once it exists. Each highlight is
+  // followed once, so scrolling away stays free.
+  const followed = useRef<string | null>(null)
+  useEffect(() => {
+    const id = highlightedId ?? null
+    if (id === followed.current) return
+    const cell = parentRef.current?.querySelector('[data-pool-id][data-highlighted]')
+    if (id && !cell) {
+      const index = pokemon.findIndex(p => p.id === id)
+      if (index >= 0) rowVirtualizer.scrollToIndex(Math.floor(index / columnCount), { align: 'center' })
+      return
+    }
+    followed.current = id
+    cell?.scrollIntoView?.({ block: 'nearest' })
+  })
+
   const gridCols = {
     sm: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8',
     md: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7',
@@ -188,13 +218,13 @@ export default function VirtualizedPokemonGrid({
                 transform: `translateY(${virtualRow.start}px)`,
               }}
             >
-              <div className={cn(
+              <div data-pool-grid className={cn(
                 'grid gap-3',
                 gridCols[cardSize]
               )}>
                 {rowPokemon.map((p) => (
+                  <PoolCell key={p.id} id={p.id} highlighted={highlightedId === p.id}>
                   <PokemonCard
-                    key={p.id}
                     pokemon={p}
                     onViewDetails={onViewDetails}
                     onQuickDraft={onQuickDraft}
@@ -231,6 +261,7 @@ export default function VirtualizedPokemonGrid({
                     size={cardSize}
                     draftedByTeamName={draftedByTeamMap[p.id]}
                   />
+                  </PoolCell>
                 ))}
               </div>
             </div>

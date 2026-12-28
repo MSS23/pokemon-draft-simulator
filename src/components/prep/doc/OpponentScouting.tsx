@@ -25,7 +25,8 @@ const weekNumbers = (games: ScoutReport['games']) => [...new Set(games.map(g => 
  * week-by-week history, and my private notes for games without a replay. Built only from
  * completed match reports and those notes, never from their prep, Build sets or team sheets.
  */
-export function OpponentScouting({ leagueId, opponentTeamId, opponentName, theirs, scouting, data: prep, teamName }: {
+export function OpponentScouting({ storeKey, leagueId, opponentTeamId, opponentName, theirs, scouting, data: prep, teamName }: {
+  storeKey: string | null
   leagueId: string
   opponentTeamId: string
   opponentName: string
@@ -131,7 +132,7 @@ export function OpponentScouting({ leagueId, opponentTeamId, opponentName, their
       {weeks.length > 0 && (
         <div>
           <h4 className="text-xs font-semibold text-muted-foreground">Week by week</h4>
-          <ScoutHistory weeks={weeks} leagueId={leagueId} teamName={teamName} monOf={monOf} notes={historyNotes} />
+          <ScoutHistory weeks={weeks} storeKey={storeKey} leagueId={leagueId} teamName={teamName} monOf={monOf} notes={historyNotes} />
         </div>
       )}
 

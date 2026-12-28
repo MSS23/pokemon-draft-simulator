@@ -6,6 +6,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { HotkeyHelp } from '@/components/draft/room/HotkeyHelp'
+import { TeamNeeds } from '@/components/draft/room/TeamNeeds'
+import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
+import type { PrepData } from '@/lib/prep/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { formatPokemonName, getTypeColor, getTypeTextColor } from '@/utils/pokemon'
 import { getPokemonTier } from '@/lib/tier-utils'
@@ -44,12 +48,14 @@ interface MockBoardProps {
   onStateChange: (next: MockDraftState) => void
   /** Optional note shown above the board (e.g. a raised budget). */
   notice?: string | null
+  /** The format's movepools for the team needs roles; null while they load. */
+  prepData?: PrepData | null
   onQuit?: () => void
 }
 
 const EAGER_POOL_ROWS = 12
 
-export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardProps) {
+export function MockBoard({ state, onStateChange, notice, prepData = null, onQuit }: MockBoardProps) {
   const board = useRef<HTMLDivElement>(null)
   const poolScroll = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<'pool' | 'team' | 'feed'>('pool')
@@ -64,6 +70,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
   const [limit, setLimit] = useState(PAGE)
   const [pending, setPending] = useState<string | null>(null)
   const [confirmQuit, setConfirmQuit] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const seat = currentSeat(state)
   const userSeat = state.config.userSeat
   const userTurn = seat === userSeat
@@ -132,7 +139,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
   }, [state.pool, state.tiers, drafted, query, type, maxCost, speed, role, tier, sort, legalIds])
 
   const userTeam = state.teams[userSeat]
-  const roster = userTeam.picks.map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)
+  const roster = useMemo(() => userTeam.picks.map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p), [userTeam.picks, byId])
   const onClock = seat == null ? null : state.teams[seat]
   const round = Math.ceil(state.currentTurn / state.teams.length)
   const totalRounds = state.config.rosterSize
@@ -176,6 +183,25 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
     ;[next[index], next[target]] = [next[target], next[index]]
     onStateChange({ ...state, queue: next })
   }
+
+  const shown = visible.slice(0, limit)
+  // Enter opens the same confirm step a click does; a second Enter on it confirms.
+  const highlighted = usePoolKeyboard({
+    ids: shown.map((p) => p.id),
+    containerRef: poolScroll,
+    searchId: 'mock-pool-search',
+    query,
+    onClearQuery: () => { setQuery(''); setLimit(PAGE) },
+    onSelect: (id) => {
+      if (pending && (!id || id === pending)) confirmPick()
+      else if (id && userTurn && legalIds.has(id)) setPending(id)
+    },
+    onQueue: (id) => { if (!queue.includes(id)) toggleQueue(id) },
+    onClearSelection: () => { setPending(null); return !!pending },
+    onHelp: () => setHelpOpen(true),
+    enabled: !done,
+  })
+  const highlightedMon = highlighted ? byId.get(highlighted) : null
 
   const undo = () => {
     const previous = undoLastUserPick(state)
@@ -243,6 +269,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                 <Undo2 className="h-4 w-4 sm:mr-1" aria-hidden="true" /><span className="hidden sm:inline">Undo</span>
               </Button>
             )}
+            <HotkeyHelp open={helpOpen} onOpenChange={setHelpOpen} />
             {onQuit && <Button variant="ghost" size="sm" className="h-11 px-2" aria-expanded={confirmQuit} onClick={() => setConfirmQuit((v) => !v)}>Quit</Button>}
           </div>
         </div>
@@ -318,8 +345,12 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
         </ol>
       )}
 
+      <TeamNeeds variant="strip" className="lg:hidden" roster={roster} prepData={prepData} formatId={state.config.formatId} />
+
       <div className={cn('grid-cols-1 gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]', panel === 'feed' ? 'hidden' : 'grid')}>
-        <Card className={cn('min-w-0 lg:order-2', panel !== 'team' && 'hidden lg:block')}>
+        <div className={cn('min-w-0 space-y-4 lg:order-2', panel !== 'team' && 'hidden lg:block')}>
+        <TeamNeeds variant="card" className="hidden lg:block" roster={roster} prepData={prepData} formatId={state.config.formatId} />
+        <Card className="min-w-0">
           <CardHeader className="pb-2">
             <CardTitle className="flex flex-wrap justify-between gap-1 text-base">
               <span>Your team ({roster.length}/{totalRounds})</span>
@@ -368,6 +399,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
             {queuePanel}
           </CardContent>
         </Card>
+        </div>
 
         <Card className={cn('min-w-0 lg:order-1', panel !== 'pool' && 'hidden lg:block')}>
           <CardHeader className="pb-2 space-y-2">
@@ -417,14 +449,16 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
           </CardHeader>
           <CardContent>
             {/* Fixed height: bot picks remove rows inside this box, so the page never jumps. */}
-            <div ref={poolScroll} data-pool-scroll className="h-[52dvh] min-h-72 overflow-y-auto overscroll-contain lg:h-[min(68vh,680px)]">
+            <span aria-live="polite" className="sr-only">{highlightedMon ? `${formatPokemonName(highlightedMon.name)}, ${priceLabel(highlightedMon.cost)}` : ''}</span>
+            <div ref={poolScroll} data-pool-scroll tabIndex={-1} className="focus-visible:outline-none focus-visible:ring-0 h-[52dvh] min-h-72 overflow-y-auto overscroll-contain lg:h-[min(68vh,680px)]">
               <ul className="divide-y">
-                {visible.slice(0, limit).map((p, row) => {
+                {shown.map((p, row) => {
                   const legal = legalIds.has(p.id)
                   const queued = queue.includes(p.id)
                   const name = formatPokemonName(p.name)
                   return (
-                    <li key={p.id} className="flex items-stretch gap-1">
+                    <li key={p.id} data-pool-id={p.id} data-highlighted={highlighted === p.id || undefined}
+                      className={cn('flex items-stretch gap-1 rounded-lg', highlighted === p.id && 'bg-primary/10 ring-2 ring-inset ring-primary')}>
                       <button
                         type="button"
                         onClick={() => setPending(p.id)}

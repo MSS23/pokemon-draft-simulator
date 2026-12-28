@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { KOMatrix } from '@/components/league/report/KOMatrix'
+import { MatchReportWorkspace } from '@/components/league/report/MatchReportWorkspace'
 import { ShowdownReview } from '@/components/league/report/ShowdownReview'
 import { emptyGame, type ReportGame, type RosterMon, type TeamSide } from '@/lib/match-report'
 
@@ -99,5 +100,35 @@ describe('ShowdownReview', () => {
     expect(cycled).toBe(1)
     const home = screen.getByRole('table', { name: 'Home Team' })
     expect(within(home).getByText('(1p)')).toBeTruthy()
+  })
+})
+
+describe('MatchReportWorkspace series', () => {
+  const show = (playoffBestOf?: number) =>
+    render(<MatchReportWorkspace names={names} rosters={rosters} bringSize={2} platform="switch" onSubmit={vi.fn()} playoffBestOf={playoffBestOf} />)
+  const addGame = (n: number, winner: string) => {
+    if (n > 1) fireEvent.click(screen.getByRole('button', { name: 'Add game' }))
+    const byHand = screen.queryByRole('button', { name: /Enter it by hand/ })
+    if (byHand) fireEvent.click(byHand)
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Winner' })).getByRole('radio', { name: new RegExp(winner) }))
+  }
+  const submit = () => screen.getByRole('button', { name: 'Submit result' })
+
+  it('holds a playoff report back until the series is finished', () => {
+    show(3)
+    addGame(1, 'Home Team')
+    expect(submit()).toBeDisabled()
+    expect(screen.getByText('Playoff best of 3: send it once one team has won 2.')).toBeInTheDocument()
+    addGame(2, 'Away Team')
+    addGame(3, 'Home Team')
+    expect(submit()).toBeEnabled()
+    expect(screen.queryByText(/Playoff best of/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add game' })).toBeNull()
+  })
+  it('takes one game of a regular-season match as before', () => {
+    show()
+    addGame(1, 'Home Team')
+    expect(submit()).toBeEnabled()
+    expect(screen.queryByText(/Playoff best of/)).toBeNull()
   })
 })

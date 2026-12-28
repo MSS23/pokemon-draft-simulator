@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useMemo, useDeferredValue } from 'react'
-import { PoolQuickFilters, type PoolQuickFiltersProps } from '@/components/draft/room/PoolQuickFilters'
+import { useState, useMemo, useDeferredValue, useRef } from 'react'
+import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
+import { POOL_SEARCH_ID, PoolQuickFilters, type PoolQuickFiltersProps } from '@/components/draft/room/PoolQuickFilters'
 import { Pokemon } from '@/types'
 import PokemonCard from './PokemonCard'
 import { Input } from '@/components/ui/input'
@@ -18,7 +19,8 @@ import { Slider } from '@/components/ui/slider'
 import { Search, SearchX, Filter, SortAsc, SortDesc, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PokemonGridSkeleton } from '@/components/ui/loading-states'
-import VirtualizedPokemonGrid from './VirtualizedPokemonGrid'
+import VirtualizedPokemonGrid, { PoolCell } from './VirtualizedPokemonGrid'
+import { formatPokemonName } from '@/utils/pokemon'
 import { TierDefinition } from '@/types'
 import { getPokemonTier } from '@/lib/tier-utils'
 
@@ -50,6 +52,8 @@ interface PokemonGridProps {
   tierConfig?: { tiers: TierDefinition[] }
   tierUsage?: Record<string, number>
   draftedByTeamMap?: Record<string, string>
+  /** Turns on the pool's keyboard shortcuts (draft room); called for "?". */
+  onHotkeyHelp?: () => void
 }
 
 type SortOption = 'dex' | 'name' | 'cost' | 'total' | 'hp' | 'attack' | 'defense' | 'specialAttack' | 'specialDefense' | 'speed'
@@ -105,6 +109,7 @@ export default function PokemonGrid({
   tierConfig,
   tierUsage = {},
   draftedByTeamMap = {},
+  onHotkeyHelp,
 }: PokemonGridProps) {
   const isTiered = scoringSystem === 'tiered' && tierConfig?.tiers?.length
   const [searchQuery, setSearchQuery] = useState('')
@@ -345,6 +350,22 @@ export default function PokemonGrid({
     [displayPokemon, draftedPokemonIds]
   )
 
+  const boxRef = useRef<HTMLDivElement>(null)
+  const byId = (id: string) => displayPokemon.find(p => p.id === id)
+  // Selecting goes through the same handler as a click, so the confirm step always follows.
+  const highlightedId = usePoolKeyboard({
+    ids: useMemo(() => displayPokemon.map(p => p.id), [displayPokemon]),
+    containerRef: boxRef,
+    searchId: POOL_SEARCH_ID,
+    query: poolControls?.value.query ?? searchQuery,
+    onClearQuery: () => (poolControls ? poolControls.onChange({ ...poolControls.value, query: '' }) : setSearchQuery('')),
+    onSelect: id => { if (id && !draftedPokemonIds.includes(id)) onViewDetails?.(byId(id)!) },
+    onQueue: id => { if (showWishlistButton && !draftedPokemonIds.includes(id)) onAddToWishlist?.(byId(id)!) },
+    onHelp: () => onHotkeyHelp?.(),
+    enabled: !!onHotkeyHelp && !isLoading,
+  })
+  const highlighted = highlightedId ? byId(highlightedId) : undefined
+
   const gridCols = {
     sm: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8',
     md: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7',
@@ -405,6 +426,7 @@ export default function PokemonGrid({
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                 <Input
+                  id="pokemon-search" name="pokemon-search"
                   placeholder="Search by name, type, ability, or move..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -655,8 +677,11 @@ export default function PokemonGrid({
       )}
 
       {/* Pokemon Grid - Virtualized for large lists */}
+      <span role="status" className="sr-only">{highlighted ? `${formatPokemonName(highlighted.name)}, ${highlighted.cost} points` : ''}</span>
+      <div ref={boxRef} tabIndex={-1} className="focus-visible:outline-none focus-visible:ring-0">
       {displayPokemon.length > 100 ? (
         <VirtualizedPokemonGrid
+          highlightedId={highlightedId}
           pokemon={displayPokemon}
           onViewDetails={onViewDetails}
           onQuickDraft={onQuickDraft}
@@ -680,14 +705,14 @@ export default function PokemonGrid({
           tierUsage={tierUsage}
         />
       ) : (
-        <div className={cn(
+        <div data-pool-grid className={cn(
           'grid gap-2 sm:gap-3 md:gap-4 lg:gap-5 xl:gap-6',
           'auto-rows-max',
           gridCols[cardSize]
         )}>
           {displayPokemon.map((p) => (
+            <PoolCell key={p.id} id={p.id} highlighted={highlightedId === p.id}>
             <PokemonCard
-              key={p.id}
               pokemon={p}
               onViewDetails={onViewDetails}
               onQuickDraft={onQuickDraft}
@@ -720,9 +745,11 @@ export default function PokemonGrid({
               size={cardSize}
               draftedByTeamName={draftedByTeamMap[p.id]}
             />
+            </PoolCell>
           ))}
         </div>
       )}
+      </div>
 
       {displayPokemon.length === 0 && (
         <div className="flex flex-col items-center rounded-xl border border-dashed bg-muted/30 px-6 py-12 text-center">

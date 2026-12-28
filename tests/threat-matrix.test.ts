@@ -90,6 +90,12 @@ describe('private book', () => {
       .toBe('Incineroar Flare Blitz vs Mega Charizard Y: 41.2%–48.9% (Guaranteed 3HKO)')
   })
 
+  it('keeps the per-hit breakdown of a multi-hit move', () => {
+    const r = { minPercent: 24, maxPercent: 28.1, min: 41, max: 48, defenderHp: 171 }
+    expect(pinLine('garchomp', 'Scale Shot', 'dragonite', r, [3, 5])).toBe('Garchomp Scale Shot vs Dragonite: 24.0%–28.1% per hit, 3–5 hits')
+    expect(pinLine('garchomp', 'Dual Wingbeat', 'dragonite', r, [2, 2])).toContain('per hit, 2 hits')
+  })
+
   it('pins once, refuses a seventh on one pair, and unpins', () => {
     let book = addPin(addPin(EMPTY_THREATS, key, 'a'), key, 'a')
     expect(book.pairs[key].pins).toEqual(['a'])

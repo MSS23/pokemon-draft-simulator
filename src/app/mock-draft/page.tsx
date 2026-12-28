@@ -7,6 +7,8 @@ import { suggestedBudget } from '@/lib/seo/format-content'
 import { MOCK_DEFAULTS, MockSetup } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { MockRecap } from '@/components/mock-draft/MockRecap'
+import { usePrepData } from '@/hooks/usePrepData'
+import { getPrepRules } from '@/lib/prep/format-rules'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { analytics } from '@/lib/analytics'
 import { DEFAULT_FORMAT } from '@/lib/formats'
@@ -190,6 +192,9 @@ export default function MockDraftPage() {
     }
   }
 
+  // Movepools for the team needs roles load after the first pick, when there is something to check.
+  const { data: prepData } = usePrepData(!!saved?.state.teams.some(t => t.isUser && t.picks.length > 0), getPrepRules(saved?.state.config.formatId).dataSource)
+
   const onStateChange = useCallback((state: MockDraftState) => {
     const prev = savedRef.current
     if (!prev) return
@@ -236,7 +241,7 @@ export default function MockDraftPage() {
         ) : isComplete(saved.state) ? (
           <MockRecap state={saved.state} onTryAgain={tryAgain} onRunForReal={() => analytics.mockToRealClicked()} />
         ) : (
-          <MockBoard state={saved.state} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
+          <MockBoard state={saved.state} prepData={prepData} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
         )}
       </div>
     </SidebarLayout>

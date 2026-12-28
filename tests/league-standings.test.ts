@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  tieExplainer,
+  tiebreakSteps,
   computeTeamRecords,
   rankStandings,
   groupByDivision,
@@ -138,5 +140,45 @@ describe('readStandingsTiebreak', () => {
     expect(readStandingsTiebreak(null)).toBe('ko_diff')
     expect(readStandingsTiebreak({ standingsTiebreak: 'nope' })).toBe('ko_diff')
     expect(readStandingsTiebreak({ standingsTiebreak: 'record_game_diff_h2h' })).toBe('record_game_diff_h2h')
+  })
+})
+
+describe('tiebreak explanations', () => {
+  const team = (teamId: string, wins = 0, draws = 0, pointDifferential = 0, losses = 0) => ({ teamId, wins, losses, draws, pointDifferential, team: { name: teamId } })
+  const played = (home: string, away: string, winner: string, ko: [number, number] = [4, 0], id = `${home}${away}`): StandingsMatch =>
+    ({ id, homeTeamId: home, awayTeamId: away, status: 'completed', winnerTeamId: winner, homeScore: ko[0], awayScore: ko[1], notes: null })
+  const notes = (rows: ReturnType<typeof team>[], matches: StandingsMatch[], mode: 'ko_diff' | 'record_game_diff_h2h', games: { matchId: string; winnerTeamId: string }[] = []) => {
+    const ranked = rankStandings(rows, matches, mode, games)
+    const explain = tieExplainer(ranked, matches, mode)
+    return ranked.slice(0, -1).map((r, i) => `${r.row.teamId}: ${explain(r, ranked[i + 1])}`)
+  }
+
+  it('lists the steps each order really uses', () => {
+    expect(tiebreakSteps('ko_diff', { win: 2, draw: 1 }).steps).toEqual(['Points (2 per win, 1 per draw)', 'KO difference (+/-)', 'Match wins'])
+    expect(tiebreakSteps('ko_diff').note).toContain('Head-to-head is not used')
+    expect(tiebreakSteps('record_game_diff_h2h').steps.map(s => s.split(' (')[0])).toEqual(['Match record', 'Game difference', 'Head-to-head among the tied teams', 'KO difference', 'Team name, A to Z'])
+  })
+
+  it('default order: KO difference, then wins, then says fully tied', () => {
+    expect(notes([team('A', 3, 0, 9), team('B', 2, 0, 7), team('C', 2, 0, 3), team('D', 1, 3, 3), team('E', 1, 3, 3)], [], 'ko_diff')).toEqual([
+      'A: null', 'B: KO diff +7 to +3 vs C', 'C: More wins vs D', 'D: Fully tied with E',
+    ])
+    expect(notes([team('A'), team('B')], [], 'ko_diff')).toEqual(['A: null'])
+    // Level on zero points after playing still needs a reason.
+    expect(notes([team('A', 0, 0, -2, 1), team('B', 0, 0, -6, 1), team('C', 0, 0, -6, 1)], [], 'ko_diff')).toEqual(['A: KO diff -2 to -6 vs B', 'B: Fully tied with C'])
+  })
+
+  it('record order: head-to-head decides after game difference', () => {
+    const level = [played('B', 'A', 'B'), played('A', 'C', 'A'), played('C', 'B', 'C')]
+    expect(notes([team('A'), team('B')], [played('B', 'A', 'B'), played('A', 'X', 'A'), played('Y', 'B', 'Y')], 'record_game_diff_h2h')).toEqual(['B: Wins H2H vs A'])
+    // A three-way circle: nobody leads head-to-head, so KO difference decides.
+    expect(notes([team('A'), team('B'), team('C')], [{ ...level[0], homeScore: 1 }, level[1], { ...level[2], homeScore: 2 }], 'record_game_diff_h2h')).toEqual(['A: KO diff +3 to -1 vs B', 'B: KO diff -1 to -2 vs C'])
+    expect(notes([team('B'), team('A')], [played('A', 'X', 'A'), played('B', 'Y', 'B')], 'record_game_diff_h2h')).toEqual(['A: Fully tied with B, listed A to Z'])
+  })
+
+  it('record order: game difference comes first', () => {
+    const matches = [played('A', 'X', 'A'), played('B', 'Y', 'B')]
+    const games = [['AX', 'A'], ['AX', 'A'], ['BY', 'B'], ['BY', 'B'], ['BY', 'Y']].map(([matchId, winnerTeamId]) => ({ matchId, winnerTeamId }))
+    expect(notes([team('B'), team('A')], matches, 'record_game_diff_h2h', games)).toEqual(['A: Game diff +2 to +1 vs B'])
   })
 })

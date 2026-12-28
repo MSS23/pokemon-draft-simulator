@@ -57,6 +57,43 @@ describe('scouting from completed match reports', () => {
     expect(games[0].won).toBe(true)
   })
 
+  describe('videos from both coaches', () => {
+    const [A, B] = ['aaaaaaaaaaa', 'bbbbbbbbbbb']
+    const sent = (...ids: (string | null)[]) => ({
+      winnerTeamId: OPP,
+      report: buildSubmittedReport(ids.map((id, i) => ({ ...switchGame(), gameNumber: i + 1, youtube: id ? { videoId: id, url: `https://youtu.be/${id}` } : undefined })), rosters),
+    })
+    const week = (home: object, away: object, notes: object = {}) => {
+      const m = match({ notes: { submissions: { home, away }, ...notes } })
+      return scoutWeeks([m], OPP, scoutGames([m], OPP))[0]
+    }
+
+    it('finds a video only the away coach attached, and keeps the stats of one report', () => {
+      const { games, otherVods } = week(sent(null), sent(A))
+      expect(games.map(g => [g.gameNumber, g.vodUrls])).toEqual([[1, [`https://youtu.be/${A}`]]])
+      expect(games[0].stats.o1).toEqual({ direct: 1, passive: 0, faints: 0 })
+      expect(otherVods).toEqual([])
+    })
+    it('keeps two recordings of one game, the approved side first, and one of the same video', () => {
+      const urls = (away: object, notes?: object) => week(sent(A), away, notes).games[0].vodUrls
+      expect(urls(sent(B))).toEqual([`https://youtu.be/${A}`, `https://youtu.be/${B}`])
+      expect(urls(sent(B), { approvedSide: 'away' })).toEqual([`https://youtu.be/${B}`, `https://youtu.be/${A}`])
+      const late = sent(A)
+      late.report.games[0].youtube!.url = `https://youtu.be/${A}?t=90s`
+      expect(urls(late)).toEqual([`https://youtu.be/${A}`])
+    })
+    it('lists a video of a game the kept report does not have, without counting that game', () => {
+      const w = week(sent(null), sent(null, B))
+      expect(w.games).toHaveLength(1)
+      expect(w.otherVods).toEqual([{ gameNumber: 2, url: `https://youtu.be/${B}` }])
+    })
+    it('counts neither report when the commissioner entered another score, but keeps the videos', () => {
+      const w = week(sent(A), sent(B), { approvedSide: null })
+      expect(w.games).toEqual([])
+      expect(w.otherVods.map(v => v.url)).toEqual([`https://youtu.be/${A}`, `https://youtu.be/${B}`])
+    })
+  })
+
   it('falls back to who scored or fainted when an older report has no bring list', () => {
     const report = buildSubmittedReport([switchGame()], rosters)
     // Reports made before bring lists were saved: strip the field.
@@ -90,7 +127,7 @@ describe('scouting from completed match reports', () => {
   it('uses legacy KO totals for a completed match without a report, labelled as inferred', () => {
     const legacy = new Map([['m1', { [OPP]: { o1: { k: 2, d: 0 }, o5: { k: 0, d: 1 }, o3: { k: 0, d: 0 } }, [ME]: { m1p: { k: 1, d: 2 } } }]])
     const games = scoutGames([match({ notes: 'Cross-conference', youtube_url: 'https://youtu.be/v' })], OPP, legacy)
-    expect(games).toEqual([expect.objectContaining({ gameNumber: 0, source: 'inferred', mons: ['o1', 'o5'], vodUrl: 'https://youtu.be/v' })])
+    expect(games).toEqual([expect.objectContaining({ gameNumber: 0, source: 'inferred', mons: ['o1', 'o5'], vodUrls: ['https://youtu.be/v'] })])
   })
 
   it('never surfaces prep, Build sets or team sheets stored beside the report (CTS privacy)', () => {
