@@ -167,9 +167,8 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
       {/* Current Pick Reveal */}
       {currentPick && (
         <Card className={cn(
-          'border-l-4 transition-all duration-300',
+          'transition-all duration-300',
           showReveal ? 'ring-2 ring-primary/30' : '',
-          teamColorMap.get(currentPick.team_id)?.border || 'border-l-primary'
         )}>
           <CardContent className="py-6">
             <div className="flex items-center justify-center gap-4">
@@ -251,9 +250,13 @@ export function DraftReplay({ picks, teams, draftName }: DraftReplayProps) {
           const colors = teamColorMap.get(team.id) || TEAM_COLORS[0]
 
           return (
-            <Card key={team.id} className={cn('border-l-4', colors.border)}>
+            <Card key={team.id}>
               <CardContent className="p-3">
-                <div className="text-xs font-semibold truncate">{team.name}</div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  {/* Team colour as a dot, not a coloured left stripe */}
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colors.hex }} aria-hidden="true" />
+                  <span className="truncate">{team.name}</span>
+                </div>
                 <div className="text-[10px] text-muted-foreground mb-2">{team.userName}</div>
                 <div className="space-y-1">
                   {roster.map((pick) => (

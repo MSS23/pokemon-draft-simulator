@@ -205,8 +205,7 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
                             <div
                               key={activity.id}
                               className={cn(
-                                'flex items-center gap-2.5 px-2.5 py-1.5 rounded-md border-l-[3px] transition-colors',
-                                colors.border,
+                                'flex items-center gap-2.5 px-2.5 py-1.5 rounded-md transition-colors',
                                 isUserTeam ? colors.bg : 'hover:bg-muted/40'
                               )}
                             >

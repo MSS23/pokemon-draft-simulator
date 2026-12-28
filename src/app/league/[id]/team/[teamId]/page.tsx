@@ -51,6 +51,8 @@ import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
 import dynamic from 'next/dynamic'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
+import { ownerSetsKey, usePrepState } from '@/components/prep/usePrepState'
+import { TeraCaptainsCard } from '@/components/league/TeraCaptainsCard'
 import { PokePasteExport } from '@/components/pokemon/PokePasteExport'
 import { formatSpread, type PokemonSet } from '@/lib/pokepaste-parser'
 
@@ -83,7 +85,9 @@ export default function TeamDetailPage() {
   const [identityModalOpen, setIdentityModalOpen] = useState(false)
   const { data: pokemonById } = usePokemonIndexById()
 
-  const [importedSets, setImportedSets] = useState<PokemonSet[]>([])
+  // Owner only: saved where Matchup Prep reads pasted sets, so an import survives a reload and seeds Build.
+  const [importedSets, setImportedSets] = usePrepState<PokemonSet[]>(
+    ownerSetsKey(leagueId, teamId, viewerRole === 'owner' ? authUser?.id : null), [])
 
   const [fixtures, setFixtures] = useState<Fixture[]>([])
   const [matchHistory, setMatchHistory] = useState<Array<{
@@ -392,6 +396,7 @@ export default function TeamDetailPage() {
           {/* Roster Tab */}
           <TabsContent value="roster" className="space-y-4">
             <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
+            <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={viewerRole === 'owner'} />
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
@@ -446,7 +451,10 @@ export default function TeamDetailPage() {
                 {importedSets.length > 0 && (
                   <div className="mt-6 pt-4 border-t space-y-3">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
+                      <div>
+                        <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
+                        <p className="text-xs text-muted-foreground">Saved privately. Matchup Prep and Build use these sets.</p>
+                      </div>
                       <Button
                         size="sm"
                         variant="ghost"

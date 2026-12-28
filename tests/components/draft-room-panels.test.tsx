@@ -50,6 +50,8 @@ describe('teams panel numbers', () => {
     expect(a.querySelector('[data-testid="team-slots"]')?.textContent).toBe('2/10')
     expect(a.querySelector('[data-testid="team-budget"]')?.textContent).toBe('78 left')
     expect(a.querySelector('[data-testid="team-spent"]')?.textContent).toBe('22 spent')
+    expect(a.querySelector('[data-testid="viewer-avg-slot"]')?.textContent).toBe('avg 9/slot')
+    expect(screen.getByTestId('team-chip-b').querySelector('[data-testid="viewer-avg-slot"]')).toBeNull()
     expect(screen.getByTestId('team-chip-b').getAttribute('aria-current')).toBe('true')
     expect(screen.getByTestId('team-chip-c').textContent).toContain('Next')
     expect(screen.getByTestId('viewer-turn').textContent).toBe('Your turn in 4 picks')

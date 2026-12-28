@@ -25,7 +25,8 @@ type Props = {
 
 function validSide(side: Side) {
   return !!side && typeof side === 'object' && Object.values(side).every(e =>
-    e && ['lead','back'].includes(e.role) && (e.kos === null || (Number.isInteger(e.kos) && e.kos >= 0 && e.kos <= 4)))
+    // Up to 6 KOs: a singles game brings six a side (SLOT_LAYOUT).
+    e && ['lead','back'].includes(e.role) && (e.kos === null || (Number.isInteger(e.kos) && e.kos >= 0 && e.kos <= 6)))
 }
 
 function load(storage: string | null, format: 1 | 3): Book {
@@ -164,7 +165,7 @@ function Editor({ data, onBuildItemChange, onTeamImport, chosen, mine: roster, t
     </div>
     {(sweep || book.format === 1) && <p className="text-xs text-muted-foreground">{sweep ? 'Decided in two games.' : 'Only Game 1 counts.'} Later notes are kept and excluded from totals.</p>}
     {summary ? <GameSummary own={ownTeam} myItems={myItems} moves={book.openSheet ? undefined : moves} items={items} games={games} mine={mine} theirs={theirs} /> : <>
-      <OwnTeamPaste mine={mine} own={ownTeam} onTeamImport={onTeamImport} onImport={own => {
+      <OwnTeamPaste mine={mine} own={ownTeam} chosen={chosen} onTeamImport={onTeamImport} onImport={own => {
         const clear = (items?: Record<string,string>) => items && Object.fromEntries(
           Object.entries(items).filter(([id]) => !Object.hasOwn(own, id))
         )

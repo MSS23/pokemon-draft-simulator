@@ -15,6 +15,7 @@ const tick = vi.fn()
 vi.mock('@/lib/draft-tick', () => ({ processDraftTick: (id: string) => tick(id) }))
 
 let participants: string[] = []
+let participantError: { message: string } | null = null
 vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
     from() {
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabase-server', () => ({
       builder.select = () => builder
       builder.limit = () => builder
       builder.eq = (col: string, val: string) => { if (col === 'user_id') userId = val; return builder }
-      builder.maybeSingle = async () => ({ data: participants.includes(userId) ? { id: 'p1' } : null, error: null })
+      builder.maybeSingle = async () => ({ data: participantError ? null : participants.includes(userId) ? { id: 'p1' } : null, error: participantError })
       return builder
     },
   }),
@@ -42,6 +43,7 @@ function callTick(headers: Record<string, string> = {}, guestCookie?: string) {
 describe('/api/draft/[id]/tick auth', () => {
   beforeEach(() => {
     currentUser = null
+    participantError = null
     participants = ['user_host', 'guest-abc']
     process.env.CRON_SECRET = 'cron-secret'
     tick.mockResolvedValue({ draftId: DRAFT, action: 'none', detail: 'raw rpc error text' })
@@ -64,6 +66,18 @@ describe('/api/draft/[id]/tick auth', () => {
     expect(res.status).toBe(200)
     expect(tick).toHaveBeenCalledTimes(1)
     expect(await res.json()).toEqual({ draftId: DRAFT, action: 'none' })
+  })
+
+  it('allows retry after a temporary participant lookup failure', async () => {
+    currentUser = 'user_host'
+    participantError = { message: 'database temporarily unavailable' }
+    const failed = await callTick()
+    expect(failed.status).toBe(500)
+    expect(await failed.json()).toEqual({ error: 'Tick failed' })
+    expect(tick).not.toHaveBeenCalled()
+    participantError = null
+    expect((await callTick()).status).toBe(200)
+    expect(tick).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the auto-picked species name for the client toast', async () => {

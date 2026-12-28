@@ -58,6 +58,14 @@ until they are applied (staging first, prod only with Manraj's OK):
   Manraj's OK; prod apply in the Friday 4 Dec batch. The chat UI is on behind
   `env.features.teamChat`, so ship the app deploy only after this is applied.
 
+### Pending (2026-12-27, batch 4, not applied anywhere)
+
+- `20261227180000_match_reschedule_proposals` (`065`): `reschedule_match`
+  SECURITY DEFINER RPC (authenticated): a coach proposes up to 3 times, the
+  other coach accepts one, the commissioner sets the time; proposals in
+  `matches.notes.reschedule`. Until applied, only the commissioner can move a
+  match (the app falls back to the direct update).
+
 After an MCP apply, repair each ledger row to the file version as above.
 
 ## Rules

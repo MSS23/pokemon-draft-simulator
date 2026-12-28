@@ -88,6 +88,9 @@ export const TeamsStrip = memo(function TeamsStrip({
               <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
                 <span data-testid="team-slots">{s.slotsFilled}/{s.rosterSize}</span>
                 {showBudget && <span data-testid="team-budget">{s.budgetLeft} left</span>}
+                {showBudget && isViewer && s.slotsFilled < s.rosterSize && (
+                  <span data-testid="viewer-avg-slot">avg {Math.floor(s.budgetLeft / (s.rosterSize - s.slotsFilled))}/slot</span>
+                )}
                 <span data-testid="team-spent">{s.spent} spent</span>
                 {team.penaltyPending && <span className="text-red-600 dark:text-red-400 font-semibold">penalty</span>}
               </div>

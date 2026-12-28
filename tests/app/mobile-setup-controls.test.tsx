@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render as rtlRender, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import CreateDraftPage from '@/app/create-draft/page'
 import JoinTournamentPage from '@/app/join-tournament/page'
+
+// The root layout wraps every page in QueryProvider; the create-draft rule editors use react-query.
+const render = (ui: React.ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),

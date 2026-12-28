@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const dataDir = join(__dirname, '..', '..', 'public', 'data')
@@ -53,6 +53,7 @@ const getDraftState = vi.fn(async (_id: string) => ({
 vi.mock('@/lib/draft-service', () => ({ DraftService: { getDraftState: (id: string) => getDraftState(id) } }))
 
 import DraftPrepPage from '@/app/draft/[id]/prep/page'
+import { PrepWorkspace } from '@/components/prep/PrepWorkspace'
 
 const renderPage = () =>
   render(<QueryClientProvider client={new QueryClient()}><DraftPrepPage /></QueryClientProvider>)
@@ -104,5 +105,54 @@ describe('/draft/[id]/prep (no league)', () => {
     fireEvent.click(screen.getByText('Change'))
     await waitFor(() => expect(selected('Your team')).toBe('Charlie'))
     expect(selected('Opponent')).toBe('Alpha')
+  })
+})
+
+describe('switching account while the workspace stays open on the same matchup', () => {
+  const teams = [{ id: 't1', name: 'Alpha' }, { id: 't2', name: 'Bravo' }]
+  const rosters = [
+    { id: 'p1', teamId: 't1', pokemonId: '445', pokemonName: 'Garchomp' },
+    { id: 'p2', teamId: 't2', pokemonId: '727', pokemonName: 'Incineroar' },
+  ]
+  const loadPicks = async () => rosters
+  const client = new QueryClient()
+  const as = (user: string) => (
+    <QueryClientProvider client={client}>
+      <PrepWorkspace teams={teams} storeKey={`prep:l1:${user}`} loadPicks={loadPicks} basePath="/prep" needTeamsText="" />
+    </QueryClientProvider>
+  )
+  const SECRET = 'Garchomp @ Secret of A'
+  const visiblePanel = () => within(document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')!)
+  const open = (title: RegExp) => {
+    const button = visiblePanel().getByRole('button', { name: title })
+    if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button)
+  }
+  const type = (field: HTMLElement) => {
+    fireEvent.change(field, { target: { value: SECRET } })
+    expect(field).toHaveValue(SECRET)
+  }
+  const teamPaste = () => { open(/^Show paste/); return visiblePanel().getByLabelText('My team (Showdown) paste') }
+  const importBox = () => { open(/^Import paste/); return visiblePanel().getByLabelText('Showdown team') }
+  const rentalBox = () => visiblePanel().getByLabelText(/Rental Team code/)
+
+  beforeEach(() => { localStorage.clear() })
+
+  it.each([
+    ['edited team on the Matchup doc', 'doc', teamPaste],
+    ['edited team on Game notes', 'games', teamPaste],
+    ['edited team on Build', 'build', teamPaste],
+    ['import text on Build', 'build', importBox],
+    ['unsaved Rental Team code on Build', 'build', rentalBox],
+  ])('the next account never sees the %s', async (_, tab, field) => {
+    nav.search = `team=t1&opponent=t2&tab=${tab}`
+    const { rerender } = render(as('user_a'))
+    await waitFor(() => expect(visiblePanel().getByText('My team (Showdown)')).toBeTruthy())
+    type(field())
+    rerender(as('user_a'))
+    expect(field()).toHaveValue(SECRET) // an ordinary re-render keeps the edit
+
+    rerender(as('user_b'))
+    expect(field()).not.toHaveValue(SECRET)
+    expect(document.body.innerHTML).not.toContain('Secret of A')
   })
 })

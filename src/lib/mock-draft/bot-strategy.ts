@@ -10,6 +10,7 @@ const DUPLICATE_TYPE_PENALTY = 0.75
 const SECOND_MEGA_PENALTY = 0.5
 
 export const isMegaName = (name: string): boolean => /\bmega\b/i.test(name.replace(/[-_]/g, ' '))
+export const isMegaStone = (item: string): boolean => /ite(?: [XYZ])?$/i.test(item) && !/^eviolite$/i.test(item)
 
 /** Base value: BST, or cost when the pool has no stats. */
 const baseValue = (p: MockPokemon): number => (p.bst > 0 ? p.bst : p.cost * 10)

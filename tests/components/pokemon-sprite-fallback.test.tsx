@@ -21,6 +21,21 @@ describe('Pokémon image fallback chain', () => {
     expect(img().getAttribute('src')).toBe(getPokemonImageChain('6', 'Charizard')[0])
   })
 
+  it('a reused sprite never shows the previous Pokémon\'s fallback step for a new one', () => {
+    const { rerender } = render(<PokemonSprite pokemonId="10296" pokemonName="Floette-Mega" />)
+    const img = screen.getByRole('img') as HTMLImageElement
+    fireEvent.error(img)
+    fireEvent.error(img)
+    const seen: (string | null)[] = []
+    const observer = new MutationObserver(records => records.forEach(r => seen.push((r.target as HTMLImageElement).getAttribute('src'))))
+    observer.observe(img, { attributes: true, attributeFilter: ['src'] })
+    rerender(<PokemonSprite pokemonId="6" pokemonName="Charizard" />)
+    seen.push(...observer.takeRecords().map(r => (r.target as HTMLImageElement).getAttribute('src')))
+    observer.disconnect()
+    // One swap, straight to the new Pokémon's first image: no stale step in between.
+    expect(seen).toEqual([getPokemonImageChain('6', 'Charizard')[0]])
+  })
+
   it('advancePokemonImage ends on the placeholder and restarts for another Pokémon', () => {
     const img = document.createElement('img')
     const chain = getPokemonImageChain('10035', 'Charizard-Mega-Y')

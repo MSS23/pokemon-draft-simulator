@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Upload, Download, FileText, Check, X, AlertCircle, Link, Loader2 } from 'lucide-react'
+import { Upload, Download, FileText, Check, X, AlertCircle, Link, Loader2, Table2 } from 'lucide-react'
 import {
   processCustomPricingFile,
   downloadSampleCSV,
@@ -18,6 +18,8 @@ import {
 } from '@/lib/csv-parser'
 import { loadPokemonNameIndex } from '@/lib/pokemon-api'
 import { canonicalPokemonKey, resolvePokemonName } from '@/lib/pokemon-aliases'
+import { SheetsImporter } from '@/components/sheets-import/SheetsImporter'
+import type { ImportedPool } from '@/lib/sheets-import/preview'
 
 interface CSVUploadProps {
   onPricingParsed: (pricing: Record<string, number>, stats: ParsedCSVResult['stats'], extra?: { banned?: string[]; tiers?: TierInfo[] }) => void
@@ -25,7 +27,7 @@ interface CSVUploadProps {
   className?: string
 }
 
-type InputMode = 'file' | 'url'
+type InputMode = 'file' | 'url' | 'preview'
 
 export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUploadProps) {
   const [isProcessing, setIsProcessing] = useState(false)
@@ -72,6 +74,13 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
         tiers: parseResult.tiers,
       })
     }
+  }
+
+  // The previewing importer already resolved every name, so its pool goes straight to the parent.
+  const handleImportedPool = (pool: ImportedPool) => {
+    setSourceName('Google Sheets import')
+    setResult({ success: true, data: pool.pricing, stats: pool.stats, tiers: pool.tiers, banned: pool.banned.length ? pool.banned : undefined })
+    onPricingParsed(pool.pricing, pool.stats, { banned: pool.banned, tiers: pool.tiers })
   }
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -183,7 +192,23 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
                   <Link className="h-3 w-3" />
                   Google Sheets
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={inputMode === 'preview'}
+                  onClick={() => setInputMode('preview')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 text-xs min-h-11 py-1.5 rounded transition-colors ${
+                    inputMode === 'preview'
+                      ? 'bg-white dark:bg-card shadow-sm font-medium'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Table2 className="h-3 w-3" />
+                  Board + preview
+                </button>
               </div>
+
+              {/* Google Sheets board or table, with column mapping and a per-row preview */}
+              {inputMode === 'preview' && <SheetsImporter purpose="pool" onApply={handleImportedPool} />}
 
               {/* File Upload */}
               {inputMode === 'file' && (
@@ -351,7 +376,7 @@ export default function CSVUpload({ onPricingParsed, onClear, className }: CSVUp
           )}
 
           {/* Help text (only show when no result) */}
-          {!result?.success && (
+          {!result?.success && inputMode !== 'preview' && (
             <p className="text-xs text-muted-foreground">
               {inputMode === 'url'
                 ? 'Sheet must be shared publicly. Supports tiered columns like "S Tier (60)" or "£2,000", or simple "pokemon,cost" format.'

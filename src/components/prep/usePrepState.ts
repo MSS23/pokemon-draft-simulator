@@ -25,3 +25,10 @@ export function usePrepState<T>(key: string | null, initial: T) {
   const { book, cached, status, resolve, retry } = state.sync.read()
   return [book.value, state.set, { cached, status, resolve, retry }] as const
 }
+
+/**
+ * The team page's Pokepaste import, kept where league Matchup Prep reads pasted sets
+ * (`prep:<league>:<user>:sets:<team>`). Null unless the viewer owns the team: nothing is read or written.
+ */
+export const ownerSetsKey = (leagueId: string, teamId: string, ownerUserId: string | null | undefined): string | null =>
+  ownerUserId ? `prep:${leagueId}:${ownerUserId}:sets:${teamId}` : null

@@ -5,7 +5,7 @@ import { BookOpen, Flag, Search } from 'lucide-react'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
 import { Input } from '@/components/ui/input'
 import { CollapsibleBlock, HQCard, MoveChip, SectionHeader, STATUS_FILL } from '@/components/team-hq/ui'
-import { FLAG_CATEGORIES, flagLabel, flagMatrix, whoLearns, type FlagMon } from '@/lib/prep/flags'
+import { PREP_FLAG_CATEGORIES, flagLabel, flagMatrix, whoLearns, type FlagMon } from '@/lib/prep/flags'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { cn } from '@/lib/utils'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -20,7 +20,7 @@ interface Props {
 /** View 1: who learns a move, the flag matrix and full movepools, for the opponent's team. */
 export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
   const team: FlagMon[] = useMemo(() => mons.map(m => ({ name: m.name, abilities: m.abilities })), [mons])
-  const allRows = useMemo(() => flagMatrix(team, data), [team, data])
+  const allRows = useMemo(() => flagMatrix(team, data, { from: PREP_FLAG_CATEGORIES }), [team, data])
   const rules = usePrepRules()
   const [picked, setPicked] = useState('')
   const [category, setCategory] = useState('all')
@@ -52,7 +52,7 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
           {picked && data.moves[picked] && <p className="text-sm">{data.moves[picked].shortDesc}</p>}
           <select aria-label="Pick a move or ability" className={cn(selectClass, 'w-full sm:w-80')} value={picked} onChange={e => setPicked(e.target.value)}>
             <option value="">Pick a move or ability</option>
-            {FLAG_CATEGORIES.map(c => {
+            {PREP_FLAG_CATEGORIES.map(c => {
               const options = allRows.filter(r => r.category === c.id)
               return options.length ? (
                 <optgroup key={c.id} label={c.label}>
@@ -97,7 +97,7 @@ export function PrepMovesTab({ mons, data, onSendToCalc }: Props) {
             <>
               <select aria-label="Category" className={selectClass} value={category} onChange={e => setCategory(e.target.value)}>
                 <option value="all">All categories</option>
-                {FLAG_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                {PREP_FLAG_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
               <label className="flex min-h-11 md:min-h-8 items-center gap-2 text-sm">
                 <input type="checkbox" checked={hideEmpty} onChange={e => setHideEmpty(e.target.checked)} />

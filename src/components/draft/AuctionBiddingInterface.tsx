@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -10,7 +10,7 @@ import { createLogger } from '@/lib/logger'
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion'
 
 const log = createLogger('AuctionBiddingInterface')
-import { DollarSign, Gavel, Trophy, AlertCircle, Crown, Zap } from 'lucide-react'
+import { DollarSign, Gavel, Trophy, AlertCircle, Crown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import AuctionBidHistory, { BidHistoryEntry } from './AuctionBidHistory'
 import { toast } from 'sonner'
@@ -22,10 +22,11 @@ import {
   celebrationVariants,
   useReducedMotion,
   REDUCED_MOTION_VARIANTS,
-  getTimerColor,
+  getAuctionTimerColor,
 } from '@/lib/draft-animations'
 import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
+import { bidProblem, isUrgent, maxSafeBid, QUICK_BIDS } from '@/utils/budget-feasibility'
 
 interface AuctionBiddingInterfaceProps {
   currentAuction: {
@@ -48,8 +49,10 @@ interface AuctionBiddingInterfaceProps {
     draftOrder: number
   }>
   timeRemaining: number
-  /** The viewer's roster is full: the server refuses their bids, so the controls are off. */
-  rosterFull?: boolean
+  /** The viewer's open roster slots, this lot's included. 0 = full: the server refuses their bids. */
+  openSlots: number
+  /** Points kept back for each other open slot; 0 when the draft has no points reserve. */
+  minBid?: number
   isUserTurn: boolean
   onPlaceBid: (amount: number) => Promise<void>
   className?: string
@@ -148,7 +151,8 @@ export default function AuctionBiddingInterface({
   teams,
   timeRemaining,
   isUserTurn,
-  rosterFull = false,
+  openSlots,
+  minBid = 1,
   onPlaceBid,
   className,
 }: AuctionBiddingInterfaceProps) {
@@ -164,7 +168,9 @@ export default function AuctionBiddingInterface({
   } | null>(null)
   const reducedMotion = useReducedMotion()
 
+  const rosterFull = openSlots <= 0
   const userTeam = teams.find((team) => team.id === userTeamId)
+  const maxSafe = userTeam ? maxSafeBid(userTeam.budgetRemaining, openSlots, minBid) : 0
   const currentBidder = currentAuction?.current_bidder
     ? teams.find((team) => team.id === currentAuction.current_bidder)
     : null
@@ -213,9 +219,9 @@ export default function AuctionBiddingInterface({
 
           if (!isUserBid) {
             notificationService.notifyBidPlaced(
-              latestBid.teamName,
+              formatPokemonName(currentAuction.pokemon_name),
               latestBid.bidAmount,
-              currentAuction.pokemon_name,
+              latestBid.teamName,
               false
             )
           }
@@ -241,12 +247,14 @@ export default function AuctionBiddingInterface({
     }
   }, [currentAuction?.status, currentBidder, currentAuction?.pokemon_name, currentAuction?.current_bid, teams])
 
-  const handlePlaceBid = useCallback(async () => {
-    if (!currentAuction || !userTeam || isPlacingBid) return
+  /** The rules place_bid enforces, for the quick bids and the typed one alike. */
+  const canBid = (amount: number): boolean =>
+    !!currentAuction && !!userTeam && currentAuction.status === 'active' && timeRemaining > 0 &&
+    !rosterFull && !isUserWinning && !isPlacingBid &&
+    !bidProblem(amount, { currentBid: currentAuction.current_bid, budget: userTeam.budgetRemaining, maxSafe })
 
-    const amount = parseInt(bidAmount)
-    if (isNaN(amount) || amount <= currentAuction.current_bid) return
-    if (amount > userTeam.budgetRemaining) return
+  const placeBid = async (amount: number) => {
+    if (!currentAuction || !userTeam || !canBid(amount)) return
 
     try {
       setIsPlacingBid(true)
@@ -258,9 +266,9 @@ export default function AuctionBiddingInterface({
       // Bid history is recorded server-side by the place_bid RPC.
 
       notificationService.notifyBidPlaced(
-        userTeam.name,
+        formatPokemonName(currentAuction.pokemon_name),
         amount,
-        currentAuction.pokemon_name,
+        userTeam.name,
         true
       )
 
@@ -283,26 +291,7 @@ export default function AuctionBiddingInterface({
     } finally {
       setIsPlacingBid(false)
     }
-  }, [currentAuction, userTeam, isPlacingBid, bidAmount, onPlaceBid])
-
-  const canBid = useCallback(() => {
-    if (
-      !currentAuction ||
-      !userTeam ||
-      currentAuction.status !== 'active'
-    )
-      return false
-    if (rosterFull) return false
-    if (currentAuction.current_bidder === userTeamId) return false
-
-    const amount = parseInt(bidAmount)
-    if (isNaN(amount) || amount <= currentAuction.current_bid) return false
-    if (amount > userTeam.budgetRemaining) return false
-
-    return true
-  }, [currentAuction, userTeam, userTeamId, bidAmount, rosterFull])
-
-  const quickBidAmounts = [1, 5, 10]
+  }
 
   // No active auction - waiting for nomination
   if (!currentAuction) {
@@ -396,7 +385,11 @@ export default function AuctionBiddingInterface({
   }
 
   // Active auction
-  const timerColor = getTimerColor(timeRemaining, totalDuration.current || 60)
+  const timerColor = getAuctionTimerColor(timeRemaining, totalDuration.current || 60)
+  const typedBid = Number(bidAmount)
+  const typedProblem = userTeam && !rosterFull && !isUserWinning && bidAmount
+    ? bidProblem(typedBid, { currentBid: currentAuction.current_bid, budget: userTeam.budgetRemaining, maxSafe })
+    : null
 
   return (
     <Card
@@ -405,6 +398,15 @@ export default function AuctionBiddingInterface({
         className
       )}
     >
+      {/* Final 5 seconds: a ring on the card edge that holds still under reduced motion */}
+      {currentAuction.status === 'active' && isUrgent(timeRemaining) && (
+        <div
+          data-urgent
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 rounded-xl ring-4 ring-inset ring-red-600 motion-safe:animate-pulse dark:ring-red-500"
+        />
+      )}
+
       {/* SOLD overlay */}
       <AnimatePresence>
         {showSold && soldInfo && (
@@ -428,15 +430,16 @@ export default function AuctionBiddingInterface({
           </div>
           <div className="flex items-center gap-2">
             <motion.span
+              data-testid="auction-clock"
               className="text-2xl font-mono font-black"
               style={{ color: timerColor }}
               animate={
-                timeRemaining <= 10
+                timeRemaining <= 10 && !reducedMotion
                   ? { scale: [1, 1.08, 1] }
                   : { scale: 1 }
               }
               transition={
-                timeRemaining <= 10
+                timeRemaining <= 10 && !reducedMotion
                   ? { duration: 0.6, repeat: Infinity }
                   : {}
               }
@@ -450,6 +453,7 @@ export default function AuctionBiddingInterface({
         {/* Timer progress bar */}
         <div className="h-1 bg-muted">
           <motion.div
+            data-testid="auction-clock-bar"
             className="h-full"
             style={{ backgroundColor: timerColor }}
             animate={{
@@ -474,7 +478,7 @@ export default function AuctionBiddingInterface({
               exit={{ opacity: 0, scale: 0.8 }}
               transition={{ duration: 0.2 }}
             >
-              <span className="text-2xl md:text-3xl font-black text-red-400 drop-shadow-lg">
+              <span className="text-2xl md:text-3xl font-black text-destructive drop-shadow-lg">
                 {timeRemaining <= 2 ? 'Going twice...' : 'Going once...'}
               </span>
             </motion.div>
@@ -579,56 +583,39 @@ export default function AuctionBiddingInterface({
 
           {/* Quick bid buttons + custom bid */}
           <div className="space-y-3">
-            {/* Quick bid row */}
-            <div className="grid grid-cols-4 gap-2">
-              {quickBidAmounts.map((increment) => {
-                const quickBidValue = currentAuction.current_bid + increment
-                const canAfford =
-                  userTeam && quickBidValue <= userTeam.budgetRemaining
-                const disabled =
-                  !canAfford || isUserWinning || isPlacingBid || rosterFull
+            {userTeam && (
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-lg border bg-muted/50 px-3 py-2">
+                <span className="text-sm font-semibold">
+                  Max safe bid <span data-testid="max-safe-bid" className="ml-1 text-lg tabular-nums">${maxSafe}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {rosterFull
+                    ? 'No open slots'
+                    : openSlots === 1 || minBid === 0
+                      ? 'Your whole budget'
+                      : `Keeps $${minBid} for each of your ${openSlots - 1} other open slot${openSlots === 2 ? '' : 's'}`}
+                </span>
+              </div>
+            )}
 
+            {/* One tap places the bid */}
+            <div role="group" aria-label="Quick bids" className="grid grid-cols-3 gap-2">
+              {QUICK_BIDS.map((increment) => {
+                const amount = currentAuction.current_bid + increment
                 return (
                   <Button
                     key={increment}
                     variant="outline"
-                    onClick={() => {
-                      setBidAmount(quickBidValue.toString())
-                    }}
-                    disabled={disabled}
-                    className={cn(
-                      'h-12 text-sm font-bold border-border bg-muted hover:bg-muted/80 text-foreground',
-                      disabled && 'opacity-40'
-                    )}
-                    title={`Bid $${quickBidValue}`}
+                    onClick={() => void placeBid(amount)}
+                    disabled={!canBid(amount)}
+                    aria-label={`Bid $${amount} (+${increment})`}
+                    className="h-12 border-border bg-muted text-sm font-bold text-foreground hover:bg-muted/80 disabled:opacity-40"
                   >
-                    <span className="text-muted-foreground text-xs">+{increment}</span>
-                    <span className="ml-1">${quickBidValue}</span>
+                    +{increment}
+                    <span className="ml-1.5 text-xs font-medium text-muted-foreground">${amount}</span>
                   </Button>
                 )
               })}
-              {/* Match + 1 button */}
-              <Button
-                variant="outline"
-                onClick={() => {
-                  const matchPlusOne = currentAuction.current_bid + 1
-                  setBidAmount(matchPlusOne.toString())
-                }}
-                disabled={
-                  !userTeam ||
-                  currentAuction.current_bid + 1 > userTeam.budgetRemaining ||
-                  isUserWinning ||
-                  rosterFull ||
-                  isPlacingBid
-                }
-                className={cn(
-                  'h-12 text-sm font-bold border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-800 dark:border-amber-700/50 dark:bg-amber-900/20 dark:hover:bg-amber-900/40 dark:text-amber-400',
-                  (isUserWinning || isPlacingBid) && 'opacity-40'
-                )}
-              >
-                <Zap className="h-3.5 w-3.5 mr-1" />
-                +1
-              </Button>
             </div>
 
             {/* Custom bid row */}
@@ -636,22 +623,25 @@ export default function AuctionBiddingInterface({
               <div className="relative flex-1">
                 <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
+                  id="custom-bid"
+                  name="custom-bid"
+                  aria-label="Custom bid"
                   type="number"
                   value={bidAmount}
                   onChange={(e) => setBidAmount(e.target.value)}
                   placeholder="Custom bid"
                   min={currentAuction.current_bid + 1}
-                  max={userTeam?.budgetRemaining || 100}
+                  max={maxSafe}
                   className="pl-9 h-12 text-lg font-semibold text-center bg-background border-border text-foreground"
                 />
               </div>
               <Button
-                onClick={handlePlaceBid}
-                disabled={!canBid() || isPlacingBid}
+                onClick={() => void placeBid(typedBid)}
+                disabled={!canBid(typedBid)}
                 className={cn(
                   'h-12 px-8 text-base font-bold',
-                  canBid()
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  canBid(typedBid)
+                    ? 'bg-green-700 hover:bg-green-800 text-white'
                     : 'bg-muted text-muted-foreground'
                 )}
               >
@@ -682,18 +672,18 @@ export default function AuctionBiddingInterface({
 
             {/* Validation messages */}
             <AnimatePresence>
-              {bidAmount &&
-                parseInt(bidAmount) > (userTeam?.budgetRemaining || 0) && (
-                  <motion.div
-                    className="flex items-center gap-1.5 text-xs text-red-400 bg-red-900/20 p-2 rounded"
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0 }}
-                  >
-                    <AlertCircle className="h-3 w-3" />
-                    Bid exceeds your remaining budget
-                  </motion.div>
-                )}
+              {typedProblem && (
+                <motion.div
+                  role="status"
+                  className="flex items-center gap-1.5 rounded bg-red-600/10 p-2 text-xs text-red-700 dark:text-red-400"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                >
+                  <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  {typedProblem}
+                </motion.div>
+              )}
             </AnimatePresence>
           </div>
 

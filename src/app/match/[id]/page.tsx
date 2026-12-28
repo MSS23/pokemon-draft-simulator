@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { LeagueService } from '@/lib/league-service'
+import { LeagueService, type MatchConfirmationStatus } from '@/lib/league-service'
 import { UserSessionService } from '@/lib/user-session'
 import type { Match, League, Team, Standing, Pick } from '@/types'
 import { format } from 'date-fns'
@@ -33,7 +33,7 @@ export default function MatchDetailPage() {
   const [standings, setStandings] = useState<(Standing & { team: Team })[]>([])
   const [submissionStatus, setSubmissionStatus] = useState<{
     homeSubmitted: boolean; awaySubmitted: boolean
-    confirmationStatus: 'none' | 'pending' | 'confirmed' | 'disputed'
+    confirmationStatus: 'none' | MatchConfirmationStatus
   }>({ homeSubmitted: false, awaySubmitted: false, confirmationStatus: 'none' })
   const [isLoading, setIsLoading] = useState(true)
   const [userId, setUserId] = useState<string | null>(null)
@@ -269,6 +269,12 @@ export default function MatchDetailPage() {
                     <span className="text-sm">
                       Waiting for {!submissionStatus.homeSubmitted ? 'home' : 'away'} team to submit result
                     </span>
+                  </>
+                )}
+                {submissionStatus.confirmationStatus === 'awaiting_approval' && (
+                  <>
+                    <Clock className="h-4 w-4 text-yellow-500" />
+                    <span className="text-sm">Both teams agree. Waiting for the commissioner to approve.</span>
                   </>
                 )}
                 {submissionStatus.confirmationStatus === 'disputed' && (

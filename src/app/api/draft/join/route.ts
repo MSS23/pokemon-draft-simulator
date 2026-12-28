@@ -29,12 +29,13 @@ export async function GET(request: NextRequest) {
   if (!roomCode || !/^[a-z0-9]{6}$/.test(roomCode)) {
     return NextResponse.json({ error: 'Enter a valid 6-character room code.' }, { status: 400 })
   }
-  const { data } = await createServiceRoleClient()
+  const { data, error } = await createServiceRoleClient()
     .from('drafts')
     .select('room_code, status, format, max_teams, has_password, settings, teams(id), participants(display_name, is_host)')
     .ilike('room_code', roomCode)
     .is('deleted_at', null)
     .maybeSingle()
+  if (error) return NextResponse.json({ error: 'Could not load this draft. Please try again.' }, { status: 503 })
   // Generated types lack the drafts->participants relation (same cast as getDraftState).
   const draft = data as unknown as {
     room_code: string; status: string; format: string; max_teams: number; has_password: boolean | null
@@ -88,6 +89,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || ['roomCode', 'teamName', 'displayName', 'password'].some(key => {
+      const value = body[key as keyof JoinDraftBody]
+      return value !== undefined && typeof value !== 'string'
+    }) || (body.asSpectator !== undefined && typeof body.asSpectator !== 'boolean')) {
+    return NextResponse.json({ error: 'Invalid draft join details.' }, { status: 400 })
+  }
+
   const roomCode = body.roomCode?.trim().toLowerCase()
   if (!roomCode || !/^[a-z0-9]{6}$/.test(roomCode)) {
     return NextResponse.json({ error: 'Enter a valid 6-character room code.' }, { status: 400 })
@@ -110,7 +119,8 @@ export async function POST(request: NextRequest) {
     .is('deleted_at', null)
     .maybeSingle()
 
-  if (draftError || !draft) {
+  if (draftError) return NextResponse.json({ error: 'Could not load this draft. Please try again.' }, { status: 503 })
+  if (!draft) {
     return NextResponse.json({ error: 'Draft room not found.' }, { status: 404 })
   }
 
@@ -125,11 +135,12 @@ export async function POST(request: NextRequest) {
         { status: 429, headers: { 'Retry-After': '60' } },
       )
     }
-    const { data: passwordRow } = await db
+    const { data: passwordRow, error: passwordError } = await db
       .from('draft_passwords')
       .select('password')
       .eq('draft_id', draft.id)
       .maybeSingle()
+    if (passwordError) return NextResponse.json({ error: 'Could not verify the password. Please try again.' }, { status: 503 })
     if (!passwordRow || !(await bcrypt.compare(body.password, passwordRow.password))) {
       await recordPasswordFailure(attemptKey)
       return NextResponse.json({ error: 'Incorrect password.' }, { status: 401 })
@@ -147,7 +158,8 @@ export async function POST(request: NextRequest) {
       .eq('draft_id', draft.id)
       .maybeSingle()
 
-    if (leagueError || !league) {
+    if (leagueError) return NextResponse.json({ error: 'Could not load this tournament. Please try again.' }, { status: 503 })
+    if (!league) {
       return NextResponse.json({ error: 'Tournament lobby not found.' }, { status: 404 })
     }
     if (league.status !== 'scheduled') {

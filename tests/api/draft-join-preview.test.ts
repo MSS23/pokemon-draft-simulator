@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 
 /** GET /api/draft/join room preview: exposes the competitive format name for the invite card. */
 
-const h = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }))
+const h = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, error: null as null | { message: string } }))
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: null }), currentUser: async () => null }))
 vi.mock('@/lib/logger', () => ({
@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase-server', () => ({
           room_code: 'abc123', status: 'setup', format: 'snake', max_teams: 8, has_password: false,
           settings: h.settings, teams: [{ id: 't1' }], participants: [],
         },
-        error: null,
+        error: h.error,
       })
       return builder
     },
@@ -32,7 +32,14 @@ const preview = async () =>
   (await GET(new NextRequest('http://localhost/api/draft/join?roomCode=ABC123'))).json()
 
 describe('GET /api/draft/join preview', () => {
-  beforeEach(() => { h.settings = {} })
+  beforeEach(() => { h.settings = {}; h.error = null })
+
+  it('reports a temporary lookup failure without returning a misleading preview', async () => {
+    h.error = { message: 'internal database error' }
+    const res = await GET(new NextRequest('http://localhost/api/draft/join?roomCode=ABC123'))
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: 'Could not load this draft. Please try again.' })
+  })
 
   it('returns the format name for a known formatId', async () => {
     h.settings = { formatId: 'vgc-reg-h' }

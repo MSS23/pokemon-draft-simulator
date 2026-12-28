@@ -27,7 +27,7 @@ export default function FormatsIndexPage() {
   const formats = listedFormats()
   return (
     <SidebarLayout>
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-10">
         <header className="space-y-3">
           <h1 className="text-3xl font-bold">Pokémon draft league formats</h1>
           <p className="text-muted-foreground leading-relaxed">
@@ -68,7 +68,7 @@ export default function FormatsIndexPage() {
           .
         </p>
         <p className="text-xs text-muted-foreground">{FAN_DISCLAIMER}</p>
-      </main>
+      </div>
     </SidebarLayout>
   )
 }

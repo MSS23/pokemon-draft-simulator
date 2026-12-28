@@ -22,6 +22,7 @@ vi.mock('@clerk/nextjs/server', () => ({
 }))
 
 import middleware, { config } from '@/middleware'
+import { sanitizeRedirect } from '@/lib/safe-redirect'
 
 type Handler = (req: NextRequest, ev?: NextFetchEvent) => Promise<Response>
 const run = middleware as unknown as Handler
@@ -123,14 +124,14 @@ describe('middleware route limits', () => {
 })
 
 describe('middleware protected pages', () => {
-  it('redirects unauthenticated /dashboard to sign-in', async () => {
+  it('preserves the protected destination and query through sign-in sanitization', async () => {
     protectImpl = async () => { throw new Error('unauthenticated') }
     try {
-      const res = await run(req('/dashboard', 'GET'))
+      const res = await run(req('/my-drafts?status=active', 'GET'))
       expect(res.status).toBe(307)
       const location = new URL(res.headers.get('location')!)
       expect(location.pathname).toBe('/sign-in')
-      expect(location.searchParams.get('redirect_url')).toBe('http://localhost/dashboard')
+      expect(sanitizeRedirect(location.searchParams.get('redirect_url'), '/dashboard')).toBe('/my-drafts?status=active')
     } finally {
       protectImpl = async () => {}
     }

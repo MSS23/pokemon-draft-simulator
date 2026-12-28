@@ -103,7 +103,7 @@ export function getPrepRules(formatId?: string | null): PrepRules {
     snow: gen === 6 ? 'Hail' : 'Snow',
     hints: {
       summary: `Level ${level}, ${champions ? 'Champions Stat Points' : 'EVs and IVs 31'}, ${tera ? 'Tera allowed' : 'no Tera'}`,
-      speed: `Level ${level}. Their Pokémon show Max+ (${perStat}, +Spe nature) and Max neutral (${perStat}). Yours use your Build set, then your pasted spread, or the same benchmarks.`,
+      speed: `Level ${level}. Their Pokémon show Max+ (${perStat}, +Spe nature) and Max neutral (${perStat}), or your read on them. Yours use your Build set, then your pasted spread, or the same benchmarks.`,
       bulk: `${bulk.hp} HP / ${bulk.def} Def / ${bulk.spd} SpD`,
       import: champions
         ? 'EVs over 32 (or over 66 in total) are read as Showdown EVs: Stat Points = (EV + 4) ÷ 8 rounded down, so 252 = 32 and 4 = 1. Smaller numbers are read as Stat Points. Over 66 SP is imported but flagged.'

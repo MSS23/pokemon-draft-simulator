@@ -1,4 +1,5 @@
 import { matchVideo } from './match-video'
+import { notifyDiscord } from './discord-notify'
 import { supabase } from './supabase'
 import type {
   League,
@@ -18,13 +19,22 @@ import type {
   TeamRow,
 } from '@/types/supabase-helpers'
 import { MatchKOService } from './match-ko-service'
-import { toStandingsGames, type StandingsGame, type StandingsMatch } from './league-standings'
+import { isPlayoffMatch, toStandingsGames, type StandingsGame, type StandingsMatch } from './league-standings'
 import {
   fixtureDate,
   planScheduleReplacement,
   type ExistingMatch,
   type ImportedFixture,
 } from './league-schedule-import'
+import { mergeSeriesTotals } from './season-baseline'
+import {
+  agreeingSide, bestOf, bracketMatchId, endedEarly, foldResults, gamesWon, isFinalSeries, lockBracket, missingRows, rowsByBracketMatch, sameTeams, seedPlayoffs, seriesScore, settleSubmissions, swapSeeds,
+  type PlayoffRow,
+} from './playoffs'
+import { exportTournament, importTournament, type Tournament } from './tournament-service'
+import type { MvpSource } from '@/lib/league-mvp'
+import { pickKeys, hasGameReport, ownerAtMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
+import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('LeagueService')
@@ -121,6 +131,8 @@ function mapLeagueRow(row: LeagueRow): League {
     updatedAt: row.updated_at,
   }
 }
+
+export type MatchConfirmationStatus = 'pending' | 'confirmed' | 'disputed' | 'awaiting_approval'
 
 export class LeagueService {
   /**
@@ -477,11 +489,12 @@ export class LeagueService {
 
     const { data: rows, error: matchesError } = await supabase
       .from('matches')
-      .select('id, week_number, match_number, home_team_id, away_team_id, status, scheduled_date')
+      .select('id, week_number, match_number, home_team_id, away_team_id, status, scheduled_date, notes')
       .eq('league_id', leagueId)
     if (matchesError) throw new Error(`Failed to read the current schedule: ${matchesError.message}`)
 
-    const existing: ExistingMatch[] = (rows ?? []).map(m => ({
+    // Playoff matches are not part of the imported season: never delete them.
+    const existing: ExistingMatch[] = (rows ?? []).filter(m => !isPlayoffMatch(m.notes)).map(m => ({
       id: m.id,
       weekNumber: m.week_number,
       homeTeamId: m.home_team_id,
@@ -795,7 +808,7 @@ export class LeagueService {
   static async getStandings(leagueId: string): Promise<(Standing & { team: Team })[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    const { data: rawStandings } = await supabase
+    const { data: rawStandings, error: standingsError } = await supabase
       .from('standings')
       .select(`
         *,
@@ -804,6 +817,7 @@ export class LeagueService {
       .eq('league_id', leagueId)
       .order('rank', { ascending: true, nullsFirst: false })
 
+    if (standingsError) throw standingsError
     if (!rawStandings) return []
 
     // Cast to access joined team since Supabase Relationships config is empty
@@ -817,11 +831,11 @@ export class LeagueService {
       try {
         const { data: completed } = await supabase
           .from('matches')
-          .select('home_team_id, away_team_id, status, league_id')
+          .select('home_team_id, away_team_id, status, league_id, notes')
           .eq('league_id', leagueId)
 
         for (const m of completed ?? []) {
-          if (m.status !== 'completed') continue
+          if (m.status !== 'completed' || isPlayoffMatch(m.notes)) continue
           const arr1 = opponentMap.get(m.home_team_id) ?? []
           arr1.push(m.away_team_id)
           opponentMap.set(m.home_team_id, arr1)
@@ -877,42 +891,64 @@ export class LeagueService {
       awayScore: number
       winnerTeamId: string | null
       status?: 'completed' | 'in_progress'
+      /** Games won [home, away], when the caller knows them. */
+      series?: [number, number]
     }
   ): Promise<void> {
     if (!supabase) throw new Error('Supabase not configured')
 
+    const leagueId = await this.writeDirectResult(matchId, result)
+
+    // Auto-update standings when a match is completed
+    if (result.status === 'completed' || !result.status) {
+      try {
+        await this.updateStandings(leagueId)
+      } catch (err) {
+        log.error('Failed to update standings after match result:', err)
+      }
+    }
+  }
+
+  /**
+   * A result the commissioner enters without the coaches (admin override, recorder, live scorer). The same write
+   * settles what the coaches submitted, so a rejected report never counts, and it is refused when the match
+   * changed since it was read, the bracket already advanced another winner, or a playoff `series` is not finished.
+   * Returns the league id.
+   * shortcut: the bracket is read before the write, so two commissioner tabs in the same instant could slip past; needs an RPC.
+   */
+  static async writeDirectResult(
+    matchId: string,
+    result: { homeScore: number; awayScore: number; winnerTeamId: string | null; status?: 'completed' | 'in_progress'; series?: [number, number] }
+  ): Promise<string> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { data: match, error: readError } = await supabase
+      .from('matches').select('league_id, notes, status, winner_team_id, battle_format, updated_at').eq('id', matchId).single()
+    if (readError || !match) throw new Error('Match not found')
+    const bracketId = bracketMatchId(match.notes)
+    const bracket = bracketId ? await this.getPlayoffState(match.league_id) : null
+    const advanced = bracket?.rounds.flatMap(r => r.matches).find(m => m.id === bracketId)?.winner
+    if (advanced && advanced.id !== result.winnerTeamId) throw new Error(`The bracket already advanced ${advanced.name} from this match, so its winner cannot change.`)
+    if (bracket && result.series && result.status !== 'in_progress') this.assertFinishedSeries(match.battle_format, result.series)
+
     const status = result.status || 'completed'
-    const { error } = await supabase
+    const now = new Date().toISOString()
+    const { data: saved, error } = await supabase
       .from('matches')
       .update({
         home_score: result.homeScore,
         away_score: result.awayScore,
         winner_team_id: result.winnerTeamId,
         status,
-        completed_at: status === 'completed' ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString()
+        completed_at: status === 'completed' ? now : null,
+        updated_at: now,
+        ...(status === 'completed' && { notes: settleSubmissions(match.notes, { status: match.status, winnerTeamId: match.winner_team_id }, result, now) }),
       })
       .eq('id', matchId)
-
-    if (error) throw new Error('Failed to update match result')
-
-    // Auto-update standings when a match is completed
-    if (result.status === 'completed' || !result.status) {
-      // Get the match to find its league_id
-      const { data: matchRow } = await supabase
-        .from('matches')
-        .select('league_id')
-        .eq('id', matchId)
-        .single()
-
-      if (matchRow) {
-        try {
-          await this.updateStandings(matchRow.league_id)
-        } catch (err) {
-          log.error('Failed to update standings after match result:', err)
-        }
-      }
-    }
+      .eq('updated_at', match.updated_at)
+      .select('id')
+    if (error) throw new Error(`Failed to update match result: ${error.message}`)
+    if (!saved?.length) throw new Error('This match changed while you were saving, or you are not its commissioner, so the result was not saved. Reload the page to see it.')
+    return match.league_id
   }
 
   /**
@@ -937,6 +973,34 @@ export class LeagueService {
   }
 
   /**
+   * Two-sided reschedule (reschedule_match RPC, migration 20261227180000): a
+   * coach proposes up to 3 times, the other coach accepts one, the
+   * commissioner sets the time. Before that migration is applied the RPC is
+   * missing: 'set' falls back to the commissioner-only direct update and the
+   * coach actions throw RescheduleUnavailableError.
+   */
+  static async rescheduleAction(matchId: string, action: RescheduleAction): Promise<{ notes: Record<string, unknown>; scheduledDate: string | null }> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { data, error } = await supabase.rpc('reschedule_match', {
+      p_match_id: matchId,
+      p_action: action.kind,
+      p_times: action.kind === 'propose' ? action.times : null,
+      p_proposal_id: action.kind === 'accept' ? action.proposalId : null,
+      p_time: action.kind === 'accept' || action.kind === 'set' ? action.time : null,
+    })
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        if (action.kind !== 'set') throw new RescheduleUnavailableError()
+        await this.rescheduleMatch(matchId, action.time)
+        return { notes: {}, scheduledDate: action.time }
+      }
+      throw new Error(error.message || 'Failed to reschedule match')
+    }
+    if (!data) throw new Error('Failed to reschedule match')
+    return { notes: { reschedule: data.reschedule }, scheduledDate: data.scheduledDate }
+  }
+
+  /**
    * Parse matches.notes, which may be a JSON blob (submission state) or a
    * legacy plain-text note (e.g. 'Cross-conference'). Never throws.
    */
@@ -950,8 +1014,16 @@ export class LeagueService {
     }
   }
 
+  private static assertFinishedSeries(battleFormat: string, series: readonly [number, number] | undefined): void {
+    const games = bestOf({ battleFormat })
+    if (!series || !isFinalSeries(games, ...series)) {
+      throw new Error(`This is a playoff best of ${games}, so it ends when one team has won ${Math.ceil(games / 2)}. Use Report result to enter every game once the series is over.`)
+    }
+  }
+
   /**
    * Submit match result from one team's perspective (dual-confirmation flow).
+   * A season playoff match takes only a finished series, from the report's games or `result.series`.
    * When both teams submit matching results, the match is auto-confirmed.
    * If results conflict, the match is flagged as disputed.
    */
@@ -962,9 +1034,12 @@ export class LeagueService {
       homeScore: number
       awayScore: number
       winnerTeamId: string | null
+      /** Games won [home, away], for a caller without a game report. */
+      series?: [number, number]
     },
-    replayUrls?: Record<string, string>
-  ): Promise<{ status: 'pending' | 'confirmed' | 'disputed' }> {
+    replayUrls?: Record<string, string>,
+    report?: { games: { winner?: string | null }[]; gameKOs: unknown; warnings: string[] }
+  ): Promise<{ status: MatchConfirmationStatus }> {
     if (!supabase) throw new Error('Supabase not configured')
 
     // Fetch current match
@@ -980,6 +1055,10 @@ export class LeagueService {
     const isAway = submittingTeamId === match.away_team_id
     if (!isHome && !isAway) throw new Error('Team is not part of this match')
     if (match.status === 'completed') throw new Error('Match result has already been confirmed')
+    // A knockout tournament's rows carry a bracketMatchId too, but it has no playoff state.
+    if (bracketMatchId(match.notes) && await this.getPlayoffState(match.league_id)) {
+      this.assertFinishedSeries(match.battle_format, report ? gamesWon(report.games) : result.series)
+    }
 
     const side = isHome ? 'home' : 'away'
     const submission: Record<string, unknown> = {
@@ -991,6 +1070,12 @@ export class LeagueService {
     // Participants cannot UPDATE matches directly (migration 050), so replay
     // links ride along in this side's submission.
     if (replayUrls && Object.keys(replayUrls).length > 0) submission.replayUrls = replayUrls
+    // Match report detail (per-game source, KO events). Non-empty warnings make
+    // confirm_match_side hold an agreed result for the commissioner (migration 060).
+    if (report) {
+      submission.report = { games: report.games, gameKOs: report.gameKOs }
+      if (report.warnings.length) submission.warnings = report.warnings
+    }
 
     // confirm_match_side merges this side atomically, enforces side ownership,
     // and completes the match itself when both sides agree. The standings
@@ -1006,7 +1091,30 @@ export class LeagueService {
       throw new Error(rpcError?.message || 'Failed to submit match result')
     }
 
+    if (data.status === 'confirmed') notifyDiscord('match', matchId)
     return { status: data.status }
+  }
+
+  /**
+   * Commissioner completes an awaiting or disputed match from one side's
+   * submission (approve_match_result, migration 060). Refused for a playoff report of an unfinished series.
+   */
+  static async approveMatchResult(matchId: string, side: 'home' | 'away'): Promise<void> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { data: match, error: readError } = await supabase.from('matches').select('league_id, notes, battle_format').eq('id', matchId).single()
+    if (readError || !match) throw new Error('Match not found')
+    const { submissions } = this.parseMatchNotes(match.notes) as { submissions?: Record<string, { report?: { games?: { winner?: string | null }[] } }> }
+    const games = submissions?.[side]?.report?.games
+    if (games && bracketMatchId(match.notes) && await this.getPlayoffState(match.league_id)) this.assertFinishedSeries(match.battle_format, gamesWon(games))
+    const { error } = await (supabase.rpc as unknown as (
+      fn: string, args: Record<string, unknown>,
+    ) => Promise<{ error: { message?: string; code?: string } | null }>)('approve_match_result', { p_match_id: matchId, p_side: side })
+    if (error) {
+      log.error('approve_match_result failed:', error)
+      if (error.code === 'PGRST202') throw new Error('Result approval needs a database update. Ask the site admin to apply migration 060.')
+      throw new Error(error.message || 'Failed to approve the result')
+    }
+    notifyDiscord('match', matchId)
   }
 
   /**
@@ -1015,7 +1123,7 @@ export class LeagueService {
   static async getMatchSubmissionStatus(matchId: string): Promise<{
     homeSubmitted: boolean
     awaySubmitted: boolean
-    confirmationStatus: 'none' | 'pending' | 'confirmed' | 'disputed'
+    confirmationStatus: 'none' | MatchConfirmationStatus
     homeSubmission?: { homeScore: number; awayScore: number; winnerTeamId: string | null }
     awaySubmission?: { homeScore: number; awayScore: number; winnerTeamId: string | null }
   }> {
@@ -1180,7 +1288,7 @@ export class LeagueService {
       ? 'split_conference_b'
       : 'split_conference_a'
 
-    const { data: rawSibling } = await supabase
+    const { data: rawSibling, error } = await supabase
       .from('leagues')
       .select(`
         *,
@@ -1192,6 +1300,8 @@ export class LeagueService {
       .eq('league_type', siblingType)
       .maybeSingle()
 
+    // null means "no other conference"; a failed read must not look like that.
+    if (error) throw new Error(`Failed to load the other conference: ${error.message}`)
     if (!rawSibling) return null
 
     const sibling = rawSibling as unknown as LeagueWithTeams
@@ -1363,86 +1473,196 @@ export class LeagueService {
   }
 
   /**
-   * Update league settings
+   * The only way to write leagues.settings from the client. `change` gets the settings as saved now, so a
+   * rule in it holds however old the caller's page is. The write counts only if nobody saved the league in
+   * between; otherwise it runs again on the newer settings. RLS lets only the commissioner or draft host through.
+   */
+  static async changeLeagueSettings(
+    leagueId: string,
+    change: (current: Record<string, unknown>, leagueType: string) => Record<string, unknown>
+  ): Promise<void> {
+    if (!supabase) throw new Error('Supabase not configured')
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data, error } = await supabase.from('leagues').select('settings, league_type, updated_at').eq('id', leagueId).single()
+      if (error || !data) throw new Error('League not found')
+      const current = (data.settings ?? {}) as Record<string, unknown>
+      const next = change(current, data.league_type)
+      if (next === current) return
+      const { data: saved, error: saveError } = await supabase
+        .from('leagues')
+        .update({ settings: next, updated_at: new Date().toISOString() })
+        .eq('id', leagueId)
+        .eq('updated_at', data.updated_at)
+        .select('id')
+      if (saveError) throw new Error(`Failed to save the league: ${saveError.message}`)
+      if (saved?.length) return
+    }
+    throw new Error('The league changed while saving, or you are not its commissioner. Reload the page and try again.')
+  }
+
+  /**
+   * Update league settings. Send only the keys that change: the rest stay as saved. The bracket is never
+   * taken from here, it only moves through the playoff methods below.
    */
   static async updateLeagueSettings(
     leagueId: string,
     settings: Partial<ExtendedLeagueSettings>
   ): Promise<void> {
-    if (!supabase) throw new Error('Supabase not configured')
-
-    // Get current settings
-    const currentSettings = await this.getLeagueSettings(leagueId)
-
-    // Merge with new settings
-    const updatedSettings = {
-      ...currentSettings,
-      ...settings,
-    }
-
-    // Update in database
-    const { error } = await supabase
-      .from('leagues')
-      .update({
-        settings: updatedSettings,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', leagueId)
-
-    if (error) {
-      throw new Error(`Failed to update league settings: ${error?.message || 'Unknown error'}`)
-    }
+    await this.changeLeagueSettings(leagueId, current => ({ ...current, ...settings, playoff: current.playoff }))
   }
 
   /**
-   * Save playoff bracket state to league settings JSONB
+   * Season playoff bracket in league settings JSONB; null when there is none, and for a knockout tournament,
+   * whose own bracket is `settings.tournament`.
    */
-  static async savePlayoffState(leagueId: string, playoffData: unknown): Promise<void> {
-    if (!supabase) throw new Error('Supabase not configured')
-
-    const currentSettings = await this.getLeagueSettings(leagueId)
-
-    const { error } = await supabase
-      .from('leagues')
-      .update({
-        settings: { ...currentSettings, playoff: playoffData },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', leagueId)
-
-    if (error) {
-      throw new Error(`Failed to save playoff state: ${error?.message || 'Unknown error'}`)
-    }
-  }
-
-  /**
-   * Get playoff bracket state from league settings
-   */
-  static async getPlayoffState(leagueId: string): Promise<unknown | null> {
+  static async getPlayoffState(leagueId: string): Promise<Tournament | null> {
     const settings = await this.getLeagueSettings(leagueId)
-    return (settings as Record<string, unknown>).playoff ?? null
+    const { playoff: state, tournament } = settings as Record<string, unknown>
+    return state && !tournament ? importTournament(JSON.stringify(state)) : null
   }
 
   /**
-   * Report a playoff match result and advance the bracket (commissioner action).
+   * One change to the stored bracket; a rule in `change` (a locked bracket refuses a swap) sees the saved one.
+   * Every playoff write starts here, so this is where knockout tournaments are kept out: their match rows use
+   * the same bracketMatchId values, and a season bracket would read them as its own results.
+   */
+  private static async changePlayoff(leagueId: string, change: (current: Tournament | null) => Tournament): Promise<Tournament> {
+    let next!: Tournament
+    await this.changeLeagueSettings(leagueId, (settings, leagueType) => {
+      if (leagueType === 'knockout') throw new Error('A knockout tournament has its own bracket, so it has no season playoffs')
+      const current = settings.playoff ? importTournament(JSON.stringify(settings.playoff)) : null
+      next = change(current)
+      return next === current ? settings : { ...settings, playoff: JSON.parse(exportTournament(next)) }
+    })
+    return next
+  }
+
+  private static requireBracket(t: Tournament | null): Tournament {
+    if (!t) throw new Error('No playoff bracket exists for this league')
+    return t
+  }
+
+  /** Seeds an unlocked bracket, or reseeds one that is not locked yet. `ranked` = the standings order shown. */
+  static async seedPlayoffs(leagueId: string, leagueName: string, ranked: { id: string; name: string }[], size: number): Promise<Tournament> {
+    return this.changePlayoff(leagueId, current => {
+      if (current && current.status !== 'setup') throw new Error('The bracket is locked, so it cannot be seeded again')
+      return seedPlayoffs(`${leagueName} Playoffs`, ranked, size)
+    })
+  }
+
+  /** Commissioner swaps two seeds. Refused once locked, whatever the caller's page shows. */
+  static async swapPlayoffSeeds(leagueId: string, teamA: string, teamB: string): Promise<Tournament> {
+    return this.changePlayoff(leagueId, current => swapSeeds(this.requireBracket(current), teamA, teamB))
+  }
+
+  static async lockPlayoffs(leagueId: string): Promise<Tournament> {
+    return this.syncedAfter(leagueId, await this.changePlayoff(leagueId, current => lockBracket(this.requireBracket(current))))
+  }
+
+  /**
+   * Record a playoff series (commissioner action). The league match holds the result and the bracket is
+   * folded from it, so a score typed on an old page cannot beat one the coaches already confirmed.
+   * It also settles results the coaches sent but never agreed on, with the notes approve_match_result writes:
+   * `approvedSide` is the side that reported this score, null when neither did.
    * Returns the updated tournament so callers can update UI without a refetch.
    */
-  // ponytail: read-modify-write on settings JSONB — fine for a single-commissioner
-  // action; move brackets to their own table/RPC if multiple writers ever exist.
   static async reportPlayoffResult(
     leagueId: string,
     matchId: string,
     winnerId: string,
-    score?: { participant1: number; participant2: number }
-  ): Promise<import('./tournament-service').Tournament> {
-    const state = await this.getPlayoffState(leagueId)
-    if (!state) throw new Error('No playoff bracket exists for this league')
+    score: { participant1: number; participant2: number }
+  ): Promise<Tournament> {
+    if (!supabase) throw new Error('Supabase not configured')
+    // Enters what the coaches confirmed since the page loaded, and gives the pairing its match.
+    const bracket = await this.syncPlayoffs(leagueId)
+    if (bracket.status === 'setup') throw new Error('Lock the bracket before recording results')
+    const pairing = bracket.rounds.flatMap(r => r.matches).find(m => m.id === matchId)
+    const row = rowsByBracketMatch(await this.playoffRows(leagueId)).get(matchId)
+    if (!pairing || !row || !sameTeams(pairing, row)) throw new Error('This pairing has no match to record yet. Reload the page and try again.')
+    if (winnerId !== (score.participant1 > score.participant2 ? pairing.participant1 : pairing.participant2)!.id) throw new Error('The winner does not match the score')
+    const series = pairing.participant1!.id === row.homeTeamId ? [score.participant1, score.participant2] : [score.participant2, score.participant1]
+    // A match completed on an unfinished series never advanced anyone, so this score may finish it.
+    if (row.status === 'completed' && row.winnerTeamId && !endedEarly(row)) {
+      if (row.winnerTeamId === winnerId && seriesScore(row)?.join() === series.join()) return bracket
+      throw new Error('This match already has a confirmed result, so your score was not saved. Reload the page to see it.')
+    }
+    if (!isFinalSeries(bestOf(row), series[0], series[1])) throw new Error(`That is not a finished best of ${bestOf(row)}`)
+    const notes = JSON.parse(row.notes!)
+    const side = agreeingSide(notes.submissions, winnerId, series)
+    // An admin draw that approved neither side already turned the submissions down: the totals are the commissioner's own.
+    const settled = row.status === 'completed' && !row.winnerTeamId && notes.approvedSide === null
+    // No open submission and no early-ended series: nothing to turn down, so those totals stay.
+    const rejected = !side && (endedEarly(row) || (!settled && (!!notes.submissions?.home || !!notes.submissions?.away)))
+    const { data: saved, error } = await supabase.from('matches').update({
+      status: 'completed',
+      winner_team_id: winnerId,
+      // KO totals of a report that does not count never stay on the match.
+      ...(side && { home_score: notes.submissions[side].homeScore, away_score: notes.submissions[side].awayScore }),
+      ...(rejected && { home_score: 0, away_score: 0 }),
+      completed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      notes: JSON.stringify({
+        ...notes,
+        reportedSeries: series,
+        // Already completed here means it ended early: the KO rows saved then are not this series'.
+        ...(row.status === 'completed' && { koRowsRejected: true }),
+        ...(notes.submissions && { confirmationStatus: 'confirmed', approvedSide: side, approvedAt: new Date().toISOString() }),
+      }),
+    }).eq('id', row.id).eq('updated_at', row.updatedAt!).select('id')
+    if (error) throw new Error(`Failed to save the result: ${error.message}`)
+    if (!saved?.length) throw new Error('This match changed while you were saving, so your score was not saved. Reload the page to see it.')
+    return this.syncedAfter(leagueId, bracket)
+  }
 
-    const { importTournament, reportMatchResult, exportTournament } = await import('./tournament-service')
-    const tournament = importTournament(JSON.stringify(state))
-    const updated = reportMatchResult(tournament, matchId, winnerId, score)
-    await this.savePlayoffState(leagueId, JSON.parse(exportTournament(updated)))
-    return updated
+  /** The change is saved by now, so a failed sync only delays the bracket or match links until the next visit. */
+  private static async syncedAfter(leagueId: string, saved: Tournament): Promise<Tournament> {
+    try {
+      return await this.syncPlayoffs(leagueId)
+    } catch (err) {
+      log.error('Playoff matches not in step yet:', err)
+      return saved
+    }
+  }
+
+  private static async playoffRows(leagueId: string): Promise<PlayoffRow[]> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { data, error } = await supabase.from('matches')
+      .select('id, status, home_team_id, away_team_id, winner_team_id, battle_format, notes, updated_at')
+      .eq('league_id', leagueId).like('notes', '%bracketMatchId%')
+    if (error) throw new Error(`Failed to load playoff matches: ${error.message}`)
+    return (data ?? []).map(m => ({
+      id: m.id, status: m.status, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, winnerTeamId: m.winner_team_id,
+      battleFormat: m.battle_format, notes: m.notes, updatedAt: m.updated_at,
+    }))
+  }
+
+  /**
+   * Commissioner only: enters the results of completed playoff matches on the bracket and creates the league
+   * match for each playable pairing (weeks after the season). Safe to repeat.
+   */
+  static async syncPlayoffs(leagueId: string): Promise<Tournament> {
+    if (!supabase) throw new Error('Supabase not configured')
+    const [league, rows] = await Promise.all([
+      supabase.from('leagues').select('total_weeks, settings').eq('id', leagueId).single(),
+      this.playoffRows(leagueId),
+    ])
+    if (league.error) throw new Error(`Failed to load playoff matches: ${league.error.message}`)
+    const bracket = await this.changePlayoff(leagueId, current => foldResults(this.requireBracket(current), rows))
+    const missing = missingRows(bracket, rows)
+    if (missing.length) {
+      const { error: insertError } = await supabase.from('matches').insert(missing.map(m => ({
+        league_id: leagueId,
+        week_number: league.data!.total_weeks + m.roundNumber,
+        match_number: m.matchNumber,
+        home_team_id: m.participant1!.teamId!,
+        away_team_id: m.participant2!.teamId!,
+        status: 'scheduled' as const,
+        battle_format: (league.data!.settings as { matchFormat?: string } | null)?.matchFormat ?? 'best_of_3',
+        notes: JSON.stringify({ bracketMatchId: m.id }),
+      })))
+      if (insertError) throw new Error(`Failed to create playoff matches: ${insertError.message}`)
+    }
+    return bracket
   }
 
   /**
@@ -1665,7 +1885,7 @@ export class LeagueService {
       leagues: LeagueRow
     }
 
-    const { data: rawLeagueTeams } = await supabase
+    const { data: rawLeagueTeams, error: leagueTeamsError } = await supabase
       .from('league_teams')
       .select(`
         *,
@@ -1674,6 +1894,7 @@ export class LeagueService {
       `)
       .eq('teams.owner_id', userId)
 
+    if (leagueTeamsError) throw leagueTeamsError
     if (!rawLeagueTeams || rawLeagueTeams.length === 0) return []
 
     const leagueTeams = rawLeagueTeams as unknown as LeagueTeamJoin[]
@@ -1758,7 +1979,7 @@ export class LeagueService {
       leagues: LeagueRow
     }
 
-    const { data: rawLeagueTeams } = await supabase
+    const { data: rawLeagueTeams, error: leagueTeamsError } = await supabase
       .from('league_teams')
       .select(`
         *,
@@ -1767,6 +1988,7 @@ export class LeagueService {
       `)
       .eq('teams.owner_id', userId)
 
+    if (leagueTeamsError) throw leagueTeamsError
     if (!rawLeagueTeams || rawLeagueTeams.length === 0) return []
 
     const leagueTeams = rawLeagueTeams as unknown as LeagueTeamJoin[]
@@ -1932,18 +2154,160 @@ export class LeagueService {
   }
 
   /**
+   * What scouting reads for one team: its completed matches (report JSON in
+   * notes, observed play only), legacy KO totals for matches without a report,
+   * and the picks those games name. RLS decides what the viewer may read.
+   * `matchIds` limits it to given fixtures (team page); otherwise every match of the team.
+   */
+  static async getTeamScoutingData(teamId: string, matchIds?: string[]): Promise<{
+    matches: ScoutMatchRow[]
+    legacy: LegacyTotals
+    picks: Map<string, { name: string; pokemonId: string }>
+  }> {
+    const empty = { matches: [], legacy: new Map(), picks: new Map() }
+    // teamId goes into a PostgREST filter string below, so it must be a plain uuid.
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(teamId) || (matchIds && matchIds.length === 0)) return empty
+    const base = supabase.from('matches')
+      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url, scheduled_date, completed_at')
+      .eq('status', 'completed')
+    const { data: rows, error } = matchIds
+      ? await base.in('id', matchIds)
+      : await base.or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
+    if (error) throw new Error(`Failed to load match reports: ${error.message}`)
+    const matches = (rows ?? []) as ScoutMatchRow[]
+    if (!matches.length) return empty
+
+    // A team can have matches in two leagues (the other conference, a knockout): each keeps its own imported totals.
+    const byLeague = new Map<string, ScoutMatchRow[]>()
+    for (const row of rows as (ScoutMatchRow & { league_id: string })[]) {
+      byLeague.set(row.league_id, [...(byLeague.get(row.league_id) ?? []), row])
+    }
+    const totals = await Promise.all([...byLeague].map(([leagueId, own]) => this.legacyKoTotals(own, leagueId)))
+    const legacy: LegacyTotals = new Map(totals.flatMap(t => [...t]))
+    const pickIds = pickKeys(scoutGames(matches, teamId, legacy))
+    const picks = new Map<string, { name: string; pokemonId: string }>()
+    if (pickIds.length) {
+      const { data } = await supabase.from('picks').select('id, pokemon_name, pokemon_id').in('id', pickIds)
+      for (const p of data ?? []) picks.set(p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id })
+    }
+    return { matches, legacy, picks }
+  }
+
+  /**
+   * Whole-series K/D for the matches without a per-game report, by the team each Pokemon played for.
+   * Throws on a failed read: partial totals would look like real ones.
+   */
+  private static async legacyKoTotals(matches: ScoutMatchRow[], leagueId: string): Promise<LegacyTotals> {
+    const open = matches.filter(m => !hasGameReport(m))
+    if (!supabase || !open.length) return new Map()
+    const db = supabase
+    const ok = <T extends { error: { message: string } | null }>(result: T): T => {
+      if (result.error) throw new Error(`Failed to load KO totals: ${result.error.message}`)
+      return result
+    }
+    // 8 matches a request: a long Bo5 has about 120 rows, and a response stops at 1000.
+    const batches = Array.from({ length: Math.ceil(open.length / 8) }, (_, i) => open.slice(i * 8, i * 8 + 8).map(m => m.id))
+    const [league, ...kos] = await Promise.all([
+      db.from('leagues').select('draft_id, settings').eq('id', leagueId).maybeSingle().then(ok),
+      ...batches.map(ids => db.from('match_pokemon_kos')
+        .select('match_id, pick_id, team_id, scorer_pick_id, scorer_team_id, ko_count').in('match_id', ids).then(ok)),
+    ])
+
+    const out: LegacyTotals = new Map()
+    const add = (matchId: string, team: string, pick: string, k: number, d: number) => {
+      const teams = out.get(matchId) ?? {}
+      const t = (teams[team] ??= {})[pick] ?? { k: 0, d: 0 }
+      teams[team][pick] = { k: t.k + k, d: t.d + d }
+      out.set(matchId, teams)
+    }
+    const byId = new Map(open.map(m => [m.id, m]))
+    for (const row of kos.flatMap(k => k.data ?? [])) {
+      const match = byId.get(row.match_id)
+      if (!match || !row.team_id) continue
+      // Three kinds of row: a kill tally (scorer only), a faint (pick only) and a live-scored KO (both).
+      // team_id is the victim's team, or the scorer's on a tally.
+      if (row.scorer_pick_id) {
+        const opponent = row.team_id === match.home_team_id ? match.away_team_id : match.home_team_id
+        add(row.match_id, row.scorer_team_id ?? (row.pick_id ? opponent : row.team_id), row.scorer_pick_id, row.ko_count, 0)
+      }
+      if (row.pick_id) add(row.match_id, row.team_id, row.pick_id, 0, row.ko_count)
+    }
+
+    // Imported sheet totals name no team, so ownership comes from the roster and the trades since.
+    const sheet = open.filter(m => !out.has(m.id)).flatMap(match => {
+      const kills = new Map<string, number>()
+      const deaths = new Map<string, number>()
+      mergeSeriesTotals(league.data?.settings, [match.id], new Set(), kills, deaths)
+      return [...kills].map(([pick, k]) => ({ match, pick, k, d: deaths.get(pick) ?? 0 }))
+    })
+    if (sheet.length && league.data) {
+      const draftId = league.data.draft_id
+      const [picks, trades] = await Promise.all([
+        db.from('picks').select('id, team_id').eq('draft_id', draftId).then(ok),
+        // Every league of the draft: conferences and a knockout share its picks.
+        db.from('trades').select('team_a_id, team_b_id, team_a_gives, team_b_gives, completed_at, leagues!inner(draft_id)')
+          .eq('leagues.draft_id', draftId).eq('status', 'completed').then(ok),
+      ])
+      const owners = new Map((picks.data ?? []).map(p => [p.id, p.team_id]))
+      const past = (trades.data ?? []) as unknown as PastTrade[]
+      for (const { match, pick, k, d } of sheet) {
+        const team = ownerAtMatch(match, pick, owners.get(pick), past)
+        if (team) add(match.id, team, pick, k, d)
+      }
+    }
+    return out
+  }
+
+  /**
+   * MVP table (src/lib/league-mvp.ts): the league's completed matches, older KO totals and every
+   * pick of the draft (a traded Pokemon may now be on a team with no result yet). RLS decides what the viewer may read.
+   */
+  static async getLeagueScoutingData(leagueId: string): Promise<MvpSource> {
+    if (!supabase) throw new Error('Supabase not available')
+    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    const cols = 'id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, youtube_url, scheduled_date, completed_at'
+    const [own, cross, league] = await Promise.all([
+      supabase.from('matches').select(cols).eq('league_id', leagueId).eq('status', 'completed'),
+      crossSourceId
+        ? supabase.from('matches').select(cols).eq('league_id', crossSourceId).eq('status', 'completed').like('notes', '%Cross-conference%')
+        : null,
+      supabase.from('leagues').select('draft_id').eq('id', leagueId).single(),
+    ])
+    const error = own.error ?? cross?.error ?? league.error
+    if (error) throw new Error(`Failed to load match reports: ${error.message}`)
+    const ownRows = (own.data ?? []) as ScoutMatchRow[]
+    const crossRows = (cross?.data ?? []) as ScoutMatchRow[]
+    const matches = [...ownRows, ...crossRows]
+    if (!matches.length) return { matches, legacy: new Map(), picks: new Map() }
+
+    const [ownTotals, crossTotals, picks] = await Promise.all([
+      this.legacyKoTotals(ownRows, leagueId),
+      this.legacyKoTotals(crossRows, crossSourceId ?? leagueId),
+      supabase.from('picks').select('id, pokemon_name, pokemon_id').eq('draft_id', league.data!.draft_id),
+    ])
+    if (picks.error) throw new Error(`Failed to load rosters: ${picks.error.message}`)
+    return {
+      matches,
+      legacy: new Map([...ownTotals, ...crossTotals]),
+      picks: new Map((picks.data ?? []).map(p => [p.id, { name: p.pokemon_name, pokemonId: p.pokemon_id }])),
+    }
+  }
+
+  /**
    * League ids whose matches belong on this league's schedule. Cross-conference
    * matches are stored under Conference A only, so Conference B also reads A's
    * rows marked "Cross-conference" (each one involves a B team).
    */
   private static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
     if (!supabase) return null
-    const { data: own } = await supabase
+    const { data: own, error } = await supabase
       .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()
+    if (error) throw new Error(`Failed to load league: ${error.message}`)
     if (!own || own.league_type !== 'split_conference_b') return null
-    const { data: sibling } = await supabase
+    const { data: sibling, error: siblingError } = await supabase
       .from('leagues').select('id')
       .eq('draft_id', own.draft_id).eq('league_type', 'split_conference_a').maybeSingle()
+    if (siblingError) throw new Error(`Failed to load league: ${siblingError.message}`)
     return sibling?.id ?? null
   }
 

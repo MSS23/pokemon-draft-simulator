@@ -42,13 +42,15 @@ export function LeagueSettingsModal({
   totalWeeks,
   onSave,
 }: LeagueSettingsModalProps) {
-  const [settings, setSettings] = useState<ExtendedLeagueSettings>({ ...currentSettings })
+  // Only what was changed here is saved: the rest of currentSettings can be older than the league.
+  const [changes, setChanges] = useState<Partial<ExtendedLeagueSettings>>({})
+  const settings = { ...currentSettings, ...changes }
   const [saving, setSaving] = useState(false)
 
   const handleSave = async () => {
     try {
       setSaving(true)
-      await LeagueService.updateLeagueSettings(leagueId, settings)
+      await LeagueService.updateLeagueSettings(leagueId, changes)
       onSave()
     } catch (err) {
       log.error('Failed to save league settings:', err)
@@ -69,12 +71,47 @@ export function LeagueSettingsModal({
         </DialogHeader>
 
         <div className="space-y-6 py-4">
+          {/* Match platform: chooses the primary report action on match pages. */}
+          <div className="space-y-2">
+            <Label htmlFor="league-match-platform">Where games are played</Label>
+            <Select
+              value={settings.matchPlatform ?? 'both'}
+              onValueChange={(v) => setChanges(s => ({ ...s, matchPlatform: v as NonNullable<ExtendedLeagueSettings['matchPlatform']> }))}
+            >
+              <SelectTrigger id="league-match-platform">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="both">Showdown and Switch</SelectItem>
+                <SelectItem value="showdown">Showdown (paste replays)</SelectItem>
+                <SelectItem value="switch">Switch (YouTube VODs)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="league-result-approval">Match results</Label>
+            <Select
+              value={settings.requireResultApproval ? 'approve' : 'auto'}
+              onValueChange={(v) => setChanges(s => ({ ...s, requireResultApproval: v === 'approve' }))}
+            >
+              <SelectTrigger id="league-result-approval">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Final when both coaches agree</SelectItem>
+                <SelectItem value="approve">Commissioner approves every result</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Results with roster warnings always wait for you.</p>
+          </div>
+
           {/* Match Format */}
           <div className="space-y-2">
             <Label>Match Format</Label>
             <Select
               value={settings.matchFormat}
-              onValueChange={(v) => setSettings(s => ({
+              onValueChange={(v) => setChanges(s => ({
                 ...s,
                 matchFormat: v as ExtendedLeagueSettings['matchFormat'],
               }))}
@@ -94,7 +131,7 @@ export function LeagueSettingsModal({
             <Label>Weekly Trade Deadline</Label>
             <Select
               value={settings.weeklyTradeDeadline === false ? 'off' : 'on'}
-              onValueChange={(v) => setSettings(s => ({
+              onValueChange={(v) => setChanges(s => ({
                 ...s,
                 weeklyTradeDeadline: v === 'on',
               }))}
@@ -117,7 +154,7 @@ export function LeagueSettingsModal({
             <Label>Season Trade Deadline</Label>
             <Select
               value={settings.tradeDeadlineWeek ? String(settings.tradeDeadlineWeek) : 'none'}
-              onValueChange={(v) => setSettings(s => ({
+              onValueChange={(v) => setChanges(s => ({
                 ...s,
                 tradeDeadlineWeek: v === 'none' ? undefined : Number(v),
               }))}
@@ -144,7 +181,7 @@ export function LeagueSettingsModal({
             <Label>Admin Trade Override</Label>
             <Select
               value={settings.adminOverrideTradeDeadline ? 'on' : 'off'}
-              onValueChange={(v) => setSettings(s => ({
+              onValueChange={(v) => setChanges(s => ({
                 ...s,
                 adminOverrideTradeDeadline: v === 'on',
               }))}

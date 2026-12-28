@@ -16,6 +16,8 @@ import { Moon, Plus, Trash2 } from "lucide-react";
 import { PICK_TIMER_PRESETS, normalizeQuietHours, type QuietHours, type TimeoutAction } from "@/lib/draft-clock";
 import type { DraftTemplatePreset } from "@/lib/draft-template-presets";
 import type { PriceCap } from "@/lib/draft-feasibility";
+import { PowerRulesFields } from "@/components/league/power-rules/PowerRulesEditors";
+import { DEFAULT_POWER_RULES, powerRulesPayload, powerRulesSummary, type PowerRulesDraft } from "@/lib/league-rules/draft-form";
 
 export interface PriceCapRow { maxCount: string; minCost: string; maxCost: string }
 
@@ -30,6 +32,8 @@ export interface LeagueRulesState {
   /** Seconds as a string; "0" = no penalty. */
   skipPenaltySeconds: string;
   priceCaps: PriceCapRow[];
+  /** Tera Captains, forme pricing and complex bans (src/lib/league-rules); off by default. */
+  power: PowerRulesDraft;
 }
 
 export const DEFAULT_LEAGUE_RULES: LeagueRulesState = {
@@ -41,6 +45,7 @@ export const DEFAULT_LEAGUE_RULES: LeagueRulesState = {
   timeoutAction: "autopick",
   skipPenaltySeconds: "0",
   priceCaps: [],
+  power: DEFAULT_POWER_RULES,
 };
 
 export const browserTimeZone = (): string | null => {
@@ -114,13 +119,13 @@ export function leagueRulesErrors(state: LeagueRulesState, timeLimit: number): s
 }
 
 /** settings keys for POST /api/draft/create. Defaults produce nothing. */
-export function leagueRulesPayload(state: LeagueRulesState, timeLimit: number, isAuction: boolean): {
+export function leagueRulesPayload(state: LeagueRulesState, timeLimit: number, isAuction: boolean, customPool = false): {
   quietHours?: QuietHours;
   timeoutAction?: TimeoutAction;
   skipPenaltySeconds?: number;
   priceCaps?: PriceCap[];
-} {
-  const out: ReturnType<typeof leagueRulesPayload> = {};
+} & ReturnType<typeof powerRulesPayload> {
+  const out: ReturnType<typeof leagueRulesPayload> = { ...powerRulesPayload(state.power, { isAuction, customPool }) };
   if (timeLimit > 0 && state.quietEnabled) {
     const quietHours = normalizeQuietHours({ start: state.quietStart, end: state.quietEnd, timeZone: state.timeZone });
     if (quietHours) out.quietHours = quietHours;
@@ -140,15 +145,15 @@ const formatSeconds = (s: number) => PICK_TIMER_PRESETS.find((p) => p.value === 
 const capText = (c: PriceCap) => `max ${c.maxCount} at ${c.maxCost === undefined ? `${c.minCost}+` : c.maxCost === c.minCost ? c.minCost : `${c.minCost}-${c.maxCost}`} pts`;
 
 /** One-line summaries for the review step. */
-export function leagueRulesSummary(state: LeagueRulesState, timeLimit: number, isAuction: boolean): string[] {
-  const p = leagueRulesPayload(state, timeLimit, isAuction);
+export function leagueRulesSummary(state: LeagueRulesState, timeLimit: number, isAuction: boolean, customPool = false): string[] {
+  const p = leagueRulesPayload(state, timeLimit, isAuction, customPool);
   const lines: string[] = [];
   if (p.quietHours) lines.push(`Clock paused ${p.quietHours.start}-${p.quietHours.end} (${p.quietHours.timeZone})`);
   if (p.timeoutAction === "wishlist_then_skip") {
     lines.push(`Timeout: queue pick, else skip (made up at the end)${p.skipPenaltySeconds ? `; next pick ${formatSeconds(p.skipPenaltySeconds)}` : ""}`);
   }
   if (p.priceCaps?.length) lines.push(`Price caps: ${p.priceCaps.map(capText).join(", ")}`);
-  return lines;
+  return [...lines, ...powerRulesSummary(state.power, { isAuction, customPool })];
 }
 
 const FALLBACK_ZONES = [
@@ -175,9 +180,12 @@ interface LeagueRulesFieldsProps {
   onChange: (next: LeagueRulesState) => void;
   timeLimit: number;
   isAuction: boolean;
+  /** Pool format for the power-rules (forme prices, Pokémon suggestions); omit to hide them. */
+  formatId?: string;
+  customPool?: boolean;
 }
 
-export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: LeagueRulesFieldsProps) {
+export function LeagueRulesFields({ value, onChange, timeLimit, isAuction, formatId, customPool = false }: LeagueRulesFieldsProps) {
   const zones = useTimeZones(value.timeZone);
   const set = (patch: Partial<LeagueRulesState>) => onChange({ ...value, ...patch });
   const setCap = (index: number, patch: Partial<PriceCapRow>) =>
@@ -292,6 +300,10 @@ export function LeagueRulesFields({ value, onChange, timeLimit, isAuction }: Lea
             )}
           </div>
         </>
+      )}
+
+      {formatId && (
+        <PowerRulesFields value={value.power} onChange={(power) => set({ power })} formatId={formatId} isAuction={isAuction} customPool={customPool} />
       )}
 
       {errors.length > 0 && (

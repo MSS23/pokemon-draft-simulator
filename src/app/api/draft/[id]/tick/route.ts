@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { auth } from '@clerk/nextjs/server'
 import { processDraftTick } from '@/lib/draft-tick'
+import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 
@@ -57,19 +58,23 @@ export async function POST(
       if (!callerId) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
-      const { data: participant } = await createServiceRoleClient()
+      const { data: participant, error: participantError } = await createServiceRoleClient()
         .from('participants')
         .select('id')
         .eq('draft_id', id)
         .eq('user_id', callerId)
         .limit(1)
         .maybeSingle()
+      if (participantError) throw participantError
       if (!participant) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
     }
 
     const result = await processDraftTick(id)
+    if (result.action === 'auto_picked' || result.action === 'skipped') {
+      afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
+    }
     // detail can carry raw RPC error text; only the auto-picked species name
     // is meant for the client toast.
     const body = result.action === 'auto_picked'

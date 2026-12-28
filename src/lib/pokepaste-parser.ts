@@ -198,11 +198,21 @@ export function formatIVs(ivs: Record<string, number>): string {
     .join(' / ')
 }
 
+/** One field of a paste as one line: no line breaks or control characters, and no leading "-" (a move line). */
+export const pasteField = (value: string): string =>
+  value.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/^[\s-]+/, '')
+
 /**
  * Convert a PokemonSet back to PokePaste format string.
  */
-export function toPokePaste(set: PokemonSet): string {
+export function toPokePaste(raw: PokemonSet): string {
   const lines: string[] = []
+  const field = (value: string | undefined) => value && pasteField(value)
+  const set = {
+    ...raw,
+    name: pasteField(raw.name), nickname: field(raw.nickname), item: field(raw.item), ability: field(raw.ability),
+    teraType: field(raw.teraType), nature: field(raw.nature), moves: raw.moves.map(pasteField),
+  }
 
   // First line: [Nickname (]Species[)] [(Gender)] [@ Item]
   let firstLine = ''

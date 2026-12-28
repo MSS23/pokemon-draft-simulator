@@ -26,7 +26,7 @@ const RANK_COLOUR = ['text-yellow-600 dark:text-yellow-400', 'text-muted-foregro
  * (rank, team, one column per desktop stat, chevron). Numbers are tabular and right-aligned.
  */
 export function StandingsRow({
-  rank, name, flag, icon, streak, borderClass, gridClass, stats,
+  rank, name, flag, icon, streak, tieNote, borderClass, gridClass, stats,
   scheduleOpen = false, onOpen, onToggleSchedule, children, isLast = false,
 }: {
   /** 1-based. */
@@ -35,6 +35,8 @@ export function StandingsRow({
   flag?: ReactNode
   icon: ReactNode
   streak?: ReactNode
+  /** Why this team is above the one below it when they are tied. */
+  tieNote?: string | null
   /** Team colour left border ("border-l-…"). */
   borderClass?: string
   /** sm+ grid template ("grid-cols-[2rem_minmax(0,1fr)_…_1.75rem]"). */
@@ -54,6 +56,11 @@ export function StandingsRow({
     <span data-team-name className="text-sm font-semibold leading-snug break-words">
       {name}
       {flag && <span className="ml-1.5">{flag}</span>}
+    </span>
+  )
+  const tie = tieNote && (
+    <span data-tie-note className="mt-0.5 block w-fit max-w-full break-words rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-snug text-foreground">
+      <span className="sr-only">Tiebreaker: </span>{tieNote}
     </span>
   )
   const chevron = onToggleSchedule && (
@@ -86,6 +93,7 @@ export function StandingsRow({
             <span className="min-w-0 flex-1">
               {nameEl}
               {streak && <span className="ml-1.5 inline-block align-middle">{streak}</span>}
+              {tie}
             </span>
             {chevron}
           </div>
@@ -107,6 +115,7 @@ export function StandingsRow({
             <div className="min-w-0">
               <div>{nameEl}</div>
               {streak}
+              {tie}
             </div>
           </div>
           {stats.filter(s => s.desktop !== false).map(s => (

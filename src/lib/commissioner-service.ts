@@ -33,30 +33,7 @@ export class CommissionerService {
   ): Promise<void> {
     if (!supabase) throw new Error('Supabase not available')
 
-    const { error } = await supabase
-      .from('matches')
-      .update({
-        home_score: homeScore,
-        away_score: awayScore,
-        winner_team_id: winnerId,
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', matchId)
-
-    if (error) throw new Error(`Failed to override match: ${error?.message || 'Unknown error'}`)
-
-    // Get league ID to recalculate standings
-    const { data: match } = await supabase
-      .from('matches')
-      .select('league_id')
-      .eq('id', matchId)
-      .single()
-
-    if (match) {
-      await LeagueService.recalculateStandings(match.league_id)
-    }
+    await LeagueService.recalculateStandings(await LeagueService.writeDirectResult(matchId, { homeScore, awayScore, winnerTeamId: winnerId }))
 
     log.info(`Match ${matchId} overridden: ${homeScore}-${awayScore}`)
   }
@@ -94,6 +71,11 @@ export class CommissionerService {
     return (settings.announcements || []) as Announcement[]
   }
 
+  /** The list is changed as saved now, so nobody else's announcement or setting is lost. */
+  private static changeAnnouncements(leagueId: string, change: (list: Announcement[]) => Announcement[]): Promise<void> {
+    return LeagueService.changeLeagueSettings(leagueId, s => ({ ...s, announcements: change((s.announcements ?? []) as Announcement[]) }))
+  }
+
   /**
    * Post an announcement
    */
@@ -103,10 +85,6 @@ export class CommissionerService {
     body: string,
     pinned: boolean = false
   ): Promise<void> {
-    if (!supabase) throw new Error('Supabase not available')
-
-    const announcements = await this.getAnnouncements(leagueId)
-
     const newAnnouncement: Announcement = {
       id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title,
@@ -114,63 +92,21 @@ export class CommissionerService {
       pinned,
       createdAt: new Date().toISOString(),
     }
-
-    const updated = [newAnnouncement, ...announcements]
-
-    const settings = await LeagueService.getLeagueSettings(leagueId)
-    const { error } = await supabase
-      .from('leagues')
-      .update({
-        settings: { ...settings, announcements: updated },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', leagueId)
-
-    if (error) throw new Error(`Failed to post announcement: ${error?.message || 'Unknown error'}`)
+    await this.changeAnnouncements(leagueId, list => [newAnnouncement, ...list])
   }
 
   /**
    * Delete an announcement
    */
   static async deleteAnnouncement(leagueId: string, announcementId: string): Promise<void> {
-    if (!supabase) throw new Error('Supabase not available')
-
-    const announcements = await this.getAnnouncements(leagueId)
-    const updated = announcements.filter(a => a.id !== announcementId)
-
-    const settings = await LeagueService.getLeagueSettings(leagueId)
-    const { error } = await supabase
-      .from('leagues')
-      .update({
-        settings: { ...settings, announcements: updated },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', leagueId)
-
-    if (error) throw new Error(`Failed to delete announcement: ${error?.message || 'Unknown error'}`)
+    await this.changeAnnouncements(leagueId, list => list.filter(a => a.id !== announcementId))
   }
 
   /**
    * Toggle pin on an announcement
    */
   static async togglePinAnnouncement(leagueId: string, announcementId: string): Promise<void> {
-    if (!supabase) throw new Error('Supabase not available')
-
-    const announcements = await this.getAnnouncements(leagueId)
-    const updated = announcements.map(a =>
-      a.id === announcementId ? { ...a, pinned: !a.pinned } : a
-    )
-
-    const settings = await LeagueService.getLeagueSettings(leagueId)
-    const { error } = await supabase
-      .from('leagues')
-      .update({
-        settings: { ...settings, announcements: updated },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', leagueId)
-
-    if (error) throw new Error(`Failed to toggle pin: ${error?.message || 'Unknown error'}`)
+    await this.changeAnnouncements(leagueId, list => list.map(a => (a.id === announcementId ? { ...a, pinned: !a.pinned } : a)))
   }
 
   /**
@@ -187,6 +123,7 @@ export class CommissionerService {
     homeScore: number
     awayScore: number
     winnerTeamId: string | null
+    notes: string | null
   }>> {
     if (!supabase) throw new Error('Supabase not available')
 
@@ -199,13 +136,14 @@ export class CommissionerService {
       home_score: number
       away_score: number
       winner_team_id: string | null
+      notes: string | null
       home_team: { name: string }
       away_team: { name: string }
     }
 
     const { data, error } = await supabase
       .from('matches')
-      .select('id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name)')
+      .select('id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name)')
       .eq('league_id', leagueId)
       .order('week_number', { ascending: true })
 
@@ -222,6 +160,7 @@ export class CommissionerService {
       homeScore: m.home_score || 0,
       awayScore: m.away_score || 0,
       winnerTeamId: m.winner_team_id,
+      notes: m.notes,
     }))
   }
 }

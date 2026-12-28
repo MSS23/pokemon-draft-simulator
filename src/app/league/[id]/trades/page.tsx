@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useId } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -24,7 +24,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
-import { canTrade, formatTradeDeadline } from '@/lib/trade-deadline'
+import { canTrade, formatTradeDeadline, leagueTimeZone, tradeEffectCopy } from '@/lib/trade-deadline'
 import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 
@@ -35,10 +35,11 @@ interface PickWithTeam extends Pick {
 }
 
 function ResponseTarget({ minutes, onChange }: { minutes: number; onChange: (value: number) => void }) {
+  const id = useId()
   return (
-    <label className="block space-y-1 text-sm">
+    <label htmlFor={id} className="block space-y-1 text-sm">
       <span className="font-medium">Reply reminder</span>
-      <select className="block min-h-11 w-full rounded-lg border bg-background px-3" value={minutes} onChange={e => onChange(Number(e.target.value))}>
+      <select id={id} name="reply-reminder" className="block min-h-11 w-full rounded-lg border bg-background px-3" value={minutes} onChange={e => onChange(Number(e.target.value))}>
         {REMINDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       <span className="block text-xs text-muted-foreground">Both sides see the timer here. Offers stay open after the reminder. League deadlines still apply.</span>
@@ -81,6 +82,7 @@ export default function TradesPage() {
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
   const [userId, setUserId] = useState<string | null>(null)
   const [settings, setSettings] = useState<ExtendedLeagueSettings>({})
+  const [draftSettings, setDraftSettings] = useState<unknown>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -136,6 +138,12 @@ export default function TradesPage() {
         const leagueData = await LeagueService.getLeague(leagueId)
         if (!leagueData) { router.push('/dashboard'); return }
         setLeague(leagueData)
+
+        // The draft's night-pause zone is the league's time zone for the weekly lock
+        if (supabase && leagueData.draftId) {
+          const { data: draftRow } = await supabase.from('drafts').select('settings').eq('id', leagueData.draftId).maybeSingle()
+          setDraftSettings(draftRow?.settings ?? null)
+        }
 
         // Find user's team
         if (uid) {
@@ -286,7 +294,9 @@ export default function TradesPage() {
     [trades]
   )
 
-  // Trade deadline check (weekly Sunday + season deadline + admin override)
+  const timeZone = leagueTimeZone(settings, draftSettings)
+
+  // Trade deadline check (weekly Sunday in the league zone + season deadline + admin override)
   const tradeEligibility = useMemo(() => {
     if (!league) return { allowed: false, reason: 'Loading...' }
     return canTrade({
@@ -296,13 +306,24 @@ export default function TradesPage() {
       currentWeek: league.currentWeek,
       isCommissioner,
       adminOverrideTradeDeadline: settings.adminOverrideTradeDeadline,
+      timeZone,
     })
-  }, [settings, league, isCommissioner])
+  }, [settings, league, isCommissioner, timeZone])
 
   const tradeDeadlineDisplay = useMemo(() => {
-    if (settings.weeklyTradeDeadline !== false) return formatTradeDeadline()
+    if (settings.weeklyTradeDeadline !== false) return formatTradeDeadline(new Date(), timeZone)
     return null
-  }, [settings.weeklyTradeDeadline])
+  }, [settings.weeklyTradeDeadline, timeZone])
+
+  // Roster points before and after the proposed swap, for both teams
+  const pointsSwap = useMemo(() => {
+    const sum = (picks: PickWithTeam[], ids?: Set<string>) => picks.reduce((n, p) => n + (!ids || ids.has(p.id) ? p.cost : 0), 0)
+    const given = sum(myPicks, myGives)
+    const received = sum(opponentPicks, theirGives)
+    const mine = sum(myPicks)
+    const theirs = sum(opponentPicks)
+    return { mine, mineAfter: mine - given + received, theirs, theirsAfter: theirs - received + given }
+  }, [myPicks, opponentPicks, myGives, theirGives])
 
   const canPropose = userTeamId && tradeEligibility.allowed
 
@@ -341,7 +362,7 @@ export default function TradesPage() {
       )
 
       setSelectedTab('pending')
-      notify.success('Week ' + tradeWeek + ' offer sent', 'Waiting for the other team to respond.')
+      notify.success('Week ' + tradeWeek + ' offer sent', tradeEffectCopy({ week: tradeWeek, currentWeek, requireApproval: settings.requireCommissionerApproval }))
 
       // Reset form
       setMyGives(new Set())
@@ -363,7 +384,7 @@ export default function TradesPage() {
     } finally {
       setIsSubmitting(false)
     }
-  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, tradeWeek, selectableWeek, canPropose, tradeNotes, offerMinutes])
+  }, [userTeamId, selectedOpponent, myGives, theirGives, leagueId, tradeWeek, selectableWeek, canPropose, tradeNotes, offerMinutes, currentWeek, settings.requireCommissionerApproval])
 
   const reloadPicks = useCallback(async (teams: Team[]) => {
     if (!supabase) return
@@ -589,7 +610,7 @@ export default function TradesPage() {
         <section className="mb-4 rounded-xl border bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-xl font-bold">Weekly trades</h1>
-            <select aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
+            <select id="trade-week" name="trade-week" aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
               className="min-h-11 max-w-full rounded-lg border bg-background px-3 text-sm">
               {weeks.map(w => <option key={w} value={w}>Week {w}{w === currentWeek ? ' · current' : ''} ({trades.filter(t => t.week_number === w).length})</option>)}
             </select>
@@ -698,14 +719,14 @@ export default function TradesPage() {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">Propose a trade · Week {tradeWeek}</CardTitle>
-                  <CardDescription>The selected week labels the offer. Rosters change immediately after final approval, even for a future week.</CardDescription>
+                  <CardDescription>{tradeEffectCopy({ week: tradeWeek, currentWeek, requireApproval: settings.requireCommissionerApproval })}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div>
                     {!selectableWeek && <p className="mb-3 text-sm text-destructive">Choose the current week or a future week within the trading window above.</p>}
                     <label htmlFor="trade-team" className="text-sm font-medium mb-2 block">Trade with</label>
                     <select
-                      id="trade-team" value={selectedOpponent}
+                      id="trade-team" name="trade-team" value={selectedOpponent}
                       onChange={e => {
                         setSelectedOpponent(e.target.value)
                         setTheirGives(new Set())
@@ -765,9 +786,14 @@ export default function TradesPage() {
 
                   {selectedOpponent && (myGives.size > 0 || theirGives.size > 0) && (
                     <>
+                      <p className="rounded-lg bg-muted px-3 py-2 text-xs tabular-nums" aria-live="polite">
+                        Roster points after this trade: you {pointsSwap.mine} → {pointsSwap.mineAfter} · them {pointsSwap.theirs} → {pointsSwap.theirsAfter}
+                      </p>
                       <div>
-                        <label className="text-sm font-medium mb-1 block">Notes (optional)</label>
+                        <label htmlFor="trade-notes" className="text-sm font-medium mb-1 block">Notes (optional)</label>
                         <input
+                          id="trade-notes"
+                          name="trade-notes"
                           type="text"
                           value={tradeNotes}
                           onChange={e => setTradeNotes(e.target.value)}
@@ -809,6 +835,7 @@ export default function TradesPage() {
                     teamColorMap={teamColorMap}
                     actions={
                       <div className="flex gap-2 flex-wrap">
+                        <p className="w-full text-xs text-muted-foreground">{tradeEffectCopy({ week: trade.week_number, currentWeek, requireApproval: settings.requireCommissionerApproval, accepting: true })}</p>
                         <Button
                           size="sm"
                           onClick={() => handleRespondToTrade(trade.id, true)}
@@ -898,6 +925,9 @@ export default function TradesPage() {
                     </div>
                   </div>
                   <input
+                    id="counter-notes"
+                    name="counter-notes"
+                    aria-label="Counter-offer notes"
                     type="text"
                     value={counterNotes}
                     onChange={e => setCounterNotes(e.target.value)}
@@ -933,8 +963,10 @@ export default function TradesPage() {
                 <CardContent className="space-y-4">
                   {/* Target team selector */}
                   <div>
-                    <label className="text-sm font-medium mb-2 block">Make offer to:</label>
+                    <label htmlFor="hijack-team" className="text-sm font-medium mb-2 block">Make offer to:</label>
                     <select
+                      id="hijack-team"
+                      name="hijack-team"
                       value={hijackTargetTeamId || ''}
                       onChange={e => {
                         setHijackTargetTeamId(e.target.value)
@@ -1004,6 +1036,9 @@ export default function TradesPage() {
                     </div>
                   </div>
                   <input
+                    id="hijack-notes"
+                    name="hijack-notes"
+                    aria-label="Offer notes"
                     type="text"
                     value={hijackNotes}
                     onChange={e => setHijackNotes(e.target.value)}

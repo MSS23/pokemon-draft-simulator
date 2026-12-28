@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
+import { nextOpponent } from '@/lib/league-schedule-view'
 import { createLogger } from '@/lib/logger'
 import { supabase } from '@/lib/supabase'
 import { UserSessionService } from '@/lib/user-session'
@@ -34,18 +35,6 @@ async function loadFormatId(league: League): Promise<string | null> {
   const { data, error } = await supabase.from('drafts').select('settings, ruleset').eq('id', league.draftId).maybeSingle()
   if (error) throw error
   return (data?.settings as { formatId?: string } | null)?.formatId || data?.ruleset || own
-}
-
-/** The first unfinished match of this team, in week order: its opponent. */
-function nextOpponent(schedule: Schedule, teamId: string): string | undefined {
-  for (const week of schedule) {
-    for (const m of week.matches) {
-      if (m.status !== 'scheduled' && m.status !== 'in_progress') continue
-      if (m.homeTeamId === teamId) return m.awayTeamId
-      if (m.awayTeamId === teamId) return m.homeTeamId
-    }
-  }
-  return undefined
 }
 
 export default function PrepPage() {
@@ -154,6 +143,8 @@ export default function PrepPage() {
       />
       <PrepWorkspace
         formatId={formatId}
+        leagueDraftId={league.draftId}
+        leagueId={leagueId}
         bestOf={league.settings?.matchFormat === 'best_of_1' ? 1 : 3}
         fixtures={schedule.flatMap(w => w.matches.map(m => ({
           id: m.id, week: m.weekNumber, home: m.homeTeamId, away: m.awayTeamId,

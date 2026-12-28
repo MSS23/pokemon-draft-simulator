@@ -7,7 +7,13 @@ import {
   CollapsibleBlock, EmptyState, HQ_SELECT, HQCard, LoadingLine, MonChip, MoveChip, SectionHeader, StatusPill,
 } from '@/components/team-hq/ui'
 import { SpreadConverter } from './SpreadConverter'
+import { PinnedCalcs } from './PinnedCalcs'
+import { SwitchTeamPanel } from './SwitchTeamPanel'
+import type { TrainerState } from './TrainerForm'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import { usePrepLeagueRules } from '@/components/prep/LeagueRulesContext'
+import { nameListed } from '@/lib/league-rules/names'
+import { setViolations } from '@/lib/league-rules/legality'
 import { expandHiddenPower } from '@/lib/prep/flags'
 import { STAT_RULES, type StatSystem } from '@/lib/prep/format-rules'
 import { computeStat, investedTotal, spreadError, toEvs, NATURE_NAMES, natureMod, TERA_TYPES } from '@/lib/prep/stats'
@@ -28,12 +34,18 @@ interface Props {
   build: BuildState
   onTeamImport?: (sets: PokemonSet[]) => ImportResult
   setBuild: (fn: (prev: BuildState) => BuildState) => void
+  /** My team's name, printed on the team sheet. */
+  teamName?: string
+  /** Damage calcs pinned to one of my Pokemon in this matchup. */
+  pinsOf?: (pickId: string) => string[]
+  /** My details for the printable team sheet. */
+  trainer: TrainerState
 }
 
 const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
 
 /** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
-export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport }: Props) {
+export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport, teamName = '', pinsOf, trainer }: Props) {
   const rules = usePrepRules()
   const items = useMemo(() => itemNames(rules), [rules])
   const [notice, setNotice] = useState<string | null>(null)
@@ -102,29 +114,36 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamI
               data={data}
               prepError={prepError}
               itemListId={itemListId}
+              pins={pinsOf?.(m.pickId) ?? []}
               onChange={fn => setSet(m, fn)}
             />
           ))}
         </ul>
       )}
       <PastePanel roster={roster} data={data} build={build} setBuild={setBuild} onTeamImport={onTeamImport} />
+      <SwitchTeamPanel build={build} setBuild={setBuild} roster={roster} data={data} teamName={teamName} trainer={trainer} />
       <datalist id={itemListId}>{items.map(i => <option key={i} value={i} />)}</datalist>
     </div>
   )
 }
 
-function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }: {
+function SetEditor({ mon, set, starred, data, prepError, itemListId, pins, onChange }: {
   mon: PrepMon
   set: BuildSet
   starred: boolean
   data: PrepData | null
   prepError?: Error | null
   itemListId: string
+  pins: string[]
   onChange: (fn: (s: BuildSet) => BuildSet) => void
 }) {
   const rules = usePrepRules()
+  const league = usePrepLeagueRules()
   const used = investedTotal(set.invest)
-  const errors = validateSet(set, mon, data, rules)
+  const errors = [...validateSet(set, mon, data, rules), ...setViolations(league.rules, {
+    species: mon.name, ability: set.ability, item: set.item,
+    moves: set.moves.map(id => data?.moves[id]?.name ?? id), teraType: rules.tera ? set.tera : undefined,
+  }, nameListed(league.captainNames, mon.name))]
   const warnings = setWarnings(set, mon, data)
   const nature = set.nature ?? 'Serious'
   const pool = data?.learnsets[mon.name]?.moves
@@ -140,6 +159,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
   })
   const abilities = [...new Set([...mon.abilities, set.ability])].filter(Boolean)
   const name = formatPokemonName(mon.name)
+  const field = (key: string) => ({ id: `build-${mon.pickId}-${key}`, name: `build-${key}` })
 
   return (
     <HQCard as="li" data-set-editor={mon.name} className="min-w-0">
@@ -158,22 +178,22 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
       >
         <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-2', rules.tera ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
           <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Item
-            <input className={INPUT} list={itemListId} value={set.item} placeholder="None" onChange={e => onChange(s => ({ ...s, item: e.target.value }))} />
+            <input {...field('item')} className={INPUT} list={itemListId} value={set.item} placeholder="None" onChange={e => onChange(s => ({ ...s, item: e.target.value }))} />
           </label>
           <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Ability
-            <select className={cn(HQ_SELECT, 'w-full')} value={set.ability} onChange={e => onChange(s => ({ ...s, ability: e.target.value }))}>
+            <select {...field('ability')} className={cn(HQ_SELECT, 'w-full')} value={set.ability} onChange={e => onChange(s => ({ ...s, ability: e.target.value }))}>
               {!abilities.length && <option value="">Unknown</option>}
               {abilities.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
           </label>
           <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Nature
-            <select className={cn(HQ_SELECT, 'w-full')} value={nature} onChange={e => onChange(s => ({ ...s, nature: e.target.value }))}>
+            <select {...field('nature')} className={cn(HQ_SELECT, 'w-full')} value={nature} onChange={e => onChange(s => ({ ...s, nature: e.target.value }))}>
               {NATURE_NAMES.map(n => <option key={n} value={n}>{natureLabel(n)}</option>)}
             </select>
           </label>
           {rules.tera && (
             <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">Tera Type
-              <select className={cn(HQ_SELECT, 'w-full')} value={set.tera ?? ''} onChange={e => onChange(s => ({ ...s, tera: e.target.value || undefined }))}>
+              <select {...field('tera')} className={cn(HQ_SELECT, 'w-full')} value={set.tera ?? ''} onChange={e => onChange(s => ({ ...s, tera: e.target.value || undefined }))}>
                 <option value="">Not chosen</option>
                 {TERA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -193,7 +213,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
                 <label key={k} className="flex min-w-0 flex-col items-center gap-0.5 text-xs">
                   <span className="text-muted-foreground">{STAT_LABEL[k]}</span>
                   <input
-                    type="number" min={0} max={rules.perStat} step={rules.step} inputMode="numeric"
+                    {...field(k)} type="number" min={0} max={rules.perStat} step={rules.step} inputMode="numeric"
                     aria-label={`${name} ${STAT_LABEL[k]} ${rules.statName}`}
                     value={set.invest[k] ?? 0}
                     onChange={e => setInvest(k, e.target.value)}
@@ -220,6 +240,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
                     {[0, 1, 2, 3].map(slot => (
                       <select
                         key={slot}
+                        {...field(`move-${slot + 1}`)}
                         aria-label={`${name} move ${slot + 1}`}
                         className={cn(HQ_SELECT, 'w-full min-w-0')}
                         value={set.moves[slot] ?? ''}
@@ -255,6 +276,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, onChange }:
           </div>
         )}
       </CollapsibleBlock>
+      <PinnedCalcs lines={pins} />
     </HQCard>
   )
 }

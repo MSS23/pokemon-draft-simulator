@@ -100,7 +100,7 @@ export function LoadingCard({
     <Card className={cn('', className)}>
       <CardContent className="flex flex-col items-center justify-center py-8 space-y-4">
         <LoadingSpinner size="md" />
-        <p className="text-sm text-gray-600 dark:text-gray-400">
+        <p className="text-sm text-muted-foreground">
           {title}
         </p>
       </CardContent>
@@ -123,14 +123,14 @@ export function SkeletonCard({
       <CardContent className="p-4">
         <div className="flex items-start space-x-4">
           {showAvatar && (
-            <div className="h-10 w-10 bg-gray-200 dark:bg-gray-700 rounded-full" />
+            <div className="h-10 w-10 bg-muted rounded-full" />
           )}
           <div className="flex-1 space-y-2">
             {Array.from({ length: lines }).map((_, i) => (
               <div
                 key={i}
                 className={cn(
-                  'bg-gray-200 dark:bg-gray-700 rounded',
+                  'bg-muted rounded',
                   i === 0 ? 'h-4' : 'h-3',
                   i === lines - 1 ? 'w-2/3' : 'w-full'
                 )}
@@ -171,25 +171,25 @@ export function PokemonGridSkeleton({
             {/* Header */}
             <div className="flex justify-between mb-2">
               <div className="space-y-1">
-                <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-16" />
-                <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded w-12" />
+                <div className="h-3 bg-muted rounded w-16" />
+                <div className="h-2 bg-muted rounded w-12" />
               </div>
-              <div className="h-6 w-8 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-6 w-8 bg-muted rounded" />
             </div>
 
             {/* Image */}
             <div className="flex-1 flex items-center justify-center mb-2">
-              <div className="h-16 w-16 bg-gray-200 dark:bg-gray-700 rounded-lg" />
+              <div className="h-16 w-16 bg-muted rounded-lg" />
             </div>
 
             {/* Types */}
             <div className="flex gap-1 justify-center mb-2">
-              <div className="h-5 w-12 bg-gray-200 dark:bg-gray-700 rounded" />
-              <div className="h-5 w-12 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-5 w-12 bg-muted rounded" />
+              <div className="h-5 w-12 bg-muted rounded" />
             </div>
 
             {/* Button */}
-            <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded" />
+            <div className="h-8 bg-muted rounded" />
           </CardContent>
         </Card>
       ))}
@@ -212,20 +212,20 @@ export function TeamStatusSkeleton() {
   return (
     <Card className="animate-pulse">
       <CardHeader>
-        <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-32 mb-2" />
-        <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-48" />
+        <div className="h-6 bg-muted rounded w-32 mb-2" />
+        <div className="h-4 bg-muted rounded w-48" />
       </CardHeader>
       <CardContent className="space-y-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded">
+          <div key={i} className="flex items-center justify-between p-3 bg-muted/60 rounded">
             <div className="flex items-center gap-3">
-              <div className="h-8 w-8 bg-gray-200 dark:bg-gray-700 rounded-full" />
+              <div className="h-8 w-8 bg-muted rounded-full" />
               <div className="space-y-1">
-                <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-24" />
-                <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-16" />
+                <div className="h-4 bg-muted rounded w-24" />
+                <div className="h-3 bg-muted rounded w-16" />
               </div>
             </div>
-            <div className="h-6 w-12 bg-gray-200 dark:bg-gray-700 rounded" />
+            <div className="h-6 w-12 bg-muted rounded" />
           </div>
         ))}
       </CardContent>
@@ -287,7 +287,7 @@ export function DataLoadingState({
       <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-full">
         <Icon className="h-8 w-8 text-blue-600 dark:text-blue-400 animate-spin" />
       </div>
-      <p className="text-sm text-gray-600 dark:text-gray-400 text-center max-w-sm">
+      <p className="text-sm text-muted-foreground text-center max-w-sm">
         {messages[type]}
       </p>
     </div>

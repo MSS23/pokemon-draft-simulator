@@ -16,10 +16,15 @@ import { TurnPractice } from './TurnPractice'
 import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
+import { MyTeamCard } from '@/components/prep/MyTeamCard'
+import { CalcHandoff } from '@/components/prep/CalcHandoff'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
+import { LeagueRulesProvider } from '@/components/prep/LeagueRulesContext'
+import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { usePrepData } from '@/hooks/usePrepData'
 import { usePrepState } from './usePrepState'
+import { useThreatBook } from './useThreatBook'
 import { WorkspaceSyncStatus } from './PrepSyncStatus'
 import { createLogger } from '@/lib/logger'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
@@ -27,6 +32,8 @@ import { resolveMoves } from '@/lib/prep/flags'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { spreadError } from '@/lib/prep/stats'
 import { importTeamSets, matchMon, type ImportResult, buildToPokemonSet, pastedInvestment, readBuild, reconcileBuild, usableSet, type BuildState } from '@/lib/prep/team-builder'
+import { pinsFor } from '@/lib/prep/threat-matrix'
+import { EMPTY_TRAINER, readTrainer, trainerKey, type TrainerInfo } from '@/lib/prep/trainer-info'
 import type { PrepMon } from '@/lib/prep/types'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -65,10 +72,14 @@ export interface PrepWorkspaceProps {
   basePath: string
   /** Shown when there are fewer than two teams. */
   needTeamsText: string
+  /** Draft whose settings hold the league power-rules (complex bans, Tera Captains); they flag sets, never block them. */
+  leagueDraftId?: string | null
+  /** League id: adds the opponent's Scouting section to the Matchup doc. Draft prep has none. */
+  leagueId?: string
 }
 
 /** Matchup Prep body: team pickers, pasted sets, and the tabs. Used by league and draft prep pages. */
-export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText }: PrepWorkspaceProps) {
+export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTeamId, storeKey: store, defaultOpponent, loadPicks, basePath, needTeamsText, leagueDraftId, leagueId }: PrepWorkspaceProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const rules = useMemo(() => getPrepRules(formatId), [formatId])
@@ -131,6 +142,11 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
   // Build tab state, per my team + opponent.
   const [rawBuild, setRawBuild, syncBuild] = usePrepState<unknown>(store && teamId && opponentId ? `${store}:build:${teamId}:${opponentId}` : null, null)
+
+  // Ratings, notes and pinned calcs of this matchup; my details for team sheets, one record per account.
+  const threats = useThreatBook(store, teamId, opponentId)
+  const [rawTrainer, setTrainer, syncTrainer] = usePrepState<TrainerInfo>(trainerKey(store), EMPTY_TRAINER)
+  const trainer = useMemo(() => readTrainer(rawTrainer), [rawTrainer])
 
   const toMon = (p: PrepPick): PrepMon => {
     const entry = pokemonById?.get(p.pokemonId)
@@ -236,17 +252,30 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
     setTab('calc')
   }
 
+  const openPairCalc = (minePick: string, theirPick: string) => {
+    const [me, them] = [mine.find(m => m.pickId === minePick), theirs.find(m => m.pickId === theirPick)]
+    if (!me || !them) return
+    setCalc(s => ({ ...s, attacker: defaultSide(me, 'attacker', rules), defender: defaultSide(them, 'defender', rules), moveId: undefined, spread: undefined }))
+    setTab('calc')
+  }
+
   const teamName = (id?: string) => teams.find(t => t.id === id)?.name ?? ''
   const ready = !!prep && !!pokemonById && mine.length > 0 && theirs.length > 0
   const docTeam = (id: string) => ({ id, name: teamName(id), colorIndex: teams.findIndex(t => t.id === id) })
   const costs = useMemo(() => new Map(picks.filter(p => p.cost !== undefined).map(p => [p.id, p.cost!])), [picks])
+  const { rules: leagueRules } = useLeagueRules(leagueDraftId)
+  const leagueValue = useMemo(() => {
+    const captains = (teamId && leagueRules.teraCaptainDeclarations[teamId]?.pickIds) || []
+    return { rules: leagueRules, captainNames: picks.filter(p => captains.includes(p.id)).map(p => p.pokemonName) }
+  }, [leagueRules, teamId, picks])
 
   // md:pb-24: the last notes and controls scroll clear of the floating Feedback button (shown from md).
   return (
     <PrepRulesProvider value={rules}>
+    <LeagueRulesProvider value={leagueValue}>
     <div className="container mx-auto px-4 pt-2 pb-4 md:pb-24 max-w-6xl space-y-3 sm:pt-4 sm:space-y-4">
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
-        <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc]]} />
+        <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc], ['Threat matrix', threats.sync], ['Trainer info', syncTrainer]]} />
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span className="min-w-0">
@@ -315,7 +344,8 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
       {teams.length < 2 || !teamId || !opponentId ? (
         <EmptyState icon={Users} text={needTeamsText} />
       ) : (
-        <Tabs value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
+        // Keyed by account and matchup: unsaved text in any tab (pastes, rental code) never outlives either.
+        <Tabs key={matchup} value={tab} onValueChange={t => { if (isTab(t)) setTab(t) }}>
           <div className="relative rounded-xl bg-muted/60">
             <TabsList aria-label="Matchup tools" className="grid h-auto grid-cols-4 bg-transparent">
               {TAB_LABELS.filter(([v]) => primary(v) || v === tab).map(([v, label]) => (
@@ -339,14 +369,16 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           <TabsContent value="doc" className="mt-4">
             {pokemonById
               ? <MatchupDoc myTeam={docTeam(teamId)} opponent={docTeam(opponentId)} mine={mine} theirs={theirs} costs={costs}
-                  data={prep} prepError={prepError} storeKey={store} />
+                  data={prep} prepError={prepError} storeKey={store} chosen={build.chosen} leagueId={leagueId} teamName={teamName}
+                  threats={threats} onOpenCalc={openPairCalc} />
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
-            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} key={JSON.stringify([store,teamId,opponentId])} mine={mine} theirs={theirs} data={prep} />
+            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
-            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep} key={JSON.stringify([store,teamId,opponentId])}
+            {mine.length > 0 && <div className="mb-4"><MyTeamCard mine={mine} chosen={build.chosen} /></div>}
+            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep}
               storage={store && store + ':games:' + teamId + ':' + opponentId}
               team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
               bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
@@ -354,7 +386,11 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById
-              ? <PrepBuildTab onTeamImport={importTeam} roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} />
+              ? <div className="space-y-4">
+                  <MyTeamCard mine={mine} chosen={build.chosen} />
+                  <PrepBuildTab onTeamImport={importTeam} roster={roster} data={prep} prepError={prepError} build={build} setBuild={setBuild} teamName={teamName(teamId)}
+                    pinsOf={id => pinsFor(threats.book, id)} trainer={{ info: trainer, setInfo: setTrainer }} />
+                </div>
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           {tab !== 'practice' && tab !== 'games' && tab !== 'doc' && tab !== 'build' && !ready && (
@@ -375,10 +411,13 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
                 <PrepTypesTab mine={mine} theirs={theirs} />
               </TabsContent>
               <TabsContent value="speed" className="mt-4">
-                <PrepSpeedTab mine={mine} theirs={theirs} storageKey={store} />
+                <PrepSpeedTab mine={mine} theirs={theirs} storageKey={store} teamId={teamId} opponentId={opponentId} />
               </TabsContent>
               <TabsContent value="calc" className="mt-4">
-                <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={calc} setState={setCalc} />
+                <div className="space-y-4">
+                  <CalcHandoff mine={mine} theirs={theirs} storeKey={store} teamId={teamId} opponentId={opponentId} />
+                  <PrepCalcTab mine={mine} theirs={theirs} data={prep} state={calc} setState={setCalc} threats={threats} />
+                </div>
               </TabsContent>
             </>
           )}
@@ -387,6 +426,7 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
 
       <p className="text-xs text-muted-foreground">Inspired by TeamBirb / ScicleX&apos;s Master Prep Doc.</p>
     </div>
+    </LeagueRulesProvider>
     </PrepRulesProvider>
   )
 }

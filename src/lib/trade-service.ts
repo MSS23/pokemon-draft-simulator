@@ -1,4 +1,6 @@
 import { supabase } from '@/lib/supabase'
+import { notifyDiscord } from '@/lib/discord-notify'
+import { broadcastLeagueUpdate } from './league-broadcast'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('TradeService')
@@ -203,6 +205,7 @@ export class TradeService {
       log.error('execute_trade failed:', rpcError)
       throw new Error(rpcError.message || 'Failed to execute trade')
     }
+    notifyDiscord('trade', tradeId)
 
     // Fetch league_id for broadcast
     const { data: trade } = await (supabase as SupabaseAny)
@@ -604,49 +607,14 @@ export class TradeService {
   }
 
   /**
-   * Broadcast trade update via Supabase channel.
-   * Must subscribe before sending — Supabase requires a joined channel to broadcast.
+   * Send optional refetch nudges through existing joined page channels.
    */
   private static broadcastTradeUpdate(leagueId: string, event: string, tradeId: string): void {
-    if (!supabase) return
-
-    try {
-      // private: true — gated by realtime.messages RLS (migration 029):
-      // league team owners + commissioner only.
-      const channel = supabase.channel(`league-trades:${leagueId}`, { config: { private: true } })
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          channel
-            .send({
-              type: 'broadcast',
-              event: 'trade_update',
-              payload: { event, tradeId, leagueId },
-            })
-            .catch((err) => log.warn('Failed to send trade broadcast:', err))
-            .finally(() => supabase!.removeChannel(channel))
-        }
-      })
-
-      // Also invalidate roster caches on league pages when trade completes
-      if (event === 'completed') {
-        // private: true — gated by realtime.messages RLS (migration 029):
-        // league team owners + commissioner only.
-        const rosterChannel = supabase.channel(`league-roster-invalidate:${leagueId}`, { config: { private: true } })
-        rosterChannel.subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            rosterChannel
-              .send({
-                type: 'broadcast',
-                event: 'trade_update',
-                payload: { event, tradeId },
-              })
-              .catch((err) => log.warn('Failed to send roster invalidation:', err))
-              .finally(() => supabase!.removeChannel(rosterChannel))
-          }
-        })
-      }
-    } catch (err) {
-      log.warn('Failed to broadcast trade update:', err)
+    void broadcastLeagueUpdate(`league-trades:${leagueId}`, { event, tradeId, leagueId })
+      .catch(err => log.warn('Failed to broadcast trade update:', err))
+    if (event === 'completed') {
+      void broadcastLeagueUpdate(`league-roster-invalidate:${leagueId}`, { event, tradeId })
+        .catch(err => log.warn('Failed to send roster invalidation:', err))
     }
   }
 }

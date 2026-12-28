@@ -24,6 +24,9 @@ export interface PoolQuickFiltersProps {
   onClearExtra?: () => void
 }
 
+/** The "/" shortcut focuses this field. */
+export const POOL_SEARCH_ID = 'pool-search'
+
 const moveId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 const chip = (on: boolean) => cn(
@@ -63,6 +66,8 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <input
+            id={POOL_SEARCH_ID}
+            name="pool-search"
             type="search"
             value={value.query}
             onChange={e => set({ query: e.target.value })}
@@ -108,6 +113,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         {onLearnsFocus && (
           <div className="relative shrink-0">
             <input
+              id="pool-learns" name="pool-learns"
               type="text"
               list="pool-learns-moves"
               value={learnsText}
@@ -141,7 +147,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         )}
         <label className="sr-only" htmlFor="pool-type">Type</label>
         <select
-          id="pool-type"
+          id="pool-type" name="pool-type"
           value={value.type ?? ''}
           onChange={e => set({ type: e.target.value || null })}
           className="h-11 md:h-8 rounded-full border bg-background px-3 text-base font-semibold capitalize md:text-xs"
@@ -150,6 +156,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
           {ATTACK_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
         <input
+          id="pool-min-cost" name="pool-min-cost"
           inputMode="numeric"
           aria-label="Minimum cost"
           placeholder="Min"
@@ -158,6 +165,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
           className="h-11 md:h-8 w-20 rounded-full border bg-background px-3 text-base md:w-16 md:text-xs"
         />
         <input
+          id="pool-max-cost" name="pool-max-cost"
           inputMode="numeric"
           aria-label="Maximum cost"
           placeholder="Max"

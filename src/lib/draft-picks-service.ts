@@ -4,6 +4,7 @@
  * Standalone functions for making picks, validating turns, undoing picks,
  * advancing turns, and auto-skipping.
  */
+import { notifyDiscord } from '@/lib/discord-notify'
 import { supabase } from './supabase'
 import { broadcastOnDraftChannel } from './draft-broadcast'
 import { teamIdForTurn } from '@/utils/draft'
@@ -329,6 +330,7 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
 
   const newBudget = Number(result.newBudget ?? result.budgetRemaining ?? 0)
   const nextTurn = Number(result.nextTurn ?? result.newTurn ?? currentTurn + 1)
+  notifyDiscord('draft', draftUuid)
   return {
     pickId: result.pickId as string,
     newBudget,
@@ -537,7 +539,7 @@ export async function undoPickById(draftId: string, userId: string, pickId: stri
   }
 
   // Don't allow undoing old picks that would break the sequence
-  const lastPick = draftState.picks.sort((a, b) => b.pick_order - a.pick_order)[0]
+  const lastPick = draftState.picks.slice().sort((a, b) => b.pick_order - a.pick_order)[0]
   if (pick.pick_order !== lastPick.pick_order) {
     throw new Error('Can only undo the most recent pick')
   }
@@ -575,4 +577,5 @@ export async function advanceTurn(draftId: string): Promise<void> {
     // host_skip_turn's own refusal ("No other team can pick...") is written for the host.
     throw new Error(error.message?.startsWith('No other team') ? error.message : 'Failed to skip the turn')
   }
+  notifyDiscord('draft', draftState.draft.id)
 }

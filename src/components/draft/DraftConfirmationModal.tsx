@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Pokemon } from '@/types'
 import {
@@ -56,6 +56,7 @@ export default function DraftConfirmationModal({
 }: DraftConfirmationModalProps) {
   const reducedMotion = useReducedMotion()
   const [showFlash, setShowFlash] = useState(false)
+  const confirmRef = useRef<HTMLButtonElement>(null)
 
   const {
     imageUrl,
@@ -89,7 +90,10 @@ export default function DraftConfirmationModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col gap-0 overflow-hidden p-0 sm:p-0 sm:w-[95vw] rounded-b-none rounded-t-2xl sm:rounded-2xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
+      <DialogContent onOpenAutoFocus={e => {
+        // Enter picks a card, Enter again confirms it; a blocked pick keeps the dialog's own first focus.
+        if (confirmRef.current && !confirmRef.current.disabled) { e.preventDefault(); confirmRef.current.focus() }
+      }} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col gap-0 overflow-hidden p-0 sm:p-0 sm:w-[95vw] rounded-b-none rounded-t-2xl sm:rounded-2xl max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=closed]:slide-out-to-bottom">
         <motion.div
           variants={reducedMotion ? REDUCED_MOTION_VARIANTS : pickConfirmVariants}
           initial="initial"
@@ -183,7 +187,10 @@ export default function DraftConfirmationModal({
             Cancel
           </Button>
           <Button
+            ref={confirmRef}
             onClick={() => handleConfirmWithSound(pokemon)}
+            // The Enter press that opened this dialog, still held down, must not confirm it.
+            onKeyDown={e => { if (e.repeat) e.preventDefault() }}
             disabled={blocked || isLoading || showFlash}
             className="h-11 min-w-0 flex-1 font-bold"
           >

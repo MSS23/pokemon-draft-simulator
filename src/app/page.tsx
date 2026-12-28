@@ -8,26 +8,28 @@ export default function Home() {
   return (
     <SidebarLayout>
       <HomeAuthRedirect />
-      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-8 lg:px-12 lg:pt-20">
-        <div className="mx-auto grid max-w-xl items-center gap-5 pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
+      <div className="mx-auto w-full max-w-[1280px] px-4 pt-3 pb-4 sm:px-8 sm:py-6 lg:px-12 lg:pt-20">
+        <div className="mx-auto grid max-w-xl items-center gap-3 pb-4 sm:gap-5 sm:pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
           <div className="space-y-3 lg:row-span-2">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary">Pokémon Champions · Reg M-D</p>
-            <h1 className="text-4xl font-bold leading-[1.08] tracking-[-0.045em] sm:text-5xl xl:text-[56px]">
+            <h1 className="text-[2rem] font-bold leading-[1.08] min-[400px]:text-4xl tracking-[-0.045em] sm:text-5xl xl:text-[56px]">
               Draft your team.<br />Run the league.
             </h1>
             <p className="max-w-md text-muted-foreground sm:text-lg">
               Play a free Pokémon snake, tiered or auction draft. Take your roster from opening week to playoffs.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
-            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/create-draft">Create draft</Link></Button>
-            <Button asChild variant="outline" className="h-11 px-2 sm:px-5"><Link href="/join-draft">Join with code</Link></Button>
+          {/* Three across on phones: a second row would push the sample season under the bottom nav at 390x844. */}
+          <div className="grid grid-cols-3 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/create-draft">Create draft</Link></Button>
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/join-draft">Join with code</Link></Button>
+            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/vgc-draft">1v1 VGC Draft</Link></Button>
           </div>
           <div className="min-w-0 lg:col-start-2 lg:row-start-2">
             <SlotPreview />
           </div>
         </div>
-        <section aria-label="Sample league week" className="grid gap-4 border-y py-5 sm:grid-cols-3">
+        <section aria-label="Sample league week" className="grid gap-1 border-y py-3 sm:grid-cols-3 sm:gap-4 sm:py-5">
           {[
             ['Sample season · Week 3', 'Atlas vs Ember'],
             ['Final score', '4–0 · Atlas wins'],
@@ -35,7 +37,7 @@ export default function Home() {
           ].map(([label, value]) => (
             <div key={label} className="flex flex-wrap items-center justify-between gap-1 sm:block">
               <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="font-semibold sm:mt-1 sm:text-lg">{value}</p>
+              <p className="text-sm font-semibold sm:mt-1 sm:text-lg">{value}</p>
             </div>
           ))}
         </section>

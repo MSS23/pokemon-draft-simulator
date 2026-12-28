@@ -28,15 +28,15 @@ export const STANDINGS_TIEBREAK_OPTIONS: { value: StandingsTiebreak; label: stri
   },
 ]
 
-export function standingsTiebreakOrder(tiebreak: StandingsTiebreak): string {
-  return STANDINGS_TIEBREAK_OPTIONS.find(o => o.value === tiebreak)!.order
-}
-
 /** Reads `standingsTiebreak` from a league settings object; anything else means the default. */
 export function readStandingsTiebreak(settings: unknown): StandingsTiebreak {
   const v = (settings as { standingsTiebreak?: unknown } | null | undefined)?.standingsTiebreak
   return v === 'record_game_diff_h2h' ? v : DEFAULT_STANDINGS_TIEBREAK
 }
+
+/** "3-1", or "3-1-1" once there is a draw. */
+export const seasonRecord = (s: { wins: number; losses: number; draws: number }): string =>
+  `${s.wins}-${s.losses}${s.draws ? `-${s.draws}` : ''}`
 
 export interface StandingsMatch {
   id: string
@@ -102,9 +102,12 @@ const emptyRecord = (teamId: string): TeamRecord => ({
   gameDiffEstimated: false,
 })
 
+/** A playoff bracket match (its notes hold bracketMatchId): never counted in season standings. */
+export const isPlayoffMatch = (notes: string | null | undefined): boolean => (notes ?? '').includes('bracketMatchId')
+
 /** Completed matches that count for standings (playoff bracket rows excluded, as in the RPC). */
 function countedMatches(matches: StandingsMatch[]): StandingsMatch[] {
-  return matches.filter(m => m.status === 'completed' && !(m.notes ?? '').includes('bracketMatchId'))
+  return matches.filter(m => m.status === 'completed' && !isPlayoffMatch(m.notes))
 }
 
 /**
@@ -186,6 +189,11 @@ export interface RankedRow<T> {
   record: TeamRecord
 }
 
+/** 'record_game_diff_h2h' before head-to-head: win %, wins, fewer losses, game difference. */
+const byRecord = (a: TeamRecord, b: TeamRecord): number =>
+  winPct(b) - winPct(a) || b.wins - a.wins || a.losses - b.losses
+const byRecordAndGames = (a: TeamRecord, b: TeamRecord): number => byRecord(a, b) || b.gameDiff - a.gameDiff
+
 /**
  * Orders standings rows. 'ko_diff' keeps the input order (the server rank);
  * 'record_game_diff_h2h' sorts by record, game difference, head-to-head, KO
@@ -202,11 +210,7 @@ export function rankStandings<T extends { teamId: string; team?: { name: string 
   if (tiebreak === 'ko_diff') return ranked
 
   const name = (x: RankedRow<T>) => x.row.team?.name ?? ''
-  const primary = (a: RankedRow<T>, b: RankedRow<T>) =>
-    winPct(b.record) - winPct(a.record) ||
-    b.record.wins - a.record.wins ||
-    a.record.losses - b.record.losses ||
-    b.record.gameDiff - a.record.gameDiff
+  const primary = (a: RankedRow<T>, b: RankedRow<T>) => byRecordAndGames(a.record, b.record)
 
   ranked.sort(primary)
   const out: RankedRow<T>[] = []
@@ -226,6 +230,56 @@ export function rankStandings<T extends { teamId: string; team?: { name: string 
     i = j
   }
   return out
+}
+
+export interface PointsRule { win: number; draw: number }
+
+/** The order this league really uses, one step per line, for the Tiebreakers popover. */
+export function tiebreakSteps(tiebreak: StandingsTiebreak, points: PointsRule = { win: 3, draw: 1 }): { steps: string[]; note: string } {
+  return tiebreak === 'ko_diff'
+    ? {
+        steps: [`Points (${points.win} per win, ${points.draw} per draw)`, 'KO difference (+/-)', 'Match wins'],
+        note: 'Head-to-head is not used in this order. Teams level on all three have no set order between them.',
+      }
+    : {
+        steps: ['Match record (win %, then wins, then fewer losses)', 'Game difference (games won minus games lost)', 'Head-to-head among the tied teams', 'KO difference', 'Team name, A to Z'],
+        note: 'Head-to-head counts only matches between the teams that are still tied.',
+      }
+}
+
+type StandingLike = { teamId: string; wins: number; losses: number; draws: number; pointDifferential: number; team?: { name: string } | null }
+const plus = (n: number) => `${n > 0 ? '+' : ''}${n}`
+
+/**
+ * Why `upper` is listed above `lower` when the two are tied on record (points in 'ko_diff'), by the same
+ * comparisons that made the order. Null when they are not tied, or nobody has played.
+ */
+export function tieExplainer<T extends StandingLike>(
+  ranked: RankedRow<T>[], matches: StandingsMatch[], tiebreak: StandingsTiebreak, points: PointsRule = { win: 3, draw: 1 },
+): (upper: RankedRow<T>, lower: RankedRow<T>) => string | null {
+  const name = (x: RankedRow<T>) => x.row.team?.name ?? 'the team below'
+  if (tiebreak === 'ko_diff') {
+    const pts = (x: RankedRow<T>) => x.row.wins * points.win + x.row.draws * points.draw
+    const played = (x: RankedRow<T>) => x.row.wins + x.row.losses + x.row.draws > 0
+    return (a, b) => {
+      if (pts(a) !== pts(b) || !(played(a) || played(b))) return null
+      const [ka, kb] = [a.row.pointDifferential, b.row.pointDifferential]
+      if (ka !== kb) return ka > kb ? `KO diff ${plus(ka)} to ${plus(kb)} vs ${name(b)}` : null
+      if (a.row.wins !== b.row.wins) return a.row.wins > b.row.wins ? `More wins vs ${name(b)}` : null
+      return `Fully tied with ${name(b)}`
+    }
+  }
+  return (a, b) => {
+    if (byRecord(a.record, b.record) !== 0 || a.record.played === 0) return null
+    if (a.record.gameDiff !== b.record.gameDiff) return `Game diff ${plus(a.record.gameDiff)} to ${plus(b.record.gameDiff)} vs ${name(b)}`
+    const group = ranked.filter(x => byRecordAndGames(x.record, a.record) === 0).map(x => x.row.teamId)
+    const h2h = headToHead(group, matches)
+    if ((h2h.get(a.row.teamId) ?? 0) > (h2h.get(b.row.teamId) ?? 0)) {
+      return group.length === 2 ? `Wins H2H vs ${name(b)}` : `Better H2H than ${name(b)} among ${group.length} tied teams`
+    }
+    if (a.record.koDiff !== b.record.koDiff) return `KO diff ${plus(a.record.koDiff)} to ${plus(b.record.koDiff)} vs ${name(b)}`
+    return `Fully tied with ${name(b)}, listed A to Z`
+  }
 }
 
 export interface DivisionGroup<T> {

@@ -80,7 +80,7 @@ function buildCSP(nonce: string): string {
       clerkDomain,
       "https://clerk.draftpokemon.com https://api.clerk.com",
     ].filter(Boolean).join(' '),
-    ["frame-src 'self' https://accounts.google.com https://discord.com https://*.clerk.accounts.dev https://challenges.cloudflare.com", clerkDomain].filter(Boolean).join(' '),
+    ["frame-src 'self' https://accounts.google.com https://discord.com https://www.youtube-nocookie.com https://*.clerk.accounts.dev https://challenges.cloudflare.com", clerkDomain].filter(Boolean).join(' '),
     "frame-ancestors 'none'",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
@@ -123,6 +123,7 @@ const isPublicRoute = createRouteMatcher([
   '/formats(.*)',
   '/guides(.*)',
   '/mock-draft(.*)',
+  '/vgc-draft(.*)',
   '/terms(.*)',
   '/privacy(.*)',
   '/feedback(.*)',
@@ -139,6 +140,12 @@ const isAuthRequiredApiRoute = createRouteMatcher([
   '/api/push/(.*)',      // Push subscriptions — links device to a user
   '/api/formats/sync',  // Admin sync — mutation
   '/api/user/(.*)',      // User data mutations — handled at route level but defend in depth
+  '/api/replay/(.*)',    // Showdown replay fetch — upstream request per call
+  '/api/discord/(.*)',   // Discord dispatch nudges
+  '/api/draft/(.*)/discord', // Discord settings (webhook URLs)
+  '/api/draft/(.*)/rules', // Commissioner power-rules
+  '/api/draft/(.*)/tera-captains', // Coach Tera Captain declarations
+  '/api/draft/(.*)/import-rosters', // Commissioner Google Sheets roster import
 ])
 
 // API routes that are explicitly public (no auth needed)
@@ -150,6 +157,7 @@ const isPublicApiRoute = createRouteMatcher([
   '/api/formats',       // Format list reads — public catalog (not /formats/sync)
   '/api/guest/(.*)',    // SEC-06: guest session endpoint — must be public for unauthenticated guests
   '/api/webhooks/(.*)', // Signed by the sender (Svix); verified in the route, never Clerk-session gated
+  '/api/pb/(.*)',       // Guest 1v1 Picks & Bans rooms: seat tokens, validated by the route
 ])
 
 // ============================================================================
@@ -219,7 +227,7 @@ export default clerkMiddleware(
       } catch {
         // Clerk will handle redirect to sign-in
         const signInUrl = new URL('/sign-in', request.url)
-        signInUrl.searchParams.set('redirect_url', request.url)
+        signInUrl.searchParams.set('redirect_url', `${request.nextUrl.pathname}${request.nextUrl.search}`)
         return NextResponse.redirect(signInUrl)
       }
     }

@@ -21,6 +21,8 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
 vi.mock('@/components/league/LeagueNav', () => ({ LeagueNav: () => null }))
+// League prep now mounts the opponent's Scouting section; it has its own tests.
+vi.mock('@/components/prep/doc/OpponentScouting', () => ({ OpponentScouting: () => null }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }))
 
 const calcs = vi.hoisted(() => [] as DamageInput[])

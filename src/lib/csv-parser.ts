@@ -73,7 +73,7 @@ export function normalizePokemonName(name: string): string {
   return LEGACY_KEYS[key] ?? key
 }
 
-interface CSVRow {
+export interface CSVRow {
   cells: string[]
   /** 1-based line in the file where the row starts */
   line: number
@@ -93,7 +93,7 @@ function detectDelimiter(headerLine: string): string {
 }
 
 /** Small RFC-4180 parser: quoted delimiters, escaped quotes, CRLF/CR, BOM and Excel's "sep=" line. */
-function parseCSVRows(csvContent: string): CSVRow[] {
+export function parseCSVRows(csvContent: string): CSVRow[] {
   let source = csvContent.replace(/^﻿/, '')
   let lineNo = 1
   let delimiter: string | null = null
@@ -163,7 +163,12 @@ const NAME_HEADERS = ['pokemon', 'name', 'pokemon name', 'species']
 const COST_HEADERS = ['cost', 'points', 'point', 'pts', 'price', 'value', 'tier points', 'point value']
 const TIER_HEADERS = ['tier', 'tier name', 'rank', 'grade']
 
-function normalizeTierName(value: string): string {
+/** Points for letter tiers when a sheet gives only the letter. */
+export const DEFAULT_TIER_COSTS: Record<string, number> = {
+  'S+': 70, S: 60, A: 50, B: 40, C: 30, D: 20, E: 10, F: 0,
+}
+
+export function normalizeTierName(value: string): string {
   return value.replace(/\s*tier\s*/gi, '').trim().toUpperCase()
 }
 
@@ -393,9 +398,6 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
     const costs: number[] = []
     const tierCounts: Record<string, number> = {}
     const tierCosts: Record<string, number> = {}
-    const defaultTierCosts: Record<string, number> = {
-      'S+': 70, S: 60, A: 50, B: 40, C: 30, D: 20, E: 10, F: 0,
-    }
     const unknownTiers: string[] = []
 
     for (let i = 1; i < rows.length; i++) {
@@ -418,10 +420,10 @@ export function parseCustomPricingCSV(csvContent: string): ParsedCSVResult {
           errors.push(`Row ${line}, column "${costHeader}": missing cost or tier (${pokemonName})`)
           continue
         }
-        if (!(tierName in defaultTierCosts) && !unknownTiers.includes(tierName)) {
+        if (!(tierName in DEFAULT_TIER_COSTS) && !unknownTiers.includes(tierName)) {
           unknownTiers.push(tierName)
         }
-        cost = defaultTierCosts[tierName] ?? Math.max(0, 90 - unknownTiers.indexOf(tierName) * 10)
+        cost = DEFAULT_TIER_COSTS[tierName] ?? Math.max(0, 90 - unknownTiers.indexOf(tierName) * 10)
       }
 
       if (cost < 0) {

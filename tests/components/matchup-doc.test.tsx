@@ -7,9 +7,14 @@ import { act, fireEvent, render, renderHook, screen, within } from '@testing-lib
 import { MatchupDoc, type MatchupDocProps } from '@/components/prep/doc/MatchupDoc'
 import { useMatchupNotes } from '@/components/prep/doc/useMatchupNotes'
 import { HitChips } from '@/components/prep/doc/HitChips'
+import { EMPTY_THREATS } from '@/lib/prep/threat-matrix'
 import type { PrepData, PrepMon, PrepMove } from '@/lib/prep/types'
 
 vi.mock('@/components/ui/pokemon-sprite', () => ({ PokemonSprite: () => null }))
+// The other agent's Scouting section: only whether and how the doc mounts it is under test here.
+vi.mock('@/components/prep/doc/OpponentScouting', () => ({
+  OpponentScouting: (p: { leagueId: string; opponentTeamId: string; opponentName: string }) => <p data-scouting>{`${p.leagueId}/${p.opponentTeamId}/${p.opponentName}`}</p>,
+}))
 // md and up (true) or a phone (false): drives every CollapsibleBlock and the ladder cap.
 const media = vi.hoisted(() => ({ desktop: true }))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => media.desktop, useIsMobile: () => !media.desktop }))
@@ -53,6 +58,7 @@ const props = (over: Partial<MatchupDocProps> = {}): MatchupDocProps => ({
   costs: new Map([['p-garchomp', 18]]),
   data,
   storeKey: 'prep:l1:u1',
+  threats: { book: EMPTY_THREATS, sync: { cached: false, status: 'memory', resolve: () => {}, retry: async () => {} }, patch: () => {}, pin: () => {}, unpin: () => {} },
   ...over,
 })
 
@@ -62,7 +68,7 @@ describe('MatchupDoc', () => {
   it('renders every section for two small teams', () => {
     render(<MatchupDoc {...props()} />)
     const nav = screen.getByRole('navigation', { name: 'Matchup doc sections' })
-    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Rosters', 'Types', 'Speed', 'Their moves', 'Threats', 'Notes'])
+    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual(['Rosters', 'Types', 'Speed', 'Utility', 'Their moves', 'Matrix', 'Threats', 'Notes'])
     for (const id of ['doc-rosters', 'doc-types', 'doc-speed', 'doc-moves', 'doc-threats', 'doc-notes']) expect(document.getElementById(id)).toBeTruthy()
 
     const comparison = within(screen.getByRole('table', { name: 'Team comparison' }))
@@ -180,7 +186,7 @@ describe('MatchupDoc section nav', () => {
       expect(target!.style.scrollMarginTop).toBe('103px')
     }
     expect(links.filter(a => a.getAttribute('aria-current')).map(a => a.textContent)).toEqual(['Rosters'])
-    fireEvent.click(links[3])
+    fireEvent.click(links[4])
     expect(links.filter(a => a.getAttribute('aria-current')).map(a => a.textContent)).toEqual(['Their moves'])
   })
 
@@ -268,5 +274,30 @@ describe('HitChips', () => {
     expect(document.querySelectorAll('[data-hit-chip]').length).toBe(5)
     fireEvent.click(screen.getByRole('button', { name: '+2 more' }))
     expect(document.querySelectorAll('[data-hit-chip]').length).toBe(7)
+  })
+})
+
+describe('MatchupDoc batch 4 sections', () => {
+  it('shows My team (Showdown) under the overview and a Utility matrix with Intimidate on your side', () => {
+    render(<MatchupDoc {...props()} />)
+    const card = document.querySelector('[data-my-team-card]')!
+    expect(within(card as HTMLElement).getByRole('heading', { name: 'My team (Showdown)' })).toBeTruthy()
+    expect(card.compareDocumentPosition(document.querySelector('nav[aria-label="Matchup doc sections"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const matrix = document.querySelector('[data-utility-matrix="doubles"]')!
+    const intimidate = matrix.querySelector('[data-utility-row="intimidate"]')!
+    const [you, them] = [...intimidate.querySelectorAll('td')].map(td => td.textContent)
+    expect(you).toContain('Arcanine')
+    expect(them).toBe('–')
+    expect(within(matrix as HTMLElement).getByRole('columnheader', { name: 'You · Alpha' })).toBeTruthy()
+  })
+
+  it('adds Scouting for a league only', () => {
+    const { unmount } = render(<MatchupDoc {...props()} />)
+    expect(document.querySelector('[data-scouting]')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Scouting' })).toBeNull()
+    unmount()
+    render(<MatchupDoc {...props({ leagueId: 'l1' })} />)
+    expect(document.querySelector('[data-scouting]')!.textContent).toBe('l1/t2/Bravo')
+    expect(screen.getByRole('link', { name: 'Scouting' })).toHaveAttribute('href', '#doc-scouting')
   })
 })

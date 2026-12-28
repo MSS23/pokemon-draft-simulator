@@ -1,41 +1,83 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ListPlus, SlidersHorizontal, Undo2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { HotkeyHelp } from '@/components/draft/room/HotkeyHelp'
+import { TeamNeeds } from '@/components/draft/room/TeamNeeds'
+import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
+import type { PrepData } from '@/lib/prep/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { formatPokemonName, getTypeColor, getTypeTextColor } from '@/utils/pokemon'
 import { getPokemonTier } from '@/lib/tier-utils'
-import { applyPick, currentSeat, isComplete, legalPicks, rngForTurn, type MockDraftState, type MockPokemon } from '@/lib/mock-draft/engine'
+import { teamTypeChart } from '@/lib/prep/type-matchups'
+import {
+  applyPick, currentSeat, isComplete, legalPicks, picksUntilSeat, rngForTurn, undoLastUserPick,
+  type MockDraftState, type MockPokemon,
+} from '@/lib/mock-draft/engine'
 import { choosePick } from '@/lib/mock-draft/bot-strategy'
 import { cn } from '@/lib/utils'
+import { snakeOrderForTurn } from '@/utils/draft'
 
 const PAGE = 60
 /** Bots "think" for 400-800 ms so picks are readable. */
 export const botDelayMs = () => 400 + Math.floor(Math.random() * 401)
+
+type Sort = 'best' | 'cost' | 'bst' | 'speed' | 'name'
+type Speed = '' | 'fast' | 'mid' | 'slow'
+type Role = '' | 'physical' | 'special' | 'bulky'
+
+const SORTS: Array<[Sort, string]> = [['best', 'Best available'], ['cost', 'Cheapest first'], ['bst', 'Highest BST'], ['speed', 'Fastest'], ['name', 'Name']]
+const SPEEDS: Array<[Speed, string]> = [['', 'Any speed'], ['fast', 'Fast (100+)'], ['mid', 'Mid (60-99)'], ['slow', 'Slow (59 or less)']]
+const ROLES: Array<[Role, string]> = [['', 'Any role'], ['physical', 'Physical attacker'], ['special', 'Special attacker'], ['bulky', 'Bulky']]
+
+const speedMatch = (p: MockPokemon, speed: Speed) => !speed || (p.speed != null &&
+  (speed === 'fast' ? p.speed >= 100 : speed === 'mid' ? p.speed >= 60 && p.speed < 100 : p.speed < 60))
+// Stat-based roles: 110+ in the attacking stat, or 300+ HP + Def + SpD.
+const roleMatch = (p: MockPokemon, role: Role) => !role || (role === 'physical' ? (p.attack ?? 0) >= 110 && (p.attack ?? 0) >= (p.specialAttack ?? 0)
+  : role === 'special' ? (p.specialAttack ?? 0) >= 110 && (p.specialAttack ?? 0) > (p.attack ?? 0)
+  : (p.bulk ?? 0) >= 300)
+
+const SELECT = 'h-11 min-w-0 rounded-md border bg-background px-2 text-base md:text-sm'
 
 interface MockBoardProps {
   state: MockDraftState
   onStateChange: (next: MockDraftState) => void
   /** Optional note shown above the board (e.g. a raised budget). */
   notice?: string | null
+  /** The format's movepools for the team needs roles; null while they load. */
+  prepData?: PrepData | null
   onQuit?: () => void
 }
 
-export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardProps) {
+const EAGER_POOL_ROWS = 12
+
+export function MockBoard({ state, onStateChange, notice, prepData = null, onQuit }: MockBoardProps) {
   const board = useRef<HTMLDivElement>(null)
+  const poolScroll = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<'pool' | 'team' | 'feed'>('pool')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
+  const [sort, setSort] = useState<Sort>('best')
+  const [maxCost, setMaxCost] = useState('')
+  const [tier, setTier] = useState('')
+  const [speed, setSpeed] = useState<Speed>('')
+  const [role, setRole] = useState<Role>('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [limit, setLimit] = useState(PAGE)
+  const [pending, setPending] = useState<string | null>(null)
+  const [confirmQuit, setConfirmQuit] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const seat = currentSeat(state)
   const userSeat = state.config.userSeat
   const userTurn = seat === userSeat
   const done = isComplete(state)
   const timer = state.config.timerSeconds ?? 0
   const [secondsLeft, setSecondsLeft] = useState(timer)
+  const queue = useMemo(() => state.queue ?? [], [state.queue])
 
   const byId = useMemo(() => new Map(state.pool.map((p) => [p.id, p])), [state.pool])
   const drafted = useMemo(() => new Set(state.picks.map((p) => p.pokemonId)), [state.picks])
@@ -52,7 +94,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
     return () => clearTimeout(id)
   }, [state, seat, userSeat, done, onStateChange])
 
-  // Optional pick timer: on expiry the user's best legal pick is made for them.
+  // Optional pick timer: on expiry the first legal queued Pokemon is drafted, else the best legal pick.
   useEffect(() => {
     if (!userTurn || timer <= 0) return
     setSecondsLeft(timer)
@@ -62,33 +104,139 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
       setSecondsLeft(Math.max(0, left))
       if (left <= 0) {
         clearInterval(id)
-        const pick = choosePick(state, userSeat, rngForTurn(state), 'normal')
-        if (pick) onStateChange(applyPick(state, pick.id))
+        const queued = (state.queue ?? []).find((q) => legalPicks(state, userSeat).some((p) => p.id === q))
+        const pick = queued ?? choosePick(state, userSeat, rngForTurn(state), 'normal')?.id
+        if (pick) onStateChange(applyPick(state, pick))
       }
     }, 250)
     return () => clearInterval(id)
   }, [userTurn, timer, state, userSeat, onStateChange])
 
+  // A pending pick that is no longer legal (or no longer this user's turn) is dropped.
+  useEffect(() => {
+    if (pending && (!userTurn || !legalIds.has(pending))) setPending(null)
+  }, [pending, userTurn, legalIds])
+
+  const tierOf = (cost: number) => (state.tiers ? getPokemonTier(cost, state.tiers)?.name ?? '' : null)
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const cap = maxCost === '' ? Infinity : Number(maxCost)
+    const order: Record<Sort, (a: MockPokemon, b: MockPokemon) => number> = {
+      best: (a, b) => b.cost - a.cost || b.bst - a.bst,
+      cost: (a, b) => a.cost - b.cost || b.bst - a.bst,
+      bst: (a, b) => b.bst - a.bst || b.cost - a.cost,
+      speed: (a, b) => (b.speed ?? -1) - (a.speed ?? -1) || b.bst - a.bst,
+      name: (a, b) => formatPokemonName(a.name).localeCompare(formatPokemonName(b.name)),
+    }
     return state.pool
       .filter((p) => !drafted.has(p.id))
-      .filter((p) => (!q || p.name.toLowerCase().includes(q) || formatPokemonName(p.name).toLowerCase().includes(q)) && (!type || p.types.includes(type)))
-      .sort((a, b) => Number(legalIds.has(b.id)) - Number(legalIds.has(a.id)) || b.cost - a.cost || b.bst - a.bst)
-  }, [state.pool, drafted, query, type, legalIds])
+      .filter((p) => !q || p.name.toLowerCase().includes(q) || formatPokemonName(p.name).toLowerCase().includes(q) ||
+        (p.abilities ?? []).some((a) => a.toLowerCase().includes(q)))
+      .filter((p) => (!type || p.types.includes(type)) && p.cost <= cap && speedMatch(p, speed) && roleMatch(p, role))
+      .filter((p) => !tier || (state.tiers && getPokemonTier(p.cost, state.tiers)?.name === tier))
+      .sort((a, b) => Number(legalIds.has(b.id)) - Number(legalIds.has(a.id)) || order[sort](a, b))
+  }, [state.pool, state.tiers, drafted, query, type, maxCost, speed, role, tier, sort, legalIds])
 
   const userTeam = state.teams[userSeat]
-  const roster = userTeam.picks.map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)
+  const roster = useMemo(() => userTeam.picks.map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p), [userTeam.picks, byId])
   const onClock = seat == null ? null : state.teams[seat]
   const round = Math.ceil(state.currentTurn / state.teams.length)
   const totalRounds = state.config.rosterSize
+  const slotsLeft = totalRounds - roster.length
+  const avgPerSlot = !state.tiers && slotsLeft > 0 ? Math.floor(userTeam.budgetRemaining / slotsLeft) : null
+  const untilMine = picksUntilSeat(state, userSeat)
+  const weakSpots = useMemo(() => teamTypeChart(roster.map((p) => ({ name: p.name, types: p.types, abilities: p.abilities ?? [] }))).rows
+    .filter((r) => r.weak > r.resist)
+    .sort((a, b) => b.weak - b.resist - (a.weak - a.resist))
+    .slice(0, 4), [roster])
+  const upcoming = useMemo(() => {
+    const total = state.teams.length * totalRounds
+    return Array.from({ length: Math.min(state.teams.length + 2, total - state.currentTurn + 1) }, (_, i) => {
+      const turn = state.currentTurn + i
+      return { turn, seat: (snakeOrderForTurn(turn, state.teams.length) ?? 1) - 1 }
+    })
+  }, [state.currentTurn, state.teams.length, totalRounds])
+  const filterCount = [maxCost, tier, speed, role, sort !== 'best' ? sort : ''].filter(Boolean).length
+  const filtered = !!(query || type || filterCount)
 
-  const pick = (id: string) => {
-    if (!userTurn || !legalIds.has(id)) return
-    onStateChange(applyPick(state, id))
+  const resetFilters = () => {
+    setQuery(''); setType(''); setMaxCost(''); setTier(''); setSpeed(''); setRole(''); setSort('best'); setLimit(PAGE)
   }
 
-  const tierLabel = (cost: number) => (state.tiers ? getPokemonTier(cost, state.tiers)?.name ?? '' : null)
+  const confirmPick = () => {
+    if (!pending || !userTurn || !legalIds.has(pending)) return
+    onStateChange(applyPick(state, pending))
+    setPending(null)
+    // A new search for the next pick; the type and other filters stay.
+    setQuery('')
+    setLimit(PAGE)
+  }
+
+  const toggleQueue = (id: string) => {
+    onStateChange({ ...state, queue: queue.includes(id) ? queue.filter((q) => q !== id) : [...queue, id] })
+  }
+  const moveQueued = (index: number, by: -1 | 1) => {
+    const next = [...queue]
+    const target = index + by
+    if (target < 0 || target >= next.length) return
+    ;[next[index], next[target]] = [next[target], next[index]]
+    onStateChange({ ...state, queue: next })
+  }
+
+  const shown = visible.slice(0, limit)
+  // Enter opens the same confirm step a click does; a second Enter on it confirms.
+  const highlighted = usePoolKeyboard({
+    ids: shown.map((p) => p.id),
+    containerRef: poolScroll,
+    searchId: 'mock-pool-search',
+    query,
+    onClearQuery: () => { setQuery(''); setLimit(PAGE) },
+    onSelect: (id) => {
+      if (pending && (!id || id === pending)) confirmPick()
+      else if (id && userTurn && legalIds.has(id)) setPending(id)
+    },
+    onQueue: (id) => { if (!queue.includes(id)) toggleQueue(id) },
+    onClearSelection: () => { setPending(null); return !!pending },
+    onHelp: () => setHelpOpen(true),
+    enabled: !done,
+  })
+  const highlightedMon = highlighted ? byId.get(highlighted) : null
+
+  const undo = () => {
+    const previous = undoLastUserPick(state)
+    if (previous) { setPending(null); onStateChange(previous) }
+  }
+
+  const pendingMon = pending ? byId.get(pending) : null
+  const priceLabel = (cost: number) => tierOf(cost) ?? `${cost} pts`
+
+  const queuePanel = (
+    <section aria-label="Queue" className="mt-4 border-t pt-3">
+      <h3 className="text-sm font-semibold">Queue ({queue.length})</h3>
+      {queue.length === 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">Queue Pokémon from the pool to plan picks. With a timer, the first legal one is drafted when time runs out.</p>
+      ) : (
+        <ol className="mt-2 space-y-1">
+          {queue.map((id, i) => {
+            const p = byId.get(id)
+            if (!p) return null
+            return (
+              <li key={id} className={cn('flex items-center gap-1 text-sm', !legalIds.has(id) && 'opacity-60')}>
+                <span className="w-5 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="h-7 w-7 object-contain" />
+                <span className="min-w-0 flex-1 break-words">{formatPokemonName(p.name)}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{priceLabel(p.cost)}</span>
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Move ${formatPokemonName(p.name)} up`} disabled={i === 0} onClick={() => moveQueued(i, -1)}><ArrowUp className="h-4 w-4" /></Button>
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Move ${formatPokemonName(p.name)} down`} disabled={i === queue.length - 1} onClick={() => moveQueued(i, 1)}><ArrowDown className="h-4 w-4" /></Button>
+                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Remove ${formatPokemonName(p.name)} from queue`} onClick={() => toggleQueue(id)}><X className="h-4 w-4" /></Button>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </section>
+  )
 
   return (
     <div ref={board} data-mock-board className="space-y-3">
@@ -104,18 +252,54 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
             userTurn && 'ring-2 ring-primary border-primary',
           )}
         >
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Round {Math.min(round, totalRounds)} of {totalRounds} · Pick {Math.min(state.currentTurn, state.teams.length * totalRounds)}</p>
             <p className="font-semibold">
               {done ? 'Draft complete' : userTurn ? 'Your pick' : `${onClock?.name} is picking…`}
             </p>
+            {!done && !userTurn && untilMine != null && (
+              <p className="text-xs text-muted-foreground" data-testid="picks-until-turn">{untilMine === 1 ? '1 pick until your turn' : `${untilMine} picks until your turn`}</p>
+            )}
           </div>
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {!state.tiers && <span className="text-sm tabular-nums lg:hidden">{userTeam.budgetRemaining} pts</span>}
             {userTurn && timer > 0 && <Badge variant="outline" aria-label="Seconds left">{secondsLeft}s</Badge>}
-            {onQuit && <Button variant="ghost" size="sm" className="h-11 px-2" onClick={onQuit}>Quit</Button>}
+            {roster.length > 0 && (
+              <Button variant="ghost" size="sm" className="h-11 px-2" onClick={undo} aria-label="Undo my last pick">
+                <Undo2 className="h-4 w-4 sm:mr-1" aria-hidden="true" /><span className="hidden sm:inline">Undo</span>
+              </Button>
+            )}
+            <HotkeyHelp open={helpOpen} onOpenChange={setHelpOpen} />
+            {onQuit && <Button variant="ghost" size="sm" className="h-11 px-2" aria-expanded={confirmQuit} onClick={() => setConfirmQuit((v) => !v)}>Quit</Button>}
           </div>
         </div>
+
+        {confirmQuit && onQuit && (
+          <div role="group" aria-label="Quit mock draft" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/60 px-3 py-2">
+            <p className="text-sm">Quit this mock draft? Your picks are not kept.</p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="h-11" onClick={() => setConfirmQuit(false)}>Keep drafting</Button>
+              <Button variant="destructive" size="sm" className="h-11" onClick={onQuit}>Quit draft</Button>
+            </div>
+          </div>
+        )}
+
+        {pendingMon && (
+          <div role="group" aria-label="Confirm pick" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-primary/5 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <PokemonSprite pokemonId={pendingMon.id} pokemonName={pendingMon.name} className="h-9 w-9 object-contain" lazy={false} />
+              <p className="min-w-0 break-words text-sm">
+                Draft <strong>{formatPokemonName(pendingMon.name)}</strong> for {priceLabel(pendingMon.cost)}
+                {!state.tiers && <span className="text-muted-foreground"> · {userTeam.budgetRemaining - pendingMon.cost} pts left</span>}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="h-11" onClick={() => setPending(null)}>Cancel</Button>
+              <Button size="sm" className="h-11" onClick={confirmPick}>Confirm pick</Button>
+            </div>
+          </div>
+        )}
+
         <div role="group" aria-label="Mock draft views" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 lg:hidden">
           {(['pool', 'team', 'feed'] as const).map((view) => (
             <button
@@ -123,7 +307,7 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
               type="button"
               aria-pressed={panel === view}
               className={cn(
-                'min-h-11 rounded-lg text-sm font-medium',
+                'min-h-11 touch-manipulation rounded-lg text-sm font-medium',
                 panel === view ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground',
               )}
               onClick={() => {
@@ -135,15 +319,47 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
             </button>
           ))}
         </div>
+
+        {panel !== 'team' && (
+          <div data-testid="mini-roster" className="flex items-center gap-2 lg:hidden">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label={`Your team: ${roster.length} of ${totalRounds}`}>
+              {Array.from({ length: totalRounds }, (_, i) => roster[i]
+                ? <PokemonSprite key={roster[i].id} pokemonId={roster[i].id} pokemonName={roster[i].name} className="h-7 w-7 shrink-0 object-contain" lazy={false} />
+                : <span key={'empty' + i} className="h-7 w-7 shrink-0 rounded-full border border-dashed" aria-hidden="true" />)}
+            </div>
+            {avgPerSlot != null && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">avg {avgPerSlot}/slot</span>}
+          </div>
+        )}
+
+        {/* Inside the sticky bar: below it, scrolling cut the pills in half behind the bar. */}
+        {!done && (
+          <ol aria-label="Draft order" className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
+            {upcoming.map(({ turn, seat: s }) => (
+              <li key={turn} aria-current={turn === state.currentTurn ? 'step' : undefined}
+                className={cn('shrink-0 rounded-lg border px-2 py-1 text-xs tabular-nums',
+                  s === userSeat ? 'border-primary bg-primary text-primary-foreground font-semibold' : 'bg-card',
+                  turn === state.currentTurn && s !== userSeat && 'ring-2 ring-inset ring-foreground/30')}>
+                #{turn} {state.teams[s].name}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
 
+      <TeamNeeds variant="strip" className="lg:hidden" roster={roster} prepData={prepData} formatId={state.config.formatId} />
+
       <div className={cn('grid-cols-1 gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]', panel === 'feed' ? 'hidden' : 'grid')}>
-        <Card className={cn('min-w-0 lg:order-2', panel !== 'team' && 'hidden lg:block')}>
+        <div className={cn('min-w-0 space-y-4 lg:order-2', panel !== 'team' && 'hidden lg:block')}>
+        <TeamNeeds variant="card" className="hidden lg:block" roster={roster} prepData={prepData} formatId={state.config.formatId} />
+        <Card className="min-w-0">
           <CardHeader className="pb-2">
             <CardTitle className="flex flex-wrap justify-between gap-1 text-base">
               <span>Your team ({roster.length}/{totalRounds})</span>
               {!state.tiers && <span data-testid="mock-budget">{userTeam.budgetRemaining} pts left</span>}
             </CardTitle>
+            {avgPerSlot != null && (
+              <p className="text-xs text-muted-foreground" data-testid="avg-per-slot">Average {avgPerSlot} pts for each of {slotsLeft} open slot{slotsLeft === 1 ? '' : 's'}</p>
+            )}
           </CardHeader>
           <CardContent>
             {roster.length === 0 ? (
@@ -154,26 +370,46 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                   <li key={p.id} className="flex items-center gap-2 text-sm">
                     <PokemonSprite pokemonId={p.id} pokemonName={p.name} />
                     <span className="flex-1">{formatPokemonName(p.name)}</span>
-                    <span className="text-muted-foreground">{tierLabel(p.cost) ?? `${p.cost} pts`}</span>
+                    <span className="text-muted-foreground">{priceLabel(p.cost)}</span>
                   </li>
                 ))}
               </ul>
+            )}
+            {roster.length > 0 && (
+              <section aria-label="Type weaknesses" className="mt-3">
+                <h3 className="text-xs font-semibold text-muted-foreground">Weak spots</h3>
+                {weakSpots.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No type hits more of your team than it resists.</p>
+                ) : (
+                  <ul className="mt-1 flex flex-wrap gap-1">
+                    {weakSpots.map((r) => (
+                      <li key={r.type} className="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase" style={{ backgroundColor: getTypeColor(r.type), color: getTypeTextColor(r.type) }}
+                        title={`${r.weak} weak, ${r.resist} resist`}>
+                        {r.type} {r.weak}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             )}
             {state.tiers && (
               <p className="mt-3 text-xs text-muted-foreground">
                 Slots: {state.tiers.filter((t) => t.slotsPerTeam > 0).map((t) => `${t.name} x${t.slotsPerTeam}`).join(' · ')}
               </p>
             )}
+            {queuePanel}
           </CardContent>
         </Card>
+        </div>
 
         <Card className={cn('min-w-0 lg:order-1', panel !== 'pool' && 'hidden lg:block')}>
           <CardHeader className="pb-2 space-y-2">
             <CardTitle className="text-base">Available Pokémon</CardTitle>
             <div className="flex gap-2">
-              <Input aria-label="Search Pokémon" placeholder="Search" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
+              <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Name or ability" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
                 onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} />
               <select
+                id="mock-pool-type" name="type"
                 aria-label="Filter by type"
                 value={type}
                 onChange={(e) => { setType(e.target.value); setLimit(PAGE) }}
@@ -182,55 +418,109 @@ export function MockBoard({ state, onStateChange, notice, onQuit }: MockBoardPro
                 <option value="">All types</option>
                 {types.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
+              <Button type="button" variant="outline" className={cn('h-11 shrink-0 px-2', filterCount > 0 && 'border-primary text-primary')}
+                aria-expanded={filtersOpen} aria-controls="mock-pool-filters" aria-label={filterCount ? `Filters (${filterCount} active)` : 'Filters'}
+                onClick={() => setFiltersOpen((v) => !v)}>
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                {filterCount > 0 && <span className="ml-1 tabular-nums">{filterCount}</span>}
+              </Button>
             </div>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y">
-              {visible.slice(0, limit).map((p) => {
-                const legal = legalIds.has(p.id)
-                return (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      onClick={() => pick(p.id)}
-                      disabled={!userTurn || !legal}
-                      aria-label={`Draft ${p.name}`}
-                      className={cn(
-                        'flex w-full items-center gap-3 py-2 text-left rounded-lg px-1',
-                        userTurn && legal ? 'hover:bg-muted' : 'cursor-default',
-                        !legal && 'opacity-50',
-                      )}
-                    >
-                      <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 object-contain" />
-                      <span className="flex-1 min-w-0">
-                        <span className="block break-words text-sm font-medium sm:text-base">{formatPokemonName(p.name)}</span>
-                        <span className="flex flex-wrap gap-1">
-                          {p.types.map((t) => (
-                            <span key={t} className="rounded px-1.5 text-[10px] uppercase" style={{ backgroundColor: getTypeColor(t), color: getTypeTextColor(t) }}>{t}</span>
-                          ))}
-                        </span>
-                      </span>
-                      <span className="text-sm tabular-nums">{tierLabel(p.cost) ?? `${p.cost} pts`}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-            {visible.length === 0 && (
-              <div className="py-4 text-center text-sm text-muted-foreground">
-                <p>No Pokémon match.</p>
-                {(query || type) && (
-                  <Button variant="link" className="min-h-11" onClick={() => { setQuery(''); setType(''); setLimit(PAGE) }}>
-                    Clear filters
-                  </Button>
+            {filtersOpen && (
+              <div id="mock-pool-filters" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <select id="mock-pool-sort" name="sort" aria-label="Sort Pokémon" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={SELECT}>
+                  {SORTS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+                {state.tiers ? (
+                  <select id="mock-pool-tier" name="tier" aria-label="Filter by tier" value={tier} onChange={(e) => { setTier(e.target.value); setLimit(PAGE) }} className={SELECT}>
+                    <option value="">All tiers</option>
+                    {state.tiers.map((t) => <option key={t.name} value={t.name}>{t.name} tier</option>)}
+                  </select>
+                ) : (
+                  <Input id="mock-pool-max-cost" name="maxCost" type="number" inputMode="numeric" min={0} aria-label="Maximum points" placeholder="Max pts"
+                    value={maxCost} onChange={(e) => { setMaxCost(e.target.value); setLimit(PAGE) }} className="h-11 text-base md:text-sm" />
                 )}
+                <select id="mock-pool-speed" name="speed" aria-label="Filter by speed" value={speed} onChange={(e) => { setSpeed(e.target.value as Speed); setLimit(PAGE) }} className={SELECT}>
+                  {SPEEDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+                <select id="mock-pool-role" name="role" aria-label="Filter by role" value={role} onChange={(e) => { setRole(e.target.value as Role); setLimit(PAGE) }} className={SELECT}>
+                  {ROLES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
               </div>
             )}
-            {visible.length > limit && (
-              <Button variant="outline" className="w-full mt-2" onClick={() => setLimit((n) => n + PAGE)}>
-                Show more ({visible.length - limit})
-              </Button>
-            )}
+          </CardHeader>
+          <CardContent>
+            {/* Fixed height: bot picks remove rows inside this box, so the page never jumps. */}
+            <span aria-live="polite" className="sr-only">{highlightedMon ? `${formatPokemonName(highlightedMon.name)}, ${priceLabel(highlightedMon.cost)}` : ''}</span>
+            <div ref={poolScroll} data-pool-scroll tabIndex={-1} className="focus-visible:outline-none focus-visible:ring-0 h-[52dvh] min-h-72 overflow-y-auto overscroll-contain lg:h-[min(68vh,680px)]">
+              <ul className="divide-y">
+                {shown.map((p, row) => {
+                  const legal = legalIds.has(p.id)
+                  const queued = queue.includes(p.id)
+                  const name = formatPokemonName(p.name)
+                  return (
+                    <li key={p.id} data-pool-id={p.id} data-highlighted={highlighted === p.id || undefined}
+                      className={cn('flex items-stretch gap-1 rounded-lg', highlighted === p.id && 'bg-primary/10 ring-2 ring-inset ring-primary')}>
+                      <button
+                        type="button"
+                        onClick={() => setPending(p.id)}
+                        disabled={!userTurn || !legal}
+                        aria-label={`Draft ${p.name}`}
+                        aria-pressed={pending === p.id}
+                        className={cn(
+                          'flex min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-lg px-1 py-2 text-left',
+                          userTurn && legal ? 'hover:bg-muted' : 'cursor-default',
+                          pending === p.id && 'bg-primary/10',
+                          !legal && 'opacity-50',
+                        )}
+                      >
+                        {/* Rows in the first screen load at once: lazy loading inside this scroll box left them blank after a filter change. */}
+                        <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 shrink-0 object-contain" lazy={row >= EAGER_POOL_ROWS} />
+                        <span className="flex-1 min-w-0">
+                          <span className="block break-words text-sm font-medium sm:text-base">{name}</span>
+                          <span className="flex flex-wrap items-center gap-1">
+                            {p.types.map((t) => (
+                              <span key={t} className="rounded px-1.5 text-[10px] uppercase" style={{ backgroundColor: getTypeColor(t), color: getTypeTextColor(t) }}>{t}</span>
+                            ))}
+                            <span className="text-[11px] tabular-nums text-muted-foreground">
+                              {p.speed != null && <>Spe {p.speed} · </>}BST {p.bst}
+                            </span>
+                          </span>
+                          {!!p.abilities?.length && (
+                            <span className="block break-words text-[11px] text-muted-foreground">{p.abilities.join(' / ')}</span>
+                          )}
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-sm tabular-nums">{priceLabel(p.cost)}</span>
+                          {userTurn && legal && <span aria-hidden="true" className="rounded-md bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Draft</span>}
+                        </span>
+                      </button>
+                      <Button type="button" variant={queued ? 'secondary' : 'ghost'} size="icon"
+                        className="h-auto min-h-11 w-11 shrink-0 touch-manipulation self-stretch"
+                        aria-pressed={queued}
+                        aria-label={queued ? `Remove ${name} from queue` : `Queue ${name}`}
+                        onClick={() => toggleQueue(p.id)}>
+                        <ListPlus className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </li>
+                  )
+                })}
+              </ul>
+              {visible.length === 0 && (
+                <div className="py-4 text-center text-sm text-muted-foreground">
+                  <p>No Pokémon match.</p>
+                  {filtered && (
+                    <Button variant="link" className="min-h-11" onClick={resetFilters}>
+                      Clear filters
+                    </Button>
+                  )}
+                </div>
+              )}
+              {visible.length > limit && (
+                <Button variant="outline" className="w-full mt-2" onClick={() => setLimit((n) => n + PAGE)}>
+                  Show more ({visible.length - limit})
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -25,15 +26,17 @@ import {
 } from 'lucide-react'
 import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
-import type { League, Team, Standing } from '@/types'
+import type { ExtendedLeagueSettings, League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { overrideWinnerId } from '@/lib/league-schedule-view'
-import { STANDINGS_TIEBREAK_OPTIONS, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
+import { STANDINGS_TIEBREAK_OPTIONS, isPlayoffMatch, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
 import { fixtureDate, parseScheduleImport, planScheduleReplacement } from '@/lib/league-schedule-import'
 import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
+import { SheetsImporter } from '@/components/sheets-import/SheetsImporter'
+import { LeaguePowerRulesPanel } from '@/components/league/LeaguePowerRulesPanel'
 
 const log = createLogger('CommissionerPage')
 
@@ -86,7 +89,8 @@ export default function CommissionerPage() {
   const schedulePlan = useMemo(
     () => schedulePreview && schedulePreview.errors.length === 0
       ? planScheduleReplacement(
-          matches.map(m => ({ id: m.id, weekNumber: m.weekNumber, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, status: m.status, scheduledDate: null })),
+          // Playoff matches are never part of an import, as in importFixedSchedule.
+          matches.filter(m => !isPlayoffMatch(m.notes)).map(m => ({ id: m.id, weekNumber: m.weekNumber, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, status: m.status, scheduledDate: null })),
           schedulePreview.fixtures,
           teamNameOf
         )
@@ -243,19 +247,18 @@ export default function CommissionerPage() {
     }
   }
 
+  const saveSettings = async (patch: Partial<ExtendedLeagueSettings>) => {
+    await LeagueService.updateLeagueSettings(leagueId, patch)
+    setLeague(prev => prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev)
+  }
+
   const handleToggleRosterLock = async () => {
     if (!supabase || !leagueId || !league) return
     setSavingRosterLock(true)
     try {
       const newState = !rosterLocked
-      const updatedSettings = { ...league.settings, rosterLocked: newState }
-      const { error } = await supabase
-        .from('leagues')
-        .update({ settings: updatedSettings })
-        .eq('id', leagueId)
-      if (error) throw error
+      await saveSettings({ rosterLocked: newState })
       setRosterLocked(newState)
-      setLeague(prev => prev ? { ...prev, settings: updatedSettings } : prev)
       notify.success(newState ? 'Rosters Locked' : 'Rosters Unlocked', newState ? 'No trades or roster changes allowed.' : 'Trades and roster changes are now open.')
     } catch (err) {
       log.error('Failed to toggle roster lock:', err)
@@ -287,14 +290,8 @@ export default function CommissionerPage() {
     setSavingInSeasonWaivers(true)
     try {
       const newState = !allowInSeasonWaivers
-      const updatedSettings = { ...league.settings, allowInSeasonWaivers: newState }
-      const { error } = await supabase
-        .from('leagues')
-        .update({ settings: updatedSettings })
-        .eq('id', leagueId)
-      if (error) throw error
+      await saveSettings({ allowInSeasonWaivers: newState })
       setAllowInSeasonWaivers(newState)
-      setLeague(prev => prev ? { ...prev, settings: updatedSettings } : prev)
       notify.success(
         newState ? 'In-Season Claims Enabled' : 'In-Season Claims Disabled',
         newState
@@ -313,13 +310,7 @@ export default function CommissionerPage() {
     if (!supabase || !leagueId || !league) return
     setSavingTiebreak(true)
     try {
-      const updatedSettings = { ...league.settings, standingsTiebreak: tiebreak }
-      const { error } = await supabase
-        .from('leagues')
-        .update({ settings: updatedSettings })
-        .eq('id', leagueId)
-      if (error) throw error
-      setLeague(prev => prev ? { ...prev, settings: updatedSettings } : prev)
+      await saveSettings({ standingsTiebreak: tiebreak })
       notify.success('Saved', 'Standings order updated')
     } catch (err) {
       log.error('Failed to save standings order:', err)
@@ -352,13 +343,7 @@ export default function CommissionerPage() {
     if (!supabase || !leagueId || !league) return
     setSavingWaiverDeadline(true)
     try {
-      const updatedSettings = { ...league.settings, waiverDeadline: waiverDeadlineToIso(waiverDeadline) }
-      const { error } = await supabase
-        .from('leagues')
-        .update({ settings: updatedSettings })
-        .eq('id', leagueId)
-      if (error) throw error
-      setLeague(prev => prev ? { ...prev, settings: updatedSettings } : prev)
+      await saveSettings({ waiverDeadline: waiverDeadlineToIso(waiverDeadline) })
       notify.success('Saved', 'Waiver deadline updated')
     } catch (err) {
       log.error('Failed to save waiver deadline:', err)
@@ -742,6 +727,21 @@ export default function CommissionerPage() {
 
           {/* Settings Tab */}
           <TabsContent value="settings" className="space-y-4">
+            {league.draftId && (
+              <Card>
+                <CardContent className="flex flex-wrap items-center justify-between gap-2 py-4">
+                  <div>
+                    <p className="text-sm font-semibold">Discord</p>
+                    <p className="text-xs text-muted-foreground">Post picks, trades, results, matchups and standings to your server.</p>
+                  </div>
+                  <Button asChild variant="outline" className="min-h-11 sm:min-h-9">
+                    <Link href={`/draft/${league.draftId}/discord`}>Discord settings</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+            {league.draftId && <SheetsImporter purpose="rosters" draftId={league.draftId} />}
+            <LeaguePowerRulesPanel draftId={league.draftId} />
             {/* Roster Lock */}
             <Card>
               <CardHeader>

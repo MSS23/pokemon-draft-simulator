@@ -61,6 +61,7 @@ describe('/mock-draft page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Start mock draft' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Quit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quit draft' }))
 
     expect(formatSelect().value).toBe('vgc-reg-h')
     await waitFor(() => expect(budgetInput().value).toBe(hBudget))

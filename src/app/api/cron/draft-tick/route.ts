@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { processDraftTick } from '@/lib/draft-tick'
+import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
 import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
 
@@ -66,6 +67,13 @@ export async function GET(request: NextRequest) {
     const results = await Promise.allSettled(
       drafts.map((d) => processDraftTick(d.id))
     )
+
+    // Announce picks and skips the sweep made, after the response (never blocks the sweep).
+    const moved = drafts.filter((_, i) => {
+      const r = results[i]
+      return r.status === 'fulfilled' && (r.value.action === 'auto_picked' || r.value.action === 'skipped')
+    })
+    if (moved.length) afterResponse(() => Promise.all(moved.map(d => announceDraftProgress(db, d.id))))
 
     const advanced = results.filter(
       (r) => r.status === 'fulfilled' && r.value.action !== 'none' && r.value.action !== 'not_expired' && r.value.action !== 'not_active'

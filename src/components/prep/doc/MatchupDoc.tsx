@@ -1,25 +1,29 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, Gauge, NotebookPen, ShieldAlert, Swords, Users, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Binoculars, Gauge, Grid3x3, NotebookPen, ShieldAlert, Swords, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
-import { SpeedLadder, SpeedToggles, useSpeedRows } from '@/components/league/prep/PrepSpeedTab'
+import { SpeedPanel } from '@/components/league/prep/PrepSpeedTab'
+import { MyTeamCard } from '@/components/prep/MyTeamCard'
 import { usePrepRules } from '@/components/prep/PrepRulesContext'
+import { useScoutingBook } from '@/components/prep/useScoutingBook'
+import type { ThreatBookState } from '@/components/prep/useThreatBook'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import {
   APP_HEADER_PX, CollapsibleBlock, EmptyState, HQCard, LoadingLine, SECTION_NAV_PX, SectionHeader,
 } from '@/components/team-hq/ui'
-import { PrepSyncStatus } from '@/components/prep/PrepSyncStatus'
-import { usePrepState } from '@/components/prep/usePrepState'
 import { docTeamSummary, threatMap, weakSummary } from '@/lib/prep/matchup-doc'
-import type { SpeedOptions } from '@/lib/prep/speed-tiers'
+import { seenUtility } from '@/lib/prep/scouting-book'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
 import { DocNotes } from './DocNotes'
 import { MonCard } from './MonCard'
+import { OpponentScouting } from './OpponentScouting'
 import { TheirMoveCard } from './TheirMoves'
+import { ThreatMatrix } from './ThreatMatrix'
 import { ThreatsGlance } from './ThreatsGlance'
+import { UtilityMatrix } from './UtilityMatrix'
 
 export interface DocTeam {
   id: string
@@ -40,14 +44,29 @@ export interface MatchupDocProps {
   prepError?: Error | null
   /** Prep storage prefix (prep:<league>:<user>); null keeps notes and toggles in memory. */
   storeKey: string | null
+  /** My Build team in bring order: the My team card defaults to it. */
+  chosen?: string[]
+  /** League id: adds the Scouting section (the opponent's past results). */
+  leagueId?: string
+  /** Team name by id, for the opponent's past matches. */
+  teamName?: (id: string) => string
+  /** My private ratings, notes and pins for this matchup. */
+  threats: ThreatBookState
+  /** Opens the damage calc on one pair of the threat matrix. */
+  onOpenCalc?: (minePick: string, theirPick: string) => void
 }
+
+const NO_NAME = () => ''
 
 export const DOC_SECTIONS = [
   { id: 'doc-rosters', label: 'Rosters', title: 'Rosters', icon: Users },
   { id: 'doc-types', label: 'Types', title: 'Types', icon: ShieldAlert },
   { id: 'doc-speed', label: 'Speed', title: 'Speed', icon: Gauge },
+  { id: 'doc-utility', label: 'Utility', title: 'Utility: you vs them', icon: Wrench },
   { id: 'doc-moves', label: 'Their moves', title: 'Their moves', icon: Swords },
+  { id: 'doc-matrix', label: 'Matrix', title: 'Threat matrix', icon: Grid3x3 },
   { id: 'doc-threats', label: 'Threats', title: 'Threats at a glance', icon: AlertTriangle },
+  { id: 'doc-scouting', label: 'Scouting', title: 'Scouting', icon: Binoculars },
   { id: 'doc-notes', label: 'Notes', title: 'Notes', icon: NotebookPen },
 ] as const satisfies readonly { id: string; label: string; title: string; icon: LucideIcon }[]
 
@@ -175,13 +194,16 @@ function SpriteStrip({ mons }: { mons: PrepMon[] }) {
 }
 
 /** The one-page Matchup doc: my team against one opponent, top to bottom, with a sticky section nav. */
-export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey }: MatchupDocProps) {
+export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepError, storeKey, chosen = [], leagueId, teamName = NO_NAME, threats, onOpenCalc }: MatchupDocProps) {
   const rules = usePrepRules()
-  const [speedOpts, setSpeedOpts, speedSync] = usePrepState<SpeedOptions>(storeKey && `${storeKey}:speed`, {})
+  const scouting = useScoutingBook(storeKey, myTeam.id, opponent.id)
+  const applied = scouting.book.applied
+  const seen = useMemo(() => seenUtility(applied), [applied])
   const both = mine.length > 0 && theirs.length > 0
   const map = useMemo(() => threatMap(mine, theirs, data), [mine, theirs, data])
-  const speedRows = useSpeedRows(mine, theirs, speedOpts)
-  const ids = useMemo(() => DOC_SECTIONS.map(s => s.id), [])
+  // Scouting reads league results: draft prep has no league, so no section.
+  const sections = useMemo(() => DOC_SECTIONS.filter(s => s.id !== 'doc-scouting' || leagueId), [leagueId])
+  const ids = useMemo(() => sections.map(s => s.id), [sections])
   const navTop = useDocNavTop()
   const scrollOffset = navTop + SECTION_NAV_PX + SCROLL_GAP
   const [active, setActive] = useActiveSection(ids, scrollOffset)
@@ -213,13 +235,15 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         <p className="text-xs text-muted-foreground">{rules.hints.summary}.</p>
       </HQCard>
 
+      <MyTeamCard mine={mine} chosen={chosen} />
+
       <nav
         aria-label="Matchup doc sections"
         className="sticky z-40 -mx-4 h-11 border-b bg-background px-4 sm:mx-0 sm:px-0"
         style={{ top: navTop }}
       >
         <ul ref={navList} className="flex h-full items-center gap-0 sm:gap-1 overflow-x-auto snap-x [scrollbar-width:none]">
-          {DOC_SECTIONS.map(s => (
+          {sections.map(s => (
             <li key={s.id} className="shrink-0 snap-start">
               <a
                 href={`#${s.id}`}
@@ -275,14 +299,16 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         ) : needBoth}
       </Section>
 
-      <Section {...section('doc-speed')} hint={`${rules.hints.speed}${speedOpts.trickRoom ? ' Trick Room: slowest moves first.' : ''}`}>
+      <Section {...section('doc-speed')} hint={rules.hints.speed}>
         {both ? (
-          <HQCard className="space-y-3">
-            <PrepSyncStatus sync={speedSync} label="Speed settings" />
-            <SpeedToggles opts={speedOpts} setOpts={setSpeedOpts} />
-            <SpeedLadder rows={speedRows} mine={mine} theirs={theirs} tintTheirs />
+          <HQCard>
+            <SpeedPanel mine={mine} theirs={theirs} storeKey={storeKey} teamId={myTeam.id} opponentId={opponent.id} scouted={applied} tintTheirs />
           </HQCard>
         ) : needBoth}
+      </Section>
+
+      <Section {...section('doc-utility')} hint={data ? undefined : prepError ? 'Abilities only: movepools did not load.' : 'Abilities only until movepools load.'}>
+        {both ? <UtilityMatrix mine={mine} theirs={theirs} data={data} myName={myTeam.name} theirName={opponent.name} seen={seen} /> : needBoth}
       </Section>
 
       <Section {...section('doc-moves')}>
@@ -296,9 +322,20 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         ) : <EmptyState icon={Users} text={`${opponent.name} has no drafted Pokémon yet.`} />}
       </Section>
 
+      <Section {...section('doc-matrix')} hint="A starting hint for every pair. Change any of them to your own read.">
+        {both ? <ThreatMatrix mine={mine} theirs={theirs} chosen={chosen} data={data} scouted={applied} threats={threats} onOpenCalc={onOpenCalc} /> : needBoth}
+      </Section>
+
       <Section {...section('doc-threats')}>
         {both ? <ThreatsGlance mine={mine} theirs={theirs} map={map} /> : needBoth}
       </Section>
+
+      {leagueId && (
+        <Section {...section('doc-scouting')}>
+          <OpponentScouting storeKey={storeKey} leagueId={leagueId} opponentTeamId={opponent.id} opponentName={opponent.name}
+            theirs={theirs} scouting={scouting} data={data} teamName={teamName} />
+        </Section>
+      )}
 
       <Section {...section('doc-notes')}>
         <DocNotes storeKey={storeKey} myTeamId={myTeam.id} opponentId={opponent.id} theirs={theirs} />

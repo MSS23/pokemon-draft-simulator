@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react'
 import type { Variants } from 'framer-motion'
+import { isUrgent } from '@/utils/budget-feasibility'
 
 // ---------------------------------------------------------------------------
 // Reduced-motion hook
@@ -187,3 +188,7 @@ export function getTimerColor(
   if (pct > 0.25) return '#eab308'
   return '#ef4444'
 }
+
+/** The auction timer: the urgency colour of "Going once..." for the last 5 seconds, however short the lot is. */
+export const getAuctionTimerColor = (secondsRemaining: number, totalSeconds: number): string =>
+  isUrgent(secondsRemaining) ? 'hsl(var(--destructive))' : getTimerColor(secondsRemaining, totalSeconds)

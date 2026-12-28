@@ -40,6 +40,57 @@ export type Database = {
         Update: { version: number; book: object }
         Relationships: []
       }
+      /** Service role only (migration 060). Webhook URLs never reach the browser. */
+      discord_settings: {
+        Row: {
+          draft_id: string
+          draft_webhook_url: string | null
+          league_webhook_url: string | null
+          coach_discord_ids: Record<string, string>
+          quiet_hours: { start: string; end: string; timeZone: string } | null
+          events: Record<string, boolean>
+          last_pick_posted: number
+          last_turn_posted: number
+          posted_keys: string[]
+          failure_count: number
+          last_status: string | null
+          last_error: string | null
+          last_sent_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          draft_id: string
+          draft_webhook_url?: string | null
+          league_webhook_url?: string | null
+          coach_discord_ids?: Record<string, string>
+          quiet_hours?: { start: string; end: string; timeZone: string } | null
+          events?: Record<string, boolean>
+          last_pick_posted?: number
+          last_turn_posted?: number
+          posted_keys?: string[]
+          failure_count?: number
+          last_status?: string | null
+          last_error?: string | null
+          last_sent_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          draft_webhook_url?: string | null
+          league_webhook_url?: string | null
+          coach_discord_ids?: Record<string, string>
+          quiet_hours?: { start: string; end: string; timeZone: string } | null
+          events?: Record<string, boolean>
+          last_pick_posted?: number
+          last_turn_posted?: number
+          posted_keys?: string[]
+          failure_count?: number
+          last_status?: string | null
+          last_error?: string | null
+          last_sent_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       draft_passwords: {
         Row: {
           draft_id: string
@@ -1481,6 +1532,10 @@ export type Database = {
       }
     }
     Functions: {
+      discord_claim_post_key: {
+        Args: { p_draft_id: string; p_key: string; p_keep?: number }
+        Returns: boolean
+      }
       reset_draft: {
         Args: { p_draft_id: string }
         Returns: { success: boolean; error?: string }
@@ -1504,6 +1559,10 @@ export type Database = {
       confirm_match_side: {
         Args: { p_match_id: string; p_side: 'home' | 'away'; p_submission: Record<string, unknown> }
         Returns: { notes: Record<string, unknown>; status: 'pending' | 'confirmed' | 'disputed' }
+      }
+      reschedule_match: {
+        Args: { p_match_id: string; p_action: 'propose' | 'accept' | 'set'; p_times?: string[] | null; p_proposal_id?: string | null; p_time?: string | null }
+        Returns: { reschedule: { proposals: unknown[] }; scheduledDate: string | null }
       }
       force_advance_week: {
         Args: { p_league_id: string }
