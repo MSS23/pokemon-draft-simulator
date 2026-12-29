@@ -70,6 +70,20 @@ describe('Pause / Resume (L3)', () => {
   })
 })
 
+describe('Host toolbar width', () => {
+  it('gives Pause, End and Resume one minimum width and a visible word, so nothing moves on a pause', () => {
+    const { unmount } = renderControls()
+    for (const [name, text] of [['Pause draft', 'Pause'], ['End draft', 'End']]) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toHaveTextContent(text)
+      expect(button.className).toMatch(/\bmin-w-24\b/)
+    }
+    unmount()
+    renderControls({ draftStatus: 'paused' })
+    expect(screen.getByRole('button', { name: /Resume/ }).className).toMatch(/\bmin-w-24\b/)
+  })
+})
+
 describe('Undo (L4)', () => {
   it('canUndoLastPick is false when allowUndos is off, even with picks', () => {
     expect(canUndoLastPick(false, teams)).toBe(false)

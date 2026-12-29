@@ -13,12 +13,13 @@ import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { createMockDraft, type MockPokemon } from '@/lib/mock-draft/engine'
 import { useDraftTimers } from '@/hooks/useDraftTimers'
-import { useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
+import { AUTO_PICK_CHECKS_MS, useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
 import { announceAutoPick, autoPickNotice, autoPickToastId, claimAutoPickNotice, pickFromTick } from '@/lib/auto-pick-notice'
+import type { OwnAutoPick } from '@/lib/auto-pick-reason'
 import { presenceRows, uniquePicks } from '@/lib/draft-resync'
 
-beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks() })
+beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); localStorage.clear() })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 const teams = [{ id: 'b', name: 'Beta', draftOrder: 2 }, { id: 'a', name: 'Alpha', draftOrder: 1 }, { id: 'c', name: 'Gamma', draftOrder: 3 }]
@@ -143,7 +144,7 @@ describe('auto-pick notice', () => {
     }))
     renderHook(() => useDraftTimers({ turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, viewerTeamId: 'a', draftId: 'race', roomCode: 'ABC' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('your queue'), { duration: 10000, id: autoPickToastId('race-7') })
+    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('your queue'), expect.objectContaining({ duration: 10000, id: autoPickToastId('race-7') }))
   })
 
   it('says what the server picked once, and never posts two ticks in parallel', async () => {
@@ -158,7 +159,7 @@ describe('auto-pick notice', () => {
     await act(async () => { await Promise.all([result.current.handleAutoSkip(), result.current.handleAutoSkip()]) })
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(notify.info).toHaveBeenCalledTimes(1)
-    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('best available'), { duration: 10000, id: autoPickToastId('timer-7') })
+    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('best available'), expect.objectContaining({ duration: 10000, id: autoPickToastId('timer-7') }))
   })
 })
 
@@ -168,23 +169,36 @@ describe('auto-pick notices when ticks race', () => {
   const second = { action: 'auto_picked', detail: 'eevee', turn: 8, pickId: 'x8', teamId: 'b', pokemonId: '133' }
   const row = (p: typeof first) => ({ id: p.pickId, team_id: p.teamId, pokemon_id: p.pokemonId, pokemon_name: p.detail })
   const names = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
+  /** The server's private record, as /api/draft/[id]/auto-picks answers it. null = the request fails. */
+  let records: OwnAutoPick[] | null = []
+  const serveRecords = () => {
+    const mock = vi.fn(async (_url: string) => ({ ok: records !== null, json: async () => ({ picks: records }) }))
+    vi.stubGlobal('fetch', mock)
+    return mock
+  }
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  beforeEach(() => { records = [] })
   const personal = () => notify.info.mock.calls.filter(c => String(c[0]).includes('for you')).map(c => c[0])
 
   // The reply can name a pick for the other team, because the draft moved on before this client's tick ran.
-  it.each(['a', 'b'])('gives team %s exactly one personal notice, its own, out of order and across a reconnect', viewerTeamId => {
+  it.each(['a', 'b'])('gives team %s exactly one personal notice, its own, out of order and across a reconnect', async viewerTeamId => {
     const tag = (p: typeof first) => ({ ...p, pickId: `${viewerTeamId}-${p.pickId}` })
     const [one, two] = [tag(first), tag(second)]
     const reply = (p: typeof first) => announceAutoPick(
       pickFromTick({ ...p, ...(p.teamId === viewerTeamId && { source: 'queue' as const }) })!,
       { viewerTeamId, teamName: names.find(t => t.id === p.teamId)!.name })
-    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: viewerTeamId, timedOut: true, autoDraft: false, attemptedPickRef: { current: null } }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
+    records = [one, two].filter(p => p.teamId === viewerTeamId).map(p => ({ pickId: p.pickId, reason: 'timeout', source: 'queue' }))
+    serveRecords()
+    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: viewerTeamId, draftId: 'd1' }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
 
     reply(two) // the later pick's reply lands first
     room.rerender({ picks: [row(one), row(two)] }) // then the refreshed draft, with both
+    await wait(AUTO_PICK_CHECKS_MS[0])
     reply(one)
     room.rerender({ picks: [] }) // reconnect: a stale snapshot, then the full one again
     room.rerender({ picks: [row(one), row(two)] })
     reply(one); reply(two)
+    await wait(30_000)
 
     const mine = viewerTeamId === 'a' ? 'Garchomp' : 'Eevee'
     expect(new Set(personal())).toEqual(new Set([`${mine} was auto-picked for you`]))
@@ -200,13 +214,92 @@ describe('auto-pick notices when ticks race', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ...second, pickId: 'late-8' }) })))
     renderHook(() => useDraftTimers({ turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, viewerTeamId: 'a', teams: names, draftId: 'late', roomCode: 'ABC' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(notify.info).toHaveBeenCalledExactlyOnceWith('Auto-pick', 'Eevee was auto-picked for Beta.', { duration: 4000, id: autoPickToastId('late-8') })
+    expect(notify.info).toHaveBeenCalledExactlyOnceWith('Auto-pick', 'Eevee was auto-picked for Beta.', expect.objectContaining({ duration: 4000, id: autoPickToastId('late-8') }))
   })
 
-  it('never calls a pick this tab made an auto-pick', () => {
-    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: 'a', timedOut: true, autoDraft: false, attemptedPickRef: { current: '445' } }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
-    room.rerender({ picks: [row({ ...first, pickId: 'mine' })] })
+  type Row = ReturnType<typeof row>
+  const watch = (picks: Row[], draftId: string | undefined = 'd1') => renderHook((p: { picks: Row[] }) => useOwnAutoPicks({ ...p, teamId: 'a', draftId }), { initialProps: { picks } })
+  const made = (pickId: string, detail = 'garchomp') => row({ ...first, pickId, detail })
+
+  it('calls a pick an auto-pick only when the server recorded it, whatever this clock says', async () => {
+    const fetchMock = serveRecords()
+    const room = watch([])
+    room.rerender({ picks: [made('own-1')] })
+    await wait(60_000)
     expect(notify.info).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls).toEqual(AUTO_PICK_CHECKS_MS.map(() => ['/api/draft/d1/auto-picks'])) // and it stops asking
+    // The record can land after the pick.
+    room.rerender({ picks: [made('own-1'), made('srv-1', 'eevee')] })
+    await wait(AUTO_PICK_CHECKS_MS[0])
+    expect(notify.info).not.toHaveBeenCalled()
+    records = [{ pickId: 'srv-1', reason: 'auto_draft', source: 'queue' }]
+    await wait(AUTO_PICK_CHECKS_MS[1])
+    expect(notify.info).toHaveBeenCalledExactlyOnceWith('Eevee was auto-picked for you', expect.stringContaining('Instant queue picks are on'), expect.objectContaining({ id: autoPickToastId('srv-1') }))
+  })
+
+  it('reports what was picked while offline, and an empty snapshot never turns old picks into news', async () => {
+    records = [{ pickId: 'old-1', reason: 'timeout' }, { pickId: 'gone-1', reason: 'timeout' }]
+    serveRecords()
+    const room = watch([made('old-1')])
+    room.rerender({ picks: [] })
+    room.rerender({ picks: [made('old-1'), made('gone-1', 'eevee')] })
+    await wait(60_000)
+    expect(personal()).toEqual(['Eevee was auto-picked for you'])
+  })
+
+  it('asks again after a failed request instead of losing the notice', async () => {
+    records = null
+    serveRecords()
+    const room = watch([])
+    room.rerender({ picks: [made('net-1')] })
+    await wait(60_000)
+    records = [{ pickId: 'net-1', reason: 'timeout' }]
+    room.rerender({ picks: [made('net-1')] })
+    await wait(AUTO_PICK_CHECKS_MS[0])
+    expect(personal()).toHaveLength(1)
+  })
+
+  it('asks nothing for a guest, whose record has no reader, or about a rival\'s pick', async () => {
+    const fetchMock = serveRecords()
+    renderHook((p: { picks: Row[] }) => useOwnAutoPicks({ ...p, teamId: 'a', draftId: undefined }), { initialProps: { picks: [] as Row[] } }).rerender({ picks: [made('guest-1')] })
+    watch([]).rerender({ picks: [row({ ...second, pickId: 'rival-1' })] })
+    await wait(60_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('never brings back a closed notice: not for a late reply, a reconnect or a reload', async () => {
+    records = [{ pickId: 'shut-1', reason: 'timeout' }]
+    serveRecords()
+    const room = watch([])
+    room.rerender({ picks: [made('shut-1')] })
+    await wait(AUTO_PICK_CHECKS_MS[0])
+    notify.info.mock.calls[0][2].onClose()
+    announceAutoPick(pickFromTick({ ...first, pickId: 'shut-1', source: 'queue' })!, { viewerTeamId: 'a' })
+    room.rerender({ picks: [] })
+    room.rerender({ picks: [made('shut-1')] })
+    await wait(60_000)
+    expect(notify.info).toHaveBeenCalledTimes(1)
+    // A reload starts with empty memory.
+    vi.resetModules()
+    const reloaded = await import('@/lib/auto-pick-notice')
+    expect(reloaded.claimAutoPickNotice('shut-1', true)).toBe(false)
+    expect(reloaded.claimAutoPickNotice('shut-2', true)).toBe(true)
+  })
+
+  it('keeps a notice closed when storage is full: old ids still read, new ones no longer save', () => {
+    localStorage.setItem('draft:auto-pick-closed', JSON.stringify(['earlier-1']))
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    announceAutoPick(pickFromTick({ ...first, pickId: 'full-1' })!, { viewerTeamId: 'a' }) // the neutral notice
+    notify.info.mock.calls[0][2].onClose()
+    // Without the closed id, the sourced reply would replace the neutral notice and open it again.
+    announceAutoPick(pickFromTick({ ...first, pickId: 'full-1', source: 'queue' })!, { viewerTeamId: 'a' })
+    expect(notify.info).toHaveBeenCalledTimes(1)
+    expect(claimAutoPickNotice('earlier-1', true)).toBe(false)
+  })
+
+  it('takes the reason from the committed pick in the reply', () => {
+    announceAutoPick(pickFromTick({ ...first, pickId: 'why-1', source: 'queue', reason: 'auto_draft' })!, { viewerTeamId: 'a' })
+    expect(notify.info.mock.calls[0][1]).toContain('Instant queue picks are on')
   })
 })
 

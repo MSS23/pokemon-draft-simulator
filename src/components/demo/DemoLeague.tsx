@@ -4,7 +4,7 @@ import { Suspense, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Eye, Swords, Trophy } from 'lucide-react'
+import { ChevronRight, Eye, Trophy } from 'lucide-react'
 import { DraftRecap } from '@/components/draft/DraftRecap'
 import { PlayoffBracket } from '@/components/league/PlayoffBracket'
 import { ShareCard } from '@/components/league/ShareCard'
@@ -123,9 +123,6 @@ function Schedule() {
                     </p>
                   ))}
                 </div>
-                <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-8">
-                  <Link href={demoPrepHref(m.homeTeamId, m.awayTeamId)} aria-label={`Prep ${m.homeTeam.name} vs ${m.awayTeam.name}`}>Prep</Link>
-                </Button>
               </li>
             ))}
           </ul>
@@ -141,7 +138,7 @@ function Teams() {
       {DEMO_TEAMS.map((team, i) => {
         const standing = DEMO_STANDINGS.findIndex(s => s.row.teamId === team.id)
         const { record } = DEMO_STANDINGS[standing]
-        const opponent = team.id === DEMO_MY_TEAM ? opponentsOf(team.id)[0] : team.id
+        const last = teamFixtures(DEMO_SCHEDULE, team.id).at(-1)!
         return (
           <HQCard key={team.id} id={team.id} aria-label={team.name} className={cn('scroll-mt-28 space-y-3 border-l-[3px] target:ring-2 target:ring-ring', getTeamColor(i).border)}>
             <div className="flex items-center gap-3">
@@ -157,7 +154,7 @@ function Teams() {
               {team.picks.map(p => <li key={p.id} className="min-w-0"><MonChip id={p.pokemonId} name={p.name} tag={`${p.cost} pts`} /></li>)}
             </ul>
             <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-8">
-              <Link href={demoPrepHref(DEMO_MY_TEAM, opponent)}><Swords className="mr-1.5 h-4 w-4" aria-hidden />Prep {demoTeam(DEMO_MY_TEAM).name} vs {demoTeam(opponent).name}</Link>
+              <Link href={`${demoHref('schedule')}#${last.matchId}`}><Trophy className="mr-1.5 h-4 w-4" aria-hidden />Week {last.weekNumber} result vs {last.opponentName}</Link>
             </Button>
           </HQCard>
         )
@@ -222,19 +219,22 @@ export function DemoLeague({ section }: { section: DemoSection }) {
           <h1 className="page-title">{DEMO_LEAGUE.name}</h1>
           <p className="text-sm text-muted-foreground">{DEMO_LEAGUE.formatName} · {DEMO_TEAMS.length} teams · season complete · you are viewing as {demoTeam(DEMO_MY_TEAM).name}</p>
         </div>
-        <ScrollStrip as="nav" activeKey={section} aria-label="Demo league" className="mt-3 gap-1 rounded-xl bg-muted/60 p-1">
-          {DEMO_SECTIONS.map(s => (
-            <Link
-              key={s}
-              data-strip-key={s}
-              href={demoHref(s)}
-              aria-current={s === section ? 'page' : undefined}
-              className={cn('flex min-h-11 shrink-0 items-center rounded-lg px-4 text-sm font-medium', s === section ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-            >
-              {SECTION_LABELS[s]}
-            </Link>
-          ))}
-        </ScrollStrip>
+        <div className="relative mt-3">
+          <ScrollStrip as="nav" activeKey={section} aria-label="Demo league" className="peer gap-1 rounded-xl bg-muted/60 p-1">
+            {DEMO_SECTIONS.map(s => (
+              <Link
+                key={s}
+                data-strip-key={s}
+                href={demoHref(s)}
+                aria-current={s === section ? 'page' : undefined}
+                className={cn('flex min-h-11 shrink-0 items-center rounded-lg px-4 text-sm font-medium', s === section ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+              >
+                {SECTION_LABELS[s]}
+              </Link>
+            ))}
+          </ScrollStrip>
+          <ChevronRight aria-hidden data-testid="more-tabs" className="pointer-events-none absolute right-1 top-1/2 hidden h-5 w-5 -translate-y-1/2 text-foreground peer-data-[more-right]:block" />
+        </div>
         {section === 'standings' && <Standings />}
         {section === 'schedule' && <Schedule />}
         {section === 'teams' && <Teams />}

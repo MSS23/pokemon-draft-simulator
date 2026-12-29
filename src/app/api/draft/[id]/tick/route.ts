@@ -80,9 +80,11 @@ export async function POST(
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
     }
     // detail can carry raw RPC error text; only the committed pick, which the whole
-    // room sees anyway, is meant for the client toast. `source` says whether it was queued, which
-    // only the picking team, signed in, may know.
-    const body = result.action === 'auto_picked'
+    // room sees anyway, is meant for the client toast. `source` and `reason` say whether it was
+    // queued, which only the picking team, signed in, may know. `publicAction` means that calling it
+    // automatic at all would say so: everyone else then hears what an idle tick answers.
+    const own = callerTeamId !== null && callerTeamId === result.teamId
+    const body = result.action === 'auto_picked' && (own || !result.publicAction)
       ? {
           draftId: result.draftId,
           action: result.action,
@@ -91,9 +93,9 @@ export async function POST(
           pickId: result.pickId,
           teamId: result.teamId,
           pokemonId: result.pokemonId,
-          ...(callerTeamId !== null && callerTeamId === result.teamId && { source: result.source }),
+          ...(own && { source: result.source, reason: result.reason }),
         }
-      : { draftId: result.draftId, action: result.action }
+      : { draftId: result.draftId, action: result.publicAction ?? result.action }
     return NextResponse.json(body, {
       status: 200,
       headers: { 'Cache-Control': 'no-store' },

@@ -27,6 +27,8 @@ vi.mock('@/lib/draft-service', () => ({
 
 interface Call { table: string; op: string; payload?: unknown; filters: Array<[string, ...unknown[]]> }
 let calls: Call[]
+/** The status in the database, for writers that read the row themselves. */
+let rowStatus = 'active'
 // Per-call result override: return a result for a given call, or undefined for the default.
 let resultFor: (c: Call) => { data?: unknown; error?: unknown } | undefined
 
@@ -45,6 +47,7 @@ vi.mock('@/lib/supabase', () => ({
       b.delete = () => { call.op = 'delete'; return b }
       b.select = (...a: unknown[]) => { call.filters.push(['select', ...a]); return b }
       for (const m of ['eq', 'in']) b[m] = (...a: unknown[]) => { call.filters.push([m, ...a]); return b }
+      b.maybeSingle = () => Promise.resolve({ data: { settings: { timeLimit: 120 }, status: rowStatus, updated_at: 'v1' }, error: null })
       b.then = (onF: (v: unknown) => unknown, onR?: (e: unknown) => unknown) =>
         Promise.resolve(resultFor(call) ?? { data: [{ id: 'x' }], error: null }).then(onF, onR)
       return b
@@ -72,6 +75,7 @@ const hasFilter = (c: Call, ...f: unknown[]) =>
 
 beforeEach(() => {
   calls = []
+  rowStatus = 'active'
   resultFor = () => undefined
   getDraftState.mockReset()
   invalidateDraftStateCache.mockReset()
@@ -180,7 +184,7 @@ describe('updateTimerSetting (C-06)', () => {
     getDraftState.mockResolvedValue(state('active'))
     resultFor = () => ({ data: [{ id: 'uuid-1' }], error: null })
     await updateTimerSetting('ABC123', 30)
-    const payload = calls[0].payload as any
+    const payload = calls.find(x => x.op === 'update')!.payload as any
     expect(payload.settings.timeLimit).toBe(30)
     expect(payload.settings.pendingTimerChange).toBeUndefined()
     expect(typeof payload.turn_started_at).toBe('string')
@@ -188,9 +192,10 @@ describe('updateTimerSetting (C-06)', () => {
 
   it('does not touch turn_started_at before the draft starts', async () => {
     getDraftState.mockResolvedValue(state('setup'))
+    rowStatus = 'setup'
     resultFor = () => ({ data: [{ id: 'uuid-1' }], error: null })
     await updateTimerSetting('ABC123', 30)
-    expect((calls[0].payload as any).turn_started_at).toBeUndefined()
+    expect((calls.find(x => x.op === 'update')!.payload as any).turn_started_at).toBeUndefined()
   })
 
   it('throws when the database changed no row (not the host)', async () => {
@@ -224,13 +229,11 @@ describe('pause keeps the remaining clock (L3)', () => {
     vi.useRealTimers()
   })
 
-  it('pauseDraft stores the seconds left in settings.pausedRemainingSeconds', async () => {
-    // 120s limit, turn started 30s ago -> 90s left
+  // The seconds left: tests/migrations-turn-clock.test.ts, against the real trigger.
+  it('pauseDraft sends the status alone and leaves settings to the database', async () => {
     getDraftState.mockResolvedValue(state('active', { turn_started_at: new Date(NOW - 30_000).toISOString() }))
     await pauseDraft('ABC123')
-    const payload = calls[0].payload as { status: string; settings: Record<string, unknown> }
-    expect(payload.status).toBe('paused')
-    expect(payload.settings).toEqual({ timeLimit: 120, pausedRemainingSeconds: 90 })
+    expect(calls[0].payload).toEqual({ status: 'paused', updated_at: new Date(NOW).toISOString() })
   })
 
   it('pauseDraft on a non-active draft still throws', async () => {
@@ -245,11 +248,11 @@ describe('pause keeps the remaining clock (L3)', () => {
       turn_started_at: new Date(NOW - 600_000).toISOString(),
     }))
     await unpauseDraft('ABC123')
-    const payload = calls[0].payload as { turn_started_at: string; settings: Record<string, unknown> }
+    const payload = calls[0].payload as { turn_started_at: string; settings?: unknown }
     // 30s of the 120s were used before the pause
     expect(payload.turn_started_at).toBe(new Date(NOW - 30_000).toISOString())
     expect(payload.turn_started_at).not.toBe(new Date(NOW).toISOString())
-    expect(payload.settings).toEqual({ timeLimit: 120 })
+    expect(payload.settings).toBeUndefined()
   })
 
   it('unpauseDraft without a stored remainder (old pauses) starts a fresh clock', async () => {

@@ -90,7 +90,7 @@ describe('/api/draft/[id]/tick auth', () => {
 
   it('returns the committed pick, so a notice never depends on whose turn it is by then', async () => {
     currentUser = 'user_host'
-    tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25', source: 'queue' })
+    tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25', source: 'queue', reason: 'timeout' })
     expect(await (await callTick()).json()).toEqual({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25' })
   })
 
@@ -98,9 +98,9 @@ describe('/api/draft/[id]/tick auth', () => {
     participants = ['picker', 'rival', 'spectator']
     teamOf = { picker: 'A', rival: 'B', spectator: null }
     const toast = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, teamId: 'A' }
-    tick.mockResolvedValue({ ...toast, source: 'queue' })
+    tick.mockResolvedValue({ ...toast, source: 'queue', reason: 'timeout' })
     const bodyFor = async (user: string | null, headers?: Record<string, string>) => { currentUser = user; return (await callTick(headers)).json() }
-    expect(await bodyFor('picker')).toEqual({ ...toast, source: 'queue' })
+    expect(await bodyFor('picker')).toEqual({ ...toast, source: 'queue', reason: 'timeout' })
     for (const other of ['rival', 'spectator']) expect(await bodyFor(other)).toEqual(toast)
     expect(await bodyFor(null, { authorization: 'Bearer cron-secret' })).toEqual(toast)
     // Anyone can send a guest cookie with the picking team's participant id.
@@ -113,6 +113,23 @@ describe('/api/draft/[id]/tick auth', () => {
     // A result without a team never matches a spectator, who has none either.
     tick.mockResolvedValue({ ...toast, teamId: undefined, source: 'queue' })
     expect(await bodyFor('spectator')).not.toHaveProperty('source')
+  })
+
+  it.each(['none', 'not_expired'])('answers "%s" to everyone but the picking team when only the queue can have made the pick', async publicAction => {
+    participants = ['picker', 'rival', 'spectator', 'guest-picker']
+    teamOf = { picker: 'A', 'guest-picker': 'A', rival: 'B', spectator: null }
+    const own = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25', source: 'queue', reason: 'auto_draft' }
+    tick.mockResolvedValue({ ...own, publicAction })
+    const idle = { draftId: DRAFT, action: publicAction }
+    for (const user of ['rival', 'spectator']) {
+      currentUser = user
+      expect(await (await callTick()).json()).toEqual(idle)
+    }
+    currentUser = null
+    expect(await (await callTick({}, 'guest-picker')).json()).toEqual(idle)
+    expect(await (await callTick({ authorization: 'Bearer cron-secret' })).json()).toEqual(idle)
+    currentUser = 'picker'
+    expect(await (await callTick()).json()).toEqual(own)
   })
 
   it('accepts a guest cookie participant (spectators included)', async () => {

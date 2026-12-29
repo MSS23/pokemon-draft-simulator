@@ -741,7 +741,7 @@ export default function TradesPage() {
                               <Repeat className="h-4 w-4 mr-1" />
                               Counter
                             </Button>
-                            <Button variant="destructive" className="min-h-11" onClick={() => handleRespondToTrade(trade.id, false)}>
+                            <Button variant="outline" className="min-h-11" onClick={() => handleRespondToTrade(trade.id, false)}>
                               <XCircle className="h-4 w-4 mr-1" />
                               Decline
                             </Button>

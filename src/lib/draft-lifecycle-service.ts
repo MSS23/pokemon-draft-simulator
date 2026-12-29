@@ -10,8 +10,9 @@ import { UserSessionService } from '@/lib/user-session'
 import type { DraftRow, TeamRow, ParticipantRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
-import { calculatePickTimeRemaining, resumedTurnStartedAt } from '@/lib/draft-timer'
+import { resumedTurnStartedAt } from '@/lib/draft-timer'
 import { getServerClockOffsetMs } from '@/lib/server-clock'
+import { changeDraftSettings } from '@/lib/league-rules/settings-write'
 import type { DraftState } from './draft-service'
 
 const log = createLogger('DraftLifecycleService')
@@ -158,24 +159,12 @@ export async function pauseDraft(draftId: string): Promise<void> {
     throw new Error('Draft not found')
   }
 
-  // Freeze the clock: store what is left so resume continues from it (L3).
-  // Stored in settings jsonb. Migration 053's trigger recomputes it from the
-  // database clock; this value is only shown until the row comes back.
-  const settings = draftState.draft.settings || {}
-  const timeLimit = Number(settings.timeLimit) || 0
-  const pausedRemainingSeconds = timeLimit > 0 && draftState.draft.turn_started_at
-    ? calculatePickTimeRemaining({
-        turnStartedAt: draftState.draft.turn_started_at,
-        timeLimitSeconds: timeLimit,
-        serverClockOffsetMs: getServerClockOffsetMs(),
-      })
-    : undefined
-
+  // The status alone: drafts_server_turn_clock freezes the clock in settings from the database's
+  // own time. Never send settings from here, this copy may be older than another writer's change.
   const { data: paused, error } = await (supabase
     .from('drafts'))
     .update({
       status: 'paused',
-      ...(pausedRemainingSeconds !== undefined && { settings: { ...settings, pausedRemainingSeconds } }),
       updated_at: new Date().toISOString()
     })
     .eq('id', draftState.draft.id)
@@ -207,7 +196,7 @@ export async function unpauseDraft(draftId: string): Promise<void> {
 
   // Continue the clock from where pause froze it instead of restarting the
   // turn (L3). drafts_server_turn_clock (migration 053) overwrites this value
-  // with its own back-dated NOW(); without 053, 043 forces NOW() and the turn restarts.
+  // with its own back-dated NOW() and clears the stored remainder, so settings are not sent (see pauseDraft).
   const { pausedRemainingSeconds, ...settings } = draftState.draft.settings || {}
   const timeLimit = Number(settings.timeLimit) || 0
   const nowMs = Date.now() + getServerClockOffsetMs()
@@ -220,7 +209,6 @@ export async function unpauseDraft(draftId: string): Promise<void> {
     .update({
       status: 'active',
       turn_started_at: turnStartedAt,
-      ...(pausedRemainingSeconds !== undefined && { settings }),
       updated_at: new Date().toISOString()
     })
     .eq('id', draftState.draft.id)
@@ -514,35 +502,24 @@ export async function updateTimerSetting(draftId: string, timerSeconds: number):
     throw new Error('Draft not found')
   }
 
-  const internalId = draftState.draft.id
-  const currentSettings = draftState.draft.settings || {}
-  const draftStatus = draftState.draft.status
-
   // The server tick reads settings.timeLimit directly and the pick RPCs never
   // apply pendingTimerChange, so a mid-turn change takes effect at once. Restart
   // the current turn's clock so a shorter timer cannot expire it instantly.
-  const updatedSettings = {
-    ...currentSettings,
-    timeLimit: timerSeconds,
-  }
-  const now = new Date().toISOString()
-
-  const { data: updated, error } = await (supabase
-    .from('drafts'))
-    .update({
-      settings: updatedSettings,
-      ...(draftStatus === 'active' && { turn_started_at: now }),
-      updated_at: now
+  try {
+    await changeDraftSettings(supabase, draftState.draft.id, (current, status) => {
+      const now = new Date().toISOString()
+      return {
+        settings: { ...current, timeLimit: timerSeconds },
+        ...(status === 'active' && { turn_started_at: now }),
+        updated_at: now,
+      }
     })
-    .eq('id', internalId)
-    .select('id')
-
-  await invalidateCacheLazy()
-
-  // 0 rows means the database refused the write (not the host): never report success.
-  if (error || !updated || updated.length === 0) {
+  } catch (error) {
+    // Also when the database refused the write (not the host): never report success.
     log.error('Error updating timer setting:', error)
     throw new Error('Failed to update timer setting')
+  } finally {
+    await invalidateCacheLazy()
   }
 }
 

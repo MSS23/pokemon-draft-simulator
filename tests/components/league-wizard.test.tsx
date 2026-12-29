@@ -102,6 +102,37 @@ describe('Start a league wizard', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).settings.pokemonPerTeam).toBe(9)
   })
 
+  it('keeps a typed budget when the roster size, teams or format change, and the suggestion still follows them', async () => {
+    render(<LeagueWizard />)
+    await screen.findByRole('radio', { name: /^Singles/ })
+    click('Next: Draft')
+    const points = () => screen.getByLabelText('Points per team')
+    await waitFor(() => expect(points()).toHaveValue(90))
+    fireEvent.change(points(), { target: { value: '180' } })
+    fireEvent.blur(points())
+    fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: '12' } })
+    expect(points()).toHaveValue(180)
+    expect(screen.getByText('150 is enough for every coach to fill 12 slots.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: 'custom' } })
+    fireEvent.change(screen.getByLabelText('Custom size'), { target: { value: '9' } })
+    fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '6' } })
+    expect(points()).toHaveValue(180)
+    click('Back')
+    fireEvent.click(screen.getByRole('radio', { name: /^Singles/ }))
+    click('Next: Draft')
+    expect(points()).toHaveValue(180)
+  })
+
+  it('says sign-in comes at the end while the session is still loading, and not to an account', async () => {
+    auth.loading = true
+    const view = render(<LeagueWizard />)
+    expect(await screen.findByText('Set up now; sign in at the end to get your invite link.')).toBeInTheDocument()
+    auth.loading = false
+    auth.user = { id: me, user_metadata: { display_name: 'Ash' } }
+    view.rerender(<LeagueWizard />)
+    await waitFor(() => expect(screen.queryByText(/sign in at the end/)).toBeNull())
+  })
+
   it('suggests a budget that fills every roster and refuses one that cannot', async () => {
     render(<LeagueWizard />)
     await screen.findByRole('radio', { name: /^Singles/ })

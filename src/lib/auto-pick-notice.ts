@@ -1,8 +1,7 @@
 /** What the room says when the server (or the mock timer) picks for a player. */
+import type { AutoPickReason, AutoPickSource } from '@/lib/auto-pick-reason'
 import { notify } from '@/lib/notifications'
 import { formatPokemonName } from '@/utils/pokemon'
-
-export type AutoPickSource = 'queue' | 'best_available' | 'cheapest'
 
 /** One committed pick, as the transaction that made it returned it. Never fill it from the draft's current turn. */
 export interface AutoPickRecord {
@@ -10,6 +9,7 @@ export interface AutoPickRecord {
   teamId: string
   name?: string
   source?: AutoPickSource
+  reason?: AutoPickReason
 }
 
 export function autoPickNotice({ name, source, own, teamName, reason = 'timeout' }: {
@@ -21,7 +21,7 @@ export function autoPickNotice({ name, source, own, teamName, reason = 'timeout'
   own: boolean
   /** The picking team, for everyone else's line. */
   teamName?: string
-  reason?: 'timeout' | 'auto_draft'
+  reason?: AutoPickReason
 }): { title: string; message: string } {
   const mon = name ? formatPokemonName(name) : 'A Pokémon'
   if (!own) return { title: 'Auto-pick', message: `${mon} was auto-picked${teamName ? ` for ${teamName}` : ''}.` }
@@ -37,14 +37,28 @@ const MAX_REMEMBERED = 500
 /** Pick id -> whether the notice named the source. A pick id is never reused, so an entry never needs to expire. */
 const shown = new Map<string, boolean>()
 
+/** Pick ids whose notice was closed or ran out, newest last. Stored, so a reload or another tab does not bring one back. */
+const CLOSED_KEY = 'draft:auto-pick-closed'
+let closed: string[] = [] // this tab's own, for when storage is blocked or full
+function readClosed(): string[] {
+  let saved: unknown
+  try { saved = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') } catch { /* blocked or damaged storage */ }
+  // Both, always: with storage full, reads work and writes fail, so the stored list alone misses the newest.
+  return [...new Set([...(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []), ...closed])]
+}
+function rememberClosed(pickId: string): void {
+  closed = [...readClosed().filter(id => id !== pickId), pickId].slice(-MAX_REMEMBERED)
+  try { localStorage.setItem(CLOSED_KEY, JSON.stringify(closed)) } catch { /* this tab still remembers */ }
+}
+
 /**
  * True the first time a pick is announced. The tick reply and the refreshed draft both report it, in
  * any order and again after a reconnect. A reply that knows the source still gets through after a
- * neutral notice: post both with `autoPickToastId` and it replaces it.
+ * neutral notice that is still open: post both with `autoPickToastId` and it replaces it.
  */
 export function claimAutoPickNotice(pickId: string, sourced = false): boolean {
   const before = shown.get(pickId)
-  if (before !== undefined && (before || !sourced)) return false
+  if ((before !== undefined && (before || !sourced)) || readClosed().includes(pickId)) return false
   if (shown.size >= MAX_REMEMBERED) shown.delete(shown.keys().next().value!)
   shown.set(pickId, sourced)
   return true
@@ -53,20 +67,19 @@ export function claimAutoPickNotice(pickId: string, sourced = false): boolean {
 export const autoPickToastId = (pickId: string) => `auto-pick:${pickId}`
 
 /** Shows one pick once: the personal notice only to the team that got it, a line naming that team to everyone else. */
-export function announceAutoPick(pick: AutoPickRecord, { viewerTeamId, teamName, reason }: {
+export function announceAutoPick(pick: AutoPickRecord, { viewerTeamId, teamName }: {
   viewerTeamId: string | null | undefined
   teamName?: string
-  reason?: 'timeout' | 'auto_draft'
 }): void {
   const own = pick.teamId === viewerTeamId
   if (!claimAutoPickNotice(pick.pickId, own && !!pick.source)) return
-  const { title, message } = autoPickNotice({ name: pick.name, source: pick.source, own, teamName, reason })
-  notify.info(title, message, { duration: own ? 10000 : 4000, id: autoPickToastId(pick.pickId) })
+  const { title, message } = autoPickNotice({ name: pick.name, source: pick.source, own, teamName, reason: pick.reason })
+  notify.info(title, message, { duration: own ? 10000 : 4000, id: autoPickToastId(pick.pickId), onClose: () => rememberClosed(pick.pickId) })
 }
 
 /** The committed pick in a tick reply, or null when it did not make one. */
-export function pickFromTick(reply: { action?: string; pickId?: string; teamId?: string; detail?: string; source?: AutoPickSource }): AutoPickRecord | null {
+export function pickFromTick(reply: { action?: string; pickId?: string; teamId?: string; detail?: string; source?: AutoPickSource; reason?: AutoPickReason }): AutoPickRecord | null {
   return reply.action === 'auto_picked' && reply.pickId && reply.teamId
-    ? { pickId: reply.pickId, teamId: reply.teamId, name: reply.detail, source: reply.source }
+    ? { pickId: reply.pickId, teamId: reply.teamId, name: reply.detail, source: reply.source, reason: reply.reason }
     : null
 }

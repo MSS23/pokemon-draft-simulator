@@ -32,11 +32,9 @@ async function setup(files: string[]) {
 }
 
 // Same shape as the client writes in src/lib/draft-lifecycle-service.ts.
-const pause = (db: PGlite, clientRemaining: number) =>
-  db.query(`UPDATE drafts SET status = 'paused', settings = $1 WHERE id = 1 AND status = 'active'`,
-    [JSON.stringify({ timeLimit: 120, pausedRemainingSeconds: clientRemaining })])
+const pause = (db: PGlite) => db.query(`UPDATE drafts SET status = 'paused' WHERE id = 1 AND status = 'active'`)
 const resume = (db: PGlite, clientTurnStartedAt: string) =>
-  db.query(`UPDATE drafts SET status = 'active', turn_started_at = $1, settings = '{"timeLimit":120}' WHERE id = 1 AND status = 'paused'`,
+  db.query(`UPDATE drafts SET status = 'active', turn_started_at = $1 WHERE id = 1 AND status = 'paused'`,
     [clientTurnStartedAt])
 
 const state = async (db: PGlite) => (await db.query<{ remaining: number; elapsed: number; settings: Record<string, unknown> }>(
@@ -49,13 +47,13 @@ describe('drafts_server_turn_clock pause/resume (053, L3)', () => {
     db = await setup(['20261124150700_server_turn_clock.sql', '20261129120200_pause_resume_turn_clock.sql'])
   })
 
-  it('stores the database-computed seconds left on pause, ignoring the client value', async () => {
-    await pause(db, 7)
+  it('stores the seconds left on pause, though the client sends no settings', async () => {
+    await pause(db)
     expect((await state(db)).settings).toEqual({ timeLimit: 120, pausedRemainingSeconds: 90 })
   })
 
   it('resume keeps the 90 s that were left instead of restoring 120 s', async () => {
-    await pause(db, 90)
+    await pause(db)
     await resume(db, new Date().toISOString())
     const s = await state(db)
     expect(Math.round(s.remaining)).toBe(90)
@@ -76,7 +74,7 @@ describe('drafts_server_turn_clock pause/resume (053, L3)', () => {
 
   it('detects the bug: with only 043 installed, resume restarts the clock', async () => {
     const old = await setup(['20261124150700_server_turn_clock.sql'])
-    await pause(old, 90)
+    await pause(old)
     await resume(old, new Date(Date.now() - 30_000).toISOString())
     expect(Math.round((await state(old)).remaining)).toBe(120)
   })

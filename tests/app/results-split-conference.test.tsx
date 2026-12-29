@@ -81,6 +81,7 @@ vi.mock('@/components/league/CreateLeagueModal', () => ({
 }))
 
 import DraftResultsPage from '@/app/draft/[id]/results/page'
+import { LeagueService } from '@/lib/league-service'
 
 const match = (league: string, week: number, home: string, away: string, notes: string | null = null): Row => ({
   id: `${league}-${week}-${home}`, league_id: league, week_number: week, match_number: 1, home_team_id: home, away_team_id: away,
@@ -153,7 +154,7 @@ it('switches the prep strip and the recap to the new season at once, without a r
   state.user = { id: 'user_B1' }
   render(<DraftResultsPage />)
   expect(await screen.findByText('Analysis league: none')).toBeInTheDocument()
-  expect(href('Prep matchup →')).toBe('/draft/ROOM1/prep')
+  expect(href('Prep a matchup →')).toBe('/draft/ROOM1/prep')
   expect(screen.queryByRole('link', { name: 'League hub' })).not.toBeInTheDocument()
 
   season('A')
@@ -196,7 +197,7 @@ it.each([
   state.user = { id: 'user_B1' }
   const { container } = render(<DraftResultsPage />)
   expect(await screen.findByRole('alert')).toBeInTheDocument()
-  expect(href('Prep matchup →')).toBe('/draft/ROOM1/prep')
+  expect(href('Prep a matchup →')).toBe('/draft/ROOM1/prep')
   expect(container.innerHTML).not.toContain('conf-a')
   expect(screen.queryByRole('button', { name: 'League Season' })).not.toBeInTheDocument()
 })
@@ -256,4 +257,13 @@ it('titles the page with the draft name and puts the recap before the checklist'
   expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()
   const recap = screen.getByRole('region', { name: 'Recap' })
   expect(recap.compareDocumentPosition(await screen.findByText('Commissioner checklist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('loads the schedule once, so the recap, the checklist and the strip name the same next match', async () => {
+  const schedule = vi.spyOn(LeagueService, 'getFullSchedule')
+  state.user = { id: 'user_B1' }
+  render(<DraftResultsPage />)
+  await waitFor(() => expect(href('Prep Week 1 →')).toBe('/league/conf-b/prep?team=B1&opponent=B2&week=1'))
+  expect(schedule).toHaveBeenCalledExactlyOnceWith('conf-b')
+  schedule.mockRestore()
 })

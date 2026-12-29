@@ -128,8 +128,6 @@ export interface DraftActionsResult {
   pendingRefreshRef: React.MutableRefObject<boolean>
   /** Bumped when a pick starts; a refresh fetched before it must not be applied after it. */
   pickSeqRef: React.MutableRefObject<number>
-  /** The Pokemon this tab last tried to draft, so its own picks are never called auto-picks. */
-  attemptedPickRef: React.MutableRefObject<string | null>
 }
 
 interface UseDraftActionsParams {
@@ -184,7 +182,6 @@ export function useDraftActions({
   const pickInFlightRef = useRef(false)
   const pendingRefreshRef = useRef(false)
   const pickSeqRef = useRef(0)
-  const attemptedPickRef = useRef<string | null>(null)
 
   // Show draft order reveal when transitioning to drafting
   const prevStatusRef = useRef<string | null>(null)
@@ -406,7 +403,6 @@ export function useDraftActions({
     setIsDrafting(true)
     pickInFlightRef.current = true
     pickSeqRef.current++
-    attemptedPickRef.current = pokemon.id
 
     const targetTeam = userTeam
     const targetUserId = userId
@@ -841,6 +837,5 @@ export function useDraftActions({
     pickInFlightRef,
     pendingRefreshRef,
     pickSeqRef,
-    attemptedPickRef,
   }
 }

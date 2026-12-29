@@ -1056,7 +1056,7 @@ export default function DraftRoomPage() {
         if (!res.ok) return
         const pick = pickFromTick(await res.json())
         const room = draftStateRef.current
-        if (pick) announceAutoPick(pick, { viewerTeamId: room?.userTeamId, teamName: room?.teams.find(t => t.id === pick.teamId)?.name, reason: 'auto_draft' })
+        if (pick) announceAutoPick(pick, { viewerTeamId: room?.userTeamId, teamName: room?.teams.find(t => t.id === pick.teamId)?.name })
       })
       .catch(() => { /* cron backstop */ })
   }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
@@ -1064,9 +1064,7 @@ export default function DraftRoomPage() {
   useOwnAutoPicks({
     picks: isAuctionDraft ? undefined : draftState?.recordedPicks,
     teamId: draftState?.userTeamId,
-    timedOut: turnLimitSec > 0 && pickTimeRemaining <= 2,
-    autoDraft: autoDraftEnabled,
-    attemptedPickRef: actions.attemptedPickRef,
+    draftId: authUser?.id ? draftUuid : undefined,
   })
 
   const presence = useMemo(() => presenceRows({

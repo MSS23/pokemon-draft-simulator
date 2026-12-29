@@ -8,8 +8,8 @@ vi.mock('@/lib/supabase', () => ({
     from: (table: string) => table === 'picks'
       ? { select: () => ({ eq: async () => ({ data: [] }) }) }
       : {
-          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings: state.settings }, error: null }) }) }),
-          update: (row: unknown) => { state.update(row); return { eq: () => ({ select: async () => ({ data: state.updatedRows, error: null }) }) } },
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings: state.settings, status: 'active', updated_at: 'v1' }, error: null }) }) }),
+          update: (row: unknown) => { state.update(row); const b = { eq: () => b, select: async () => ({ data: state.updatedRows, error: null }) }; return b },
         },
   },
 }))

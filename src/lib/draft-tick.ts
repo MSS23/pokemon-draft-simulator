@@ -34,6 +34,7 @@ import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 import { getServerSpeciesResolver } from '@/lib/server-format-pool'
 import { isMissingRpc } from '@/lib/missing-rpc'
+import { autoPickKeyPrefix, type AutoPickReason, type AutoPickSource } from '@/lib/auto-pick-reason'
 import { canonicalCustomPool, pickNameFromSlug } from '@/lib/custom-pool-keys'
 import { readLeagueRules } from '@/lib/league-rules/schema'
 import { unsafePicks } from '@/utils/budget-feasibility'
@@ -65,7 +66,14 @@ export interface TickResult {
   action: 'none' | 'auction_resolved' | 'auto_picked' | 'skipped' | 'nomination_skipped' | 'not_expired' | 'not_active'
   detail?: string
   /** auto_picked only: where the Pokemon came from. Private to the picking team (their queue is). */
-  source?: 'queue' | 'best_available' | 'cheapest'
+  source?: AutoPickSource
+  /** auto_picked only: why the server picked. Private like `source`: 'auto_draft' always means the queue. */
+  reason?: AutoPickReason
+  /**
+   * auto_picked only, when nothing but the queue could have made this pick: what a caller outside the
+   * picking team must be told instead, which is what this tick answers when nobody picked.
+   */
+  publicAction?: 'none' | 'not_expired'
   /** auto_picked only: the pick number, which is the turn it was made for. */
   turn?: number
   /** auto_picked only: the team that got the Pokemon. */
@@ -209,7 +217,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     const team = await resolveTeam()
     if ('teamId' in team) {
       const auto = await tryAutoDraftPick(db, draft, team.teamId, expectedTurn)
-      if (auto) return pickedResult(draftId, expectedTurn, auto)
+      if (auto) return pickedResult(db, draftId, expectedTurn, 'auto_draft', auto, timeLimit ? 'not_expired' : 'none')
     }
     return timeLimit
       ? { draftId, action: 'not_expired' }
@@ -223,7 +231,8 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   // Try to auto-pick the highest-priority affordable, un-drafted wishlist mon.
   const autoPick = await tryWishlistAutoPick(db, draft, currentTeamId, expectedTurn)
   if (autoPick.kind === 'picked') {
-    return pickedResult(draftId, expectedTurn, autoPick.pick)
+    // Without a fallback pick, a pick at the timeout can only be a queued one.
+    return pickedResult(db, draftId, expectedTurn, 'timeout', autoPick.pick, clock.timeoutAction === 'wishlist_then_skip' ? 'none' : undefined)
   }
   // A transient query/RPC failure must not cost the team its pick: leave the
   // turn for the next tick to retry. After the grace window, skip anyway so a
@@ -254,7 +263,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   // No wishlist pick: take the best affordable Pokemon so the team keeps its slot.
   const fallback = await tryFallbackAutoPick(db, draft.id, draft.custom_format_id ?? null, currentTeamId, expectedTurn, customPool)
   if (fallback.kind === 'picked') {
-    return pickedResult(draftId, expectedTurn, fallback.pick)
+    return pickedResult(db, draftId, expectedTurn, 'timeout', fallback.pick)
   }
   if (fallback.kind === 'error' && withinGrace) {
     return { draftId, action: 'none', detail: fallback.message }
@@ -276,10 +285,36 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     : { draftId, action: 'none', detail: advance?.reason ?? advance?.error }
 }
 
-const pickedResult = (draftId: string, turn: number, { name, ...pick }: CommittedPick): TickResult =>
-  ({ draftId, action: 'auto_picked', detail: name, turn, ...pick })
-
 type ServiceDb = ReturnType<typeof createServiceRoleClient>
+
+async function pickedResult(db: ServiceDb, draftId: string, turn: number, reason: AutoPickReason, { name, ...pick }: CommittedPick, publicAction?: TickResult['publicAction']): Promise<TickResult> {
+  await recordAutoPick(db, draftId, pick, reason)
+  return { draftId, action: 'auto_picked', detail: name, turn, reason, ...pick, ...(publicAction && { publicAction }) }
+}
+
+/**
+ * Tells the picking team's own accounts, and nobody else, that the server made this pick (see
+ * auto-pick-reason.ts). The pick stands whatever happens here; without the record, only the caller of
+ * this tick hears about it. One new row per pick, so ticks and host saves cannot undo each other.
+ */
+async function recordAutoPick(db: ServiceDb, draftId: string, { pickId, teamId, source }: Omit<CommittedPick, 'name'>, reason: AutoPickReason): Promise<void> {
+  if (!pickId || !teamId) return
+  try {
+    const { data, error } = await db.from('participants').select('user_id').eq('draft_id', draftId).eq('team_id', teamId)
+    if (error) throw new Error(error.message)
+    // A guest cannot prove who they are, so a guest's record would have no reader.
+    const owners = [...new Set((data ?? []).map(p => p.user_id))].filter((id): id is string => !!id && !id.startsWith('guest-'))
+    if (!owners.length) return
+    const { error: saveError } = await db.from('private_game_notes').upsert(
+      owners.map(user_id => ({ user_id, notebook_key: autoPickKeyPrefix(draftId) + pickId, version: 1, book: { reason, ...(source && { source }) } })),
+      { onConflict: 'user_id,notebook_key', ignoreDuplicates: true },
+    )
+    if (saveError) throw new Error(saveError.message)
+  } catch (err) {
+    log.warn('Auto-pick not recorded', { draftId, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 type TickDraft = { id: string; settings: unknown; custom_format_id: string | null }
 type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>
 

@@ -146,6 +146,7 @@ const isAuthRequiredApiRoute = createRouteMatcher([
   '/api/discord/(.*)',   // Discord dispatch nudges
   '/api/draft/(.*)/discord', // Discord settings (webhook URLs)
   '/api/draft/(.*)/rules', // Commissioner power-rules
+  '/api/draft/(.*)/auto-picks', // The caller's own automatic picks (private: they show queue use)
   '/api/draft/(.*)/prices', // Saved prices for free agent claims
   '/api/draft/(.*)/tera-captains', // Coach Tera Captain declarations
   '/api/draft/(.*)/import-rosters', // Commissioner Google Sheets roster import

@@ -71,6 +71,20 @@ describe('PostDraftLaunchpad', () => {
     expect(screen.queryByText('Prep Week 1')).toBeNull()
   })
 
+  it('keeps the #next-steps anchor when the checklist is hidden or folded', async () => {
+    const coach = { ...base, userId: 'u1', isHost: false, myTeamId: 't1', myRoster: null }
+    localStorage.setItem('launchpad:dismissed:draft-uuid:u1', '1')
+    const { container, unmount } = render(<PostDraftLaunchpad {...coach} league={null} />)
+    expect(container.querySelectorAll('#next-steps')).toHaveLength(1)
+    expect(container.querySelector('#next-steps')).toContainElement(screen.getByRole('button', { name: 'Show next steps' }))
+    unmount()
+    localStorage.clear()
+    weekOne.status = 'completed'
+    const folded = render(<PostDraftLaunchpad {...coach} league={{ id: 'L1', knockout: false, commissionerId: 'host' }} />)
+    const show = await screen.findByRole('button', { name: 'Show checklist' })
+    expect(folded.container.querySelector('#next-steps')).toContainElement(show)
+  })
+
   it('offers setup when Discord is not connected, and leaves the step out when it is unavailable', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'x' }), { status: 503 }))
     render(<PostDraftLaunchpad {...base} userId="host" isHost league={null} myTeamId={null} myRoster={null} />)

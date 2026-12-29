@@ -320,7 +320,7 @@ export default function DraftResultsPage() {
           myRoster={myRoster}
           onCreateSeason={kind => (kind === 'league' ? setIsLeagueModalOpen(true) : setIsTournamentModalOpen(true))}
         />
-        <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} league={league} />
+        <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} resolved={{ league, season }} />
 
         {/* Per-Team PokePaste Export */}
         <Card id="team-rosters" className="mb-6 scroll-mt-16">

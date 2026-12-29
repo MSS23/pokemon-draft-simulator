@@ -50,7 +50,7 @@ export function TradeReviewStatus({ trade, review, canComplete, isCommissioner, 
       <div className="flex flex-wrap gap-2">
         {state.kind === 'due' && canComplete && <Button className="min-h-11" onClick={() => isCommissioner ? onDecide(trade.id, true) : onDue(trade.id)}>Complete trade</Button>}
         {isCommissioner && state.kind !== 'due' && <Button className="min-h-11" onClick={() => onDecide(trade.id, true)}>{state.kind === 'window' ? 'Approve now' : 'Approve'}</Button>}
-        {isCommissioner && state.kind !== 'due' && <Button variant="destructive" className="min-h-11" onClick={() => onDecide(trade.id, false)}>Veto</Button>}
+        {isCommissioner && state.kind !== 'due' && <Button variant="outline" className="min-h-11" onClick={() => onDecide(trade.id, false)}>Veto</Button>}
       </div>
     </div>
   )

@@ -134,7 +134,7 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
 
   if (dismissed) {
     return (
-      <div className="mb-4 flex justify-end">
+      <div id="next-steps" className="mb-4 flex scroll-mt-16 justify-end">
         <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setHidden(false)}>
           <ListChecks className="mr-1.5 h-4 w-4" aria-hidden="true" />Show next steps
         </Button>

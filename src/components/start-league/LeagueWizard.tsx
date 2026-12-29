@@ -273,7 +273,7 @@ function Wizard() {
       <div>
         <h1 className="page-title">Start a league</h1>
         <p className="text-sm text-muted-foreground">Three steps to an invite link.</p>
-        {!state.room && state.step === 1 && !user && !authLoading && <p className="text-xs text-muted-foreground">Set up now; sign in at the end to get your invite link.</p>}
+        {!state.room && state.step === 1 && !user && <p className="text-xs text-muted-foreground">Set up now; sign in at the end to get your invite link.</p>}
       </div>
 
       <ol aria-label="Progress" className="flex items-center gap-2">
@@ -338,7 +338,7 @@ function Wizard() {
             <fieldset disabled={busy} className="min-w-0 space-y-5">
               {state.step === 1 && (
                 <>
-                  <Choices legend="Format" options={WIZARD_FORMATS} value={state.formatId} onChange={id => set({ formatId: id, budget: null })} />
+                  <Choices legend="Format" options={WIZARD_FORMATS} value={state.formatId} onChange={id => set({ formatId: id })} />
                   <Choices legend="Where you battle" options={WIZARD_PLATFORMS} value={state.platform} onChange={platform => set({ platform })} className="sm:grid-cols-2" />
                   <div className="flex justify-end"><Button type="submit" className="min-h-11 w-full sm:w-auto sm:px-8">Next: Draft</Button></div>
                 </>
@@ -349,7 +349,7 @@ function Wizard() {
                   <Choices legend="Draft type" options={WIZARD_DRAFT_TYPES} value={state.draftType} onChange={draftType => set({ draftType, timer: fitTimer(state.timer, draftType) })} className="sm:grid-cols-2" />
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                     <Field id="teams" label="Teams">
-                      <select id="teams" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={state.teams} onChange={e => set({ teams: Number(e.target.value), budget: null })}>
+                      <select id="teams" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={state.teams} onChange={e => set({ teams: Number(e.target.value) })}>
                         {Array.from({ length: WIZARD_TEAMS.max - WIZARD_TEAMS.min + 1 }, (_, i) => i + WIZARD_TEAMS.min).map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
                     </Field>
@@ -358,7 +358,7 @@ function Wizard() {
                         const custom = e.target.value === 'custom'
                         setCustomRoster(custom)
                         setRosterText(null)
-                        if (!custom) set({ roster: Number(e.target.value), budget: null })
+                        if (!custom) set({ roster: Number(e.target.value) })
                       }}>
                         {WIZARD_ROSTERS.map(n => <option key={n} value={n}>{n}</option>)}
                         <option value="custom">Custom</option>
@@ -370,7 +370,7 @@ function Wizard() {
                           value={rosterText ?? roster} onBlur={() => setRosterText(null)}
                           onChange={e => {
                             setRosterText(e.target.value)
-                            set({ roster: e.target.value === '' ? null : Math.min(99, Math.max(0, Math.trunc(Number(e.target.value)) || 0)), budget: null })
+                            set({ roster: e.target.value === '' ? null : Math.min(99, Math.max(0, Math.trunc(Number(e.target.value)) || 0)) })
                           }} />
                       </Field>
                     )}

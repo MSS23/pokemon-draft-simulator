@@ -18,10 +18,6 @@ describe('draft audit fixes', () => {
     expect(src).toContain('attempt < TICK_ATTEMPTS ? TICK_RETRY_MS : TICK_SLOW_RETRY_MS')
   })
 
-  it('a timer change that wrote no row is an error, not "Timer Updated"', () => {
-    expect(read('src/lib/draft-lifecycle-service.ts')).toContain('if (error || !updated || updated.length === 0)')
-  })
-
   it('Ping only reports a send that returned ok', () => {
     expect(read('src/hooks/useDraftActions.ts')).toMatch(/if \(sent !== 'ok'\) \{[\s\S]{0,160}return/)
   })

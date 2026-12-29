@@ -4,6 +4,7 @@
  * Standalone functions for auction nominations, bidding, resolution,
  * and auction draft progression.
  */
+import { changeDraftSettings } from '@/lib/league-rules/settings-write'
 import { supabase } from './supabase'
 import type { AuctionRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
@@ -297,35 +298,9 @@ export async function setAuctionTimerDuration(
     throw new Error('Draft not found')
   }
 
-  const internalId = draftState.draft.id
-
-  // Get current settings
-  const { data: draft, error: fetchError } = await supabase
-    .from('drafts')
-    .select('settings')
-    .eq('id', internalId)
-    .single()
-
-  if (fetchError) {
-    throw new Error('Failed to fetch draft settings')
-  }
-
-  // Update settings with new auction duration
-  const currentSettings = draft.settings || {}
-  const updatedSettings = {
-    ...currentSettings,
-    auctionDurationSeconds: durationSeconds
-  }
-
-  const { error } = await (supabase
-    .from('drafts'))
-    .update({
-      settings: updatedSettings,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', internalId)
-
-  if (error) {
+  try {
+    await changeDraftSettings(supabase, draftState.draft.id, current => ({ settings: { ...current, auctionDurationSeconds: durationSeconds } }))
+  } catch (error) {
     log.error('Error setting auction timer duration:', error)
     throw new Error('Failed to set auction timer duration')
   }

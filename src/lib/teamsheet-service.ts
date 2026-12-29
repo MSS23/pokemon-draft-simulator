@@ -1,6 +1,7 @@
 import { formatIVs, formatSpread } from './pokepaste-parser'
 import { supabase } from './supabase'
 import { createLogger } from '@/lib/logger'
+import { changeDraftSettings } from '@/lib/league-rules/settings-write'
 import { friendlyError } from '@/lib/friendly-error'
 
 const log = createLogger('TeamSheetService')
@@ -75,27 +76,10 @@ export class TeamSheetService {
     const saved = !rpcError && !!(await this.getTeamSheet(draftId, teamId))
     if (!saved) {
       // Direct write: RLS lets only the host through, and it creates the key
-      const { data: draft, error: readErr } = await supabase
-        .from('drafts')
-        .select('settings')
-        .eq('id', draftId)
-        .maybeSingle()
-      if (readErr || !draft) throw new Error('Tournament not found')
-
-      const settings = (draft.settings ?? {}) as Record<string, unknown>
-      const teamSheets = (settings.teamSheets ?? {}) as Record<string, TeamSheet>
-      teamSheets[teamId] = sheet
-
-      const { error: updateErr, data: updated } = await supabase
-        .from('drafts')
-        .update({ settings: { ...settings, teamSheets } as Record<string, unknown> })
-        .eq('id', draftId)
-        .select('id')
-      if (updateErr) {
-        log.error('Failed to save team sheet:', updateErr)
-        throw new Error('Failed to save team sheet')
-      }
-      if (!updated || updated.length === 0) {
+      try {
+        await changeDraftSettings(supabase, draftId, current => ({ settings: { ...current, teamSheets: { ...(current.teamSheets as object | undefined), [teamId]: sheet } } }))
+      } catch (error) {
+        log.error('Failed to save team sheet:', error)
         throw new Error('Team sheet not saved. Ask the host to submit a team sheet first, then try again.')
       }
     }

@@ -406,7 +406,7 @@ const DraftControls = memo(function DraftControls({
                   onClick={onStartDraft}
                   disabled={teams.length < 2 || isStarting}
                   size="sm"
-                  className="h-9 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0"
+                  className="h-9 min-w-24 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0"
                 >
                   <Play className={cn('h-3.5 w-3.5 mr-1', isStarting && 'animate-spin')} />
                   {isStarting ? 'Starting...' : `Start (${teams.length})`}
@@ -417,34 +417,36 @@ const DraftControls = memo(function DraftControls({
             {draftStatus === 'drafting' && (
               <>
                 {onPingCurrentPlayer && (
-                  <Button onClick={onPingCurrentPlayer} aria-label="Ping" title="Ping the player on the clock" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
-                    <Bell className="h-3.5 w-3.5 sm:mr-1" />
-                    <span className="hidden sm:inline">Ping</span>
+                  <Button onClick={onPingCurrentPlayer} aria-label="Ping" title="Ping the player on the clock" variant="outline" size="sm" className="h-9 w-9 p-0 text-xs flex-shrink-0 lg:w-auto lg:px-3">
+                    <Bell className="h-3.5 w-3.5 lg:mr-1" />
+                    <span className="hidden lg:inline">Ping</span>
                   </Button>
                 )}
                 {canUndo && onUndoLastPick && (
-                  <Button onClick={handleUndo} aria-label="Undo" title="Undo the last pick" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
-                    <Undo className="h-3.5 w-3.5 sm:mr-1" />
-                    <span className="hidden sm:inline">Undo</span>
+                  <Button onClick={handleUndo} aria-label="Undo" title="Undo the last pick" variant="outline" size="sm" className="h-9 w-9 p-0 text-xs flex-shrink-0 lg:w-auto lg:px-3">
+                    <Undo className="h-3.5 w-3.5 lg:mr-1" />
+                    <span className="hidden lg:inline">Undo</span>
                   </Button>
                 )}
                 {onAdvanceTurn && (
-                  <Button onClick={handleAdvanceTurn} aria-label="Skip" title="Skip this turn" variant="outline" size="sm" className="h-9 text-xs flex-shrink-0">
-                    <SkipForward className="h-3.5 w-3.5 sm:mr-1" />
-                    <span className="hidden sm:inline">Skip</span>
+                  <Button onClick={handleAdvanceTurn} aria-label="Skip" title="Skip this turn" variant="outline" size="sm" className="h-9 w-9 p-0 text-xs flex-shrink-0 lg:w-auto lg:px-3">
+                    <SkipForward className="h-3.5 w-3.5 lg:mr-1" />
+                    <span className="hidden lg:inline">Skip</span>
                   </Button>
                 )}
-                <Button onClick={handlePauseDraft} disabled={isActionPending} aria-label="Pause draft" variant="outline" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
-                  <Pause className="h-3.5 w-3.5" />
+                <Button onClick={handlePauseDraft} disabled={isActionPending} aria-label="Pause draft" variant="outline" size="sm" className="h-9 min-w-24 text-xs flex-shrink-0">
+                  <Pause className="h-3.5 w-3.5 mr-1" />
+                  Pause
                 </Button>
-                <Button onClick={handleEndDraft} aria-label="End draft" title="End draft" variant="destructive" size="sm" className="h-9 w-9 p-0 flex-shrink-0">
-                  <Square className="h-3.5 w-3.5" />
+                <Button onClick={handleEndDraft} aria-label="End draft" title="End draft" variant="destructive" size="sm" className="h-9 min-w-24 text-xs flex-shrink-0">
+                  <Square className="h-3.5 w-3.5 mr-1" />
+                  End
                 </Button>
               </>
             )}
 
             {draftStatus === 'paused' && (
-              <Button onClick={handleResumeDraft} disabled={isActionPending} size="sm" className="h-9 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0">
+              <Button onClick={handleResumeDraft} disabled={isActionPending} size="sm" className="h-9 min-w-24 text-xs bg-green-600 hover:bg-green-700 flex-shrink-0">
                 <Play className="h-3.5 w-3.5 mr-1" />
                 Resume
               </Button>

@@ -214,22 +214,20 @@ describe('056 pause/resume keeps the quiet-hours clock (real drafts_server_turn_
     await db.query(sql, params)
     await db.exec('ALTER TABLE drafts ENABLE TRIGGER drafts_server_turn_clock')
   }
-  // Same shape as pauseDraft / unpauseDraft in src/lib/draft-lifecycle-service.ts (full settings object).
-  const pause = (db: PGlite, settings: Settings) =>
-    db.query(`UPDATE drafts SET status = 'paused', settings = $2 WHERE id = $1`, [DRAFT, JSON.stringify(settings)])
-  const resume = (db: PGlite, settings: Settings) =>
-    db.query(`UPDATE drafts SET status = 'active', turn_started_at = now(), settings = $2 WHERE id = $1`, [DRAFT, JSON.stringify(settings)])
+  // Same shape as pauseDraft / unpauseDraft in src/lib/draft-lifecycle-service.ts (no settings).
+  const pause = (db: PGlite) => db.query(`UPDATE drafts SET status = 'paused' WHERE id = $1`, [DRAFT])
+  const resume = (db: PGlite) => db.query(`UPDATE drafts SET status = 'active', turn_started_at = now() WHERE id = $1`, [DRAFT])
 
   it('4 h turn from 22:00, paused at 08:00 with 2 h left, resumed at noon: 2 h left, not 4 h', async () => {
     const db = await setup({ settings: base })
     await raw(db, `UPDATE drafts SET turn_started_at = '2026-12-05T22:00:00Z', settings = $2 WHERE id = $1`, [DRAFT, JSON.stringify(base)])
-    await pause(db, { ...base, pausedRemainingSeconds: 1 })
+    await pause(db)
     const paused = await settingsOf(db)
     expect(typeof paused.settings.turnPausedAt).toBe('string')
     // Place the pause at 08:00 (the trigger stamped real now()).
     await raw(db, `UPDATE drafts SET settings = jsonb_set(settings, '{turnPausedAt}', '"2026-12-06T08:00:00Z"') WHERE id = $1`, [DRAFT])
 
-    await resume(db, base) // client sends settings without the clock keys
+    await resume(db)
     const live = await settingsOf(db)
     expect(live.settings.turnPausedAt).toBeUndefined()
     expect(live.settings.pausedRemainingSeconds).toBeUndefined()
@@ -248,11 +246,11 @@ describe('056 pause/resume keeps the quiet-hours clock (real drafts_server_turn_
 
   it('a second pause appends a segment that starts at the last resume', async () => {
     const db = await setup({ settings: base })
-    await pause(db, base)
-    await resume(db, base)
+    await pause(db)
+    await resume(db)
     const first = (await settingsOf(db)).settings
-    await pause(db, base)
-    await resume(db, base)
+    await pause(db)
+    await resume(db)
     const segs = (await settingsOf(db)).settings.turnClockSegments as Array<{ start: string; end: string }>
     expect(segs).toHaveLength(2)
     expect(segs[1].start).toBe(first.turnResumedAt)
@@ -260,8 +258,8 @@ describe('056 pause/resume keeps the quiet-hours clock (real drafts_server_turn_
 
   it('clients cannot drop or forge the clock keys; a new turn clears them', async () => {
     const db = await setup({ settings: base })
-    await pause(db, base)
-    await resume(db, base)
+    await pause(db)
+    await resume(db)
     const before = (await settingsOf(db)).settings
     // Unrelated settings write that omits / forges the keys.
     await db.query(`UPDATE drafts SET settings = $2 WHERE id = $1`, [DRAFT, JSON.stringify({ ...base, turnClockSegments: [], turnResumedAt: '2000-01-01T00:00:00Z', note: 1 })])
@@ -282,9 +280,9 @@ describe('056 pause/resume keeps the quiet-hours clock (real drafts_server_turn_
     const plain = { maxPokemonPerTeam: 2, timeLimit: 120 }
     const db = await setup({ settings: plain })
     await raw(db, `UPDATE drafts SET turn_started_at = now() - interval '30 seconds', settings = $2 WHERE id = $1`, [DRAFT, JSON.stringify(plain)])
-    await pause(db, plain)
+    await pause(db)
     expect((await settingsOf(db)).settings.pausedRemainingSeconds).toBe(90)
-    await resume(db, plain)
+    await resume(db)
     const live = await settingsOf(db)
     const elapsed = (Date.now() - new Date(live.turn_started_at).getTime()) / 1000
     expect(elapsed).toBeGreaterThan(29)
