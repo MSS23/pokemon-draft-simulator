@@ -3,7 +3,7 @@ import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { createLogger } from '@/lib/logger'
 import { draftSounds } from '@/lib/draft-sounds'
-import { autoPickNotice, autoPickToastId, claimAutoPickNotice, type AutoPickSource } from '@/lib/auto-pick-notice'
+import { announceAutoPick, pickFromTick } from '@/lib/auto-pick-notice'
 import { calculatePickTimeRemaining } from '@/lib/draft-timer'
 import {
   normalizeQuietHours,
@@ -55,7 +55,9 @@ interface UseDraftTimersParams {
   pausedRemainingSeconds?: number
   isUserTurn: boolean
   draftId?: string
-  currentTeamId?: string
+  /** Whose personal auto-pick notice this is, and the names for everyone else's. */
+  viewerTeamId?: string | null
+  teams?: ReadonlyArray<{ id: string; name: string }>
   roomCode: string
   /** settings.quietHours: the clock stops during this daily window. */
   quietHours?: QuietHours | null
@@ -78,6 +80,8 @@ export function useDraftTimers({
   pausedRemainingSeconds,
   isUserTurn,
   draftId,
+  viewerTeamId,
+  teams,
   roomCode,
   quietHours: quietHoursInput,
   skipPenaltySeconds = 0,
@@ -211,13 +215,12 @@ export function useDraftTimers({
   // case. Concurrent client ticks are harmless (the server no-ops all but one).
   const autoSkipInFlightRef = useRef(false)
   const turnStartedAtRef = useLatest(turnStartedAt)
-  const isUserTurnRef = useLatest(isUserTurn)
+  const audienceRef = useLatest({ viewerTeamId, teams })
   const handleAutoSkip = useCallback(async () => {
     if (!draftId || timeLimit <= 0) return
     if (autoSkipInFlightRef.current) return
     autoSkipInFlightRef.current = true
     const turn = turnStartedAtRef.current
-    const own = isUserTurnRef.current
 
     try {
       // One POST can miss: the client clock may be slightly ahead (not_expired),
@@ -232,12 +235,12 @@ export function useDraftTimers({
           const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
           // 401/403/404 (spectator, viewer, gone) will not change: stop. Retry 5xx only.
           if (!res.ok) { if (res.status < 500) break; continue }
-          const result = (await res.json()) as { action?: string; detail?: string; source?: AutoPickSource; turn?: number }
+          const result = (await res.json()) as Parameters<typeof pickFromTick>[0]
           if (result.action === 'auto_picked') {
-            if (result.turn === undefined || claimAutoPickNotice(draftId, result.turn, { sourced: !!result.source })) {
-              const { title, message } = autoPickNotice({ name: result.detail, source: result.source, own })
-              notify.info(title, message, { duration: own ? 10000 : 4000, id: result.turn === undefined ? undefined : autoPickToastId(draftId, result.turn) })
-            }
+            // Whose pick it was comes from the reply, not from whose turn this client thinks it is.
+            const pick = pickFromTick(result)
+            const { viewerTeamId, teams } = audienceRef.current
+            if (pick) announceAutoPick(pick, { viewerTeamId, teamName: teams?.find(t => t.id === pick.teamId)?.name })
             break
           }
           if (result.action === 'skipped') {
@@ -253,7 +256,7 @@ export function useDraftTimers({
     } finally {
       autoSkipInFlightRef.current = false
     }
-  }, [draftId, timeLimit, turnStartedAtRef, isUserTurnRef])
+  }, [draftId, timeLimit, turnStartedAtRef, audienceRef])
 
   // Auto-skip effect: ANY connected client can trigger the skip when the timer hits 0.
   const autoSkipTimerRef = useRef<NodeJS.Timeout | null>(null)

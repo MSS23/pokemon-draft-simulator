@@ -53,7 +53,12 @@ const sortedPages = new WeakSet<Page>()
 export async function cheapestFirst(page: Page) {
   if (sortedPages.has(page)) return
   const hide = page.getByRole('button', { name: 'Hide drafted' })
+  // Phones keep it inside the filter panel.
+  const filters = page.getByRole('button', { name: /^Pool filters/ })
+  const inPanel = !(await hide.isVisible())
+  if (inPanel) await filters.click()
   if ((await hide.getAttribute('aria-pressed').catch(() => null)) === 'false') await hide.click()
+  if (inPanel) await filters.click()
   await page.getByRole('combobox').filter({ hasText: /Dex Order|Sort by/ }).first().click()
   await page.getByRole('option', { name: 'Cost (Low-High)' }).click()
   sortedPages.add(page)

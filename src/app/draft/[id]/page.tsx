@@ -74,11 +74,12 @@ import { useWishlistSync } from '@/hooks/useWishlistSync'
 import { bidSeconds, type QuietHours } from '@/lib/draft-clock'
 import type { PriceCap } from '@/lib/draft-feasibility'
 import type { AutoDraftControl } from '@/components/draft/PickQueueParts'
-import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
+import { TeamsStrip, viewerTurnLabel } from '@/components/draft/room/TeamsStrip'
 import { PresenceRow } from '@/components/draft/room/PresenceRow'
 import { ReconnectingBanner } from '@/components/draft/room/ReconnectingBanner'
 import { presenceRows, uniquePicks } from '@/lib/draft-resync'
-import { autoPickNotice, autoPickToastId, claimAutoPickNotice, type AutoPickSource } from '@/lib/auto-pick-notice'
+import { announceAutoPick, claimAutoPickNotice, pickFromTick } from '@/lib/auto-pick-notice'
+import { useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
 import { PickFeed } from '@/components/draft/room/PickFeed'
 import { TypeChart } from '@/components/draft/room/TypeChart'
@@ -521,7 +522,8 @@ export default function DraftRoomPage() {
     pausedRemainingSeconds: draftState?.status === 'paused' ? draftState.draftSettings?.pausedRemainingSeconds : undefined,
     isUserTurn: isUserTurn || false,
     draftId: draftState?.draft?.id,
-    currentTeamId: draftState?.currentTeam,
+    viewerTeamId: draftState?.userTeamId,
+    teams: draftState?.teams,
     roomCode,
     quietHours: draftState?.draftSettings?.quietHours,
     skipPenaltySeconds: draftState?.draftSettings?.skipPenaltySeconds,
@@ -800,7 +802,9 @@ export default function DraftRoomPage() {
         if (pickedPokemon) {
           // Play pick sound at reduced volume for opponent picks
           draftSounds.play('pick-confirm')
-          notify.pickMade(formatPokemonName(pickedPokemon.name), pickingTeam.name, false)
+          // The tick reply may have announced this pick already.
+          const row = draftState.recordedPicks.find(p => p.team_id === pickingTeam.id && p.pokemon_id === latestPickId)
+          if (!row || claimAutoPickNotice(row.id)) notify.pickMade(formatPokemonName(pickedPokemon.name), pickingTeam.name, false)
 
           if (actions.preDraftPokemonId && latestPickId === actions.preDraftPokemonId) {
             actions.handleClearPreDraft()
@@ -1027,11 +1031,11 @@ export default function DraftRoomPage() {
         try {
           const saved = await setAutoDraft(draftUuid, enabled)
           if (saved) setAutoDraftEnabled(enabled)
-          else notify.error('Auto-draft', 'Sign in as a player in this draft to use auto-draft.')
+          else notify.error('Instant queue picks', 'Sign in as a player in this draft to use them.')
           return saved
         } catch (err) {
           log.error('Auto-draft toggle failed:', err)
-          notify.error('Auto-draft', 'Could not update auto-draft. Try again.')
+          notify.error('Instant queue picks', 'Could not change the setting. Try again.')
           return false
         }
       },
@@ -1050,37 +1054,20 @@ export default function DraftRoomPage() {
     fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' })
       .then(async res => {
         if (!res.ok) return
-        const { action, detail, source, turn } = (await res.json()) as { action?: string; detail?: string; source?: AutoPickSource; turn?: number }
-        if (action !== 'auto_picked' || turn === undefined || !claimAutoPickNotice(draftUuid, turn, { sourced: !!source })) return
-        const { title, message } = autoPickNotice({ name: detail, source, own: true, reason: 'auto_draft' })
-        notify.info(title, message, { duration: 10000, id: autoPickToastId(draftUuid, turn) })
+        const pick = pickFromTick(await res.json())
+        const room = draftStateRef.current
+        if (pick) announceAutoPick(pick, { viewerTeamId: room?.userTeamId, teamName: room?.teams.find(t => t.id === pick.teamId)?.name, reason: 'auto_draft' })
       })
       .catch(() => { /* cron backstop */ })
   }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
 
-  // --- Tell the player when the server picked for them (any client or the cron may have ticked) ---
-  // Only the tick reply knows the source, so this notice names none; the reply replaces it.
-  const knownOwnPicksRef = useRef<{ teamId: string; count: number } | null>(null)
-  const ownTeam = draftState?.teams.find(t => t.id === draftState.userTeamId)
-  useEffect(() => {
-    if (!ownTeam || !draftUuid || isAuctionDraft) return
-    const known = knownOwnPicksRef.current
-    knownOwnPicksRef.current = { teamId: ownTeam.id, count: ownTeam.picks.length }
-    if (known?.teamId !== ownTeam.id) return
-    const timedOut = turnLimitSec > 0 && pickTimeRemaining <= 2
-    if (!timedOut && !autoDraftEnabled) return
-    ownTeam.picks.slice(known.count).forEach((id, i) => {
-      const turn = ownTeam.pickTurns[known.count + i]
-      if (id === actions.attemptedPickRef.current || !claimAutoPickNotice(draftUuid, turn)) return
-      const { title, message } = autoPickNotice({
-        name: pokemonById.get(id)?.name,
-        own: true,
-        reason: timedOut ? 'timeout' : 'auto_draft',
-      })
-      notify.info(title, message, { duration: 10000, id: autoPickToastId(draftUuid, turn) })
-    })
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the clock is read as it stood when the pick arrived
-  }, [ownTeam, draftUuid, isAuctionDraft])
+  useOwnAutoPicks({
+    picks: isAuctionDraft ? undefined : draftState?.recordedPicks,
+    teamId: draftState?.userTeamId,
+    timedOut: turnLimitSec > 0 && pickTimeRemaining <= 2,
+    autoDraft: autoDraftEnabled,
+    attemptedPickRef: actions.attemptedPickRef,
+  })
 
   const presence = useMemo(() => presenceRows({
     teams: roomTeams,
@@ -1255,6 +1242,63 @@ export default function DraftRoomPage() {
         </div>
   )
 
+  const hostControls = draftState && (isHost || isAdmin) && !isSpectator && (
+    <DraftControls
+      draftStatus={draftState?.status}
+      currentTurn={draftState?.currentTurn}
+      totalTeams={draftState?.teams?.length || 0}
+      currentTeam={draftState?.currentTeam}
+      teams={draftState?.teams || []}
+      isHost={isHost}
+      isAdmin={isAdmin}
+      timeRemaining={pickTimeRemaining}
+      onStartDraft={actions.startDraft}
+      onShuffleDraftOrder={actions.handleShuffleDraftOrder}
+      onPauseDraft={actions.handlePauseDraft}
+      onResumeDraft={actions.handleResumeDraft}
+      onEndDraft={actions.handleEndDraft}
+      onResetDraft={actions.handleResetDraft}
+      onDeleteDraft={actions.handleDeleteDraft}
+      onAdvanceTurn={isAuctionDraft ? undefined : actions.handleAdvanceTurn}
+      onSetTimer={actions.handleSetTimer}
+      onEnableProxyPicking={actions.noopCallback}
+      onDisableProxyPicking={actions.noopCallback}
+      isProxyPickingEnabled={false}
+      isShuffling={actions.isShuffling}
+      onUndoLastPick={actions.handleUndoLastPick}
+      onRequestNotificationPermission={actions.handleRequestNotificationPermission}
+      onPingCurrentPlayer={actions.handlePingCurrentPlayer}
+      onViewResults={actions.handleViewResults}
+      onRemoveTeam={draftState?.status === 'waiting' ? actions.handleRemoveTeam : undefined}
+      canUndo={canUndoLastPick(draftState?.draftSettings?.allowUndos, draftState?.teams || [])}
+      notificationsEnabled={typeof Notification !== 'undefined' && Notification.permission === 'granted'}
+      maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam || 6}
+    />
+  )
+
+  const viewToggle = (className: string) => (
+    <div className={className} role="group" aria-label="Board view">
+      <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
+        className={cn('hidden h-11 rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>Pool</button>
+      {(['board', 'teams', 'hq'] as const).map(view => (
+        <button
+          key={view}
+          type="button"
+          aria-pressed={boardExpanded && boardView === view}
+          onClick={() => handleTabChange(view)}
+          className={cn(
+            'h-11 px-4 text-sm font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
+            boardExpanded && boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
+          )}
+        >
+          {view === 'board' ? 'Board' : view === 'teams' ? 'Teams' : 'HQ'}
+        </button>
+      ))}
+    </div>
+  )
+
+  const notificationPrompt = draftState?.status === 'drafting' && !isSpectator && !!draftState.userTeamId && <NotificationPrompt />
+
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
     <div
@@ -1265,7 +1309,7 @@ export default function DraftRoomPage() {
         {/* Screen-reader pick announcements (turn changes are announced by OnTheClockHero) */}
         <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-1 px-1 sm:mb-4 sm:gap-3">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-1 px-1 sm:gap-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:gap-2.5">
             <h1 className="text-lg sm:text-xl font-bold font-mono slashed-zero tracking-wider shrink-0">
               {roomCode}
@@ -1281,6 +1325,9 @@ export default function DraftRoomPage() {
             </Badge>
             <DraftConnectionStatusBadge
               status={realtimeConnectionStatus}
+              connectedLabel="Connected"
+              // The banner below already says "Reconnecting…".
+              showLabel={realtimeConnectionStatus.status !== 'reconnecting'}
               onReconnect={realtimeReconnect}
             />
           </div>
@@ -1468,13 +1515,6 @@ export default function DraftRoomPage() {
 
         {draftState?.status === 'waiting' && inlineChat}
 
-        {/* Notification permission prompt */}
-        {draftState?.status === 'drafting' && !isSpectator && draftState?.userTeamId && (
-          <div className="mb-3">
-            <NotificationPrompt />
-          </div>
-        )}
-
         {/* Paused banner: prominent Resume for host/admin, notice for everyone else */}
         {draftState?.status === 'paused' && (
           <div className="mb-3">
@@ -1488,17 +1528,17 @@ export default function DraftRoomPage() {
         {isLive && draftState && (
           <>
             <div ref={mobileViews} className="scroll-mt-[var(--app-header-height,51px)]" />
-            <div id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-2">
+            <div id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-1 md:py-2">
               <div className="space-y-2">
                 <ReconnectingBanner
                   offline={needsSnapshot}
                   connected={!realtimeDown}
                   onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }}
                 />
-                {!needsSnapshot && <OnTheClockHero compact {...heroProps} />}
+                {!needsSnapshot && <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />}
               </div>
             </div>
-            <PresenceRow className="mb-3 px-1" rows={presence} />
+            <PresenceRow className="mb-1 px-1 md:mb-2" rows={presence} />
           </>
         )}
 
@@ -1506,7 +1546,7 @@ export default function DraftRoomPage() {
         {isLive && draftState && !isAuctionDraft && (
           <TeamsStrip
             variant="chips"
-            className="md:hidden mb-3"
+            className="md:hidden mb-1"
             teams={roomTeams}
             maxPicks={maxPicks}
             currentTeamId={roomCurrentTeamId}
@@ -1518,8 +1558,14 @@ export default function DraftRoomPage() {
           />
         )}
 
-        {isLive && userTeam && !isSpectator && (
-          <TeamNeeds variant="strip" className="mb-3 md:hidden" roster={needsRoster} prepData={prepData} formatId={formatId} />
+        {isLive && (
+          <div className="mb-2 flex items-start gap-2" id="tour-team-rosters">
+            {userTeam && !isSpectator && (
+              <TeamNeeds variant="strip" className="min-w-0 flex-1 self-center md:hidden" roster={needsRoster} prepData={prepData} formatId={formatId} />
+            )}
+            {hostControls}
+            {viewToggle('ml-auto hidden shrink-0 md:flex')}
+          </div>
         )}
 
         <div className={cn(isLive && 'md:grid md:grid-cols-[minmax(0,1fr)_260px] lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] md:gap-4 md:items-start')}>
@@ -1588,50 +1634,15 @@ export default function DraftRoomPage() {
           </div>
         )}
 
-        {/* Draft Controls */}
-        {draftState && (isHost || isAdmin) && !isSpectator && (
-          <div className="mb-3">
-            <DraftControls
-              draftStatus={draftState?.status}
-              currentTurn={draftState?.currentTurn}
-              totalTeams={draftState?.teams?.length || 0}
-              currentTeam={draftState?.currentTeam}
-              teams={draftState?.teams || []}
-              isHost={isHost}
-              isAdmin={isAdmin}
-              timeRemaining={pickTimeRemaining}
-              onStartDraft={actions.startDraft}
-              onShuffleDraftOrder={actions.handleShuffleDraftOrder}
-              onPauseDraft={actions.handlePauseDraft}
-              onResumeDraft={actions.handleResumeDraft}
-              onEndDraft={actions.handleEndDraft}
-              onResetDraft={actions.handleResetDraft}
-              onDeleteDraft={actions.handleDeleteDraft}
-              onAdvanceTurn={isAuctionDraft ? undefined : actions.handleAdvanceTurn}
-              onSetTimer={actions.handleSetTimer}
-              onEnableProxyPicking={actions.noopCallback}
-              onDisableProxyPicking={actions.noopCallback}
-              isProxyPickingEnabled={false}
-              isShuffling={actions.isShuffling}
-              onUndoLastPick={actions.handleUndoLastPick}
-              onRequestNotificationPermission={actions.handleRequestNotificationPermission}
-              onPingCurrentPlayer={actions.handlePingCurrentPlayer}
-              onViewResults={actions.handleViewResults}
-              onRemoveTeam={draftState?.status === 'waiting' ? actions.handleRemoveTeam : undefined}
-              canUndo={canUndoLastPick(draftState?.draftSettings?.allowUndos, draftState?.teams || [])}
-              notificationsEnabled={typeof Notification !== 'undefined' && Notification.permission === 'granted'}
-              maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam || 6}
-            />
-          </div>
-        )}
+        {!isLive && hostControls && <div className="mb-3 flex">{hostControls}</div>}
 
         {/* Draft Type Specific Controls - hidden for spectators */}
-        {draftState && draftState.status === 'drafting' && !isSpectator && draftState.userTeamId && (
+        {/* Snake picks have no bar here: tapping a Pokemon opens the confirm sheet (DraftConfirmationModal). */}
+        {draftState && draftState.status === 'drafting' && isAuctionDraft && !isSpectator && draftState.userTeamId && (
           <div className={cn(
             'mb-3',
             activeTab !== 'pool' && 'hidden md:block'
           )}>
-            {isAuctionDraft ? (
               <div className="space-y-4">
                 {auction.currentAuction ? (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -1669,37 +1680,6 @@ export default function DraftRoomPage() {
                   />
                 )}
               </div>
-            ) : (
-              <div className={cn(
-                'px-4 py-3 rounded-lg border transition-all',
-                isUserTurn
-                  ? 'bg-primary/5 border-primary/30 ring-2 ring-primary/20 shadow-sm'
-                  : 'bg-muted/30 border-border'
-              )}>
-                {actions.selectedPokemon && isUserTurn ? (
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-semibold truncate flex-1">
-                      Draft <span className="text-primary">{actions.selectedPokemon.name}</span>?
-                    </span>
-                    <Button
-                      onClick={() => actions.handleDraftPokemon(actions.selectedPokemon!)}
-                      disabled={actions.isDrafting}
-                      size="sm"
-                      className="px-6 flex-shrink-0 font-semibold"
-                    >
-                      Confirm Pick
-                    </Button>
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground text-center">
-                    {!isUserTurn
-                      ? `Waiting for ${currentTeam?.name} to pick...`
-                      : 'Select a Pokémon from the grid below'
-                    }
-                  </p>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -1736,27 +1716,10 @@ export default function DraftRoomPage() {
         )}
 
         {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
-        {draftState && isLive && (
-          <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && activeTab !== 'hq' && 'hidden md:block')} id="tour-team-rosters">
-            <div className="mb-2 flex justify-end" role="group" aria-label="Board view">
-              <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
-                className={cn('hidden h-11 rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>Pool</button>
-              {(['board', 'teams', 'hq'] as const).map(view => (
-                <button
-                  key={view}
-                  type="button"
-                  aria-pressed={boardExpanded && boardView === view}
-                  onClick={() => handleTabChange(view)}
-                  className={cn(
-                    'h-11 px-4 text-sm font-semibold border first:rounded-l-md last:rounded-r-md -ml-px first:ml-0',
-                    boardExpanded && boardView === view ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted'
-                  )}
-                >
-                  {view === 'board' ? 'Board' : view === 'teams' ? 'Teams' : 'HQ'}
-                </button>
-              ))}
-            </div>
-            {boardExpanded && (boardView === 'hq' ? (
+        {draftState && isLive && boardExpanded && (
+          <section className="mb-4">
+            {viewToggle('mb-2 flex justify-end md:hidden')}
+            {boardView === 'hq' ? (
               hqTeam ? (
                 <EnhancedErrorBoundary>
                   <TeamHQPanel
@@ -1804,7 +1767,7 @@ export default function DraftRoomPage() {
                 </div>
                 <TypeChart teams={roomTeams} pokemonById={pokemonById} defaultTeamId={draftState.userTeamId} />
               </div>
-            ))}
+            )}
           </section>
         )}
 
@@ -1814,6 +1777,7 @@ export default function DraftRoomPage() {
             Open chat {chat.unreadCount > 0 && '(' + chat.unreadCount + ' unread)'}
           </button>
         )}
+        {isLive && activeTab === 'feed' && notificationPrompt && <div className="mb-3 md:hidden">{notificationPrompt}</div>}
         {isLive && activeTab === 'feed' && (
           <PickFeed
             className="md:hidden mb-4"
@@ -1829,19 +1793,21 @@ export default function DraftRoomPage() {
           'bg-card rounded-lg shadow-sm border p-2 sm:p-4',
           isLive && activeTab !== 'pool' && 'hidden md:block'
         )}>
-          {isLive && userTeam && !isSpectator && (
-            <div className="mb-3 flex items-center justify-between text-sm font-semibold tabular-nums">
-              <span>Pokémon pool</span>
-              <span>{showBudget && <>{userTeam.budgetRemaining} pts · </>}{Math.max(0, maxPicks - userTeam.picks.length)} slots left</span>
-            </div>
-          )}
           <EnhancedErrorBoundary>
             <PokemonGrid
               pokemon={poolForGrid}
               poolControls={{
                 value: poolFilters,
                 onChange: setPoolFilters,
-                totalCount: legalPokemon.length,
+                availableTotal: availablePokemon.length,
+                summary: isLive && userTeam && !isSpectator && (
+                  <>
+                    {showBudget && <>{userTeam.budgetRemaining} pts · </>}
+                    {showBudget && budgetFeasibility != null && budgetFeasibility.maxAffordableCost < userTeam.budgetRemaining && budgetFeasibility.maxAffordableCost > 0 &&
+                      <span className="md:hidden">max {budgetFeasibility.maxAffordableCost} · </span>}
+                    {Math.max(0, maxPicks - userTeam.picks.length)} slots left
+                  </>
+                ),
                 canFilterAffordable: !!userTeam && showBudget && budgetFeasibility != null,
                 moveOptions,
                 onLearnsFocus: wantLearns,
@@ -1929,6 +1895,7 @@ export default function DraftRoomPage() {
         {isLive && draftState && (
           <aside className="hidden min-w-0 self-stretch md:block">
             <div className="sticky top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)] overflow-y-auto space-y-4 pr-1">
+              {notificationPrompt}
               {userTeam && !isSpectator && (
                 <TeamNeeds variant="card" roster={needsRoster} prepData={prepData} formatId={formatId} />
               )}

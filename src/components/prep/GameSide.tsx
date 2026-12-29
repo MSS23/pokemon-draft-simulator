@@ -101,7 +101,7 @@ export function GameSide({ title, mons: roster, own, linked, entries, onChange, 
         </span>
       </div>
       {setMove && !openSheet && selected.length > 1 && (
-        <nav aria-label="Jump to opponent Pokémon" className="sticky top-14 z-10 flex justify-around gap-1 rounded-xl border bg-card shadow-sm lg:hidden">
+        <nav aria-label="Jump to opponent Pokémon" className="sticky top-[calc(var(--app-header-height)+var(--league-nav-height)+0.25rem)] z-10 flex justify-around gap-1 rounded-xl border bg-card shadow-sm lg:hidden">
           {selected.map(([id]) => {
             const mon = mons.find(m => m.pickId === id)
             return mon && (

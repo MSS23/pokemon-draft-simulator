@@ -6,6 +6,8 @@ import type { RecapSteps } from '@/components/draft/DraftRecap'
 type Row = Record<string, unknown>
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
+  /** The team left without its one pick; '' = every roster is full. */
+  shortTeam: '' as string | null,
   leagues: [] as Record<string, unknown>[],
   matches: [] as Record<string, unknown>[],
   failConferenceRead: false,
@@ -54,10 +56,10 @@ vi.mock('@/lib/notifications', () => ({ notify: { success: (...a: unknown[]) => 
 vi.mock('@/lib/draft-service', () => ({
   DraftService: {
     getDraftState: async () => ({
-      draft: { id: 'draft-1', name: 'Split', status: 'completed', format: 'snake', host_id: 'user_B1', settings: {}, budget_per_team: 100, max_teams: 4 },
+      draft: { id: 'draft-1', name: 'Split', status: 'completed', format: 'snake', host_id: 'user_B1', settings: { pokemonPerTeam: 1 }, budget_per_team: 100, max_teams: 4 },
       teams: ['A1', 'A2', 'B1', 'B2'].map((id, i) => ({ id, name: id, draft_order: i + 1, budget_remaining: 0 })),
       participants: ['A1', 'A2', 'B1', 'B2'].map(id => ({ id: `p${id}`, user_id: `user_${id}`, team_id: id, display_name: id, is_host: id === 'B1' })),
-      picks: [],
+      picks: state.shortTeam === null ? [] : ['A1', 'A2', 'B1', 'B2'].filter(id => id !== state.shortTeam).map((id, i) => ({ id: `k${id}`, team_id: id, pokemon_id: String(i + 1), pokemon_name: 'x', cost: 1, pick_order: i + 1, round: 1 })),
     }),
   },
 }))
@@ -113,6 +115,7 @@ beforeEach(() => {
   state.success = vi.fn()
   state.push = vi.fn()
   state.user = null
+  state.shortTeam = ''
   state.failConferenceRead = false
   state.hold = null
   season('A')
@@ -128,12 +131,12 @@ it.each([
   season(newest)
   state.user = { id: `user_${team}` }
   render(<DraftResultsPage />)
-  const prep = `/league/${id}/prep?team=${team}&opponent=${opponent}`
+  const prep = `/league/${id}/prep?team=${team}&opponent=${opponent}&week=1`
   expect((await screen.findAllByRole('link', { name: 'Prep Week 1' }))[0].getAttribute('href')).toBe(prep)
   expect(href('Build sets')).toBe(`${prep}&tab=build`)
   expect(href('Free agents')).toMatch(new RegExp(`^/league/${id}/free-agents`))
   expect(screen.getByText(`Analysis league: ${id}`)).toBeInTheDocument()
-  await waitFor(() => expect(href('Prep matchup →')).toBe(prep))
+  await waitFor(() => expect(href('Prep Week 1 →')).toBe(prep))
   expect(href('League hub')).toBe(`/league/${id}`)
 })
 
@@ -142,7 +145,7 @@ it('looks the conference up again when sign-in resolves after the draft has load
   expect(await screen.findByText('Analysis league: conf-a')).toBeInTheDocument()
   state.user = { id: 'user_B1' }
   view.rerender(<DraftResultsPage />)
-  expect((await screen.findAllByRole('link', { name: 'Prep Week 1' }))[0].getAttribute('href')).toBe('/league/conf-b/prep?team=B1&opponent=B2')
+  expect((await screen.findAllByRole('link', { name: 'Prep Week 1' }))[0].getAttribute('href')).toBe('/league/conf-b/prep?team=B1&opponent=B2&week=1')
 })
 
 it('switches the prep strip and the recap to the new season at once, without a reload', async () => {
@@ -155,10 +158,10 @@ it('switches the prep strip and the recap to the new season at once, without a r
 
   season('A')
   await create()
-  const prep = '/league/conf-b/prep?team=B1&opponent=B2'
-  await waitFor(() => expect(href('Prep matchup →')).toBe(prep))
+  const prep = '/league/conf-b/prep?team=B1&opponent=B2&week=1'
+  await waitFor(() => expect(href('Prep Week 1 →')).toBe(prep))
   expect(href('League hub')).toBe('/league/conf-b')
-  expect(screen.getByRole('heading', { name: 'Week 1 · vs B2' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Week 1 vs B2' })).toBeInTheDocument()
   for (const link of await screen.findAllByRole('link', { name: 'Prep Week 1' })) expect(link.getAttribute('href')).toBe(prep)
   expect(toastTarget()).toBe('/league/conf-b')
 })
@@ -230,4 +233,27 @@ it('offers no second season while the lookup after creating is pending, or when 
   await waitFor(() => expect(href('League hub')).toBe('/league/conf-b'))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(offers()).toHaveLength(0)
+})
+
+it('warns the host about short rosters once, and no one else', async () => {
+  state.shortTeam = 'A2'
+  state.user = { id: 'user_B1' }
+  const { unmount } = render(<DraftResultsPage />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('1 of 4 rosters short of 1: A2 (0)')
+  expect(screen.getAllByText(/short of/)).toHaveLength(1)
+  unmount()
+  state.user = { id: 'user_A1' }
+  render(<DraftResultsPage />)
+  await screen.findByText('Analysis league: conf-a')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('titles the page with the draft name and puts the recap before the checklist', async () => {
+  state.user = { id: 'user_B1' }
+  render(<DraftResultsPage />)
+  expect(await screen.findByRole('heading', { level: 1, name: 'Draft Recap: Split' })).toBeInTheDocument()
+  expect(screen.getByText('ROOM1')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()
+  const recap = screen.getByRole('region', { name: 'Recap' })
+  expect(recap.compareDocumentPosition(await screen.findByText('Commissioner checklist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })

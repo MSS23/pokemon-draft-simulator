@@ -67,9 +67,9 @@ export interface PriorityRow {
 
 /** How the claim order follows this league's standings, in words. */
 export const waiverOrderRule = (tiebreak: StandingsTiebreak): string =>
-  `This league's standings upside down: ${tiebreak === 'record_game_diff_h2h'
-    ? 'the worst record first, then the lower game difference, the worse head-to-head among tied teams and the lower KO difference'
-    : 'the fewest league points first, then the lower KO difference and fewer wins'}. Teams still level go ${tiebreak === 'record_game_diff_h2h' ? 'by name, Z to A' : 'in the reverse of their order in the table'}.`
+  tiebreak === 'record_game_diff_h2h'
+    ? 'Worst record picks first. Ties go to the lower game difference, then the worse head-to-head, then the lower KO difference, then name, Z to A.'
+    : 'Fewest league points picks first. Ties go to the lower KO difference, then fewer wins, then reverse standings order.'
 
 /** Points left after claiming `cost` and dropping `refund`. `ok` also allows a claim that costs nothing extra. */
 export function claimBudget(budget: number, cost: number, refund: number): { net: number; after: number; ok: boolean } {

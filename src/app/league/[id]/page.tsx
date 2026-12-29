@@ -673,7 +673,7 @@ export default function LeaguePage() {
                 <h2 className="section-heading pb-2">Roster moves</h2>
                 <Link href={base + '/trades'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Review trades <span aria-hidden>&rarr;</span></Link>
                 {leagueSettings.enableWaivers !== false && (
-                  <Link href={base + '/free-agents'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Waivers &amp; free agents <span aria-hidden>&rarr;</span></Link>
+                  <Link href={base + '/free-agents'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Free agency <span aria-hidden>&rarr;</span></Link>
                 )}
               </section>
             )}

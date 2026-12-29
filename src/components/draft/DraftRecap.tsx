@@ -1,12 +1,13 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Award, ClipboardCopy, Hammer, Search, Swords, Tag, Users } from 'lucide-react'
+import { Award, ClipboardCopy, Hammer, Search, Swords, Tag, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CollapsibleBlock, Eyebrow, HQCard, HQ_CHIP, LoadingLine, MonChip, SectionHeader, StatusPill, TypeChip } from '@/components/team-hq/ui'
 import { ShareCard } from '@/components/league/ShareCard'
-import { gradeDraft, FAST, MID, type Gap, type Grade, type GradePick, type PoolEntry, type TeamGrade } from '@/lib/draft-grades'
+import { gradeCategories, gradeDraft, FAST, MID, TIER_WIDTH, type Gap, type Grade, type GradePick, type PoolEntry, type TeamGrade } from '@/lib/draft-grades'
+import { filterByNeeds, gapNeed, parseNeeds } from '@/lib/free-agent-needs'
 import { notify } from '@/lib/notifications'
 import { SHARED_WEAKNESS } from '@/lib/team-analysis/draft-needs'
 import { rosterPaste } from '@/lib/post-draft-launchpad'
@@ -14,6 +15,7 @@ import { getPrepRules } from '@/lib/prep/format-rules'
 import type { PrepData } from '@/lib/prep/types'
 import type { RecapCard } from '@/lib/share-card'
 import { cn } from '@/lib/utils'
+import type { Pokemon } from '@/types'
 import { formatPokemonName } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
 
@@ -59,10 +61,12 @@ export interface DraftRecapProps {
   retry?: (() => void) | null
   /** Set when the movepools did not load, so some roles could not be checked. */
   retryMovepools: (() => void) | null
-  /** Next steps for the viewer's team; null hides the strip. */
+  /** Next steps for the viewer's team; null hides them. */
   steps: RecapSteps | null
   /** Free Agents link for these gaps; null when there is no league to sign from. */
   freeAgentsHref: ((gaps: Gap[]) => string) | null
+  /** Undrafted Pokemon a gap opens as a read-only list, for the demo league that has no free agency page. */
+  previewAgents?: Pokemon[]
 }
 
 const points = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`
@@ -75,13 +79,13 @@ export function recapCard(draft: string, team: RecapTeam, index: number, graded:
     team: { name: team.name, color: getTeamColor(index).hex },
     grade: graded.grade,
     spent: budget === null ? '' : `${graded.spent} of ${budget} points`,
-    reasons: graded.reasons.map(r => ({ text: r.text, good: r.tone !== 'bad' })),
+    reasons: gradeCategories(graded.reasons).map(c => ({ text: `${c.label}. ${c.reasons.map(r => r.text).join('. ')}`, good: c.reasons.every(r => r.tone !== 'bad') })),
     keyPicks: graded.keyPicks.map(p => ({ id: p.id, name: p.name, note: budget === null ? '' : points(p.cost) })),
   }
 }
 
 /** What a coach does next. The export here is the roster only: full sets export from Build. */
-function NextSteps({ team, steps, label }: { team: RecapTeam; steps: RecapSteps; label: string }) {
+function NextSteps({ team, steps }: { team: RecapTeam; steps: RecapSteps }) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(rosterPaste(team.name, team.picks.map(p => p.name)))
@@ -90,14 +94,16 @@ function NextSteps({ team, steps, label }: { team: RecapTeam; steps: RecapSteps;
       notify.error('Could not copy', 'Your browser blocked clipboard access.')
     }
   }
-  const arrow = <ArrowRight className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
-  const row = 'flex flex-col gap-2 sm:flex-row sm:items-center'
-  const exportRoster = <Button variant="outline" className="min-h-11 sm:flex-1" onClick={() => void copy()}><ClipboardCopy className="mr-2 h-4 w-4" aria-hidden />Export roster (species only)</Button>
+  // Phones: the main action on its own row, the other two side by side.
+  const row = 'grid grid-cols-2 gap-2 sm:grid-cols-3'
+  const main = 'min-h-11 max-sm:col-span-2'
+  const other = 'h-auto min-h-11 min-w-0 whitespace-normal px-2 py-1.5 text-center leading-tight'
+  const exportRoster = <Button variant="outline" className={other} onClick={() => void copy()}><ClipboardCopy className="mr-2 h-4 w-4 shrink-0" aria-hidden />Export roster (species only)</Button>
   if (steps.kind === 'mock') {
     return (
-      <nav aria-label={label} className="space-y-2">
-        <div className={row}>
-          <Button asChild className="min-h-11 sm:flex-1"><Link href={steps.create} onClick={steps.onCreate}><Users className="mr-2 h-4 w-4" aria-hidden />Run this draft with friends</Link></Button>
+      <nav aria-label="Next steps" className="space-y-2">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button asChild className="min-h-11"><Link href={steps.create} onClick={steps.onCreate}><Users className="mr-2 h-4 w-4" aria-hidden />Run this draft with friends</Link></Button>
           {exportRoster}
         </div>
         <p className="text-sm text-muted-foreground">
@@ -108,12 +114,10 @@ function NextSteps({ team, steps, label }: { team: RecapTeam; steps: RecapSteps;
     )
   }
   return (
-    <nav aria-label={label} className={row}>
-      <Button asChild className="min-h-11 sm:flex-1"><Link href={steps.build}><Hammer className="mr-2 h-4 w-4" aria-hidden />Build sets</Link></Button>
-      {arrow}
+    <nav aria-label="Next steps" className={row}>
+      <Button asChild className={main}><Link href={steps.build}><Hammer className="mr-2 h-4 w-4" aria-hidden />Build sets</Link></Button>
       {exportRoster}
-      {arrow}
-      <Button asChild variant="outline" className="min-h-11 sm:flex-1"><Link href={steps.prep}><Swords className="mr-2 h-4 w-4" aria-hidden />{steps.prepLabel}</Link></Button>
+      <Button asChild variant="outline" className={other}><Link href={steps.prep}><Swords className="mr-2 h-4 w-4 shrink-0" aria-hidden />{steps.prepLabel}</Link></Button>
     </nav>
   )
 }
@@ -121,13 +125,49 @@ function NextSteps({ team, steps, label }: { team: RecapTeam; steps: RecapSteps;
 function Reasons({ graded }: { graded: TeamGrade }) {
   return (
     <ul className="space-y-1.5">
-      {graded.reasons.map(r => (
-        <li key={r.part + r.tone} className="flex items-start gap-2 text-sm">
-          <StatusPill tone={r.tone} className="mt-0.5 min-w-[3.25rem] text-center tabular-nums">{r.max ? `${Math.round(r.points)}/${Math.round(r.max)}` : '–'}</StatusPill>
-          <span className="min-w-0 break-words">{r.text}</span>
+      {gradeCategories(graded.reasons).map(c => (
+        <li key={c.part} className="flex items-start gap-2 text-sm">
+          <StatusPill tone={c.reasons.find(r => r.tone === 'bad')?.tone ?? c.reasons[0].tone} className="mt-0.5 min-w-[6rem] text-center tabular-nums">{c.label}</StatusPill>
+          <span className="min-w-0 break-words">{c.reasons.map(r => r.text).join('. ')}</span>
         </li>
       ))}
     </ul>
+  )
+}
+
+function HowGradesWork({ doubles }: { doubles: boolean }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="flex min-h-11 cursor-pointer items-center font-medium md:min-h-8">How grades work</summary>
+      <div className="space-y-1.5 pb-1">
+        <p className="text-foreground">A: 75 or more. B: 60 to 74. C: 45 to 59. D: under 45.</p>
+        <p><strong>Roles (40):</strong> an equal share for each key {doubles ? 'doubles' : 'singles'} role the team covers.</p>
+        <p><strong>Defence (20):</strong> loses 5 points for each type that {SHARED_WEAKNESS} or more of the team are weak to while fewer resist it.</p>
+        <p>
+          <strong>Value (40):</strong> what you paid against the average price of Pokémon within {TIER_WIDTH} base stat points.
+          Paying the average scores 20, 10% less scores 40 and 10% more scores 0.
+        </p>
+        <p>Anything that cannot be checked is left out and the rest is scaled up to 100.</p>
+      </div>
+    </details>
+  )
+}
+
+const SHOWN_AGENTS = 6
+
+/** Read-only answer to "who could fill this gap?" for a league without a free agency page. */
+function AgentPreview({ gap, agents, prepData }: { gap: Gap; agents: Pokemon[]; prepData: PrepData | null }) {
+  const found = filterByNeeds(agents, parseNeeds(gapNeed(gap)), prepData)
+  return (
+    <div role="status" className="space-y-2 rounded-lg border p-3 text-sm">
+      <p className="font-medium">Free agents that fill &ldquo;{gapText(gap)}&rdquo;</p>
+      {found.length ? (
+        <ul className="flex flex-wrap gap-1.5">
+          {found.slice(0, SHOWN_AGENTS).map(p => <li key={p.id} className="min-w-0"><MonChip id={p.id} name={p.name} tag={`${p.cost} pts`} /></li>)}
+        </ul>
+      ) : <p>No undrafted Pokémon fills it.</p>}
+      <p className="text-xs text-muted-foreground">{found.length > SHOWN_AGENTS && `${found.length - SHOWN_AGENTS} more. `}Preview only. In your own league, this opens Free agency with the filter on.</p>
+    </div>
   )
 }
 
@@ -183,7 +223,8 @@ function TeamDetails({ team, graded, showPoints }: { team: RecapTeam; graded: Te
 const gapText = (gap: Gap) => (gap.kind === 'role' ? `No ${gap.label}` : `${gap.weak} weak to ${gap.type.charAt(0).toUpperCase()}${gap.type.slice(1)}, ${gap.resist} resist`)
 
 /** Grades, steals and gaps after a draft: real rooms, finished mock drafts and the demo league all use it. */
-export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget, viewerTeamId, prepData, loading, retry, retryMovepools, steps, freeAgentsHref }: DraftRecapProps) {
+export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget, viewerTeamId, prepData, loading, retry, retryMovepools, steps, freeAgentsHref, previewAgents }: DraftRecapProps) {
+  const [openGap, setOpenGap] = useState<string | null>(null)
   const { doubles } = getPrepRules(formatId)
   const { teams: graded, steals } = useMemo(() => gradeDraft(teams, { pool, prepData, doubles, draftType }), [teams, pool, prepData, doubles, draftType])
   const shownBudget = draftType === 'tiered' ? null : budget
@@ -195,7 +236,7 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
   const card = mine && recapCard(draftName, mine.team, mine.index, mine.graded, shownBudget)
 
   // The next steps need no grades, so they show while the data loads and when it does not.
-  const nextSteps = mine && steps && <NextSteps team={mine.team} steps={steps} label="Next steps" />
+  const nextSteps = mine && steps && <NextSteps team={mine.team} steps={steps} />
 
   if (loading || retry) {
     return (
@@ -213,8 +254,6 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
 
   return (
     <section aria-label="Draft recap" data-draft-recap className="mb-6 space-y-4">
-      {nextSteps}
-
       <div className={cn('grid items-start gap-4', mine && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]')}>
         {mine && (
           <HQCard aria-labelledby="recap-mine" className="space-y-4">
@@ -228,6 +267,8 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
               </div>
             </div>
             <Reasons graded={mine.graded} />
+            {nextSteps}
+            <HowGradesWork doubles={doubles} />
             <TeamDetails team={mine.team} graded={mine.graded} showPoints={shownBudget !== null} />
           </HQCard>
         )}
@@ -244,14 +285,19 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
                         <li key={text}>
                           {freeAgentsHref
                             ? <Link href={freeAgentsHref([gap])} aria-label={`${text}: find free agents`} className={cn(HQ_CHIP, 'min-h-11 px-3 hover:bg-muted md:min-h-8')}>{text}</Link>
-                            : <span className={HQ_CHIP}>{text}</span>}
+                            : previewAgents
+                              ? <button type="button" aria-expanded={openGap === text} onClick={() => setOpenGap(openGap === text ? null : text)} className={cn(HQ_CHIP, 'min-h-11 px-3 hover:bg-muted md:min-h-8', openGap === text && 'border-primary')}>{text}</button>
+                              : <span className={HQ_CHIP}>{text}</span>}
                         </li>
                       )
                     })}
                   </ul>
                   {freeAgentsHref
                     ? <Button asChild className="min-h-11 w-full"><Link href={freeAgentsHref(mine.graded.gaps)}>Find free agents for these gaps</Link></Button>
-                    : <p className="text-xs text-muted-foreground">In a league, each gap links to the free agents that fill it.</p>}
+                    : previewAgents
+                      ? mine.graded.gaps.filter(g => gapText(g) === openGap).map(g => <AgentPreview key={openGap} gap={g} agents={previewAgents} prepData={prepData} />)
+                      : <p className="text-xs text-muted-foreground">In a league, each gap links to the free agents that fill it.</p>}
+                  {!freeAgentsHref && previewAgents && !openGap && <p className="text-xs text-muted-foreground">Open a gap to see free agents that fill it.</p>}
                 </>
               ) : <p className="text-sm">{unchecked.length ? 'No gaps in what could be checked.' : 'No gaps found. Every key role is covered.'}</p>}
               {unchecked.length > 0 && (
@@ -307,18 +353,8 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
             </li>
           ))}
         </ul>
-        <details className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-          <summary className="flex min-h-11 cursor-pointer items-center md:min-h-8">How grades work</summary>
-          <p>
-            Out of 100: key roles for {doubles ? 'doubles' : 'singles'} (40), type balance (20) and value (40).
-            Type balance loses 5 points for each type that {SHARED_WEAKNESS} or more of the team are weak to while fewer resist it.
-            {' '}Value compares what you paid with the average price of Pokémon within 25 base stat points.
-            {' '}A is 75 or more, B 60, C 45. Anything that cannot be checked is left out and the rest is scaled up.
-          </p>
-        </details>
+        {!mine && <div className="mt-2 border-t pt-2"><HowGradesWork doubles={doubles} /></div>}
       </HQCard>
-
-      {mine && steps && <NextSteps team={mine.team} steps={steps} label="Next steps, repeated" />}
     </section>
   )
 }

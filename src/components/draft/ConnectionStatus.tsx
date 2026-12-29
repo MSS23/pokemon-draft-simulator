@@ -35,7 +35,7 @@ export const DraftConnectionStatusBadge = memo<DraftConnectionStatusProps>(
           )}
         >
           <Wifi className="h-3 w-3" />
-          {showLabel && <span className={connectedLabel === 'Live' ? 'max-sm:sr-only' : undefined}>{connectedLabel}</span>}
+          {showLabel && <span className="max-sm:sr-only">{connectedLabel}</span>}
         </Badge>
       )
     }

@@ -20,15 +20,17 @@ const LINK_LABEL: Record<LaunchpadStep['id'], (s: LaunchpadStep) => string> = {
   'review-rosters': () => 'View rosters',
   'create-season': s => (s.href?.startsWith('/tournament') ? 'Open bracket' : s.href?.endsWith('/admin') ? 'Generate schedule' : 'Open schedule'),
   'tera-declarations': () => 'League settings',
-  'discord-results': () => 'Discord settings',
+  'discord-results': s => (s.status === 'todo' ? 'Connect Discord' : 'Discord settings'),
   'copy-roster': () => 'Copy roster',
   'declare-captains': () => 'Open team page',
   'build-team': () => 'Open Build',
-  'prep-week1': s => (s.status === 'blocked' ? 'Prep a matchup' : s.title),
+  'prep-next': s => (s.status === 'blocked' ? 'Prep a matchup' : s.title),
 }
 
 const deadlineText = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+
+const firstTodo = (steps: LaunchpadStep[]) => steps.find(s => s.status === 'todo')
 
 function StatusIcon({ status }: { status: LaunchpadStep['status'] }) {
   if (status === 'done') return <CircleCheck className="h-5 w-5 shrink-0 text-green-600 dark:text-green-500" aria-label="Done" />
@@ -40,7 +42,8 @@ function StatusIcon({ status }: { status: LaunchpadStep['status'] }) {
  * Next steps after the last pick: a commissioner checklist (host or league
  * commissioner) and a coach checklist (owns a team). Guests and spectators
  * see nothing here. State is derived from real data each visit; the only
- * thing stored is this viewer's "Hide".
+ * thing stored is this viewer's "Hide". Once the season is running it is one
+ * summary line until opened.
  */
 export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leagueUnknown, season, myTeamId, teams, minRoster, draftSettings, myRoster, onCreateSeason }: {
   draftId: string
@@ -67,6 +70,7 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
   const [copied, setCopied] = useState(false)
   const [built, setBuilt] = useState(false)
   const [posting, setPosting] = useState(false)
+  const [opened, setOpened] = useState(false)
 
   useEffect(() => {
     try { setDismissed(localStorage.getItem(dismissKey) === '1') } catch { setDismissed(false) }
@@ -82,7 +86,7 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
         const { settings } = await res.json() as { settings: { draftWebhook: string | null; leagueWebhook: string | null; events: Record<string, boolean>; draftResultsPosted?: boolean } }
         if (active) setDiscord({ connected: !!(settings.draftWebhook || settings.leagueWebhook), enabled: settings.events?.draftResults !== false, posted: !!settings.draftResultsPosted })
       })
-      .catch(() => { /* Discord unavailable: the row says so. */ })
+      .catch(() => { /* Discord unavailable: the step is left out. */ })
     return () => { active = false }
   }, [canRun, draftId])
 
@@ -114,7 +118,7 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
     league: league ? { id: league.id, knockout: league.knockout } : null,
     leagueUnknown,
     scheduleWeeks: league && !league.knockout ? season?.weeks ?? null : null,
-    firstMatch: season?.first ?? null,
+    next: season?.next ?? null,
     tera,
     discord,
     copied,
@@ -168,24 +172,26 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
   const done = sections.reduce((n, s) => n + s.done, 0)
   const rowButton = 'min-h-11 w-full sm:w-auto sm:min-h-9'
 
-  const actionFor = (step: LaunchpadStep) => {
+  // One filled button per checklist: the first thing left to do.
+  const actionFor = (step: LaunchpadStep, primary: boolean) => {
+    const variant = primary ? 'default' : 'outline'
     if (step.action === 'create-season') {
       return (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <Button size="sm" className={rowButton} onClick={() => onCreateSeason('league')}><Trophy className="mr-1.5 h-4 w-4" aria-hidden="true" />League Season</Button>
+          <Button size="sm" variant={variant} className={rowButton} onClick={() => onCreateSeason('league')}><Trophy className="mr-1.5 h-4 w-4" aria-hidden="true" />League Season</Button>
           <Button size="sm" variant="outline" className={rowButton} onClick={() => onCreateSeason('knockout')}><Swords className="mr-1.5 h-4 w-4" aria-hidden="true" />Knockout Tournament</Button>
         </div>
       )
     }
     if (step.action === 'post-discord') {
-      return <Button size="sm" className={rowButton} disabled={posting} onClick={() => void postDiscord()}>{posting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Post to Discord</Button>
+      return <Button size="sm" variant={variant} className={rowButton} disabled={posting} onClick={() => void postDiscord()}>{posting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}Post to Discord</Button>
     }
     if (step.action === 'copy-roster') {
-      return <Button size="sm" variant={step.status === 'done' ? 'outline' : 'default'} className={rowButton} disabled={!myRoster?.pokemonNames.length} onClick={() => void copyRoster()}>{step.status === 'done' ? 'Copy again' : 'Copy roster'}</Button>
+      return <Button size="sm" variant={variant} className={rowButton} disabled={!myRoster?.pokemonNames.length} onClick={() => void copyRoster()}>{step.status === 'done' ? 'Copy again' : 'Copy roster'}</Button>
     }
     if (step.href) {
       return (
-        <Button asChild size="sm" variant={step.status === 'todo' ? 'default' : 'outline'} className={rowButton}>
+        <Button asChild size="sm" variant={variant} className={rowButton}>
           <Link href={step.href}>{LINK_LABEL[step.id](step)}</Link>
         </Button>
       )
@@ -194,15 +200,21 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
   }
 
   return (
-    <HQCard aria-labelledby="launchpad-title" className="mb-6">
+    <HQCard id="next-steps" aria-labelledby="launchpad-title" className="mb-6">
       <SectionHeader
         as="h2"
         id="launchpad-title"
         icon={ListChecks}
         title="Next steps"
         hint={`${done} of ${total} done`}
-        action={<Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setHidden(true)}>Hide</Button>}
+        action={
+          <span className="flex gap-1">
+            {season?.started && <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={opened} onClick={() => setOpened(!opened)}>{opened ? 'Show less' : 'Show checklist'}</Button>}
+            <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setHidden(true)}>Hide</Button>
+          </span>
+        }
       />
+      {(opened || !season?.started) && (
       <div className={cn('mt-3 grid gap-4', sections.length > 1 && 'lg:grid-cols-2')}>
         {sections.map(section => (
           <div key={section.role} className="min-w-0">
@@ -221,13 +233,14 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
                       {step.deadline && <p className="text-xs text-muted-foreground">Deadline: {deadlineText(step.deadline)}</p>}
                     </div>
                   </div>
-                  {actionFor(step)}
+                  {actionFor(step, step === firstTodo(section.steps))}
                 </li>
               ))}
             </ol>
           </div>
         ))}
       </div>
+      )}
     </HQCard>
   )
 }

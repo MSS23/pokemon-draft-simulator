@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
+const weekOne = vi.hoisted(() => ({ status: 'scheduled' }))
 vi.mock('@/lib/league-service', () => ({
   LeagueService: {
     getFullSchedule: vi.fn(async () => [
-      { weekNumber: 1, matches: [{ homeTeamId: 't1', awayTeamId: 't2', status: 'scheduled' }] },
-      { weekNumber: 2, matches: [{ homeTeamId: 't2', awayTeamId: 't1', status: 'scheduled' }] },
+      { weekNumber: 1, matches: [{ homeTeamId: 't1', awayTeamId: 't2', homeTeam: { name: 'Kanto Kings' }, awayTeam: { name: 'Johto Jets' }, status: weekOne.status }] },
+      { weekNumber: 2, matches: [{ homeTeamId: 't2', awayTeamId: 't1', homeTeam: { name: 'Johto Jets' }, awayTeam: { name: 'Kanto Kings' }, status: 'scheduled' }] },
     ]),
   },
 }))
@@ -34,6 +35,7 @@ describe('PostDraftLaunchpad', () => {
   const fetchMock = vi.fn()
   beforeEach(() => {
     localStorage.clear()
+    weekOne.status = 'scheduled'
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -54,11 +56,31 @@ describe('PostDraftLaunchpad', () => {
     render(<PostDraftLaunchpad {...base} userId="u1" isHost={false} league={{ id: 'L1', knockout: false, commissionerId: 'host' }} myTeamId="t1" myRoster={{ teamName: 'Kanto Kings', pokemonNames: ['Garchomp', 'Incineroar'] }} />)
     expect(screen.getByRole('heading', { name: 'Coach checklist' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Commissioner checklist' })).toBeNull()
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Prep Week 1' })).toHaveAttribute('href', '/league/L1/prep?team=t1&opponent=t2'))
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Prep Week 1' })).toHaveAttribute('href', '/league/L1/prep?team=t1&opponent=t2&week=1'))
     expect(screen.getByText('Week 1 vs Johto Jets')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Copy roster' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('=== Kanto Kings ===\n\nGarchomp\n\nIncineroar\n'))
     expect(await screen.findByRole('button', { name: 'Copy again' })).toBeInTheDocument()
+  })
+
+  it('folds to a one-line summary once the season has started, and names the next match when opened', async () => {
+    weekOne.status = 'completed'
+    render(<PostDraftLaunchpad {...base} userId="u1" isHost={false} league={{ id: 'L1', knockout: false, commissionerId: 'host' }} myTeamId="t1" myRoster={null} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Show checklist' }))
+    expect(screen.getByRole('link', { name: /^Prep Week 2 vs Johto Jets/ })).toHaveAttribute('href', '/league/L1/prep?team=t1&opponent=t2&week=2')
+    expect(screen.queryByText('Prep Week 1')).toBeNull()
+  })
+
+  it('offers setup when Discord is not connected, and leaves the step out when it is unavailable', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'x' }), { status: 503 }))
+    render(<PostDraftLaunchpad {...base} userId="host" isHost league={null} myTeamId={null} myRoster={null} />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByText(/Discord/)).toBeNull()
+    cleanup()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ settings: { draftWebhook: null, leagueWebhook: null, events: {}, draftResultsPosted: false } }), { status: 200 }))
+    render(<PostDraftLaunchpad {...base} userId="host" isHost league={null} myTeamId={null} myRoster={null} />)
+    expect(await screen.findByText('Connect Discord to post results')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Connect Discord' })).toHaveAttribute('href', '/draft/ABC123/discord')
   })
 
   it('lets the host post draft results to Discord once', async () => {

@@ -32,7 +32,7 @@ interface WishlistManagerProps extends QueueValidityProps {
   usedBudget?: number
   className?: string
   isCompact?: boolean
-  /** Renders the "Auto-draft from my queue" toggle when provided. */
+  /** Renders the "Pick instantly from my queue" toggle when provided. */
   autoDraft?: AutoDraftControl
   /** Pool for the quick "queue a Pokémon" search; hidden when omitted. */
   searchPool?: Pokemon[]

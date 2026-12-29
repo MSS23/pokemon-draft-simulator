@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { getPokemonImageChain, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
 interface PokemonSpriteProps {
@@ -34,13 +35,9 @@ export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 obj
   }, [target, chain.length])
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt={pokemonName}
-      className={className}
-      onError={handleError}
-      loading={lazy ? 'lazy' : undefined}
-    />
+    <span className={cn('sprite-tile', className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={pokemonName} onError={handleError} loading={lazy ? 'lazy' : undefined} />
+    </span>
   )
 }

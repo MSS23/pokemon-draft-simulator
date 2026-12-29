@@ -34,7 +34,7 @@ describe('home page server HTML', () => {
   it('has one primary call to action and three real share cards', () => {
     const primary = [...html.matchAll(/<a [^>]*class="([^"]*)"[^>]*>/g)].filter(([, cls]) => /(^| )bg-primary( |$)/.test(cls))
     expect(primary).toHaveLength(1)
-    expect(primary[0][0]).toContain('/mock-draft?quick=1')
+    expect(primary[0][0]).toContain('/start-league')
     const cards = [...html.matchAll(/<canvas[^>]*aria-label="([^"]*)"/g)].map(m => m[1])
     expect(cards).toHaveLength(3)
     expect(cards.every(alt => alt.includes('Pallet Pioneers'))).toBe(true)

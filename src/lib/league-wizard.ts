@@ -23,6 +23,9 @@ export const wizardTimers = (draftType: WizardState['draftType']) => (draftType 
 export const fitTimer = (timer: unknown, draftType: WizardState['draftType']): number =>
   wizardTimers(draftType).find(t => t.value === timer)?.value ?? 60
 export const WIZARD_TEAMS = { min: 2, max: 16 } as const
+/** Pokémon per team on offer; anything else in the bounds is typed. A snake draft needs 6. */
+export const WIZARD_ROSTERS = [6, 8, 10, 12] as const
+export const WIZARD_ROSTER = { min: 6, max: 15 } as const
 export const WIZARD_BUDGET = { min: 10, max: 5000 } as const
 export const WIZARD_NAME_MAX = 50
 
@@ -33,6 +36,8 @@ export interface WizardState {
   platform: (typeof WIZARD_PLATFORMS)[number]['id']
   draftType: (typeof WIZARD_DRAFT_TYPES)[number]['id']
   teams: number
+  /** Pokémon per team. null = the usual size for this format. */
+  roster: number | null
   /** null = the suggested budget for this format and team count. */
   budget: number | null
   timer: number
@@ -45,7 +50,7 @@ export interface WizardState {
 }
 
 export const newWizard = (): WizardState => ({
-  step: 1, formatId: DEFAULT_FORMAT, platform: 'showdown', draftType: 'points', teams: 8, budget: null, timer: 60,
+  step: 1, formatId: DEFAULT_FORMAT, platform: 'showdown', draftType: 'points', teams: 8, roster: null, budget: null, timer: 60,
   leagueName: '', coachName: '', teamName: '', webhook: '', room: null,
 })
 
@@ -73,6 +78,7 @@ export function readWizard(json: string | null): WizardState {
     platform: oneOf(raw.platform, WIZARD_PLATFORMS, base.platform),
     draftType,
     teams: within(raw.teams, WIZARD_TEAMS) ? raw.teams as number : base.teams,
+    roster: within(raw.roster, WIZARD_ROSTER) ? raw.roster as number : null,
     budget: within(raw.budget, { min: 0, max: 99999 }) ? raw.budget as number : null,
     timer: fitTimer(raw.timer, draftType),
     leagueName: text(raw.leagueName, WIZARD_NAME_MAX),
@@ -83,8 +89,9 @@ export function readWizard(json: string | null): WizardState {
   }
 }
 
-/** Picks per team: 8 in doubles, 10 in singles, as the format pages suggest. */
-export const wizardRoster = (formatId: string): number => (getPrepRules(formatId).doubles ? 8 : 10)
+/** Picks per team: the host's choice, else 8 in doubles and 10 in singles, as the format pages suggest. */
+export const wizardRoster = ({ formatId, roster }: Pick<WizardState, 'formatId' | 'roster'>): number =>
+  roster ?? (getPrepRules(formatId).doubles ? 8 : 10)
 
 /** Body for POST /api/draft/create. The room is private: people join by the invite link. */
 export function wizardRequest(s: WizardState, budget: number) {
@@ -98,7 +105,7 @@ export function wizardRequest(s: WizardState, budget: number) {
       maxTeams: s.teams,
       draftType: s.draftType,
       timeLimit: s.timer,
-      pokemonPerTeam: wizardRoster(s.formatId),
+      pokemonPerTeam: wizardRoster(s),
       budgetPerTeam: budget,
       formatId: s.formatId,
       scoringSystem: 'budget',

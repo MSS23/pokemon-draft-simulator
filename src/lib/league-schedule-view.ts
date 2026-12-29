@@ -5,15 +5,51 @@ type ScheduledMatch = Pick<Match, 'id' | 'homeTeamId' | 'awayTeamId' | 'homeScor
   & { homeTeam: Pick<Team, 'name'>; awayTeam: Pick<Team, 'name'> }
 export interface ScheduleWeek { weekNumber: number; matches: ScheduledMatch[] }
 
-export function nextOpponent(schedule: ScheduleWeek[], teamId: string): string | undefined {
-  for (const week of [...schedule].sort((a, b) => a.weekNumber - b.weekNumber)) {
-    for (const match of week.matches) {
-      if (match.status !== 'scheduled' && match.status !== 'in_progress') continue
-      if (match.homeTeamId === teamId) return match.awayTeamId
-      if (match.awayTeamId === teamId) return match.homeTeamId
-    }
+/** What a coach should prep next; null = this team has no match on the schedule. */
+export type PrepTarget =
+  | { kind: 'match'; week: number; opponentId: string; /** "Week 4 vs Ember Knights" */ detail: string; /** The action's name. */ label: string }
+  /** No match left to play. */
+  | { kind: 'finished'; detail: string; label: string }
+
+const isOpen = (m: Pick<Match, 'status'>) => m.status === 'scheduled' || m.status === 'in_progress'
+
+/** The season has begun once any match is being or has been played. */
+export const seasonStarted = (schedule: ScheduleWeek[]): boolean =>
+  schedule.some(w => w.matches.some(m => m.status === 'in_progress' || m.status === 'completed'))
+
+/**
+ * The one answer to "what do I prep next", used by every prep action: the team's earliest unplayed
+ * match (after a bye, the next one it plays; playoff rounds included), or the standings once it has
+ * none left. Before anything is played the label is the week alone.
+ */
+export function prepTarget(schedule: ScheduleWeek[], teamId: string | null): PrepTarget | null {
+  if (!teamId) return null
+  const mine = [...schedule].sort((a, b) => a.weekNumber - b.weekNumber)
+    .flatMap(week => week.matches.filter(m => m.status !== 'cancelled' && (m.homeTeamId === teamId || m.awayTeamId === teamId)).map(match => ({ week: week.weekNumber, match })))
+  if (!mine.length) return null
+  const next = mine.find(x => isOpen(x.match))
+  if (!next) {
+    return schedule.some(w => w.matches.some(isOpen))
+      ? { kind: 'finished', label: 'View standings', detail: 'You have no matches left to play.' }
+      : { kind: 'finished', label: 'View final standings', detail: 'Every match has been played.' }
   }
-  return undefined
+  const { week, match } = next
+  const home = match.homeTeamId === teamId
+  const round = playoffRound(match.notes)
+  const when = round ? `playoffs round ${round}` : `Week ${week}`
+  const versus = `${when} vs ${(home ? match.awayTeam : match.homeTeam).name}`
+  return {
+    kind: 'match',
+    week,
+    opponentId: home ? match.awayTeamId : match.homeTeamId,
+    detail: versus.charAt(0).toUpperCase() + versus.slice(1),
+    label: `Prep ${seasonStarted(schedule) ? versus : when}`,
+  }
+}
+
+export function nextOpponent(schedule: ScheduleWeek[], teamId: string): string | undefined {
+  const target = prepTarget(schedule, teamId)
+  return target?.kind === 'match' ? target.opponentId : undefined
 }
 
 export type FixtureOutcome = 'W' | 'L' | 'D' | 'upcoming' | 'cancelled'

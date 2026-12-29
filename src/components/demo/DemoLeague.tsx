@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -13,13 +13,14 @@ import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
 import { HQCard, LoadingLine, MonChip, SectionHeader } from '@/components/team-hq/ui'
 import { Button } from '@/components/ui/button'
+import { ScrollStrip } from '@/components/ui/scroll-strip'
 import { useDraftRecapData, type RecapInput } from '@/hooks/useDraftRecapData'
 import {
   DEMO_BRACKET, DEMO_LEADERS, DEMO_LEAGUE, DEMO_MATCHES, DEMO_MY_TEAM, DEMO_SCHEDULE, DEMO_SECTIONS, DEMO_STANDINGS, DEMO_TEAMS,
   demoHref, demoPlayoffCard, demoPrepHref, demoStandingsCard, demoTeam, demoTeamIndex,
   type DemoSection, type DemoStanding,
 } from '@/lib/demo-league'
-import { teamFixtures } from '@/lib/league-schedule-view'
+import { prepTarget, teamFixtures } from '@/lib/league-schedule-view'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
 
@@ -176,7 +177,12 @@ function Bracket() {
 
 function Recap() {
   const data = useDraftRecapData(RECAP_TEAMS, DEMO_LEAGUE.formatId)
-  const week1 = demoPrepHref(DEMO_MY_TEAM, opponentsOf(DEMO_MY_TEAM)[0])
+  const next = prepTarget(DEMO_SCHEDULE, DEMO_MY_TEAM)
+  const { mons } = data
+  const undrafted = useMemo(() => {
+    const drafted = new Set(PREP_PICKS.map(p => p.pokemonId))
+    return mons?.filter(p => !drafted.has(p.id))
+  }, [mons])
   return (
     <DraftRecap
       {...data}
@@ -185,29 +191,28 @@ function Recap() {
       draftType="points"
       budget={DEMO_LEAGUE.budget}
       viewerTeamId={DEMO_MY_TEAM}
-      steps={{ kind: 'room', build: `${week1}&tab=build`, prep: week1, prepLabel: 'Prep Week 1' }}
+      steps={{
+        kind: 'room',
+        build: `${demoPrepHref(DEMO_MY_TEAM, opponentsOf(DEMO_MY_TEAM)[0])}&tab=build`,
+        prep: next?.kind === 'match' ? demoPrepHref(DEMO_MY_TEAM, next.opponentId) : demoHref('standings'),
+        prepLabel: next?.label ?? 'View final standings',
+      }}
       freeAgentsHref={null}
+      previewAgents={undrafted}
     />
   )
 }
 
 /** "Pallet Town": a finished season anyone can look around. Nothing here reads or writes the database. */
 export function DemoLeague({ section }: { section: DemoSection }) {
-  const nav = useRef<HTMLElement>(null)
-  useEffect(() => {
-    // Phones: bring the active tab into the strip without moving the page.
-    const active = nav.current?.querySelector<HTMLElement>('[aria-current]')
-    if (nav.current && active) nav.current.scrollLeft = active.offsetLeft - 16
-  }, [section])
-
   return (
     <div className="min-h-screen bg-background">
       <div role="note" className="border-b bg-primary/10">
-        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 text-sm sm:px-6">
-          <p className="flex min-w-0 items-center gap-2"><Eye className="h-4 w-4 shrink-0" aria-hidden /><span><strong>Demo league.</strong> Read-only: nothing you change here is saved.</span></p>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" className="min-h-11 md:min-h-8"><Link href="/start-league">Start your own league</Link></Button>
-            <Button asChild size="sm" variant="outline" className="min-h-11 md:min-h-8"><Link href="/mock-draft?quick=1">Try a mock draft</Link></Button>
+        <div className="mx-auto flex w-full max-w-7xl flex-col justify-between gap-x-4 gap-y-1 px-4 py-1.5 text-sm sm:flex-row sm:items-center sm:px-6">
+          <p className="flex min-w-0 items-center gap-2"><Eye className="h-4 w-4 shrink-0" aria-hidden /><span><strong>Demo league</strong> · Read-only</span></p>
+          <div className="flex gap-2">
+            <Button asChild size="sm" className="min-h-11 max-sm:flex-1 max-sm:px-2 md:min-h-8"><Link href="/start-league">Start your own league</Link></Button>
+            <Button asChild size="sm" variant="outline" className="min-h-11 max-sm:flex-1 max-sm:px-2 md:min-h-8"><Link href="/mock-draft?quick=1">Try a mock draft</Link></Button>
           </div>
         </div>
       </div>
@@ -217,10 +222,11 @@ export function DemoLeague({ section }: { section: DemoSection }) {
           <h1 className="page-title">{DEMO_LEAGUE.name}</h1>
           <p className="text-sm text-muted-foreground">{DEMO_LEAGUE.formatName} · {DEMO_TEAMS.length} teams · season complete · you are viewing as {demoTeam(DEMO_MY_TEAM).name}</p>
         </div>
-        <nav ref={nav} aria-label="Demo league" className="relative mt-3 flex gap-1 overflow-x-auto rounded-xl bg-muted/60 p-1 [scrollbar-width:none] max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_left,transparent,black_2.5rem)]">
+        <ScrollStrip as="nav" activeKey={section} aria-label="Demo league" className="mt-3 gap-1 rounded-xl bg-muted/60 p-1">
           {DEMO_SECTIONS.map(s => (
             <Link
               key={s}
+              data-strip-key={s}
               href={demoHref(s)}
               aria-current={s === section ? 'page' : undefined}
               className={cn('flex min-h-11 shrink-0 items-center rounded-lg px-4 text-sm font-medium', s === section ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground')}
@@ -228,7 +234,7 @@ export function DemoLeague({ section }: { section: DemoSection }) {
               {SECTION_LABELS[s]}
             </Link>
           ))}
-        </nav>
+        </ScrollStrip>
         {section === 'standings' && <Standings />}
         {section === 'schedule' && <Schedule />}
         {section === 'teams' && <Teams />}

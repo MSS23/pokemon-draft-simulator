@@ -182,8 +182,8 @@ describe('MatchupDoc section nav', () => {
     for (const a of links) {
       const target = document.getElementById(a.getAttribute('href')!.slice(1))
       expect(target).toBeTruthy()
-      // Header (51) + nav (44) + gap: a tapped heading is never hidden under the nav.
-      expect(target!.style.scrollMarginTop).toBe('103px')
+      // html's scroll-padding clears the page's own bars; the section adds this nav (44).
+      expect(target!.style.scrollMarginTop).toBe('44px')
     }
     expect(links.filter(a => a.getAttribute('aria-current')).map(a => a.textContent)).toEqual(['Rosters'])
     fireEvent.click(links[4])
@@ -193,13 +193,11 @@ describe('MatchupDoc section nav', () => {
   it('stacks under the league\'s sticky LeagueNav when the page has one', () => {
     const leagueNav = document.createElement('div')
     leagueNav.setAttribute('data-league-nav', '')
-    Object.defineProperty(leagueNav, 'offsetHeight', { value: 94 })
+    Object.defineProperty(leagueNav, 'offsetHeight', { value: 45 })
     document.body.appendChild(leagueNav)
     try {
       render(<MatchupDoc {...props()} />)
-      expect(screen.getByRole('navigation', { name: 'Matchup doc sections' }).style.top).toBe('94px')
-      // LeagueNav (94) + doc nav (44) + gap (8).
-      expect(document.getElementById('doc-speed')!.style.scrollMarginTop).toBe('146px')
+      expect(screen.getByRole('navigation', { name: 'Matchup doc sections' }).style.top).toBe('96px')
     } finally {
       leagueNav.remove()
     }

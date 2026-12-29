@@ -63,6 +63,45 @@ describe('Start a league wizard', () => {
     expect(screen.getByRole('radio', { name: /^Auction/ })).toBeChecked()
   })
 
+  it('sets the roster size: the budget follows it, and Back, a refresh and signing in keep it', async () => {
+    const { unmount } = render(<LeagueWizard />)
+    await screen.findByRole('radio', { name: /^Singles/ })
+    expect(screen.getByText('Set up now; sign in at the end to get your invite link.')).toBeInTheDocument()
+    click('Next: Draft')
+    const size = screen.getByLabelText<HTMLSelectElement>('Pokémon per team')
+    expect(size).toHaveValue('8')
+    expect([...size.options].map(o => o.value)).toEqual(['6', '8', '10', '12', 'custom'])
+    const points = screen.getByLabelText('Points per team')
+    await waitFor(() => expect(points).toHaveValue(90))
+    fireEvent.change(size, { target: { value: '12' } })
+    expect(points).toHaveValue(150) // 12 slots at 10 points, plus 10%, rounded up
+    expect(screen.getByText('150 is enough for every coach to fill 12 slots.')).toBeInTheDocument()
+    fireEvent.change(points, { target: { value: '110' } })
+    expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
+
+    fireEvent.change(size, { target: { value: 'custom' } })
+    const custom = screen.getByLabelText('Custom size')
+    fireEvent.change(custom, { target: { value: '16' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Use 6 to 15 Pokémon.')
+    expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
+    fireEvent.change(custom, { target: { value: '9' } })
+    click('Back')
+    click('Next: Draft')
+    expect(screen.getByLabelText('Custom size')).toHaveValue(9)
+    click('Next: Invite')
+    expect(screen.getByText(/8 teams · 9 Pokémon each · .* · 1 minute per pick/)).toBeInTheDocument()
+    unmount()
+
+    auth.user = { id: me, user_metadata: { display_name: 'Ash' } }
+    fetchMock.mockResolvedValue(Response.json({ roomCode: 'ABC123', draftUuid: 'uuid-1' }))
+    render(<LeagueWizard />)
+    fireEvent.change(await screen.findByLabelText('Your team name'), { target: { value: 'Kanto' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Get invite link' })).toBeEnabled())
+    click('Get invite link')
+    await screen.findByText('ABC123')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).settings.pokemonPerTeam).toBe(9)
+  })
+
   it('suggests a budget that fills every roster and refuses one that cannot', async () => {
     render(<LeagueWizard />)
     await screen.findByRole('radio', { name: /^Singles/ })

@@ -323,6 +323,22 @@ describe('processDraftTick', () => {
     expect(dbConfig.rpcCalls).toEqual(['get_current_team_id', 'system_autopick_best', 'system_advance_turn'])
   })
 
+  it('two ticks for one timeout: one reports the committed pick, the other reports nothing', async () => {
+    const tick = async (rpc: Record<string, unknown>) => {
+      dbConfig.tables.drafts = [{ data: activeSnake() }]
+      dbConfig.tables.teams = [{ count: 4 }]
+      dbConfig.tables.participants = [{ data: [] }]
+      Object.assign(dbConfig.rpc, { get_current_team_id: { data: 'team-1' }, ...rpc })
+      return processDraftTick('draft-1')
+    }
+    expect(await tick({ system_autopick_best: { data: { success: true, picked: true, pickId: 'pick-9', teamId: 'team-1', pokemonId: '129', pokemonName: 'Magikarp' } } }))
+      .toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Magikarp', source: 'best_available', turn: 3, pickId: 'pick-9', teamId: 'team-1', pokemonId: '129' })
+    expect(await tick({
+      system_autopick_best: { data: { success: false, error: 'Turn has changed' } },
+      system_advance_turn: { data: { success: true, skipped: false, reason: 'Turn already advanced' } },
+    })).toEqual({ draftId: 'draft-1', action: 'none', detail: 'Turn already advanced' })
+  })
+
   it('does not skip when the fallback auto-pick errors inside the grace window', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }]
@@ -564,7 +580,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
     dbConfig.rpc.system_make_pick = { data: { success: true } }
     const res = await processDraftTick('draft-1')
-    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X', source: 'queue', turn: 3, teamId: 'team-1' })
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X', source: 'queue', turn: 3, teamId: 'team-1', pokemonId: '10034' })
     expect(dbConfig.rpcArgs?.system_make_pick).toMatchObject({ p_pokemon_id: '10034', p_expected_turn: 3 })
   })
 

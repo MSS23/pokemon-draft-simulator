@@ -4,7 +4,6 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { ArrowLeft, Home, ChevronRight, ClipboardCopy, MessageSquare } from 'lucide-react'
 import { isFeatureEnabled } from '@/lib/env'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
@@ -24,7 +23,7 @@ import { DraftRecap } from '@/components/draft/DraftRecap'
 import { useDraftRecapData, type RecapInput } from '@/hooks/useDraftRecapData'
 import { useSeasonStart } from '@/hooks/useSeasonStart'
 import { freeAgentsHref } from '@/lib/free-agent-needs'
-import { recapSteps } from '@/lib/post-draft-launchpad'
+import { recapSteps, shortRosters } from '@/lib/post-draft-launchpad'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('DraftResultsPage')
@@ -227,6 +226,10 @@ export default function DraftResultsPage() {
   })()
   const pokemonPerTeam = draftState.draft.settings?.pokemonPerTeam || 6
 
+  const rosterAlert = isHost || (!!authUser && league?.commissionerId === authUser.id)
+    ? shortRosters(teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length })), pokemonPerTeam)
+    : null
+
   const myTeam = teams.find(t => t.id === userTeamId)
   const myRoster = myTeam
     ? { teamName: myTeam.name, pokemonNames: draftState.picks.filter(p => p.team_id === myTeam.id).sort((a, b) => a.pick_order - b.pick_order).map(p => p.pokemon_name) }
@@ -263,41 +266,43 @@ export default function DraftResultsPage() {
           </nav>
         </div>
 
-        {/* Header */}
-        <div className="relative text-center mb-6">
-          <div className="mb-3 flex justify-start lg:mb-0 lg:absolute lg:top-0 lg:left-0">
-            <Button
-              variant="outline"
-              onClick={() => router.push('/history')}
-              className="flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to Draft History
-            </Button>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h1 className="page-title break-words">Draft Recap: {draftState.draft.name || roomCode}</h1>
+            <p className="text-xs text-muted-foreground">Room <span className="font-mono slashed-zero">{roomCode}</span> · Draft completed</p>
           </div>
-          <h1 className="page-title brand-gradient-text mb-2">
-            Draft Recap: {roomCode}
-          </h1>
-          <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-300">
-            Draft Completed
-          </Badge>
-          {isFeatureEnabled('teamChat') && (
-            <div className="mt-3">
-              {/* The chat panel itself shows only for players and the host. */}
-              <Button variant="outline" size="sm" asChild>
-                <Link href={`/draft/${roomCode}?chat=open`}>
-                  <MessageSquare className="mr-2 h-4 w-4" />
-                  Draft chat
-                </Link>
+          <div className="flex flex-wrap gap-2">
+            {(isHost || userTeamId) && <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild><a href="#next-steps">Next steps</a></Button>}
+            {isFeatureEnabled('teamChat') && (
+              // The chat panel itself shows only for players and the host.
+              <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
+                <Link href={`/draft/${roomCode}?chat=open`}><MessageSquare className="mr-2 h-4 w-4" />Draft chat</Link>
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {leagueUnknown && (
           <div role={isResolving ? 'status' : 'alert'} className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <p>{isResolving ? 'Loading your season…' : 'Your season could not be loaded.'} Prep links below use the draft until it is loaded.</p>
             <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" disabled={isResolving} onClick={() => void resolveLeague()}>Try again</Button>
+          </div>
+        )}
+        <DraftRecap
+          draftName={draftState.draft.name || roomCode}
+          {...recap}
+          formatId={formatId}
+          draftType={draftType}
+          budget={draftState.draft.budget_per_team}
+          viewerTeamId={userTeamId}
+          steps={userTeamId ? recapSteps(roomCode, league, userTeamId, season?.next ?? null) : null}
+          freeAgentsHref={seasonId ? gaps => freeAgentsHref(seasonId, gaps) : null}
+        />
+
+        {rosterAlert && (
+          <div role="alert" className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <p><strong>Incomplete rosters.</strong> {rosterAlert}</p>
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" asChild><a href="#team-rosters">Review rosters</a></Button>
           </div>
         )}
         <PostDraftLaunchpad
@@ -316,17 +321,6 @@ export default function DraftResultsPage() {
           onCreateSeason={kind => (kind === 'league' ? setIsLeagueModalOpen(true) : setIsTournamentModalOpen(true))}
         />
         <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} league={league} />
-
-        <DraftRecap
-          draftName={draftState.draft.name || roomCode}
-          {...recap}
-          formatId={formatId}
-          draftType={draftType}
-          budget={draftState.draft.budget_per_team}
-          viewerTeamId={userTeamId}
-          steps={userTeamId ? recapSteps(roomCode, league, userTeamId, season?.first ?? null) : null}
-          freeAgentsHref={seasonId ? gaps => freeAgentsHref(seasonId, gaps) : null}
-        />
 
         {/* Per-Team PokePaste Export */}
         <Card id="team-rosters" className="mb-6 scroll-mt-16">

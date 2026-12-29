@@ -12,9 +12,8 @@ describe('results and match pages on phones', () => {
     expect(results).toMatch(/<Link href="\/" aria-label="Home"/)
   })
 
-  it('results: the back button is only absolutely positioned from lg up (it covered the title)', () => {
-    expect(results).not.toMatch(/className="absolute top-0 left-0"/)
-    expect(results).toContain('lg:absolute')
+  it('results: nothing in the header is absolutely positioned (a back button once covered the title)', () => {
+    expect(results).not.toMatch(/\babsolute\b/)
   })
 
   it('results: Pokemon names are not re-capitalised by CSS', () => {

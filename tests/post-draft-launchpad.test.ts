@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { launchpadSections, firstMatch, recapSteps, rosterPaste, type LaunchpadSnapshot } from '@/lib/post-draft-launchpad'
+import { launchpadSections, recapSteps, rosterPaste, shortRosters, type LaunchpadSnapshot } from '@/lib/post-draft-launchpad'
+
+const week = (n: number, id: string, name: string) => ({ kind: 'match' as const, week: n, opponentId: id, detail: `Week ${n} vs ${name}`, label: n > 1 ? `Prep Week ${n} vs ${name}` : 'Prep Week 1' })
+const over = { kind: 'finished' as const, label: 'View final standings', detail: 'Every match has been played.' }
 
 const teams = Array.from({ length: 8 }, (_, i) => ({ id: `t${i + 1}`, name: `Team ${i + 1}`, picks: 8 }))
 
@@ -10,7 +13,7 @@ const snap = (over: Partial<LaunchpadSnapshot> = {}): LaunchpadSnapshot => ({
   teams,
   league: null,
   scheduleWeeks: null,
-  firstMatch: null,
+  next: null,
   tera: { enabled: false, declaredTeamIds: [], deadline: null },
   discord: null,
   copied: false,
@@ -37,11 +40,11 @@ describe('launchpad roles', () => {
 describe('commissioner checklist', () => {
   const host = { viewer: { isHost: true, isCommissioner: false, teamId: null } }
 
-  it('flags short rosters by name', () => {
-    const s = snap({ ...host, teams: teams.map((t, i) => (i < 2 ? { ...t, picks: 6 } : t)) })
-    const review = step(s, 'commissioner', 'review-rosters')!
-    expect(review.status).toBe('todo')
-    expect(review.detail).toBe('2 of 8 rosters short of 8: Team 1, Team 2')
+  it('names short rosters once, in the alert and not again as a step', () => {
+    const short = teams.map((t, i) => (i < 2 ? { ...t, picks: 6 } : t))
+    expect(shortRosters(short, 8)).toBe('2 of 8 rosters short of 8: Team 1 (6), Team 2 (6)')
+    expect(shortRosters(teams, 8)).toBeNull()
+    expect(step(snap({ ...host, teams: short }), 'commissioner', 'review-rosters')).toBeUndefined()
     expect(step(snap(host), 'commissioner', 'review-rosters')).toMatchObject({ status: 'done', detail: 'All 8 rosters have 8 or more' })
   })
 
@@ -67,8 +70,10 @@ describe('commissioner checklist', () => {
 
   it('derives the Discord step from the stored post key and settings', () => {
     const d = (discord: LaunchpadSnapshot['discord']) => step(snap({ ...host, discord }), 'commissioner', 'discord-results')!
-    expect(d(null).status).toBe('blocked')
-    expect(d({ connected: false, enabled: true, posted: false })).toMatchObject({ status: 'todo', href: '/draft/ABC123/discord' })
+    // Not readable (or not available here): no step, and the total does not count one.
+    expect(d(null)).toBeUndefined()
+    expect(launchpadSections(snap(host))[0].steps).toHaveLength(2)
+    expect(d({ connected: false, enabled: true, posted: false })).toMatchObject({ status: 'todo', title: 'Connect Discord to post results', href: '/draft/ABC123/discord' })
     expect(d({ connected: true, enabled: false, posted: false }).status).toBe('blocked')
     expect(d({ connected: true, enabled: true, posted: false })).toMatchObject({ status: 'todo', action: 'post-discord' })
     expect(d({ connected: true, enabled: true, posted: true })).toMatchObject({ status: 'done', detail: 'Posted to Discord' })
@@ -83,16 +88,22 @@ describe('commissioner checklist', () => {
 describe('coach checklist', () => {
   const coach = { viewer: { isHost: false, isCommissioner: false, teamId: 't1' } }
 
-  it('links Build and Week 1 prep to the league prep page', () => {
-    const s = snap({ ...coach, league: { id: 'L1', knockout: false }, scheduleWeeks: 7, firstMatch: { week: 1, opponentId: 't4' } })
-    expect(step(s, 'coach', 'build-team')!.href).toBe('/league/L1/prep?team=t1&opponent=t4&tab=build')
-    expect(step(s, 'coach', 'prep-week1')).toMatchObject({ status: 'todo', detail: 'Week 1 vs Team 4', href: '/league/L1/prep?team=t1&opponent=t4' })
+  it('links Build and the next match to the league prep page, with its week', () => {
+    const s = snap({ ...coach, league: { id: 'L1', knockout: false }, scheduleWeeks: 7, next: week(4, 't4', 'Team 4') })
+    expect(step(s, 'coach', 'build-team')!.href).toBe('/league/L1/prep?team=t1&opponent=t4&week=4&tab=build')
+    expect(step(s, 'coach', 'prep-next')).toMatchObject({ status: 'todo', title: 'Prep Week 4 vs Team 4', detail: 'Week 4 vs Team 4', href: '/league/L1/prep?team=t1&opponent=t4&week=4' })
+  })
+
+  it('sends a finished season to the standings, and never offers Week 1 while a season runs', () => {
+    const league = { id: 'L1', knockout: false }
+    expect(step(snap({ ...coach, league, scheduleWeeks: 7, next: over }), 'coach', 'prep-next')).toMatchObject({ status: 'done', title: 'View final standings', href: '/league/L1' })
+    expect(step(snap({ ...coach, league }), 'coach', 'prep-next')).toMatchObject({ status: 'blocked', title: 'Prep your next match' })
   })
 
   it('falls back to the draft prep page without a season', () => {
     const s = snap(coach)
     expect(step(s, 'coach', 'build-team')!.href).toBe('/draft/ABC123/prep?team=t1&tab=build')
-    expect(step(s, 'coach', 'prep-week1')).toMatchObject({ status: 'blocked', href: '/draft/ABC123/prep?team=t1' })
+    expect(step(s, 'coach', 'prep-next')).toMatchObject({ status: 'blocked', title: 'Prep Week 1', href: '/draft/ABC123/prep?team=t1' })
     expect(step(snap({ ...coach, league: { id: 'K1', knockout: true } }), 'coach', 'build-team')!.href).toBe('/draft/ABC123/prep?team=t1&tab=build')
   })
 
@@ -115,21 +126,12 @@ describe('coach checklist', () => {
 })
 
 describe('helpers', () => {
-  it('finds the first unplayed-week opponent, skipping cancelled matches', () => {
-    const weeks = [
-      { weekNumber: 2, matches: [{ homeTeamId: 't3', awayTeamId: 't1', status: 'scheduled' }] },
-      { weekNumber: 1, matches: [{ homeTeamId: 't1', awayTeamId: 't2', status: 'cancelled' }, { homeTeamId: 't5', awayTeamId: 't6', status: 'scheduled' }] },
-    ]
-    expect(firstMatch(weeks, 't1')).toEqual({ week: 2, opponentId: 't3' })
-    expect(firstMatch(weeks, 't5')).toEqual({ week: 1, opponentId: 't6' })
-    expect(firstMatch(weeks, null)).toBeNull()
-  })
-
-  it('sends the recap to the first opponent by name, and promises no week without one', () => {
+  it('sends the recap to the next opponent by name, and promises no week without one', () => {
     const league = { id: 'L1', knockout: false }
-    expect(recapSteps('ABC123', league, 't1', { week: 2, opponentId: 't3' })).toEqual({
-      kind: 'room', build: '/league/L1/prep?team=t1&opponent=t3&tab=build', prep: '/league/L1/prep?team=t1&opponent=t3', prepLabel: 'Prep Week 2',
+    expect(recapSteps('ABC123', league, 't1', week(2, 't3', 'Team 3'))).toEqual({
+      kind: 'room', build: '/league/L1/prep?team=t1&opponent=t3&week=2&tab=build', prep: '/league/L1/prep?team=t1&opponent=t3&week=2', prepLabel: 'Prep Week 2 vs Team 3',
     })
+    expect(recapSteps('ABC123', league, 't1', over)).toMatchObject({ prep: '/league/L1', prepLabel: 'View final standings' })
     expect(recapSteps('ABC123', null, 't1', null)).toMatchObject({ prep: '/draft/ABC123/prep?team=t1', prepLabel: 'Prep a matchup' })
   })
 

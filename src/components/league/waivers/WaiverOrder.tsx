@@ -8,7 +8,7 @@ export function WaiverOrder({ order, tiebreak, myTeamId, nextRun, timeZone }: { 
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="waiver-order">
       <div>
-        <h2 id="waiver-order" className="section-heading">Waiver order</h2>
+        <h2 id="waiver-order" className="section-heading">Claim order</h2>
         <p className="text-sm">
           Claims are processed{' '}
           <time dateTime={nextRun.toISOString()} className="font-semibold">
@@ -28,7 +28,7 @@ export function WaiverOrder({ order, tiebreak, myTeamId, nextRun, timeZone }: { 
         ))}
       </ol>
       <p className="text-xs text-muted-foreground">
-        {waiverOrderRule(tiebreak)} Every team&apos;s first claim is processed before any second claim.
+        {waiverOrderRule(tiebreak)} Every team&apos;s first claim runs before any second claim.
       </p>
     </section>
   )

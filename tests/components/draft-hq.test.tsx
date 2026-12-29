@@ -220,7 +220,7 @@ describe('room controls', () => {
     const onChange = vi.fn()
     const onLearnsFocus = vi.fn()
     render(
-      <PoolQuickFilters value={DEFAULT_POOL_FILTERS} onChange={onChange} matchCount={1} totalCount={1} canFilterAffordable={false}
+      <PoolQuickFilters value={DEFAULT_POOL_FILTERS} onChange={onChange} canFilterAffordable={false}
         moveOptions={[{ id: 'fakeout', name: 'Fake Out' }]} onLearnsFocus={onLearnsFocus} />,
     )
     const box = screen.getByLabelText('Learns move')

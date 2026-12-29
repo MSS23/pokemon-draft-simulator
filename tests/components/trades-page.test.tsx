@@ -56,7 +56,9 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 const SUNDAY = new Date('2026-12-27T12:00:00Z')
 
 const tab = (name: RegExp) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
-const pick = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+/** A roster row, not the chip that takes the same Pokemon out. */
+const rowOf = (name: RegExp) => screen.getAllByRole('button', { name }).find(b => b.hasAttribute('aria-pressed'))!
+const row = (name: RegExp) => fireEvent.click(rowOf(name))
 
 it('shows both teams after the trade, blocks one over budget, and sends a valid one', async () => {
   render(<TradesPage />)
@@ -66,28 +68,31 @@ it('shows both teams after the trade, blocks one over budget, and sends a valid 
   const send = screen.getByRole('button', { name: 'Send proposal' })
   expect(send).toBeDisabled()
 
-  pick(/Memon0/i)
-  pick(/Rivalmon1/i) // 20 for 10: I have 5 left
+  row(/Memon0/i)
+  row(/Rivalmon1/i) // 20 for 10: I have 5 left
   const check = document.querySelector('[data-trade-check]') as HTMLElement
   expect(within(check).getByText('Mine would be 5 points over budget.')).toBeInTheDocument()
-  expect(check).toHaveTextContent('11 pts left')
+  expect(check).toHaveTextContent('You: −5 pts · 6/7|Rivals: 11 pts · 6/7')
   expect(send).toBeDisabled()
 
-  pick(/Rivalmon1/i)
-  pick(/Rivalmon0/i) // 12 for 10
+  // The chip takes a Pokemon out again without scrolling back to its row.
+  fireEvent.click(screen.getByRole('button', { name: /^Remove Rivalmon1/i }))
+  expect(screen.queryByRole('button', { name: /^Remove Rivalmon1/i })).toBeNull()
+  row(/Rivalmon0/i) // 12 for 10
   expect(within(check).queryByRole('alert')).toBeNull()
-  expect(check).toHaveTextContent(/Mine3 pts left · 6\/7 Pokémon/)
-  expect(check).toHaveTextContent(/Rivals3 pts left · 6\/7 Pokémon/)
+  expect(check).toHaveTextContent('You: 3 pts · 6/7|Rivals: 3 pts · 6/7')
+  expect(screen.getByRole('group', { name: 'Selected for this trade' })).toHaveTextContent(/memon0 \(10\)→rivalmon0 \(12\)/i)
   fireEvent.click(send)
   await waitFor(() => expect(trades.proposeTrade).toHaveBeenCalledWith('L', 'me', 'rival', ['me-0'], ['rival-0'], 'me', 1, undefined))
 })
 
 it('blocks an offer that leaves the other team short', async () => {
+  league.getLeague.mockResolvedValue({ id: 'L', name: 'Rage', draftId: 'D', currentWeek: 1, totalWeeks: 5, settings, teams: [team('me', 'Mine', 15), team('rival', 'Rivals', 1)] })
   render(<TradesPage />)
   await screen.findByRole('tab', { name: /Propose/ })
   tab(/Propose/)
   fireEvent.change(await screen.findByLabelText('Trade with'), { target: { value: 'rival' } })
-  pick(/Memon0/i); pick(/Rivalmon2/i); pick(/Rivalmon3/i)
+  row(/Memon0/i); row(/Rivalmon2/i); row(/Rivalmon3/i)
   expect(screen.getByText('Rivals would have 5 Pokémon. The minimum is 6.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Send proposal' })).toBeDisabled()
 })
@@ -100,7 +105,7 @@ it('checks the rosters again before sending, and sends nothing that no longer fi
   await screen.findByRole('tab', { name: /Propose/ })
   tab(/Propose/)
   fireEvent.change(await screen.findByLabelText('Trade with'), { target: { value: 'rival' } })
-  pick(/Memon0/i); pick(/Rivalmon0/i)
+  row(/Memon0/i); row(/Rivalmon0/i)
   rivalMoves()
   fireEvent.click(screen.getByRole('button', { name: 'Send proposal' }))
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Trade Failed', 'Rivals no longer has a Pokémon in this trade.'))
@@ -150,9 +155,9 @@ it('starts a counter from the offer on the table and replaces it', async () => {
   list = [offer()]
   render(<TradesPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'Counter' }))
-  expect(screen.getByRole('button', { name: /Memon0/i })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByRole('button', { name: /Rivalmon0/i })).toHaveAttribute('aria-pressed', 'true')
-  pick(/Rivalmon0/i); pick(/Rivalmon2/i)
+  expect(rowOf(/Memon0/i)).toHaveAttribute('aria-pressed', 'true')
+  expect(rowOf(/Rivalmon0/i)).toHaveAttribute('aria-pressed', 'true')
+  row(/Rivalmon0/i); row(/Rivalmon2/i)
   fireEvent.click(screen.getByRole('button', { name: 'Send counter-offer' }))
   await waitFor(() => expect(trades.counterTrade).toHaveBeenCalledWith('T1', 'me', 'rival', ['me-0'], ['rival-2'], 'me', 1, undefined))
 })
@@ -327,4 +332,33 @@ it('coming back to the page reads the offers and the activity again', async () =
   act(() => { window.dispatchEvent(new Event('focus')) })
   expect(await screen.findByText('Garchomp')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+})
+
+it('names who acts next, on the league clock, with offers I can answer first', async () => {
+  settings = { ...settings, tradeVetoHours: 24, timeZone: 'America/New_York' }
+  const responded = new Date(Date.now() - 6 * 3_600_000).toISOString()
+  list = [
+    offer({ id: 'T3', team_a_id: 'me', team_b_id: 'rival', team_a_gives: ['me-1'], team_b_gives: ['rival-2'], teamAName: 'Mine', teamBName: 'Rivals' }),
+    offer({ id: 'T2', status: 'accepted', responded_at: responded, team_a_gives: ['rival-3'], team_b_gives: ['me-2'] }),
+    offer({ proposed_at: '2026-12-29T01:08:42Z' }),
+  ]
+  league.isLeagueCommissioner.mockResolvedValue(true)
+  render(<TradesPage />)
+  const mine = await screen.findByText('Awaiting your response')
+  expect(screen.getByText('28 Dec, 20:08 GMT-5')).toBeInTheDocument()
+  const review = screen.getByText('Awaiting commissioner · 18h left')
+  expect(mine.compareDocumentPosition(screen.getByText('Awaiting Rivals')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(mine.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/\d\d:\d\d:\d\d/)
+})
+
+it('keeps the week in one row and the rules behind a disclosure', async () => {
+  settings.tradeVetoHours = 24
+  list = [offer(), offer({ id: 'T2', status: 'rejected' })]
+  render(<TradesPage />)
+  const week = await screen.findByRole('region', { name: 'Trade week' })
+  expect(within(week).getByRole('button', { name: '1 pending' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText(/The commissioner then has 24 hours to veto/)).toBeNull()
+  fireEvent.click(within(week).getByRole('button', { name: 'Trade rules' }))
+  expect(within(week).getByText(/The commissioner then has 24 hours to veto/)).toBeInTheDocument()
 })

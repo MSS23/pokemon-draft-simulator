@@ -24,7 +24,6 @@ import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getType
 import { draftSounds } from '@/lib/draft-sounds'
 import {
   fadeInUpVariants,
-  pulseVariants,
   useReducedMotion,
   REDUCED_MOTION_VARIANTS,
 } from '@/lib/draft-animations'
@@ -113,6 +112,18 @@ export default function AuctionNomination({
     return !isNaN(bid) && bid >= getMinimumBid()
   }
 
+  // One line until there is something to nominate: the pool stays on the first screen.
+  if (!selectedPokemon || !canNominate) {
+    return (
+      <p className={cn('flex items-center gap-2 px-1 text-sm text-muted-foreground', className)}>
+        <Gavel className="h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+        {canNominate ? (
+          <span><strong className="text-foreground">Your Turn to Nominate!</strong> Tap a Pokémon to put it up for auction.</span>
+        ) : currentNominatingTeam ? `Waiting for ${currentNominatingTeam.name} to nominate...` : 'Waiting for the next nomination...'}
+      </p>
+    )
+  }
+
   return (
     <Card className={cn('w-full bg-card border-border', className)}>
       <CardContent className="p-[var(--card-pad)] space-y-4">
@@ -122,63 +133,10 @@ export default function AuctionNomination({
             <Gavel className="h-5 w-5 text-amber-500" />
             <h3 className="text-lg font-bold text-foreground">Nominate</h3>
           </div>
-          {canNominate ? (
-            <Badge className="bg-emerald-600 text-white border-0">
-              Your Turn
-            </Badge>
-          ) : currentNominatingTeam ? (
-            <Badge
-              variant="outline"
-              className="border-border text-muted-foreground"
-            >
-              <Clock className="h-3 w-3 mr-1" />
-              {currentNominatingTeam.name}&apos;s Turn
-            </Badge>
-          ) : (
-            <Badge
-              variant="outline"
-              className="border-border text-muted-foreground"
-            >
-              Waiting
-            </Badge>
-          )}
+          <Badge className="bg-emerald-600 text-white border-0">
+            Your Turn
+          </Badge>
         </div>
-
-        {/* "Your Turn" banner */}
-        <AnimatePresence>
-          {canNominate && !selectedPokemon && (
-            <motion.div
-              variants={
-                reducedMotion ? REDUCED_MOTION_VARIANTS : pulseVariants
-              }
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              className="bg-amber-100 border border-amber-300 dark:bg-amber-900/30 dark:border-amber-700/50 rounded-xl p-4 text-center"
-            >
-              <Gavel className="h-10 w-10 mx-auto mb-2 text-amber-600 dark:text-amber-400" />
-              <h3 className="text-lg font-bold text-amber-900 dark:text-amber-300">
-                Your Turn to Nominate!
-              </h3>
-              <p className="text-sm text-amber-800 dark:text-amber-400/70 mt-1">
-                Select a Pokemon from the grid to put it up for auction
-              </p>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Waiting for other team */}
-        {!canNominate && currentNominatingTeam && (
-          <div className="text-center py-4">
-            <p className="text-sm text-muted-foreground">
-              Waiting for{' '}
-              <span className="font-semibold text-amber-700 dark:text-amber-400">
-                {currentNominatingTeam.name}
-              </span>{' '}
-              to nominate...
-            </p>
-          </div>
-        )}
 
         {/* Selected Pokemon display */}
         <AnimatePresence mode="wait">

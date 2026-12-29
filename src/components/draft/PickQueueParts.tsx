@@ -70,8 +70,8 @@ export function useQueueEvaluation(items: WishlistItem[], ctx: QueueContext): Qu
   )
 }
 
-export const TIMEOUT_HINT = "If your timer runs out we'll pick from this queue."
-export const AUTO_DRAFT_COPY = "When it's your turn, we'll draft your first valid queued Pokémon automatically."
+export const TIMEOUT_HINT = 'When your timer ends, we pick the first valid Pokémon in your queue.'
+export const AUTO_DRAFT_COPY = 'Picks as soon as your turn starts.'
 
 export function QueueTimeoutHint({ className }: { className?: string }) {
   return (
@@ -107,7 +107,7 @@ export function AutoDraftToggle({ control, className }: { control: AutoDraftCont
     <div className={cn('flex items-start gap-3 rounded-lg border bg-muted/30 p-3', className)}>
       <Zap className="mt-0.5 h-4 w-4 flex-shrink-0 text-primary" aria-hidden />
       <div className="min-w-0 flex-1">
-        <label htmlFor={id} className="text-sm font-medium">Auto-draft from my queue</label>
+        <label htmlFor={id} className="text-sm font-medium">Pick instantly from my queue</label>
         <p className="text-xs text-muted-foreground">{AUTO_DRAFT_COPY}</p>
       </div>
       {/* 44px touch target around the small switch */}

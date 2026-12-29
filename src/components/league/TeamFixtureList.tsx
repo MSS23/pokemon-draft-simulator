@@ -1,3 +1,6 @@
+'use client'
+
+import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import type { TeamFixture } from '@/lib/league-schedule-view'
@@ -10,9 +13,12 @@ const OUTCOME_STYLE: Record<TeamFixture['outcome'], string> = {
   cancelled: 'border border-dashed border-border text-muted-foreground',
 }
 
+const PHONE_ROWS = 3
+
 /**
  * A team's week-by-week schedule, rendered inside its standings row. Every
  * line links to the matchup document (prep before the match, recap after).
+ * Phones start with the latest three, ending at the next match to play.
  */
 export function TeamFixtureList({ hrefFor, fixtures, currentWeek }: {
   /** The page a line opens. */
@@ -20,15 +26,20 @@ export function TeamFixtureList({ hrefFor, fixtures, currentWeek }: {
   fixtures: TeamFixture[]
   currentWeek: number
 }) {
+  const [showAll, setShowAll] = useState(false)
   if (fixtures.length === 0) {
     return <p className="px-4 py-3 text-xs text-muted-foreground">No matches scheduled for this team yet.</p>
   }
+  const next = fixtures.findIndex(f => f.outcome === 'upcoming')
+  const end = Math.max(PHONE_ROWS, next < 0 ? fixtures.length : next + 1)
+  const hidden = (i: number) => !showAll && (i < end - PHONE_ROWS || i >= end)
   return (
+    <>
     <ul className="px-2 py-2 sm:px-4" aria-label="Team schedule">
-      {fixtures.map(f => {
+      {fixtures.map((f, i) => {
         const played = f.outcome === 'W' || f.outcome === 'L' || f.outcome === 'D'
         return (
-          <li key={f.matchId}>
+          <li key={f.matchId} className={hidden(i) ? 'max-sm:hidden' : undefined}>
             <Link
               href={hrefFor(f)}
               className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -55,5 +66,11 @@ export function TeamFixtureList({ hrefFor, fixtures, currentWeek }: {
         )
       })}
     </ul>
+    {fixtures.length > PHONE_ROWS && (
+      <button type="button" aria-expanded={showAll} onClick={() => setShowAll(v => !v)} className="min-h-11 w-full border-t text-sm font-medium text-primary sm:hidden">
+        {showAll ? 'Show fewer' : `Show all ${fixtures.length}`}
+      </button>
+    )}
+    </>
   )
 }

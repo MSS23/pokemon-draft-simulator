@@ -70,20 +70,19 @@ export const DOC_SECTIONS = [
   { id: 'doc-notes', label: 'Notes', title: 'Notes', icon: NotebookPen },
 ] as const satisfies readonly { id: string; label: string; title: string; icon: LucideIcon }[]
 
-/** Gap between the sticky nav and a section heading after a nav tap. */
-const SCROLL_GAP = 8
+/** Gap above a section heading after a nav tap: the 0.75rem in html's scroll-padding-top. */
+const SCROLL_GAP = 12
 
 /**
  * Where the doc nav sticks: under the app header, or under the league's own sticky LeagueNav
- * (`data-league-nav`, sticky top-0 behind the header) when the page has one (/league/[id]/prep).
- * LeagueNav's height changes with its title row, so it is measured, not assumed.
+ * tabs (`data-league-nav`, themselves under the app header) when the page has them (/league/[id]/prep).
  */
 export function useDocNavTop(): number {
   const [top, setTop] = useState(APP_HEADER_PX)
   useEffect(() => {
     const el = document.querySelector<HTMLElement>('[data-league-nav]')
     if (!el) return
-    const measure = () => setTop(Math.max(APP_HEADER_PX, el.offsetHeight))
+    const measure = () => setTop(APP_HEADER_PX + el.offsetHeight)
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
@@ -93,9 +92,9 @@ export function useDocNavTop(): number {
   return top
 }
 
-function Section({ id, title, icon, hint, offset, children }: { id: string; title: string; icon: LucideIcon; hint?: ReactNode; offset: number; children: ReactNode }) {
+function Section({ id, title, icon, hint, children }: { id: string; title: string; icon: LucideIcon; hint?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} data-doc-section className="min-w-0 space-y-2 sm:space-y-3" style={{ scrollMarginTop: offset }}>
+    <section id={id} aria-labelledby={`${id}-h`} data-doc-section className="min-w-0 space-y-2 sm:space-y-3" style={{ scrollMarginTop: SECTION_NAV_PX }}>
       <SectionHeader id={`${id}-h`} as="h3" icon={icon} title={title} hint={hint} />
       {children}
     </section>
@@ -225,7 +224,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       hint="This part needs both teams."
     />
   )
-  const section = (id: typeof DOC_SECTIONS[number]['id']) => ({ ...DOC_SECTIONS.find(s => s.id === id)!, offset: scrollOffset })
+  const section = (id: typeof DOC_SECTIONS[number]['id']) => DOC_SECTIONS.find(s => s.id === id)!
 
   return (
     <article data-matchup-doc className="min-w-0 space-y-4 sm:space-y-6">

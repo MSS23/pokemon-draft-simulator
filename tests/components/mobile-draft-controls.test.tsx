@@ -34,7 +34,7 @@ describe('Mobile draft controls', () => {
     const onChange = vi.fn()
     render(<PokemonGrid pokemon={[]} poolControls={{
       value: { ...DEFAULT_POOL_FILTERS, query: 'fire', hideDrafted: true },
-      onChange, totalCount: 20, canFilterAffordable: true,
+      onChange, availableTotal: 20, canFilterAffordable: true,
     }} />)
     expect(screen.getAllByRole('searchbox')).toHaveLength(1)
     expect(screen.queryByPlaceholderText(/Search by name/)).toBeNull()
@@ -48,11 +48,22 @@ describe('Mobile draft controls', () => {
     expect(onChange).toHaveBeenCalledWith(DEFAULT_POOL_FILTERS)
   })
 
+  it('shows one count, and the filtered count only while a search or filter is on', () => {
+    const mon = (id: string) => ({ id, name: 'Mon' + id, types: [], abilities: [], cost: 5, isLegal: true, stats: { hp: 1, attack: 1, defense: 1, specialAttack: 1, specialDefense: 1, speed: 1, total: 6 } }) as never
+    const grid = (value: typeof DEFAULT_POOL_FILTERS) => <PokemonGrid pokemon={[mon('1'), mon('2')]} draftedPokemonIds={['2']} poolControls={{ value, onChange: vi.fn(), availableTotal: 238, canFilterAffordable: true }} />
+    const { rerender } = render(grid(DEFAULT_POOL_FILTERS))
+    expect(screen.getAllByText(/available/)).toHaveLength(1)
+    expect(screen.getByText(/238 available/)).toBeVisible()
+    expect(screen.queryByText(/Filtered/)).toBeNull()
+    rerender(grid({ ...DEFAULT_POOL_FILTERS, query: 'mon' }))
+    expect(screen.getByText('Filtered: 1')).toBeVisible()
+  })
+
   it('reports applied filters even with the filter panel collapsed', () => {
     const onChange = vi.fn()
     render(<PoolQuickFilters
       value={{ ...DEFAULT_POOL_FILTERS, type: 'fire', query: 'char' }}
-      matchCount={3} totalCount={150} canFilterAffordable onChange={onChange}
+      canFilterAffordable onChange={onChange}
     />)
     const filters = screen.getByRole('button', { name: 'Pool filters (1 active)' })
     expect(filters).toHaveAttribute('aria-expanded', 'false')

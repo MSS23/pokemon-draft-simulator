@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { Copy, Download, ImageIcon } from 'lucide-react'
+import { Copy, Download, ImageIcon, ZoomIn } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { CollapsibleBlock, HQCard } from '@/components/team-hq/ui'
 import { cn } from '@/lib/utils'
 import { notify } from '@/lib/notifications'
@@ -108,11 +109,23 @@ function CardPreview({ card, loading }: { card: ShareCardData; loading: boolean 
 
   return (
     <>
-      <ShareCardCanvas card={card} canvasRef={canvas} onDrawn={setReadyFor} />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" className="h-11 max-sm:flex-1" disabled={!ready} onClick={download}><Download className="mr-1 h-4 w-4" aria-hidden />Download PNG</Button>
         <Button type="button" variant="outline" className="h-11 max-sm:flex-1" disabled={!ready} onClick={copy}><Copy className="mr-1 h-4 w-4" aria-hidden />Copy image</Button>
         <span role="status" className="text-xs text-muted-foreground">{ready ? 'Made on your device. Nothing is uploaded.' : loading ? 'Loading match reports…' : 'Loading sprites…'}</span>
+      </div>
+      {/* From sm up the whole card fits under the buttons; a phone's miniature opens at a readable size. */}
+      <div className="relative">
+        <ShareCardCanvas card={card} canvasRef={canvas} onDrawn={setReadyFor} className="sm:max-h-[calc(100dvh-15rem)] sm:w-auto sm:max-w-full" />
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button type="button" variant="secondary" size="sm" className="absolute bottom-2 right-2 after:absolute after:-bottom-2 after:-right-2 after:h-[40vw] after:w-screen sm:hidden"><ZoomIn className="mr-1 h-4 w-4" aria-hidden />Zoom</Button>
+          </DialogTrigger>
+          <DialogContent aria-describedby={undefined} className="p-3">
+            <DialogTitle className="pr-10 text-base">Card preview</DialogTitle>
+            <div className="overflow-x-auto overscroll-x-contain"><ShareCardCanvas card={card} className="w-[900px] max-w-none" /></div>
+          </DialogContent>
+        </Dialog>
       </div>
     </>
   )

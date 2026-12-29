@@ -29,6 +29,8 @@ export function useDraftRecapData(teams: RecapInput[], formatId?: string, custom
   return {
     teams: recapTeams,
     pool,
+    /** The whole format pool with its prices. */
+    mons: list.data,
     prepData: prep.data,
     loading: dex.isLoading || list.isLoading || prep.isLoading,
     /** Without the catalogue nothing can be graded; without prices or movepools the grade leaves that part out. */

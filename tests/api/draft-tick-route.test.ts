@@ -88,11 +88,17 @@ describe('/api/draft/[id]/tick auth', () => {
     expect((await (await callTick()).json()).detail).toBe('Pikachu')
   })
 
+  it('returns the committed pick, so a notice never depends on whose turn it is by then', async () => {
+    currentUser = 'user_host'
+    tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25', source: 'queue' })
+    expect(await (await callTick()).json()).toEqual({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, pickId: 'pick-4', teamId: 'A', pokemonId: '25' })
+  })
+
   it('says where the pick came from to the picking team only', async () => {
     participants = ['picker', 'rival', 'spectator']
     teamOf = { picker: 'A', rival: 'B', spectator: null }
-    const toast = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4 }
-    tick.mockResolvedValue({ ...toast, source: 'queue', teamId: 'A' })
+    const toast = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4, teamId: 'A' }
+    tick.mockResolvedValue({ ...toast, source: 'queue' })
     const bodyFor = async (user: string | null, headers?: Record<string, string>) => { currentUser = user; return (await callTick(headers)).json() }
     expect(await bodyFor('picker')).toEqual({ ...toast, source: 'queue' })
     for (const other of ['rival', 'spectator']) expect(await bodyFor(other)).toEqual(toast)
@@ -105,8 +111,8 @@ describe('/api/draft/[id]/tick auth', () => {
       expect(await (await callTick({}, id)).json()).toEqual(toast)
     }
     // A result without a team never matches a spectator, who has none either.
-    tick.mockResolvedValue({ ...toast, source: 'queue' })
-    expect(await bodyFor('spectator')).toEqual(toast)
+    tick.mockResolvedValue({ ...toast, teamId: undefined, source: 'queue' })
+    expect(await bodyFor('spectator')).not.toHaveProperty('source')
   })
 
   it('accepts a guest cookie participant (spectators included)', async () => {

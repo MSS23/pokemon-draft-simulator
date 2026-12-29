@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { canDrop, claimBudget, claimNote, lastWaiverRun, nextWaiverRun, pendingBudget, readClaimNote, readWaiverRun, waiverOrderRule } from '@/lib/waiver-rules'
 
 it('waiverOrderRule describes the tiebreak this league uses', () => {
-  expect(waiverOrderRule('ko_diff')).toMatch(/fewest league points first.*KO difference and fewer wins/)
+  expect(waiverOrderRule('ko_diff')).toMatch(/^Fewest league points picks first\. Ties go to the lower KO difference, then fewer wins, then reverse standings order\.$/)
   expect(waiverOrderRule('ko_diff')).not.toMatch(/head-to-head/)
-  expect(waiverOrderRule('record_game_diff_h2h')).toMatch(/worst record first.*game difference.*head-to-head.*KO difference.*by name, Z to A/)
-  expect(waiverOrderRule('ko_diff')).toMatch(/reverse of their order in the table/)
+  expect(waiverOrderRule('record_game_diff_h2h')).toMatch(/^Worst record picks first\..*game difference.*head-to-head.*KO difference.*name, Z to A/)
 })
 
 describe('weekly run', () => {

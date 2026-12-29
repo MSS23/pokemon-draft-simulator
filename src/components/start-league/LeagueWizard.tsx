@@ -16,7 +16,7 @@ import { checkDraftFeasibility } from '@/lib/draft-feasibility'
 import { getFormatById } from '@/lib/formats'
 import {
   fitTimer, newWizard, readWizard, wizardRequest, wizardRoster, wizardTimers, WIZARD_BUDGET, WIZARD_DRAFT_TYPES, WIZARD_FORMATS, WIZARD_NAME_MAX,
-  WIZARD_PLATFORMS, WIZARD_TEAMS, type WizardState, type WizardStep,
+  WIZARD_PLATFORMS, WIZARD_ROSTER, WIZARD_ROSTERS, WIZARD_TEAMS, type WizardState, type WizardStep,
 } from '@/lib/league-wizard'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { validateName } from '@/lib/profanity'
@@ -118,6 +118,9 @@ function Wizard() {
   const [error, setError] = useState<string | null>(null)
   /** What is typed in the budget field while it is being edited; null shows the budget in use. */
   const [budgetText, setBudgetText] = useState<string | null>(null)
+  /** The custom roster field is open; what is typed in it, null once it is left. */
+  const [customRoster, setCustomRoster] = useState(false)
+  const [rosterText, setRosterText] = useState<string | null>(null)
   const saveKey = state?.room ? discordKey(userId, state.room.draftId) : null
   const discord = useSyncExternalStore(onDiscordSave, () => (saveKey && discordSaves.get(saveKey)) || NO_SAVE, () => NO_SAVE)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -213,15 +216,17 @@ function Wizard() {
     return () => { live = false }
   }, [formatId])
 
-  const roster = wizardRoster(state?.formatId ?? '')
+  const roster = state ? wizardRoster(state) : 0
+  const rosterFits = roster >= WIZARD_ROSTER.min && roster <= WIZARD_ROSTER.max
   const costs = pool?.formatId === formatId ? pool?.costs ?? null : null
-  const suggested = useMemo(() => (costs && state ? suggestedBudget(costs, state.teams, roster) : null), [costs, state, roster])
+  const suggested = useMemo(() => (costs && state && rosterFits ? suggestedBudget(costs, state.teams, roster) : null), [costs, state, roster, rosterFits])
 
   if (!state) return <div className="page-narrow"><LoadingLine text="Loading your setup…" /></div>
 
   const set = (patch: Partial<WizardState>) => { setError(null); setState(s => s && { ...s, ...patch }) }
   const go = (step: WizardStep) => {
     setBudgetText(null)
+    setRosterText(null)
     set({ step })
     focusHeading()
   }
@@ -229,9 +234,11 @@ function Wizard() {
   /** The suggested budget is not known yet: a room made now would get a number the host never saw. */
   const pricing = state.budget === null && pool?.formatId !== formatId
   const budget = state.budget ?? suggested ?? 100
+  const rosterProblem = rosterFits ? null : `Use ${WIZARD_ROSTER.min} to ${WIZARD_ROSTER.max} Pokémon.`
+  const isCustomRoster = customRoster || !WIZARD_ROSTERS.some(n => n === roster)
   const setupProblem = budget < WIZARD_BUDGET.min || budget > WIZARD_BUDGET.max
     ? `Use ${WIZARD_BUDGET.min} to ${WIZARD_BUDGET.max} points.`
-    : costs
+    : costs && rosterFits
       ? checkDraftFeasibility({ draftType: state.draftType, maxTeams: state.teams, rosterSize: roster, budgetPerTeam: budget, poolCosts: costs }).issues[0]?.message ?? null
       : null
   const webhookProblem = state.webhook.trim() ? (r => (r.ok ? null : r.error))(validateDiscordWebhookUrl(state.webhook)) : null
@@ -244,7 +251,8 @@ function Wizard() {
       validateName(state.leagueName, { fieldLabel: 'League name', maxLength: WIZARD_NAME_MAX, allowEmpty: true }),
     ].find(r => !r.ok)
     if (problem && !problem.ok) return setError(problem.reason ?? 'Check the names.')
-    if (setupProblem) return setError(`${setupProblem} Go back to Draft to change it.`)
+    const setup = rosterProblem ?? setupProblem
+    if (setup) return setError(`${setup} Go back to Draft to change it.`)
     if (webhookProblem) return setError(webhookProblem)
     creation = { owner: userId!, sent: state, room: requestRoom(state, budget), follower: null }
     void follow(creation)
@@ -261,10 +269,11 @@ function Wizard() {
   )
 
   return (
-    <div className="page-narrow space-y-4">
+    <div className="page-narrow space-y-4 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]">
       <div>
         <h1 className="page-title">Start a league</h1>
         <p className="text-sm text-muted-foreground">Three steps to an invite link.</p>
+        {!state.room && state.step === 1 && !user && !authLoading && <p className="text-xs text-muted-foreground">Set up now; sign in at the end to get your invite link.</p>}
       </div>
 
       <ol aria-label="Progress" className="flex items-center gap-2">
@@ -319,7 +328,7 @@ function Wizard() {
             onSubmit={e => {
               e.preventDefault()
               if (state.step === 1) go(2)
-              else if (state.step === 2) { if (!setupProblem) go(3) }
+              else if (state.step === 2) { if (!setupProblem && !rosterProblem) go(3) }
               else if (user && !busy && !pricing) void create()
             }}
           >
@@ -338,12 +347,33 @@ function Wizard() {
               {state.step === 2 && (
                 <>
                   <Choices legend="Draft type" options={WIZARD_DRAFT_TYPES} value={state.draftType} onChange={draftType => set({ draftType, timer: fitTimer(state.timer, draftType) })} className="sm:grid-cols-2" />
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field id="teams" label="Teams" hint={`${roster} Pokémon each`}>
-                      <select id="teams" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={state.teams} aria-describedby="teams-note" onChange={e => set({ teams: Number(e.target.value), budget: null })}>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                    <Field id="teams" label="Teams">
+                      <select id="teams" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={state.teams} onChange={e => set({ teams: Number(e.target.value), budget: null })}>
                         {Array.from({ length: WIZARD_TEAMS.max - WIZARD_TEAMS.min + 1 }, (_, i) => i + WIZARD_TEAMS.min).map(n => <option key={n} value={n}>{n}</option>)}
                       </select>
                     </Field>
+                    <Field id="roster" label="Pokémon per team">
+                      <select id="roster" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={isCustomRoster ? 'custom' : roster} onChange={e => {
+                        const custom = e.target.value === 'custom'
+                        setCustomRoster(custom)
+                        setRosterText(null)
+                        if (!custom) set({ roster: Number(e.target.value), budget: null })
+                      }}>
+                        {WIZARD_ROSTERS.map(n => <option key={n} value={n}>{n}</option>)}
+                        <option value="custom">Custom</option>
+                      </select>
+                    </Field>
+                    {isCustomRoster && (
+                      <Field id="roster-custom" label="Custom size" error={rosterProblem} hint={`${WIZARD_ROSTER.min} to ${WIZARD_ROSTER.max} Pokémon`}>
+                        <Input id="roster-custom" type="number" inputMode="numeric" min={WIZARD_ROSTER.min} max={WIZARD_ROSTER.max} className={FIELD} aria-invalid={!!rosterProblem} aria-describedby="roster-custom-note"
+                          value={rosterText ?? roster} onBlur={() => setRosterText(null)}
+                          onChange={e => {
+                            setRosterText(e.target.value)
+                            set({ roster: e.target.value === '' ? null : Math.min(99, Math.max(0, Math.trunc(Number(e.target.value)) || 0)), budget: null })
+                          }} />
+                      </Field>
+                    )}
                     <Field id="timer" label={state.draftType === 'auction' ? 'Bid timer' : 'Pick timer'} hint={state.draftType === 'auction' ? 'Also how long a coach has to nominate.' : undefined}>
                       <select id="timer" className={cn(HQ_SELECT, 'h-11 w-full text-base sm:text-sm md:h-11')} value={state.timer} aria-describedby={state.draftType === 'auction' ? 'timer-note' : undefined} onChange={e => set({ timer: Number(e.target.value) })}>
                         {wizardTimers(state.draftType).map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -358,14 +388,14 @@ function Wizard() {
                         set({ budget: e.target.value === '' ? null : Math.min(99999, Math.max(0, Math.trunc(Number(e.target.value)) || 0)) })
                       }} />
                   </Field>
-                  <div className="flex justify-between gap-2">{back(1)}<Button type="submit" disabled={!!setupProblem} className="min-h-11 flex-1 sm:flex-none sm:px-8">Next: Invite</Button></div>
+                  <div className="flex justify-between gap-2">{back(1)}<Button type="submit" disabled={!!setupProblem || !!rosterProblem} className="min-h-11 flex-1 sm:flex-none sm:px-8">Next: Invite</Button></div>
                 </>
               )}
 
               {state.step === 3 && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {format?.shortName} · {WIZARD_DRAFT_TYPES.find(d => d.id === state.draftType)!.title} · {state.teams} teams · {pricing ? '…' : budget} points · {state.timer ? wizardTimers(state.draftType).find(t => t.value === state.timer)?.label : 'no timer'}
+                    {format?.shortName} · {WIZARD_DRAFT_TYPES.find(d => d.id === state.draftType)!.title} · {state.teams} teams · {roster} Pokémon each · {pricing ? '…' : budget} points · {state.timer ? `${wizardTimers(state.draftType).find(t => t.value === state.timer)?.label} per ${state.draftType === 'auction' ? 'lot' : 'pick'}` : 'no timer'}
                   </p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field id="coach" label="Your name"><Input id="coach" className={FIELD} maxLength={WIZARD_NAME_MAX} autoComplete="nickname" value={state.coachName} onChange={e => set({ coachName: e.target.value })} /></Field>

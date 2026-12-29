@@ -8,8 +8,6 @@ import { ATTACK_TYPES, DEFAULT_POOL_FILTERS, type PoolFilters } from './room-log
 export interface PoolQuickFiltersProps {
   value: PoolFilters
   onChange: (next: PoolFilters) => void
-  matchCount: number
-  totalCount: number
   /** Hide "Affordable for me" when the viewer has no team / tiered draft. */
   canFilterAffordable: boolean
   /** Move names for the "Learns move" box (prep data); empty until loaded. */
@@ -35,7 +33,7 @@ const chip = (on: boolean) => cn(
 )
 
 export const PoolQuickFilters = memo(function PoolQuickFilters({
-  value, onChange, matchCount, totalCount, canFilterAffordable, moveOptions, onLearnsFocus, className,
+  value, onChange, canFilterAffordable, moveOptions, onLearnsFocus, className,
   sortControl, extraFilterCount = 0, open, onToggleFilters, onClearExtra,
 }: PoolQuickFiltersProps) {
   const set = (patch: Partial<PoolFilters>) => onChange({ ...value, ...patch })
@@ -61,9 +59,9 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
   const num = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? null : Number(s))
 
   return (
-    <div className={cn('mb-3 space-y-2', className)} role="search" aria-label="Spotlight">
-      <div className="flex items-center gap-1.5">
-        <div className="relative min-w-0 flex-1">
+    <div className={cn('space-y-2', className)} role="search" aria-label="Spotlight">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="relative min-w-[9rem] flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <input
             id={POOL_SEARCH_ID}
@@ -71,15 +69,13 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
             type="search"
             value={value.query}
             onChange={e => set({ query: e.target.value })}
-            placeholder="Name, type or cost"
+            placeholder="Name, type, cost"
             title='Search by name, type, ability or cost. Try "fire <=12".'
             aria-label="Spotlight search"
             className="w-full h-11 rounded-lg border bg-background pl-9 pr-3 text-base md:text-sm"
           />
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-          {matchCount}/{totalCount}
-        </span>
+        {sortControl}
         <button
           type="button"
           aria-expanded={filtersOpen}
@@ -94,10 +90,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
           <span className="hidden sm:inline">Filters</span>
           {filterCount > 0 && filterCount}
         </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {sortControl}
-        <button type="button" className={chip(value.hideDrafted)} aria-pressed={value.hideDrafted}
+        <button type="button" className={cn(chip(value.hideDrafted), 'max-md:hidden')} aria-pressed={value.hideDrafted}
           onClick={() => set({ hideDrafted: !value.hideDrafted })}>Hide drafted</button>
         {active && (
           <button type="button" className={cn(chip(false), 'inline-flex items-center gap-1')} onClick={() => { setLearnsText(''); onClearExtra?.(); onChange(DEFAULT_POOL_FILTERS) }}>
@@ -109,6 +102,8 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
         'flex-wrap gap-1.5 pb-1',
         filtersOpen ? 'flex' : 'hidden',
       )}>
+        <button type="button" className={cn(chip(value.hideDrafted), 'md:hidden')} aria-pressed={value.hideDrafted}
+          onClick={() => set({ hideDrafted: !value.hideDrafted })}>Hide drafted</button>
         <p className="w-full text-xs text-muted-foreground">Combine types, abilities and prices in search, like “fire &lt;=12”. Use #25 for a Pokédex number.</p>
         {onLearnsFocus && (
           <div className="relative shrink-0">

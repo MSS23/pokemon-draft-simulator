@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard' }))
+const nav = vi.hoisted(() => ({ query: '' }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useSearchParams: () => new URLSearchParams(nav.query) }))
 
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileSidebar } from '@/components/layout/MobileSidebar'
@@ -15,6 +16,19 @@ describe('icon-only nav controls', () => {
     render(<MobileBottomNav />)
     expect(screen.getByRole('link', { name: 'New' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('offers Leagues when signed in and Browse when not, with one current page', () => {
+    nav.query = 'view=leagues'
+    const { unmount } = render(<MobileBottomNav signedIn />)
+    const links = screen.getAllByRole('link')
+    expect(links.map(l => l.textContent)).toEqual(['Home', 'Leagues', 'New', 'Join', 'History'])
+    expect(links[1]).toHaveAttribute('href', '/dashboard?view=leagues')
+    expect(links.filter(l => l.getAttribute('aria-current') === 'page').map(l => l.textContent)).toEqual(['Leagues'])
+    unmount()
+    nav.query = ''
+    render(<MobileBottomNav signedIn={false} />)
+    expect(screen.getAllByRole('link').map(l => l.textContent)).toEqual(['Home', 'Browse', 'New', 'Join', 'History'])
   })
 
   it('names the hamburger trigger', () => {

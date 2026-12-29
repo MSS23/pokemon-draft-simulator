@@ -13,8 +13,9 @@ import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { createMockDraft, type MockPokemon } from '@/lib/mock-draft/engine'
 import { useDraftTimers } from '@/hooks/useDraftTimers'
+import { useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
-import { autoPickNotice, autoPickToastId, claimAutoPickNotice } from '@/lib/auto-pick-notice'
+import { announceAutoPick, autoPickNotice, autoPickToastId, claimAutoPickNotice, pickFromTick } from '@/lib/auto-pick-notice'
 import { presenceRows, uniquePicks } from '@/lib/draft-resync'
 
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks() })
@@ -111,50 +112,101 @@ describe('auto-pick notice', () => {
     expect(autoPickNotice({ name: 'charizard-mega-y', source: 'queue', own: true })).toEqual({
       title: 'Mega Charizard Y was auto-picked for you', message: 'Time ran out, so we took the first available Pokémon in your queue.' })
     expect(autoPickNotice({ name: 'garchomp', source: 'best_available', own: true }).message).toContain('best available you can afford, by points')
-    expect(autoPickNotice({ name: 'garchomp', source: 'queue', own: false }).message).toBe('Time ran out. Garchomp was auto-picked.')
+    expect(autoPickNotice({ name: 'garchomp', source: 'queue', own: false }).message).toBe('Garchomp was auto-picked.')
   })
-  it('announces a turn once', () => {
-    expect(claimAutoPickNotice('d', 4, { now: 0 })).toBe(true)
-    expect(claimAutoPickNotice('d', 4, { now: 1000 })).toBe(false)
-    expect(claimAutoPickNotice('d', 5, { now: 1000 })).toBe(true)
-    expect(claimAutoPickNotice('d', 4, { now: 31_000 })).toBe(true)
+  it('names the actual team to everyone else', () => {
+    expect(autoPickNotice({ name: 'garchomp', own: false, teamName: 'Ember Knights' }).message).toBe('Garchomp was auto-picked for Ember Knights.')
+  })
+  it('announces a pick once, however long ago, and an undone turn again because its new pick has a new id', () => {
+    expect(claimAutoPickNotice('d4')).toBe(true)
+    act(() => { vi.advanceTimersByTime(3_600_000) })
+    expect(claimAutoPickNotice('d4')).toBe(false)
+    expect(claimAutoPickNotice('d4-redo')).toBe(true)
   })
   it('guesses no source: without one the message is neutral', () => {
     expect(autoPickNotice({ name: 'garchomp', own: true }).message).toBe('Time ran out before you picked.')
-    expect(autoPickNotice({ name: 'garchomp', own: true, reason: 'auto_draft' }).message).toBe('Auto-draft is on.')
+    expect(autoPickNotice({ name: 'garchomp', own: true, reason: 'auto_draft' }).message).toBe('Instant queue picks are on.')
     expect(autoPickNotice({ name: 'garchomp', source: 'queue', own: true, reason: 'auto_draft' }).message).toContain('your queue')
   })
   it('lets the reply that knows the source through after a neutral notice, never the other way round', () => {
-    expect(claimAutoPickNotice('e', 1, { now: 0 })).toBe(true)
-    expect(claimAutoPickNotice('e', 1, { sourced: true, now: 100 })).toBe(true)
-    expect(claimAutoPickNotice('e', 1, { sourced: true, now: 200 })).toBe(false)
-    expect(claimAutoPickNotice('e', 2, { sourced: true, now: 0 })).toBe(true)
-    expect(claimAutoPickNotice('e', 2, { now: 100 })).toBe(false)
+    expect(claimAutoPickNotice('e1')).toBe(true)
+    expect(claimAutoPickNotice('e1', true)).toBe(true)
+    expect(claimAutoPickNotice('e1', true)).toBe(false)
+    expect(claimAutoPickNotice('e2', true)).toBe(true)
+    expect(claimAutoPickNotice('e2')).toBe(false)
   })
   it('replaces the neutral notice when the room saw the pick before the tick reply', async () => {
     vi.setSystemTime(new Date('2026-12-29T12:00:00Z'))
     vi.stubGlobal('fetch', vi.fn(async () => {
-      claimAutoPickNotice('race', 7) // the room's own-team watcher wins the race
-      return { ok: true, json: async () => ({ action: 'auto_picked', detail: 'garchomp', source: 'queue', turn: 7 }) }
+      claimAutoPickNotice('race-7') // the room's own-team watcher wins the race
+      return { ok: true, json: async () => ({ action: 'auto_picked', detail: 'garchomp', source: 'queue', turn: 7, pickId: 'race-7', teamId: 'a' }) }
     }))
-    renderHook(() => useDraftTimers({ turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, draftId: 'race', roomCode: 'ABC' }))
+    renderHook(() => useDraftTimers({ turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, viewerTeamId: 'a', draftId: 'race', roomCode: 'ABC' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('your queue'), { duration: 10000, id: autoPickToastId('race', 7) })
+    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('your queue'), { duration: 10000, id: autoPickToastId('race-7') })
   })
 
   it('says what the server picked once, and never posts two ticks in parallel', async () => {
     vi.setSystemTime(new Date('2026-12-29T12:00:00Z'))
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ action: 'auto_picked', detail: 'garchomp', source: 'best_available', turn: 7 }) }))
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ action: 'auto_picked', detail: 'garchomp', source: 'best_available', turn: 7, pickId: 'timer-7', teamId: 'a' }) }))
     vi.stubGlobal('fetch', fetchMock)
     const { result } = renderHook(() => useDraftTimers({
-      turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, draftId: 'timer-draft', roomCode: 'ABC',
+      turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, viewerTeamId: 'a', draftId: 'timer-draft', roomCode: 'ABC',
     }))
     await act(async () => { await vi.advanceTimersByTimeAsync(600) })
     // A second trigger for the same turn neither posts in parallel nor repeats the toast.
     await act(async () => { await Promise.all([result.current.handleAutoSkip(), result.current.handleAutoSkip()]) })
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(notify.info).toHaveBeenCalledTimes(1)
-    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('best available'), { duration: 10000, id: autoPickToastId('timer-draft', 7) })
+    expect(notify.info).toHaveBeenCalledWith('Garchomp was auto-picked for you', expect.stringContaining('best available'), { duration: 10000, id: autoPickToastId('timer-7') })
+  })
+})
+
+describe('auto-pick notices when ticks race', () => {
+  // Alpha times out, then Beta at once: two committed picks, whoever asked for the tick.
+  const first = { action: 'auto_picked', detail: 'garchomp', turn: 7, pickId: 'x7', teamId: 'a', pokemonId: '445' }
+  const second = { action: 'auto_picked', detail: 'eevee', turn: 8, pickId: 'x8', teamId: 'b', pokemonId: '133' }
+  const row = (p: typeof first) => ({ id: p.pickId, team_id: p.teamId, pokemon_id: p.pokemonId, pokemon_name: p.detail })
+  const names = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
+  const personal = () => notify.info.mock.calls.filter(c => String(c[0]).includes('for you')).map(c => c[0])
+
+  // The reply can name a pick for the other team, because the draft moved on before this client's tick ran.
+  it.each(['a', 'b'])('gives team %s exactly one personal notice, its own, out of order and across a reconnect', viewerTeamId => {
+    const tag = (p: typeof first) => ({ ...p, pickId: `${viewerTeamId}-${p.pickId}` })
+    const [one, two] = [tag(first), tag(second)]
+    const reply = (p: typeof first) => announceAutoPick(
+      pickFromTick({ ...p, ...(p.teamId === viewerTeamId && { source: 'queue' as const }) })!,
+      { viewerTeamId, teamName: names.find(t => t.id === p.teamId)!.name })
+    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: viewerTeamId, timedOut: true, autoDraft: false, attemptedPickRef: { current: null } }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
+
+    reply(two) // the later pick's reply lands first
+    room.rerender({ picks: [row(one), row(two)] }) // then the refreshed draft, with both
+    reply(one)
+    room.rerender({ picks: [] }) // reconnect: a stale snapshot, then the full one again
+    room.rerender({ picks: [row(one), row(two)] })
+    reply(one); reply(two)
+
+    const mine = viewerTeamId === 'a' ? 'Garchomp' : 'Eevee'
+    expect(new Set(personal())).toEqual(new Set([`${mine} was auto-picked for you`]))
+    // At most the neutral notice and the sourced one that replaces it, under one toast id.
+    const ids = notify.info.mock.calls.filter(c => String(c[0]).includes('for you')).map(c => c[2].id)
+    expect(new Set(ids).size).toBe(1)
+    const rival = viewerTeamId === 'a' ? 'Eevee was auto-picked for Beta.' : 'Garchomp was auto-picked for Alpha.'
+    expect(notify.info.mock.calls.filter(c => c[1] === rival)).toHaveLength(1)
+  })
+
+  it('does not tell the player on the clock that they got a pick committed for another team', async () => {
+    vi.setSystemTime(new Date('2026-12-29T12:00:00Z'))
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ...second, pickId: 'late-8' }) })))
+    renderHook(() => useDraftTimers({ turnStartedAt: '2026-12-29T11:59:00Z', timeLimit: 30, isDrafting: true, isUserTurn: true, viewerTeamId: 'a', teams: names, draftId: 'late', roomCode: 'ABC' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(notify.info).toHaveBeenCalledExactlyOnceWith('Auto-pick', 'Eevee was auto-picked for Beta.', { duration: 4000, id: autoPickToastId('late-8') })
+  })
+
+  it('never calls a pick this tab made an auto-pick', () => {
+    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: 'a', timedOut: true, autoDraft: false, attemptedPickRef: { current: '445' } }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
+    room.rerender({ picks: [row({ ...first, pickId: 'mine' })] })
+    expect(notify.info).not.toHaveBeenCalled()
   })
 })
 
@@ -180,12 +232,21 @@ describe('mock draft timer', () => {
 
 describe('team strip on phones', () => {
   const strip = Array.from({ length: 6 }, (_, i) => ({ id: `t${i + 1}`, name: `A Very Long Team Name ${i + 1}`, draftOrder: i + 1, picks: [], pickTurns: [], pickCosts: [], budgetRemaining: 100 }))
-  it('puts NEXT straight after the team name', () => {
+  it('puts NEXT first on the line under the name, at the card edge that is always in view', () => {
     render(<TeamsStrip variant="chips" teams={strip} maxPicks={6} currentTeamId="t1" nextUpIds={['t2', 't3']} picksUntilViewer={null} pokemonById={new Map()} />)
     const badge = within(screen.getByTestId('team-chip-t2')).getByText('Next')
-    expect(badge.previousElementSibling).toHaveTextContent('A Very Long Team Name 2')
+    expect(badge.nextElementSibling).toHaveAttribute('data-testid', 'team-slots')
     expect(badge.className).toContain('shrink-0')
-    expect(badge.previousElementSibling?.className).not.toContain('flex-1')
+  })
+  it.each(['Lagoon Lancers', 'Emerald Lightning Riders'])('keeps the whole name, You and Now for %s', name => {
+    render(<TeamsStrip variant="chips" teams={[{ ...strip[0], name }, strip[1]]} maxPicks={6} currentTeamId="t1" viewerTeamId="t1" nextUpIds={['t2']} picksUntilViewer={0} pokemonById={new Map()} />)
+    const chip = within(screen.getByTestId('team-chip-t1'))
+    // The name has the first line to itself: no avatar and no status beside it.
+    expect(chip.getByText(name).parentElement).toHaveTextContent(new RegExp(`^${name}$`))
+    expect(chip.getByText('You')).toBeInTheDocument()
+    expect(chip.getByText('Now')).toBeInTheDocument()
+    // The top banner already says it is your turn.
+    expect(screen.queryByText("You're on the clock")).toBeNull()
   })
   it('scrolls so the team on the clock and the next one are both in view', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {

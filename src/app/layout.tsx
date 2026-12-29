@@ -14,7 +14,7 @@ import { Header } from "@/components/layout/Header";
 import { TourProvider } from "@/components/tour/TourProvider";
 import { PerformanceMonitorProvider } from "@/components/providers/PerformanceMonitorProvider";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
-import { Toaster } from "sonner";
+import { AppToaster } from "@/components/ui/app-toaster";
 import { validateEnv } from "@/lib/env";
 
 // Validate environment variables at startup
@@ -151,7 +151,7 @@ export default async function RootLayout({
               >
                 <ImagePreferenceProvider>
                   <AuthProvider>
-                    <Toaster position="top-center" richColors />
+                    <AppToaster />
                     <QueryProvider>
                       <a
                         href="#main"

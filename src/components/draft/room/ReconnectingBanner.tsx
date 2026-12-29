@@ -36,7 +36,7 @@ export function ReconnectingBanner({ offline, connected, onRetry }: {
       <RefreshCw className="h-4 w-4 shrink-0 text-amber-300 motion-safe:animate-spin" aria-hidden="true" />
       <p className="min-w-0 flex-1">
         <strong>Reconnecting…</strong>{' '}
-        {offline ? 'The clock may be behind. You can pick again once the draft has refreshed.' : 'Live updates dropped. Picks still refresh every few seconds.'}
+        {offline ? 'The clock may be behind. You can pick again once the draft has refreshed.' : 'Picks still refresh every few seconds.'}
       </p>
       <Button size="sm" variant="secondary" className="h-11 shrink-0" onClick={onRetry}>Retry now</Button>
     </div>

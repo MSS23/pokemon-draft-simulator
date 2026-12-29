@@ -6,11 +6,13 @@
  * component, in localStorage.
  */
 
+import type { PrepTarget } from '@/lib/league-schedule-view'
+
 export type StepStatus = 'done' | 'todo' | 'blocked'
 export type StepAction = 'create-season' | 'post-discord' | 'copy-roster'
 export type StepId =
   | 'review-rosters' | 'create-season' | 'tera-declarations' | 'discord-results'
-  | 'copy-roster' | 'declare-captains' | 'build-team' | 'prep-week1'
+  | 'copy-roster' | 'declare-captains' | 'build-team' | 'prep-next'
 
 export interface LaunchpadStep {
   id: StepId
@@ -32,8 +34,6 @@ export interface LaunchpadSection {
   done: number
 }
 
-export interface FirstMatch { week: number; opponentId: string }
-
 export interface LaunchpadSnapshot {
   viewer: { isHost: boolean; isCommissioner: boolean; teamId: string | null }
   room: string
@@ -44,10 +44,10 @@ export interface LaunchpadSnapshot {
   leagueUnknown?: boolean
   /** Weeks with at least one match; null while loading. */
   scheduleWeeks: number | null
-  /** The viewer's first scheduled match; its week is not always 1 (byes). */
-  firstMatch: FirstMatch | null
+  /** What the viewer preps next (prepTarget). */
+  next: PrepTarget | null
   tera: { enabled: boolean; declaredTeamIds: string[]; deadline: string | null }
-  /** null = Discord settings not readable (not migrated, or still loading). */
+  /** null = Discord settings not readable (not migrated, or still loading): the step is left out and not counted. */
   discord: { connected: boolean; enabled: boolean; posted: boolean } | null
   /** Roster copied during this visit (not stored). */
   copied: boolean
@@ -61,12 +61,13 @@ const SEASON_UNKNOWN = 'Your season is not loaded yet. See the note above.'
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** The viewer's prep links: league prep for a season, else the draft's own prep. */
-export function prepHref(s: Pick<LaunchpadSnapshot, 'room' | 'league'> & { viewer: { teamId: string | null } }, opts: { opponent?: string | null; tab?: 'build' } = {}): string {
+export function prepHref(s: Pick<LaunchpadSnapshot, 'room' | 'league'> & { viewer: { teamId: string | null } }, opts: { opponent?: string; week?: number; tab?: 'build' } = {}): string {
   const team = s.viewer.teamId
   const base = s.league && !s.league.knockout ? `/league/${s.league.id}/prep` : `/draft/${s.room}/prep`
   const q = new URLSearchParams()
   if (team) q.set('team', team)
   if (opts.opponent) q.set('opponent', opts.opponent)
+  if (opts.week) q.set('week', String(opts.week))
   if (opts.tab) q.set('tab', opts.tab)
   const qs = q.toString()
   return qs ? `${base}?${qs}` : base
@@ -74,16 +75,10 @@ export function prepHref(s: Pick<LaunchpadSnapshot, 'room' | 'league'> & { viewe
 
 function commissionerSteps(s: LaunchpadSnapshot): LaunchpadStep[] {
   const steps: LaunchpadStep[] = []
-  const short = s.teams.filter(t => t.picks < s.minRoster)
-  steps.push({
-    id: 'review-rosters',
-    title: 'Review rosters',
-    status: short.length ? 'todo' : 'done',
-    detail: short.length
-      ? `${short.length} of ${plural(s.teams.length, 'roster')} short of ${s.minRoster}: ${short.map(t => t.name).join(', ')}`
-      : `All ${plural(s.teams.length, 'roster')} have ${s.minRoster} or more`,
-    href: '#team-rosters',
-  })
+  // Short rosters are the page's one commissioner alert (shortRosters), not a second warning here.
+  if (!shortRosters(s.teams, s.minRoster)) {
+    steps.push({ id: 'review-rosters', title: 'Review rosters', status: 'done', detail: `All ${plural(s.teams.length, 'roster')} have ${s.minRoster} or more`, href: '#team-rosters' })
+  }
 
   if (s.leagueUnknown) {
     steps.push({ id: 'create-season', title: 'Create the season', status: 'blocked', detail: SEASON_UNKNOWN })
@@ -116,10 +111,9 @@ function commissionerSteps(s: LaunchpadSnapshot): LaunchpadStep[] {
 
   const discordHref = `/draft/${s.room}/discord`
   const d = s.discord
-  steps.push(
-    !d ? { id: 'discord-results', title: 'Post draft results to Discord', status: 'blocked', detail: 'Discord settings are not available yet.', href: discordHref }
-    : d.posted ? { id: 'discord-results', title: 'Post draft results to Discord', status: 'done', detail: 'Posted to Discord', href: discordHref }
-    : !d.connected ? { id: 'discord-results', title: 'Post draft results to Discord', status: 'todo', detail: 'Connect a Discord webhook first.', href: discordHref }
+  if (d) steps.push(
+    d.posted ? { id: 'discord-results', title: 'Post draft results to Discord', status: 'done', detail: 'Posted to Discord', href: discordHref }
+    : !d.connected ? { id: 'discord-results', title: 'Connect Discord to post results', status: 'todo', detail: 'Add a channel webhook, then post every roster in one tap.', href: discordHref }
     : !d.enabled ? { id: 'discord-results', title: 'Post draft results to Discord', status: 'blocked', detail: 'Draft results posts are turned off in Discord settings.', href: discordHref }
     : { id: 'discord-results', title: 'Post draft results to Discord', status: 'todo', detail: 'One message per team roster, posted once.', action: 'post-discord' },
   )
@@ -154,22 +148,16 @@ function coachSteps(s: LaunchpadSnapshot, teamId: string): LaunchpadStep[] {
     title: 'Build my team',
     status: s.built ? 'done' : 'todo',
     detail: s.built ? 'Build saved on this device' : 'Sets, items and moves for your team.',
-    href: prepHref(s, { opponent: s.firstMatch?.opponentId, tab: 'build' }),
+    href: prepHref(s, s.next?.kind === 'match' ? { opponent: s.next.opponentId, week: s.next.week, tab: 'build' } : { tab: 'build' }),
   })
 
-  steps.push(s.firstMatch
-    ? {
-      id: 'prep-week1',
-      title: `Prep Week ${s.firstMatch.week}`,
-      status: 'todo',
-      detail: `Week ${s.firstMatch.week} vs ${s.teams.find(t => t.id === s.firstMatch!.opponentId)?.name ?? 'your opponent'}`,
-      href: prepHref(s, { opponent: s.firstMatch.opponentId }),
-    }
+  steps.push(s.next
+    ? { id: 'prep-next', title: s.next.label, status: s.next.kind === 'finished' ? 'done' : 'todo', detail: s.next.detail, href: nextHref(s, s.next) }
     : {
-      id: 'prep-week1',
-      title: 'Prep Week 1',
+      id: 'prep-next',
+      title: s.league || s.leagueUnknown ? 'Prep your next match' : 'Prep Week 1',
       status: 'blocked',
-      detail: s.leagueUnknown ? SEASON_UNKNOWN : s.league && !s.league.knockout && s.scheduleWeeks === null ? 'Checking the schedule…' : 'Your Week 1 opponent shows once the schedule is made. Prep any opponent meanwhile.',
+      detail: s.leagueUnknown ? SEASON_UNKNOWN : s.league && !s.league.knockout && s.scheduleWeeks === null ? 'Checking the schedule…' : 'Your opponent shows once the schedule is made. Prep any opponent meanwhile.',
       href: prepHref(s),
     })
   return steps
@@ -185,29 +173,28 @@ export function launchpadSections(s: LaunchpadSnapshot): LaunchpadSection[] {
   return sections
 }
 
+/** Where the shared prep action leads: league prep for that match, or the standings when the season is over for this team. */
+export function nextHref(s: Parameters<typeof prepHref>[0], next: PrepTarget | null): string {
+  if (next?.kind === 'finished' && s.league) return `/league/${s.league.id}`
+  return prepHref(s, next?.kind === 'match' ? { opponent: next.opponentId, week: next.week } : {})
+}
+
 /** The recap's links for a coach. They name the opponent, because prep otherwise opens on the one it last saved. */
-export function recapSteps(room: string, league: LaunchpadSnapshot['league'], teamId: string, first: FirstMatch | null) {
+export function recapSteps(room: string, league: LaunchpadSnapshot['league'], teamId: string, next: PrepTarget | null) {
   const to = { room, league, viewer: { teamId } }
-  const opponent = first?.opponentId
   return {
     kind: 'room' as const,
-    build: prepHref(to, { opponent, tab: 'build' }),
-    prep: prepHref(to, { opponent }),
-    prepLabel: first ? `Prep Week ${first.week}` : 'Prep a matchup',
+    build: prepHref(to, next?.kind === 'match' ? { opponent: next.opponentId, week: next.week, tab: 'build' } : { tab: 'build' }),
+    prep: nextHref(to, next),
+    prepLabel: next?.label ?? 'Prep a matchup',
   }
 }
 
-/** A team's first match: the lowest week with one that is not cancelled. */
-export function firstMatch(
-  weeks: { weekNumber: number; matches: { homeTeamId: string; awayTeamId: string; status: string }[] }[],
-  teamId: string | null,
-): FirstMatch | null {
-  if (!teamId) return null
-  for (const w of [...weeks].sort((a, b) => a.weekNumber - b.weekNumber)) {
-    const m = w.matches.find(x => x.status !== 'cancelled' && (x.homeTeamId === teamId || x.awayTeamId === teamId))
-    if (m) return { week: w.weekNumber, opponentId: m.homeTeamId === teamId ? m.awayTeamId : m.homeTeamId }
-  }
-  return null
+/** The one roster warning a commissioner sees; null when every roster is full. */
+export function shortRosters(teams: LaunchpadSnapshot['teams'], minRoster: number): string | null {
+  const short = teams.filter(t => t.picks < minRoster)
+  if (!short.length) return null
+  return `${short.length} of ${plural(teams.length, 'roster')} short of ${minRoster}: ${short.map(t => `${t.name} (${t.picks})`).join(', ')}`
 }
 
 /** Species-only Showdown paste of a roster (one tap from the launchpad). Names are the picks' title-cased slugs. */

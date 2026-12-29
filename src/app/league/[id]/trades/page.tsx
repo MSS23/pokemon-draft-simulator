@@ -12,8 +12,8 @@ import { TradeService } from '@/lib/trade-service'
 import type { TradeWithDetails, LeagueActivityItem } from '@/lib/trade-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import {
-  ArrowLeftRight, Clock, CheckCircle, XCircle, Send, Inbox, History,
-  Shield, Activity, Repeat, Swords, UserPlus,
+  ArrowLeftRight, CheckCircle, XCircle, Send, Inbox, History,
+  Shield, Activity, Repeat, Swords, UserPlus, ChevronDown,
 } from 'lucide-react'
 import { formatPokemonName } from '@/utils/pokemon'
 import type { League, Team, Pick, ExtendedLeagueSettings } from '@/types'
@@ -23,12 +23,13 @@ import { supabase, type Database } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
+import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
-import { formatTradeDeadline, leagueTradeWindow, leagueTimeZone, tradeEffectCopy } from '@/lib/trade-deadline'
-import { needsReview, readTradeReview, rosterRules, tradeImpact, type TradeSide } from '@/lib/trade-rules'
-import { EMPTY_OFFER, SideCheck, TradeBuilder, type OfferDraft, type TradeTeam } from '@/components/league/trades/TradeBuilder'
+import { formatLeagueTime, formatTradeDeadline, leagueTradeWindow, leagueTimeZone, tradeEffectCopy, zoned } from '@/lib/trade-deadline'
+import { countdown, needsReview, readTradeReview, reviewState, rosterRules, tradeImpact, type TradeReview, type TradeSide } from '@/lib/trade-rules'
+import { EMPTY_OFFER, TradeBuilder, TradeCheck, type OfferDraft, type TradeTeam } from '@/components/league/trades/TradeBuilder'
 import { TradeReviewStatus } from '@/components/league/trades/TradeReviewStatus'
-import { TradeTimeline } from '@/components/league/trades/TradeTimeline'
+import { TradeTimeline, tradeOutcome } from '@/components/league/trades/TradeTimeline'
 import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 
@@ -60,7 +61,7 @@ const sideOf = (teams: Team[], picks: PickWithTeam[], teamId: string, gives: str
   return { name: team?.name ?? 'Team', budgetRemaining: team?.budgetRemaining ?? null, roster: picks.filter(p => p.teamId === teamId), gives }
 }
 
-function OfferClock({ due }: { due: number }) {
+function OfferClock({ due, timeZone }: { due: number; timeZone: string }) {
   const [now, setNow] = useState(Date.now)
   const reached = due <= now
   useEffect(() => {
@@ -74,10 +75,10 @@ function OfferClock({ due }: { due: number }) {
     }
   }, [now, due, reached])
   return (
-    <div className="my-2 flex flex-wrap items-center gap-x-2 rounded-lg bg-muted px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-x-2 rounded-lg bg-muted px-3 py-2 text-xs">
       <strong className={reached ? 'text-amber-800 dark:text-amber-300' : 'tabular-nums'}>{reminderLabel(due, now)}</strong>
       <time dateTime={new Date(due).toISOString()} className="text-muted-foreground">
-        {new Date(due).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
+        {formatLeagueTime(due, timeZone)}
       </time>
     </div>
   )
@@ -104,6 +105,7 @@ export default function TradesPage() {
 
   const [weekChoice, setWeekChoice] = useState<number>()
   const [savingReview, setSavingReview] = useState(false)
+  const [openPanel, setOpenPanel] = useState<'week' | 'rules' | null>(null)
   const currentWeek = league?.currentWeek || 1
   const tradeWeek = weekChoice ?? currentWeek
   const seasonWeeks = Math.max(currentWeek, league?.totalWeeks || 1)
@@ -383,7 +385,7 @@ export default function TradesPage() {
       const rule = readTradeReview(latest)
       await TradeService.respondToTrade(tradeId, accepted, needsReview(rule))
       notify.success(!accepted ? 'Trade declined'
-        : rule.requireApproval ? 'Accepted · awaiting admin approval'
+        : rule.requireApproval ? 'Accepted · awaiting commissioner'
         : rule.vetoHours ? `Accepted · completes in ${rule.vetoHours} hours unless vetoed`
         : 'Trade completed')
       if (accepted && !needsReview(rule)) await refreshRosters()
@@ -518,13 +520,22 @@ export default function TradesPage() {
       const verified = await LeagueService.getLeagueSettings(leagueId)
       if (!verified.requireCommissionerApproval) throw new Error('Review setting was not saved')
       setSettings(verified)
-      notify.success('Admin approval enabled')
+      notify.success('Commissioner approval enabled')
     } catch {
-      notify.error('Could not enable admin approval. Reload and try again.')
+      notify.error('Could not enable commissioner approval. Reload and try again.')
     } finally {
       setSavingReview(false)
     }
   }
+
+  const weekPending = weekTrades.filter(t => t.status === 'proposed' || (t.status === 'accepted' && t.commissioner_approved !== false)).length
+  const cardProps = { getPickName, getPickPokemonId, teamColorMap, timeZone, review, viewerTeamId: userTeamId, now }
+  const panelButton = (panel: 'week' | 'rules', label: string) => (
+    <button type="button" aria-expanded={openPanel === panel} aria-controls={openPanel === panel ? `trade-panel-${panel}` : undefined} onClick={() => setOpenPanel(openPanel === panel ? null : panel)}
+      className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted">
+      {label}<ChevronDown className={cn('h-4 w-4 transition-transform', openPanel === panel && 'rotate-180')} aria-hidden="true" />
+    </button>
+  )
 
   const counterTrade = trades.find(t => t.id === counteringTradeId && t.status === 'proposed')
 
@@ -540,31 +551,38 @@ export default function TradesPage() {
         isMember={!!userTeamId}
       />
       <div className="page-wide">
-        <section className="mb-4 rounded-xl border bg-card p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="page-title">Weekly trades</h1>
+        <h1 className="sr-only">Trades</h1>
+        <section aria-label="Trade week" className="mb-4 rounded-xl border bg-card px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2">
             <select id="trade-week" name="trade-week" aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
-              className="min-h-11 max-w-full rounded-lg border bg-background px-3 text-sm">
-              {weeks.map(w => <option key={w} value={w}>Week {w}{w === currentWeek ? ' · current' : ''} ({trades.filter(t => t.week_number === w).length})</option>)}
+              className="min-h-11 rounded-lg border bg-background px-2 text-sm font-semibold">
+              {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
             </select>
+            {panelButton('week', `${weekPending} pending`)}
+            <div className="ml-auto">{panelButton('rules', 'Trade rules')}</div>
           </div>
-          {weekTrades.length > 0 ? <details>
-            <summary className="cursor-pointer py-2 text-sm font-semibold">Week {tradeWeek} · {weekTrades.length} submitted · {weekTrades.filter(t => t.status === 'completed').length} completed</summary>
-            <div className="space-y-2">
-              {weekTrades.map(t => <TradeCard key={t.id} trade={t} getPickName={getPickName} getPickPokemonId={getPickPokemonId} teamColorMap={teamColorMap} />)}
+          {openPanel === 'week' && (
+            <div id="trade-panel-week" className="space-y-2 py-2">
+              {weekTrades.length === 0 && <p className="text-sm">No offers submitted for Week {tradeWeek}.</p>}
+              {weekTrades.map(t => <TradeCard key={t.id} trade={t} {...cardProps} />)}
             </div>
-          </details> : <p className="text-sm">No offers submitted for Week {tradeWeek}.</p>}
-          <p className="text-sm text-muted-foreground">{settings.requireCommissionerApproval
-            ? 'Both teams must agree. The league admin then approves or vetoes the exchange.'
-            : review.vetoHours
-              ? `Both teams must agree. The league admin then has ${review.vetoHours} hours to veto; after that the trade completes.`
-              : 'Trades execute when the receiving team accepts.'} Pending and history include all weeks.</p>
-          {isCommissioner && !settings.requireCommissionerApproval && <Button variant="outline" disabled={savingReview} onClick={enableReview}>
-            Require admin approval
-          </Button>}
+          )}
+          {openPanel === 'rules' && (
+            <div id="trade-panel-rules" className="space-y-2 py-2 text-sm text-muted-foreground">
+              <p>{settings.requireCommissionerApproval
+                ? 'Both teams must agree. The commissioner then approves or vetoes the trade.'
+                : review.vetoHours
+                  ? `Both teams must agree. The commissioner then has ${review.vetoHours} hours to veto; after that the trade completes.`
+                  : 'Trades complete when the receiving team accepts.'} Pending and history include all weeks.</p>
+              {tradeDeadlineDisplay && <p>{tradeDeadlineDisplay}</p>}
+              {isCommissioner && !settings.requireCommissionerApproval && <Button variant="outline" disabled={savingReview} onClick={enableReview}>
+                Require commissioner approval
+              </Button>}
+            </div>
+          )}
         </section>
         {closed && <p role="status" className="text-sm text-destructive mb-3">{closed}</p>}
-        {tradeDeadlineDisplay && tradeEligibility.allowed && (
+        {tradeDeadlineDisplay && tradeEligibility.allowed && zoned(now, timeZone).day === 6 && (
           <p className="text-sm text-muted-foreground mb-3">{tradeDeadlineDisplay}</p>
         )}
 
@@ -617,15 +635,13 @@ export default function TradesPage() {
             {/* Open trades visible to all */}
             {allPendingTrades.length > 0 && (
               <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">Open Trades</h3>
+                <h3 className="text-sm font-medium text-muted-foreground mb-2">Open trades</h3>
                 <div className="space-y-3">
                   {allPendingTrades.map(trade => (
                     <TradeCard
                       key={trade.id}
                       trade={trade}
-                      getPickName={getPickName}
-                      getPickPokemonId={getPickPokemonId}
-                      teamColorMap={teamColorMap}
+                      {...cardProps}
                       actions={
                         hijackableTrades.some(h => h.id === trade.id) ? (
                           <Button
@@ -701,7 +717,7 @@ export default function TradesPage() {
               <div className="space-y-3">
                 <h3 className="text-sm font-medium flex items-center gap-2">
                   <Inbox className="h-4 w-4" />
-                  Incoming Trades
+                  Incoming trades
                 </h3>
                 {pendingIncoming.map(trade => {
                   const impact = impactOf(trade)
@@ -709,19 +725,14 @@ export default function TradesPage() {
                     <TradeCard
                       key={trade.id}
                       trade={trade}
-                      getPickName={getPickName}
-                      getPickPokemonId={getPickPokemonId}
-                      teamColorMap={teamColorMap}
+                      {...cardProps}
                       actions={
                         <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-2">
-                            <SideCheck name={trade.teamBName ?? 'You'} impact={impact.b} maxRoster={rules.maxRoster} />
-                            <SideCheck name={trade.teamAName ?? 'Them'} impact={impact.a} maxRoster={rules.maxRoster} />
-                          </div>
+                          <TradeCheck you={impact.b} them={impact.a} theirName={trade.teamAName ?? 'Them'} maxRoster={rules.maxRoster} />
                           <p className="text-xs text-muted-foreground">{closed ? 'You can still decline. Accepting and countering are closed now.' : impact.valid
                             ? tradeEffectCopy({ week: trade.week_number, currentWeek, ...review, accepting: true })
                             : 'This offer no longer fits both teams. Counter or decline it.'}</p>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="grid grid-cols-3 gap-2 sm:flex">
                             <Button className="min-h-11" disabled={!impact.valid || !!closed} onClick={() => handleRespondToTrade(trade.id, true)}>
                               <CheckCircle className="h-4 w-4 mr-1" />
                               Accept
@@ -830,15 +841,13 @@ export default function TradesPage() {
               <div className="space-y-3">
                 <h3 className="text-sm font-medium flex items-center gap-2">
                   <Send className="h-4 w-4" />
-                  Outgoing Trades
+                  Outgoing trades
                 </h3>
                 {pendingOutgoing.map(trade => (
                   <TradeCard
                     key={trade.id}
                     trade={trade}
-                    getPickName={getPickName}
-                    getPickPokemonId={getPickPokemonId}
-                    teamColorMap={teamColorMap}
+                    {...cardProps}
                     actions={
                       <Button
                         size="sm"
@@ -858,15 +867,13 @@ export default function TradesPage() {
               <div className="space-y-3">
                 <h3 className="text-sm font-medium flex items-center gap-2">
                   <Shield className="h-4 w-4" />
-                  {review.vetoHours && !review.requireApproval ? 'Accepted · veto window' : 'Awaiting admin approval'}
+                  Agreed, awaiting commissioner
                 </h3>
                 {pendingCommissioner.map(trade => (
                   <TradeCard
                     key={trade.id}
                     trade={trade}
-                    getPickName={getPickName}
-                    getPickPokemonId={getPickPokemonId}
-                    teamColorMap={teamColorMap}
+                    {...cardProps}
                     actions={
                       <TradeReviewStatus
                         trade={trade}
@@ -911,11 +918,24 @@ export default function TradesPage() {
 // Sub-components
 // ============================================
 
-function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions }: {
+/** Who has to act next, or how the trade ended. */
+function tradeStatus(trade: TradeWithDetails, review: TradeReview, viewerTeamId: string | null, now: number): string {
+  if (trade.status === 'proposed') return trade.team_b_id === viewerTeamId ? 'Awaiting your response' : `Awaiting ${trade.teamBName ?? 'the other team'}`
+  const state = reviewState(trade, review, now)
+  if (state?.kind === 'approval') return 'Awaiting commissioner'
+  if (state?.kind === 'window') return `Awaiting commissioner · ${countdown(state.endsAt - now)} left`
+  return state ? 'Completing' : tradeOutcome(trade).label
+}
+
+function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, timeZone, review, viewerTeamId, now, actions }: {
   trade: TradeWithDetails
   getPickName: (id: string) => string
   getPickPokemonId: (id: string) => string
   teamColorMap: Map<string, { bg: string; border: string; badge: string }>
+  timeZone: string
+  review: TradeReview
+  viewerTeamId: string | null
+  now: Date
   actions?: React.ReactNode
 }) {
   const statusColor = {
@@ -927,94 +947,40 @@ function TradeCard({ trade, getPickName, getPickPokemonId, teamColorMap, actions
     countered: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
   }[trade.status] || ''
 
-  const colorsA = teamColorMap.get(trade.team_a_id)
-  const colorsB = teamColorMap.get(trade.team_b_id)
-
   const due = trade.status === 'proposed' ? offerDueAt(trade) : null
   const message = stripReminder(trade.notes).replace(/^\[(Counter|Hijack|Competing offer|Counter-offer)\]\s?/, '')
   const isCounter = trade.notes?.startsWith('[Counter')
   const isHijack = trade.notes?.startsWith('[Hijack]') || trade.notes?.startsWith('[Competing')
+  const side = (teamId: string, name: string | undefined, picks: string[]) => (
+    <div className="min-w-0">
+      <p className="mb-1 break-words text-xs text-muted-foreground">
+        <span className={`rounded px-1.5 font-medium ${teamColorMap.get(teamId)?.badge || ''}`}>{name || 'Team'}</span> sends
+      </p>
+      <div className="space-y-1">
+        {(picks || []).map(pickId => (
+          <PokemonMiniRow key={pickId} pokemonId={getPickPokemonId(pickId)} pokemonName={getPickName(pickId)} />
+        ))}
+      </div>
+    </div>
+  )
 
   return (
     <Card>
-      <CardContent className="pt-4 pb-3 px-4">
-        <div className="flex flex-wrap gap-2 items-start justify-between mb-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            {isHijack ? (
-              <Swords className="h-4 w-4 text-amber-500" />
-            ) : isCounter ? (
-              <Repeat className="h-4 w-4 text-blue-500" />
-            ) : (
-              <ArrowLeftRight className="h-4 w-4 text-muted-foreground" />
-            )}
-            <span className={`text-sm font-medium px-1.5 rounded ${colorsA?.badge || ''}`}>
-              {trade.teamAName || 'Team A'}
-            </span>
-            <span className="text-xs text-muted-foreground">with</span>
-            <span className={`text-sm font-medium px-1.5 rounded ${colorsB?.badge || ''}`}>
-              {trade.teamBName || 'Team B'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {isCounter && (
-              <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-600">Counter</Badge>
-            )}
-            {isHijack && (
-              <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-600">Competing</Badge>
-            )}
-            <span className="text-xs text-muted-foreground">Week {trade.week_number}</span>
-            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusColor}`}>
-              {trade.status === 'proposed' ? 'Team review' : trade.status === 'accepted' && trade.commissioner_approved === null ? 'Admin review' : trade.status}
-            </span>
-          </div>
+      <CardContent className="space-y-2 p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span className={`rounded-full px-2 py-0.5 font-medium ${statusColor}`}>{tradeStatus(trade, review, viewerTeamId, now.getTime())}</span>
+          {isCounter && <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-700 dark:text-blue-300">Counter</Badge>}
+          {isHijack && <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 dark:text-amber-300">Competing</Badge>}
+          <span>Week {trade.week_number}</span>
+          {trade.proposed_at && <time dateTime={trade.proposed_at}>{formatLeagueTime(trade.proposed_at, timeZone)}</time>}
         </div>
-
-        <div className="grid grid-cols-2 gap-3 mb-3">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
-              {trade.teamAName} sends
-            </p>
-            <div className="space-y-1">
-              {(trade.team_a_gives || []).map(pickId => (
-                <PokemonMiniRow
-                  key={pickId}
-                  pokemonId={getPickPokemonId(pickId)}
-                  pokemonName={getPickName(pickId)}
-                />
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
-              {trade.teamBName} sends
-            </p>
-            <div className="space-y-1">
-              {(trade.team_b_gives || []).map(pickId => (
-                <PokemonMiniRow
-                  key={pickId}
-                  pokemonId={getPickPokemonId(pickId)}
-                  pokemonName={getPickName(pickId)}
-                />
-              ))}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-3">
+          {side(trade.team_a_id, trade.teamAName, trade.team_a_gives)}
+          {side(trade.team_b_id, trade.teamBName, trade.team_b_gives)}
         </div>
-
-        {due !== null && <OfferClock due={due} />}
-        {message && (
-          <p className="text-xs text-muted-foreground italic mb-2">
-            &ldquo;{message}&rdquo;
-          </p>
-        )}
-
-        {trade.proposed_at && (
-          <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-            <Clock className="h-3 w-3" />
-            {new Date(trade.proposed_at).toLocaleDateString()} {new Date(trade.proposed_at).toLocaleTimeString()}
-          </p>
-        )}
-
-        {actions && <div className="mt-3 pt-3 border-t">{actions}</div>}
+        {due !== null && <OfferClock due={due} timeZone={timeZone} />}
+        {message && <p className="break-words text-xs italic text-muted-foreground">&ldquo;{message}&rdquo;</p>}
+        {actions && <div className="border-t pt-2">{actions}</div>}
       </CardContent>
     </Card>
   )

@@ -3,6 +3,8 @@
 import { useState, useCallback, memo } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -107,6 +109,7 @@ const DraftControls = memo(function DraftControls({
   maxPokemonPerTeam = 6
 }: DraftControlsProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const [isPhoneSettingsOpen, setIsPhoneSettingsOpen] = useState(false)
   const [confirmAction, setConfirmAction] = useState<{
     title: string
     description: string
@@ -237,11 +240,149 @@ const DraftControls = memo(function DraftControls({
     return null
   }
 
+  const live = draftStatus === 'drafting' || draftStatus === 'paused'
+  const settings = (
+    <>
+      {/* Timer Controls — shown during waiting (pre-config) and drafting */}
+      {(draftStatus === 'waiting' || draftStatus === 'drafting') && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+            <Timer className="h-3 w-3" />
+            {draftStatus === 'waiting' ? 'Turn Timer (pre-draft)' : `Turn Timer: ${timeRemaining}s`}
+          </label>
+          <div className="flex gap-1.5 flex-wrap">
+            {[30, 60, 90, 120, 180, 300, 0].map(seconds => (
+              <Button
+                key={seconds}
+                variant={timeRemaining === seconds ? "default" : "outline"}
+                size="sm"
+                onClick={() => handleSetTimer(String(seconds))}
+                className="h-9 text-xs px-3"
+              >
+                {seconds === 0 ? 'None' : `${seconds}s`}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Team Management — waiting state only */}
+      {draftStatus === 'waiting' && onRemoveTeam && teams.length > 0 && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+            <Users className="h-3 w-3" />
+            Teams ({teams.length})
+          </label>
+          <div className="flex flex-col gap-1">
+            {teams.map(team => (
+              <div key={team.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1.5 text-xs">
+                <span className="font-medium">{team.name}</span>
+                <span className="text-muted-foreground">{team.userName}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 w-6 p-0 text-destructive hover:bg-destructive/10 hover:text-destructive ml-auto"
+                  onClick={() => onRemoveTeam(team.id)}
+                  title={`Remove ${team.name}`}
+                >
+                  <UserMinus className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Notification Permission */}
+      {!notificationsEnabled && onRequestNotificationPermission && draftStatus !== 'completed' && (
+        <Button
+          onClick={onRequestNotificationPermission}
+          variant="outline"
+          size="sm"
+          className="h-9 text-xs"
+        >
+          <Bell className="h-3.5 w-3.5 mr-1.5" />
+          Enable Notifications
+        </Button>
+      )}
+
+      {/* Danger Zone - Host & Admin */}
+      {(isHost || isAdmin) && (
+        <div className="pt-2 border-t border-destructive/20 space-y-2">
+          <span className="text-xs font-medium text-destructive">Danger Zone</span>
+          <div className="flex gap-1.5 flex-wrap">
+            {draftStatus !== 'completed' && (
+              <Button
+                onClick={handleResetDraft}
+                variant="outline"
+                size="sm"
+                className="h-9 text-xs border-destructive/30 text-destructive hover:bg-destructive/10"
+                disabled={!onResetDraft}
+              >
+                <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                Reset
+              </Button>
+            )}
+            <Button
+              onClick={handleDeleteDraft}
+              variant="destructive"
+              size="sm"
+              className="h-9 text-xs"
+              disabled={!onDeleteDraft}
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1" />
+              Delete
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  )
+
   return (
     <>
+      {/* Phones, live room: one button, so the pool stays on the first screen. */}
+      {live && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="h-11 shrink-0 gap-1.5 text-xs md:hidden">
+              <Crown className="h-3.5 w-3.5 text-yellow-600" aria-hidden="true" /> {isHost ? 'Host tools' : 'Admin tools'}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60 md:hidden [&_[role=menuitem]]:min-h-11 [&_svg]:mr-2 [&_svg]:h-4 [&_svg]:w-4">
+            {draftStatus === 'drafting' ? (
+              <>
+                {onPingCurrentPlayer && <DropdownMenuItem onSelect={onPingCurrentPlayer}><Bell /> Ping player on the clock</DropdownMenuItem>}
+                {canUndo && onUndoLastPick && <DropdownMenuItem onSelect={handleUndo}><Undo /> Undo last pick</DropdownMenuItem>}
+                {onAdvanceTurn && <DropdownMenuItem onSelect={handleAdvanceTurn}><SkipForward /> Skip this turn</DropdownMenuItem>}
+                <DropdownMenuItem onSelect={handlePauseDraft} disabled={isActionPending}><Pause /> Pause draft</DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuItem onSelect={handleResumeDraft} disabled={isActionPending}><Play /> Resume draft</DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => setIsPhoneSettingsOpen(true)}><Timer /> Timer and settings</DropdownMenuItem>
+            {draftStatus === 'drafting' && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={handleEndDraft} className="text-destructive focus:text-destructive"><Square /> End draft</DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <Dialog open={isPhoneSettingsOpen} onOpenChange={setIsPhoneSettingsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Host settings</DialogTitle>
+            <DialogDescription>Turn timer, notifications, reset and delete.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">{settings}</div>
+        </DialogContent>
+      </Dialog>
+
       {/* Collapsed bar with primary actions */}
-      <div className="rounded-lg border bg-card shadow-sm">
-        <div className="flex items-center gap-2 px-3 py-2">
+      <div className={cn('min-w-0 flex-1 rounded-lg border bg-card shadow-sm', live && 'max-md:hidden')}>
+        <div className="flex items-center gap-2 px-3 py-1">
           <Crown className="h-4 w-4 text-yellow-600 flex-shrink-0" />
           <span className="text-sm font-medium text-muted-foreground flex-shrink-0">
             {isHost ? 'Host' : 'Admin'}
@@ -343,104 +484,7 @@ const DraftControls = memo(function DraftControls({
           </div>
         </div>
 
-        {/* Expanded panel */}
-        {isExpanded && (
-          <div className="border-t px-3 py-3 space-y-3">
-            {/* Timer Controls — shown during waiting (pre-config) and drafting */}
-            {(draftStatus === 'waiting' || draftStatus === 'drafting') && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Timer className="h-3 w-3" />
-                  {draftStatus === 'waiting' ? 'Turn Timer (pre-draft)' : `Turn Timer: ${timeRemaining}s`}
-                </label>
-                <div className="flex gap-1.5 flex-wrap">
-                  {[30, 60, 90, 120, 180, 300, 0].map(seconds => (
-                    <Button
-                      key={seconds}
-                      variant={timeRemaining === seconds ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => handleSetTimer(String(seconds))}
-                      className="h-9 text-xs px-3"
-                    >
-                      {seconds === 0 ? 'None' : `${seconds}s`}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Team Management — waiting state only */}
-            {draftStatus === 'waiting' && onRemoveTeam && teams.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-                  <Users className="h-3 w-3" />
-                  Teams ({teams.length})
-                </label>
-                <div className="flex flex-col gap-1">
-                  {teams.map(team => (
-                    <div key={team.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1.5 text-xs">
-                      <span className="font-medium">{team.name}</span>
-                      <span className="text-muted-foreground">{team.userName}</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 w-6 p-0 text-destructive hover:bg-destructive/10 hover:text-destructive ml-auto"
-                        onClick={() => onRemoveTeam(team.id)}
-                        title={`Remove ${team.name}`}
-                      >
-                        <UserMinus className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Notification Permission */}
-            {!notificationsEnabled && onRequestNotificationPermission && draftStatus !== 'completed' && (
-              <Button
-                onClick={onRequestNotificationPermission}
-                variant="outline"
-                size="sm"
-                className="h-9 text-xs"
-              >
-                <Bell className="h-3.5 w-3.5 mr-1.5" />
-                Enable Notifications
-              </Button>
-            )}
-
-            {/* Danger Zone - Host & Admin */}
-            {(isHost || isAdmin) && (
-              <div className="pt-2 border-t border-destructive/20 space-y-2">
-                <span className="text-xs font-medium text-destructive">Danger Zone</span>
-                <div className="flex gap-1.5 flex-wrap">
-                  {draftStatus !== 'completed' && (
-                    <Button
-                      onClick={handleResetDraft}
-                      variant="outline"
-                      size="sm"
-                      className="h-9 text-xs border-destructive/30 text-destructive hover:bg-destructive/10"
-                      disabled={!onResetDraft}
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                      Reset
-                    </Button>
-                  )}
-                  <Button
-                    onClick={handleDeleteDraft}
-                    variant="destructive"
-                    size="sm"
-                    className="h-9 text-xs"
-                    disabled={!onDeleteDraft}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1" />
-                    Delete
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {isExpanded && <div className="space-y-3 border-t px-3 py-3">{settings}</div>}
       </div>
 
       {/* Confirmation Dialog */}

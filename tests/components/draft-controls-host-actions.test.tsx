@@ -102,3 +102,27 @@ describe('Undo (L4)', () => {
     expect(h.success).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Host tools on phones', () => {
+  const open = () => fireEvent.keyDown(screen.getByRole('button', { name: 'Host tools' }), { key: 'Enter' })
+
+  it('lists every host action and ends the draft only after a confirmation', async () => {
+    const onEndDraft = vi.fn(), onPingCurrentPlayer = vi.fn()
+    renderControls({
+      onEndDraft, onPingCurrentPlayer, onUndoLastPick: vi.fn(), canUndo: true, onAdvanceTurn: vi.fn(),
+      teams: teams.map(t => ({ ...t, picks: ['1'] })), maxPokemonPerTeam: 1,
+    })
+    open()
+    const items = (await screen.findAllByRole('menuitem')).map(i => i.textContent?.trim())
+    expect(items).toEqual(['Ping player on the clock', 'Undo last pick', 'Skip this turn', 'Pause draft', 'Timer and settings', 'End draft'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'End draft' }))
+    expect(onEndDraft).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'End Draft' }))
+    await waitFor(() => expect(onEndDraft).toHaveBeenCalledTimes(1))
+  })
+
+  it('has no menu in the lobby, where the host bar shows', () => {
+    renderControls({ draftStatus: 'waiting' })
+    expect(screen.queryByRole('button', { name: 'Host tools' })).toBeNull()
+  })
+})

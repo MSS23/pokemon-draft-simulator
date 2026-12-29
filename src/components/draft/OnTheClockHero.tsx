@@ -54,6 +54,8 @@ interface OnTheClockHeroProps {
   /** One-row sticky bar (phones). */
   auctionRoom?: boolean
   compact?: boolean
+  /** Phones, compact bar: "Your turn in 3 picks". */
+  viewerTurn?: string | null
   className?: string
 }
 
@@ -81,6 +83,7 @@ export function OnTheClockHero({
   turnLimitSec,
   auctionRoom = false,
   compact = false,
+  viewerTurn,
   className,
 }: OnTheClockHeroProps) {
   const totalTeams = teams.length
@@ -163,7 +166,7 @@ export function OnTheClockHero({
   if (compact) {
     return (
       <div
-        className={cn('relative w-full overflow-hidden rounded-xl border-l-4 bg-[#102239] px-4 py-2.5', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
+        className={cn('relative w-full overflow-hidden rounded-xl border-l-4 bg-[#102239] px-4 py-2', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
         style={{ borderColor: `rgb(${teamColor.rgb} / 0.7)` }}
         data-testid="on-the-clock-compact"
       >
@@ -173,6 +176,7 @@ export function OnTheClockHero({
           <div className="min-w-0 flex-1">
             <div className="text-xs uppercase tracking-wider text-white/70 font-bold truncate">
               {auctionRoom ? 'Auction' : makeupLabel ? `Make-up ${makeupLabel}` : `R${round} ${round % 2 ? '→' : '←'} · P${pickInRound}`}{isUserTurn ? ' · You' : ''}
+              {!isUserTurn && viewerTurn && <span className="normal-case tracking-normal md:hidden"> · {viewerTurn}</span>}
             </div>
             <div className="text-sm font-black text-white truncate">{currentTeam?.name ?? '—'}</div>
           </div>

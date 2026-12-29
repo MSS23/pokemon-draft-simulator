@@ -66,10 +66,13 @@ export interface TickResult {
   detail?: string
   /** auto_picked only: where the Pokemon came from. Private to the picking team (their queue is). */
   source?: 'queue' | 'best_available' | 'cheapest'
-  /** auto_picked only: the turn it was made for. */
+  /** auto_picked only: the pick number, which is the turn it was made for. */
   turn?: number
   /** auto_picked only: the team that got the Pokemon. */
   teamId?: string
+  /** auto_picked only: the committed row, from the transaction that made it. Notices are built and deduplicated on it. */
+  pickId?: string
+  pokemonId?: string
 }
 
 /**
@@ -206,7 +209,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     const team = await resolveTeam()
     if ('teamId' in team) {
       const auto = await tryAutoDraftPick(db, draft, team.teamId, expectedTurn)
-      if (auto) return { draftId, action: 'auto_picked', detail: auto, source: 'queue', turn: expectedTurn, teamId: team.teamId }
+      if (auto) return pickedResult(draftId, expectedTurn, auto)
     }
     return timeLimit
       ? { draftId, action: 'not_expired' }
@@ -220,7 +223,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   // Try to auto-pick the highest-priority affordable, un-drafted wishlist mon.
   const autoPick = await tryWishlistAutoPick(db, draft, currentTeamId, expectedTurn)
   if (autoPick.kind === 'picked') {
-    return { draftId, action: 'auto_picked', detail: autoPick.name, source: 'queue', turn: expectedTurn, teamId: currentTeamId }
+    return pickedResult(draftId, expectedTurn, autoPick.pick)
   }
   // A transient query/RPC failure must not cost the team its pick: leave the
   // turn for the next tick to retry. After the grace window, skip anyway so a
@@ -249,16 +252,16 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   }
 
   // No wishlist pick: take the best affordable Pokemon so the team keeps its slot.
-  const fallback = await tryFallbackAutoPick(db, draft.id, draft.custom_format_id ?? null, expectedTurn, customPool)
+  const fallback = await tryFallbackAutoPick(db, draft.id, draft.custom_format_id ?? null, currentTeamId, expectedTurn, customPool)
   if (fallback.kind === 'picked') {
-    return { draftId, action: 'auto_picked', detail: fallback.name, source: fallback.source ?? 'best_available', turn: expectedTurn, teamId: currentTeamId }
+    return pickedResult(draftId, expectedTurn, fallback.pick)
   }
   if (fallback.kind === 'error' && withinGrace) {
     return { draftId, action: 'none', detail: fallback.message }
   }
 
   // The team can legally pick nothing — skip the turn.
-  const { error: skipErr } = await db.rpc('system_advance_turn', {
+  const { data: advanced, error: skipErr } = await db.rpc('system_advance_turn', {
     p_draft_id: draft.id,
     p_expected_turn: expectedTurn,
   })
@@ -266,8 +269,15 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     logTickError('system_advance_turn', draftId, skipErr.message)
     return { draftId, action: 'none', detail: skipErr.message }
   }
-  return { draftId, action: 'skipped' }
+  // A concurrent tick may have made the pick: then nothing was skipped, and saying so would be wrong.
+  const advance = advanced as { skipped?: boolean; reason?: string; error?: string } | null
+  return advance?.skipped
+    ? { draftId, action: 'skipped' }
+    : { draftId, action: 'none', detail: advance?.reason ?? advance?.error }
 }
+
+const pickedResult = (draftId: string, turn: number, { name, ...pick }: CommittedPick): TickResult =>
+  ({ draftId, action: 'auto_picked', detail: name, turn, ...pick })
 
 type ServiceDb = ReturnType<typeof createServiceRoleClient>
 type TickDraft = { id: string; settings: unknown; custom_format_id: string | null }
@@ -275,8 +285,10 @@ type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data:
 
 const AUTO_PICK_ERROR_GRACE_SEC = 60
 
+/** What the committing RPC returned about its pick. */
+type CommittedPick = { name: string } & Pick<TickResult, 'pickId' | 'pokemonId' | 'teamId' | 'source'>
 type AutoPickResult =
-  | { kind: 'picked'; name: string; source?: TickResult['source'] }
+  | { kind: 'picked'; pick: CommittedPick }
   | { kind: 'empty' }
   | { kind: 'error'; message: string }
 
@@ -366,9 +378,9 @@ async function tryWishlistAutoPick(
       logTickError('system_make_pick', draftId, error.message, { teamId })
       return { kind: 'error', message: error.message }
     }
-    const pickResult = result as { success?: boolean; error?: string } | null
+    const pickResult = result as { success?: boolean; error?: string; pickId?: string } | null
     if (pickResult?.success) {
-      return { kind: 'picked', name }
+      return { kind: 'picked', pick: { pickId: pickResult.pickId, teamId, pokemonId: item.pokemon_id, name, source: 'queue' } }
     }
     // A full tier or stale wishlist row should not block lower-priority legal
     // choices. Stop only when another tick already moved this turn.
@@ -402,10 +414,10 @@ async function loadUnsafeFormes(db: ServiceDb, draft: TickDraft, drafted: Readon
  * Auto-draft: when a participant of the team on the clock turned on
  * participants.auto_draft (set_auto_draft), pick the first valid queued
  * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
- * caps; refused items are passed over in queue order. Returns the picked name,
+ * caps; refused items are passed over in queue order. Returns the committed pick,
  * or null (nothing valid, or any error: the normal timer path still applies).
  */
-async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string, expectedTurn: number): Promise<string | null> {
+async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string, expectedTurn: number): Promise<CommittedPick | null> {
   const { data, error } = await db
     .from('participants')
     .select('id, auto_draft')
@@ -418,7 +430,7 @@ async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string,
     .map((p) => p.id)
   if (ids.length === 0) return null
   const result = await tryWishlistAutoPick(db, draft, teamId, expectedTurn, ids)
-  return result.kind === 'picked' ? result.name : null
+  return result.kind === 'picked' ? result.pick : null
 }
 
 async function readPenaltyPending(db: ServiceDb, teamId: string): Promise<boolean> {
@@ -443,6 +455,7 @@ async function tryFallbackAutoPick(
   db: ServiceDb,
   draftId: string,
   customFormatId: string | null,
+  teamId: string,
   expectedTurn: number,
   preloaded?: CustomPoolLoad
 ): Promise<AutoPickResult> {
@@ -465,9 +478,15 @@ async function tryFallbackAutoPick(
     logTickError(fn, draftId, error.message)
     return { kind: 'error', message: error.message }
   }
-  const result = data as { success?: boolean; picked?: boolean; pokemonName?: string; error?: string } | null
+  const result = data as { success?: boolean; picked?: boolean; pickId?: string; teamId?: string; pokemonId?: string; pokemonName?: string; error?: string } | null
   if (result?.success && result.picked) {
-    return { kind: 'picked', name: result.pokemonName ?? 'Pokemon', source: fn === 'system_autopick_best' ? 'best_available' : 'cheapest' }
+    return {
+      kind: 'picked',
+      pick: {
+        pickId: result.pickId, teamId: result.teamId ?? teamId, pokemonId: result.pokemonId, name: result.pokemonName ?? 'Pokemon',
+        source: fn === 'system_autopick_best' ? 'best_available' : 'cheapest',
+      },
+    }
   }
   if (result?.success === false) {
     // Another tick already moved this turn: nothing to do here.

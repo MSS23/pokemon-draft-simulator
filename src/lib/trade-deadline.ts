@@ -45,6 +45,11 @@ export function zoned(at: Date, timeZone: string) {
   return { day, year: +get('year'), month: +get('month'), date: +get('day'), hour: +get('hour'), minute: +get('minute'), second: +get('second') }
 }
 
+/** "29 Dec, 01:08 GMT": a moment on the league's clock, so every coach reads the same time. */
+export function formatLeagueTime(at: string | number | Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(new Date(at))
+}
+
 const zonedMidnight = (year: number, month: number, date: number, timeZone: string) => new Date(localToUtc(year, month, date, 0, 0, timeZone))
 
 /**

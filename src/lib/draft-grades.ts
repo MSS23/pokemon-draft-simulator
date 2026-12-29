@@ -3,7 +3,7 @@
  *
  * Score out of 100 = roles (40) + type balance (20) + value (40).
  * - Roles: the format's key roles (NEED_ROLES), equal shares.
- * - Type balance: -5 for each type hole (3+ weak, and more weak than resist).
+ * - Defence (type balance): -5 for each type hole (3+ weak, and more weak than resist).
  * - Value: points paid against the average pool price of the Pokemon's strength tier.
  *   Even value is 20; 10% under the average is 40, 10% over is 0.
  * A part that cannot be judged (movepools not loaded, a draft without points) is left out and the
@@ -74,6 +74,19 @@ export interface TeamGrade {
 }
 
 export interface DraftGrades { teams: TeamGrade[]; steals: PickValue[] }
+
+const CATEGORIES = [['roles', 'Roles'], ['types', 'Defence'], ['value', 'Value'], ['roster', 'Roster']] as const
+
+export interface GradeCategory { part: GradeReason['part']; /** "Roles 30/40"; the name alone when nothing was scored. */ label: string; reasons: GradeReason[] }
+
+/** The reasons under their category with its total, for the recap page and the share card. */
+export function gradeCategories(reasons: GradeReason[]): GradeCategory[] {
+  return CATEGORIES.flatMap(([part, name]) => {
+    const mine = reasons.filter(r => r.part === part)
+    const max = Math.round(sum(mine.map(r => r.max)))
+    return mine.length ? [{ part, label: max ? `${name} ${Math.round(sum(mine.map(r => r.points)))}/${max}` : name, reasons: mine }] : []
+  })
+}
 
 /** Pokemon this close in base stat total count as the same strength tier. */
 export const TIER_WIDTH = 25
@@ -152,7 +165,7 @@ function gradeTeam(team: GradeTeamInput, values: PickValue[], opts: GradeOptions
   reasons.push({
     part: 'types',
     tone: holes.length ? 'bad' : 'good',
-    text: holes.length ? `Open to ${list(holes.map(h => cap(h.type)))}: ${SHARED_WEAKNESS} or more are weak, fewer resist` : `No type hits ${SHARED_WEAKNESS} or more of the team while fewer resist it`,
+    text: holes.length ? holes.map(h => `${cap(h.type)}: ${h.weak} weak, ${h.resist} resist`).join('; ') : `No type hits ${SHARED_WEAKNESS} or more of the team while fewer resist it`,
     points: Math.max(0, TYPE_MAX - holes.length * HOLE_COST),
     max: TYPE_MAX,
   })

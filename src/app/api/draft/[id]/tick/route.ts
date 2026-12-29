@@ -79,8 +79,8 @@ export async function POST(
     if (result.action === 'auto_picked' || result.action === 'skipped') {
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
     }
-    // detail can carry raw RPC error text; only the auto-picked species name
-    // is meant for the client toast. `source` says whether it was queued, which
+    // detail can carry raw RPC error text; only the committed pick, which the whole
+    // room sees anyway, is meant for the client toast. `source` says whether it was queued, which
     // only the picking team, signed in, may know.
     const body = result.action === 'auto_picked'
       ? {
@@ -88,6 +88,9 @@ export async function POST(
           action: result.action,
           detail: result.detail,
           turn: result.turn,
+          pickId: result.pickId,
+          teamId: result.teamId,
+          pokemonId: result.pokemonId,
           ...(callerTeamId !== null && callerTeamId === result.teamId && { source: result.source }),
         }
       : { draftId: result.draftId, action: result.action }

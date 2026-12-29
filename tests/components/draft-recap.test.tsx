@@ -3,10 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 
 vi.mock('@/lib/notifications', () => ({ notify: { success: vi.fn(), error: vi.fn() } }))
 
-import { DraftRecap, type DraftRecapProps } from '@/components/draft/DraftRecap'
-import type { GradePick } from '@/lib/draft-grades'
+import { DraftRecap, recapCard, type DraftRecapProps } from '@/components/draft/DraftRecap'
+import { gradeDraft, type GradePick } from '@/lib/draft-grades'
 import { freeAgentsHref } from '@/lib/free-agent-needs'
 import type { PrepData } from '@/lib/prep/types'
+import type { Pokemon } from '@/types'
 
 const mon = (id: string, name: string, types: string[], speed: number, cost: number): GradePick => ({ id, name, types, abilities: [], speed, bst: 500, cost })
 const props: DraftRecapProps = {
@@ -59,13 +60,15 @@ describe('DraftRecap', () => {
     expect(steals).toHaveTextContent('paid 10, going rate 20')
   })
 
-  it('copies the roster and links Build and Prep at the top and bottom', async () => {
+  it('copies the roster and links Build and Prep once, inside the grade card', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     render(<DraftRecap {...props} />)
-    expect(screen.getAllByRole('link', { name: 'Build sets' }).map(l => l.getAttribute('href'))).toEqual(['/prep?tab=build', '/prep?tab=build'])
-    expect(screen.getAllByRole('link', { name: 'Prep Week 1' }).map(l => l.getAttribute('href'))).toEqual(['/prep?opponent=b', '/prep?opponent=b'])
-    fireEvent.click(screen.getAllByRole('button', { name: 'Export roster (species only)' })[0])
+    const steps = within(within(screen.getByRole('region', { name: 'Alpha' })).getByRole('navigation', { name: 'Next steps' }))
+    expect(steps.getByRole('link', { name: 'Build sets' })).toHaveAttribute('href', '/prep?tab=build')
+    expect(steps.getByRole('link', { name: 'Prep Week 1' })).toHaveAttribute('href', '/prep?opponent=b')
+    expect(screen.getAllByRole('link', { name: 'Build sets' })).toHaveLength(1)
+    fireEvent.click(steps.getByRole('button', { name: 'Export roster (species only)' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('=== Alpha ===')))
   })
 
@@ -86,7 +89,38 @@ describe('DraftRecap', () => {
     const mine = screen.getByRole('region', { name: 'Alpha' })
     expect(mine).toHaveTextContent('No type hits 3 or more of the team while fewer resist it')
     expect(mine).toHaveTextContent('A type is listed when 3 or more are weak to it and fewer resist it')
-    expect(screen.getByText(/Type balance loses 5 points for each type that 3 or more/)).toBeInTheDocument()
+    expect(mine).toHaveTextContent(/Defence \(20\): loses 5 points for each type that 3 or more/)
+  })
+
+  it('labels each score with its category, counts the weak and resisting Pokémon, and explains the letters', () => {
+    render(<DraftRecap {...props} />)
+    const mine = screen.getByRole('region', { name: 'Alpha' })
+    expect(mine).toHaveTextContent(/Roles \d+\/40/)
+    expect(mine).toHaveTextContent(/Defence 5\/20Ice: 3 weak, 0 resist; Dragon: 3 weak, 0 resist/)
+    expect(mine).toHaveTextContent('Value 40/40')
+    const how = screen.getByText('How grades work').closest('details')!
+    expect(how).toHaveTextContent('A: 75 or more. B: 60 to 74. C: 45 to 59. D: under 45.')
+    expect(how).toHaveTextContent('Paying the average scores 20, 10% less scores 40 and 10% more scores 0.')
+  })
+
+  it('opens a read-only list of matching free agents where there is no free agency page', () => {
+    const agent = (id: string, name: string, type: string) => ({ id, name, types: [{ name: type }], abilities: [], cost: 12 }) as unknown as Pokemon
+    render(<DraftRecap {...props} freeAgentsHref={null} previewAgents={[agent('9', 'blastoise', 'water'), agent('3', 'venusaur', 'grass')]} />)
+    const gaps = within(screen.getByRole('region', { name: "Your team's gaps" }))
+    fireEvent.click(gaps.getByRole('button', { name: /weak to Ice/ }))
+    const preview = gaps.getByRole('status')
+    expect(preview).toHaveTextContent('Blastoise')
+    expect(preview).not.toHaveTextContent('Venusaur')
+    expect(preview).toHaveTextContent('Preview only')
+    expect(gaps.queryByRole('link')).toBeNull()
+  })
+
+  it('uses the same category labels on the share card', () => {
+    const graded = gradeDraft(props.teams, { pool: props.pool, prepData: props.prepData, doubles: true, draftType: 'points' }).teams[0]
+    const text = recapCard('Friday', props.teams[0], 0, graded, 100)!.reasons.map(r => r.text)
+    expect(text).toHaveLength(3)
+    expect(text[1]).toBe('Defence 5/20. Ice: 3 weak, 0 resist; Dragon: 3 weak, 0 resist; Fairy: 3 weak, 0 resist')
+    expect(text[2]).toMatch(/^Value 40\/40\. Paid 10 points less/)
   })
 
   it('gives a spectator every team but no gaps, steps or share card', () => {

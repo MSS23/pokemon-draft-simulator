@@ -34,17 +34,17 @@ describe('League navigation', () => {
     expect(screen.getByText('Schedule').getAttribute('aria-current')).toBe('page')
     expect(screen.getByText('Prep')).toBeTruthy()
     expect(screen.queryByText('Trades')).toBeNull()
-    expect(screen.queryByText('Waivers')).toBeNull()
+    expect(screen.queryByText('Free agency')).toBeNull()
   })
 
   it('shows the active destination in the menu and routes commissioners to admin', async () => {
     nav.path += '/free-agents'
     render(<LeagueNav leagueName="Cup" isMember hasMatchResults isCommissioner />)
-    const trigger = screen.getAllByRole('button', { name: 'Waivers' }).find(button => button.hasAttribute('aria-haspopup'))
+    const trigger = screen.getAllByRole('button', { name: 'Free agency' }).find(button => button.hasAttribute('aria-haspopup'))
     expect(trigger).toBeTruthy()
     fireEvent.keyDown(trigger!, { key: 'Enter' })
     const admin = await screen.findByRole('menuitem', { name: 'Admin' })
-    expect(screen.getByRole('menuitem', { name: 'Waivers' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('menuitem', { name: 'Free agency' }).getAttribute('aria-current')).toBe('page')
     fireEvent.click(admin)
     expect(nav.push).toHaveBeenCalledWith('/league/cup/admin')
   })

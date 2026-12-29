@@ -111,7 +111,7 @@ it('running waivers prepares the prices first, and leaves the claims waiting whe
   db.tables.pokemon_tiers = []
   db.rpc.mockResolvedValue({ data: ['c1'], error: null })
   server({ ready: false, reason: 'its format has no price list' })
-  await expect(WaiverService.runClaims('L')).rejects.toThrow('Waivers cannot run: its format has no price list.')
+  await expect(WaiverService.runClaims('L')).rejects.toThrow('Claims cannot run: its format has no price list.')
   expect(db.rpc).not.toHaveBeenCalled()
   server({ ready: true }, PRICES)
   expect(await WaiverService.runClaims('L')).toBe(1)
@@ -121,5 +121,5 @@ it('returns the claim order by priority', async () => {
   db.rpc.mockResolvedValue({ data: [{ team_id: 'b', priority: 2 }, { team_id: 'a', priority: 1 }], error: null })
   expect(await WaiverService.getClaimOrder('L')).toEqual(['a', 'b'])
   db.rpc.mockResolvedValue({ data: null, error: { message: 'down' } })
-  await expect(WaiverService.getClaimOrder('L')).rejects.toThrow('Failed to load the waiver order')
+  await expect(WaiverService.getClaimOrder('L')).rejects.toThrow('Failed to load the claim order')
 })

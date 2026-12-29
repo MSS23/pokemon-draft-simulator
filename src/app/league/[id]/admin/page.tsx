@@ -346,7 +346,7 @@ export default function CommissionerPage() {
     setSavingWaiverDeadline(true)
     try {
       await saveSettings({ waiverDeadline: waiverDeadlineToIso(waiverDeadline) })
-      notify.success('Saved', 'Waiver deadline updated')
+      notify.success('Saved', 'Claim deadline updated')
     } catch (err) {
       log.error('Failed to save waiver deadline:', err)
       notify.error('Save Failed', err instanceof Error ? err.message : 'Unknown error')
@@ -969,7 +969,7 @@ export default function CommissionerPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Timer className="h-5 w-5" />
-                  Waiver Wire
+                  Free agency
                 </CardTitle>
                 <CardDescription>Set deadlines for free agent claims</CardDescription>
               </CardHeader>
@@ -993,7 +993,7 @@ export default function CommissionerPage() {
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Label htmlFor="waiver-deadline" className="text-sm whitespace-nowrap">Waiver Deadline</Label>
+                  <Label htmlFor="waiver-deadline" className="text-sm whitespace-nowrap">Claim deadline</Label>
                   <Input
                     id="waiver-deadline"
                     type="datetime-local"
@@ -1012,7 +1012,7 @@ export default function CommissionerPage() {
                   </p>
                 ) : (
                   <p id="waiver-deadline-desc" className="text-xs text-muted-foreground">
-                    No waiver deadline set. Free agent claims are open indefinitely.
+                    No claim deadline set. Free agent claims are open indefinitely.
                   </p>
                 )}
                 <WaiverRunSettings leagueId={leagueId} settings={league.settings} timeZone={leagueTimeZone(league.settings, draftSettings)} save={saveSettings} />

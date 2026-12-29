@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import { teamFixtures, nextOpponent, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { teamFixtures, nextOpponent, prepTarget, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 
 const team = (id: string) => ({ id, name: `Team ${id}` }) as never
@@ -36,6 +36,43 @@ describe('nextOpponent', () => {
   it('returns no default for a finished season or unknown team', () => {
     expect(nextOpponent(schedule.slice(0, 2), 'A')).toBeUndefined()
     expect(nextOpponent(schedule, 'missing')).toBeUndefined()
+  })
+})
+
+describe('prepTarget', () => {
+  const done = { status: 'completed', winnerTeamId: 'A' }
+  const week = (n: number, ...matches: never[]): ScheduleWeek => ({ weekNumber: n, matches })
+
+  it('pre-season: the week alone, with the opponent in the detail', () => {
+    expect(prepTarget([week(1, match('a', 'A', 'B')), week(2, match('b', 'A', 'C'))], 'A'))
+      .toEqual({ kind: 'match', week: 1, opponentId: 'B', label: 'Prep Week 1', detail: 'Week 1 vs Team B' })
+  })
+  it('Week 1 under way: my own unplayed match', () => {
+    expect(prepTarget([week(1, match('a', 'A', 'B'), match('b', 'C', 'D', done)), week(2, match('c', 'A', 'C'))], 'A'))
+      .toMatchObject({ week: 1, label: 'Prep Week 1 vs Team B' })
+  })
+  it('mid-season: the next unplayed match, never Week 1', () => {
+    expect(prepTarget([1, 2, 3, 4].map(n => week(n, match(`m${n}`, 'A', 'BCDE'[n - 1], n < 4 ? done : {}))), 'A'))
+      .toMatchObject({ week: 4, opponentId: 'E', label: 'Prep Week 4 vs Team E' })
+  })
+  it('bye week: the next match on the schedule', () => {
+    expect(prepTarget([week(1, match('a', 'A', 'B', done)), week(2, match('b', 'B', 'C')), week(3, match('c', 'C', 'A'))], 'A'))
+      .toMatchObject({ week: 3, opponentId: 'C', label: 'Prep Week 3 vs Team C' })
+  })
+  it('playoffs: the round', () => {
+    const notes = JSON.stringify({ bracketMatchId: 'round-1-match-1' })
+    const target = prepTarget([week(1, match('a', 'A', 'B', done)), week(2, match('p', 'A', 'C', { notes }))], 'A')
+    expect(target).toMatchObject({ kind: 'match', week: 2, opponentId: 'C' })
+    expect(target!.label).toMatch(/^Prep playoffs round 1 vs Team C$/)
+  })
+  it('completed season: the final standings; a team that is done early sees the current ones', () => {
+    const over = [week(1, match('a', 'A', 'B', done), match('b', 'C', 'D', done))]
+    expect(prepTarget(over, 'A')).toMatchObject({ kind: 'finished', label: 'View final standings' })
+    expect(prepTarget([...over, week(2, match('c', 'C', 'D'))], 'A')).toMatchObject({ kind: 'finished', label: 'View standings' })
+  })
+  it('no team or no match: nothing to prep', () => {
+    expect(prepTarget(schedule, null)).toBeNull()
+    expect(prepTarget([], 'A')).toBeNull()
   })
 })
 
@@ -81,6 +118,16 @@ describe('TeamFixtureList (schedule inside the standings table)', () => {
     expect(links[1].textContent).not.toContain('Prep')
     expect(links[2].textContent).toContain('Prep')
     expect(links[2].textContent).toContain('vs Team D')
+  })
+
+  it('starts phones on the latest three matches, with a button for the rest', () => {
+    const season = [1, 2, 3, 4, 5, 6, 7].map(n => ({ weekNumber: n, matches: [match(`w${n}`, 'A', 'B', { status: 'completed', winnerTeamId: 'A' })] }))
+    render(<TeamFixtureList hrefFor={f => `/m/${f.matchId}`} fixtures={teamFixtures(season, 'A')} currentWeek={7} />)
+    const folded = () => screen.getAllByRole('listitem').filter(li => li.className.includes('max-sm:hidden')).length
+    expect(folded()).toBe(4)
+    expect(screen.getAllByRole('listitem')[6].className).not.toContain('hidden')
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }))
+    expect(folded()).toBe(0)
   })
 
   it('says so when the team has no matches', () => {

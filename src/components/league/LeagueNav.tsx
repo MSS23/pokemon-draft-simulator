@@ -12,6 +12,7 @@ import {
 import { useState, useCallback, useEffect } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
+import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
 
 interface LeagueNavProps {
   leagueName: string
@@ -63,6 +64,7 @@ export function LeagueNav({
   const leagueId = params.id as string
   const [copied, setCopied] = useState(false)
   const { user } = useAuth()
+  const measureRef = useMeasuredHeight('--league-nav-height')
   const [resolvedCommissioner, setResolvedCommissioner] = useState(false)
   const userId = user?.id
 
@@ -103,7 +105,7 @@ export function LeagueNav({
     ...(showParticipantTabs ? [PREP_TAB] : []),
     ...(enableTrades && showParticipantTabs ? [TRADE_TAB] : []),
     ...(hasMatchResults ? MATCH_TABS : []),
-    ...(enableTrades && enableWaivers && showParticipantTabs ? [{ id: 'free-agents', label: 'Waivers', path: '/free-agents', icon: UserPlus }] : []),
+    ...(enableTrades && enableWaivers && showParticipantTabs ? [{ id: 'free-agents', label: 'Free agency', path: '/free-agents', icon: UserPlus }] : []),
     ...(isCommissioner ? [{ id: 'admin', label: 'Admin', path: '/admin', icon: ShieldCheck }] : []),
   ]
 
@@ -123,9 +125,8 @@ export function LeagueNav({
   }, [leagueId])
 
   return (
-    // data-league-nav: the Matchup doc's section nav measures this bar and sticks below it.
-    <div data-league-nav className="border-b bg-background/95 backdrop-blur-sm sticky top-0 z-30">
-      <div className="mx-auto px-4 sm:px-6 max-w-[1216px]">
+    <>
+      <div className="mx-auto w-full px-4 sm:px-6 max-w-[1216px]">
         {/* Header row */}
         <div className="flex items-center gap-1 sm:gap-3 min-h-14 py-1.5 sm:py-3">
           <div className="flex-1 min-w-0">
@@ -179,8 +180,11 @@ export function LeagueNav({
             </Button>
           </div>
         </div>
+      </div>
 
-        <nav aria-label="League" className="-mx-2 sm:mx-0 flex items-stretch gap-0.5 overflow-x-auto">
+      {/* Only the tabs stick, under the app header. data-league-nav: the Matchup doc's section nav sticks below this bar. */}
+      <div data-league-nav ref={measureRef} className="sticky top-[var(--app-header-height)] z-30 border-b bg-background">
+        <nav aria-label="League" className="mx-auto max-w-[1216px] px-2 sm:px-6 flex items-stretch gap-0.5 overflow-x-auto">
           {allTabs.map((tab) => (
             <button
               key={tab.id}
@@ -222,6 +226,6 @@ export function LeagueNav({
           )}
         </nav>
       </div>
-    </div>
+    </>
   )
 }

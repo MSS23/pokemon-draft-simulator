@@ -35,8 +35,9 @@ export const TeamsStrip = memo(function TeamsStrip({
   teams, maxPicks, currentTeamId, nextUpIds, viewerTeamId, picksUntilViewer, pokemonById, showBudget = true, variant, className,
 }: TeamsStripProps) {
   const sorted = [...teams].sort((a, b) => a.draftOrder - b.draftOrder)
-  const label = viewerTurnLabel(picksUntilViewer)
   const chips = variant === 'chips'
+  // On phones the top banner carries the viewer's countdown.
+  const label = chips ? null : viewerTurnLabel(picksUntilViewer)
 
   // Two chips fit on a phone. Usually the next team is beside the current one: start at the earlier of the two.
   // When full rosters lie between them, start at the current team and name the next one in the header instead.
@@ -54,8 +55,8 @@ export const TeamsStrip = memo(function TeamsStrip({
 
   return (
     <section aria-label="Teams" className={className}>
-      <div className="flex items-center justify-between gap-2 px-1 mb-1">
-        <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Teams</h3>
+      <div className={cn('flex items-center justify-between gap-2 px-1', (!chips || apart) && 'mb-1')}>
+        <h3 className={cn(chips && 'sr-only', 'text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground')}>Teams</h3>
         {chips && apart && (
           <span data-testid="next-team" className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-600 dark:text-amber-400">Next: {sorted[nextAt].name}</span>
         )}
@@ -75,6 +76,18 @@ export const TeamsStrip = memo(function TeamsStrip({
           const isCurrent = team.id === currentTeamId
           const upIdx = nextUpIds.indexOf(team.id)
           const isViewer = !!viewerTeamId && team.id === viewerTeamId
+          const status = (
+            <>
+              {isCurrent && (
+                <span className={cn('flex shrink-0 text-[10px] font-bold uppercase leading-tight text-primary', chips ? 'gap-1.5' : 'flex-col')}>
+                  <span>Now</span>
+                  {/* The end of a snake round: the same team picks again. */}
+                  {upIdx === 0 && <span>Next</span>}
+                </span>
+              )}
+              {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
+            </>
+          )
           return (
             <li
               key={team.id}
@@ -90,7 +103,7 @@ export const TeamsStrip = memo(function TeamsStrip({
               style={{ boxShadow: isCurrent ? undefined : `inset 3px 0 0 0 ${c.base}` }}
             >
               <div className="flex items-center gap-2 min-w-0">
-                {team.logoUrl ? (
+                {chips ? null : team.logoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={team.logoUrl} alt="" className="h-6 w-6 rounded object-cover shrink-0" />
                 ) : (
@@ -98,17 +111,12 @@ export const TeamsStrip = memo(function TeamsStrip({
                     {team.name.charAt(0).toUpperCase()}
                   </span>
                 )}
-                <span className="min-w-0 line-clamp-2 break-words text-sm font-semibold leading-tight">{team.name}{isViewer && <span className="text-muted-foreground font-normal"> (you)</span>}</span>
-                {isCurrent && (
-                  <span className="flex shrink-0 flex-col text-[10px] font-bold uppercase leading-tight text-primary">
-                    <span>Now</span>
-                    {/* The end of a snake round: the same team picks again. */}
-                    {upIdx === 0 && <span>Next</span>}
-                  </span>
-                )}
-                {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
+                <span className="min-w-0 line-clamp-2 break-words text-sm font-semibold leading-tight">{team.name}{isViewer && !chips && <span className="text-muted-foreground font-normal"> (you)</span>}</span>
+                {!chips && status}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums [&>span]:whitespace-nowrap">
+                {chips && isViewer && <span className="rounded bg-primary/15 px-1 text-[10px] font-bold uppercase text-primary">You</span>}
+                {chips && status}
                 <span data-testid="team-slots">{s.slotsFilled}/{s.rosterSize}</span>
                 {showBudget && <span data-testid="team-budget">{s.budgetLeft} left</span>}
                 {showBudget && isViewer && s.slotsFilled < s.rosterSize && (
@@ -118,8 +126,9 @@ export const TeamsStrip = memo(function TeamsStrip({
                 {team.penaltyPending && <span className="text-red-600 dark:text-red-400 font-semibold">penalty</span>}
               </div>
               {team.picks.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-0.5" aria-label={`${team.name} picks`}>
-                  {team.picks.map(id => (
+                // One row on phones, so the strip never grows; the Teams tab lists the whole roster.
+                <div className={cn('mt-1 flex gap-0.5', !chips && 'flex-wrap')} aria-label={chips ? `${team.name}, latest picks` : `${team.name} picks`}>
+                  {(chips ? team.picks.slice(-6) : team.picks).map(id => (
                     <RoomSprite key={id} pokemonId={id} name={pokemonById.get(id)?.name} size={22} />
                   ))}
                 </div>

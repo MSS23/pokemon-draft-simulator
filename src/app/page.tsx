@@ -22,8 +22,8 @@ export default function Home() {
               Free snake, tiered and auction drafts. Then standings, prep and playoffs.
             </p>
             <div className="flex flex-col gap-2 pt-2 min-[400px]:flex-row sm:gap-3">
-              <Button asChild className="h-12 px-6 text-base"><Link href="/mock-draft?quick=1">Try a mock draft now</Link></Button>
-              <Button asChild variant="outline" className="h-12 px-6 text-base"><Link href="/start-league">Start a league</Link></Button>
+              <Button asChild className="h-12 px-6 text-base"><Link href="/start-league">Start a league</Link></Button>
+              <Button asChild variant="outline" className="h-12 px-6 text-base"><Link href="/mock-draft?quick=1">Try a mock draft now</Link></Button>
             </div>
             <div className="flex flex-wrap gap-x-4 text-sm sm:gap-x-5">
               <Link href={DEMO_PATH} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline max-sm:w-full">Explore a demo league<ArrowRight className="h-4 w-4" aria-hidden /></Link>
@@ -43,7 +43,7 @@ export default function Home() {
           </Link>
           <Link className="group rounded-xl border bg-card p-5 hover:border-primary" href="/guides/how-to-run-a-pokemon-draft-league">
             <h2 className="font-semibold group-hover:text-primary">Run your first draft league →</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Plan the draft, invite friends and manage trades, waivers and weekly results.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Plan the draft, invite friends and manage trades, free agency and weekly results.</p>
           </Link>
         </div>
         <footer className="flex flex-wrap justify-center gap-x-6 text-sm text-muted-foreground">

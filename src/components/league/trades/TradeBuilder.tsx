@@ -1,9 +1,11 @@
 'use client'
 
 import { useId, type ReactNode } from 'react'
-import { CheckCircle } from 'lucide-react'
+import { CheckCircle, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import { useIsMobile } from '@/hooks/useMediaQuery'
+import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
 import { REMINDERS } from '@/lib/trade-reminder'
 import { tierOf, tradeImpact, type RosterRules, type SideImpact } from '@/lib/trade-rules'
 import { cn } from '@/lib/utils'
@@ -25,17 +27,21 @@ export interface TradeTeam {
   picks: Pick[]
 }
 
-/** One side after the trade: points left, roster size and what is wrong with it. */
-export function SideCheck({ name, impact, maxRoster }: { name: string; impact: SideImpact; maxRoster: number }) {
-  const bad = impact.errors.length > 0
+/** Both teams after the trade on one line, and what is wrong with it on one more. */
+export function TradeCheck({ you, them, theirName, maxRoster }: { you: SideImpact; them: SideImpact; theirName: string; maxRoster: number }) {
+  const errors = [...you.errors, ...them.errors]
+  const side = (name: string, impact: SideImpact) => (
+    <span className={cn('min-w-0 break-words', impact.errors.length > 0 && 'font-semibold text-destructive')}>
+      {name}: {impact.budgetAfter !== null && `${String(impact.budgetAfter).replace('-', '−')} pts · `}{impact.rosterAfter}/{maxRoster}
+    </span>
+  )
   return (
-    <div className={cn('min-w-0 rounded-lg border px-3 py-2 text-xs', bad ? 'border-destructive bg-destructive/10' : 'bg-muted')}>
-      <p className="break-words font-semibold">{name}</p>
-      <p className="tabular-nums">
-        {impact.budgetAfter !== null && <><span className={cn(impact.budgetAfter < 0 && 'font-semibold text-destructive')}>{impact.budgetAfter} pts left</span> · </>}
-        {impact.rosterAfter}/{maxRoster} Pokémon
+    <div className="space-y-1 text-xs tabular-nums" aria-live="polite" data-trade-check>
+      <p className="flex flex-wrap gap-x-2" title="Points left and roster size after this trade">
+        <span className="sr-only">After this trade.</span>
+        {side('You', you)}<span aria-hidden="true" className="text-muted-foreground">|</span>{side(theirName, them)}
       </p>
-      {impact.errors.map(e => <p key={e} role="alert" className="mt-1 font-medium text-destructive">{e}</p>)}
+      {errors.length > 0 && <p role="alert" className="font-medium text-destructive">{errors[0]}{errors.length > 1 && ` (+${errors.length - 1} more)`}</p>}
     </div>
   )
 }
@@ -53,7 +59,12 @@ function Side({ title, picks, tiers, chosen, onToggle, empty }: { title: string;
               key={pick.id}
               type="button"
               aria-pressed={selected}
-              onClick={() => onToggle(pick.id)}
+              onClick={e => {
+                onToggle(pick.id)
+                // Once the bar below has its new height, bring a row it covers above it (scroll-padding-bottom).
+                const row = e.currentTarget
+                requestAnimationFrame(() => requestAnimationFrame(() => row.scrollIntoView?.({ block: 'nearest' })))
+              }}
               className={cn('flex min-h-11 w-full items-center gap-2 rounded-md border px-2 py-1 text-left', selected ? 'border-primary bg-primary/10' : 'border-transparent hover:bg-muted/50')}
             >
               <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="h-8 w-8 shrink-0 object-contain" />
@@ -97,6 +108,16 @@ export function TradeBuilder({ me, them, rules, offer, onChange, onSubmit, submi
   // While only one side is chosen its roster is short by definition, so errors wait for both.
   const both = gives.length > 0 && wants.length > 0
   const shown = (side: SideImpact) => both ? side : { ...side, errors: [] }
+  const phone = useIsMobile()
+  const measureBar = useMeasuredHeight('--action-bar-height')
+  const chips = (picks: Pick[], ids: string[], remove: (id: string) => void) => picks.filter(p => ids.includes(p.id)).map(p => (
+    <button key={p.id} type="button" onClick={() => remove(p.id)} aria-label={`Remove ${formatPokemonName(p.pokemonName)} from the trade`} className="group flex min-h-11 shrink-0 items-center">
+      <span className="flex items-center gap-1 whitespace-nowrap rounded-full border bg-muted px-2.5 py-1 text-xs font-medium group-hover:border-primary">
+        {formatPokemonName(p.pokemonName)} ({rules.tiers ? tierOf(p, rules.tiers)?.name ?? '-' : p.cost})
+        <X className="h-3 w-3" aria-hidden="true" />
+      </span>
+    </button>
+  ))
 
   return (
     <div className="space-y-4">
@@ -121,12 +142,17 @@ export function TradeBuilder({ me, them, rules, offer, onChange, onSubmit, submi
         </div>
       )}
       {/* On phones this stays in view while the rosters scroll. */}
-      <div data-trade-bar className="sticky bottom-0 z-10 -mx-3 space-y-2 border-t bg-card px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0">
+      <div ref={phone ? measureBar : undefined} data-trade-bar className="sticky bottom-0 z-10 -mx-3 space-y-1.5 border-t bg-card px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0">
         {started && (
-          <div className="grid grid-cols-2 gap-2" aria-live="polite" data-trade-check>
-            <SideCheck name={me.name} impact={shown(impact.a)} maxRoster={rules.maxRoster} />
-            <SideCheck name={them.name} impact={shown(impact.b)} maxRoster={rules.maxRoster} />
-          </div>
+          <>
+            <div role="group" aria-label="Selected for this trade" className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+              {chips(me.picks, gives, p => onChange({ ...offer, gives: flip(gives, p), wants }))}
+              <span aria-label="for" className="shrink-0 text-muted-foreground">→</span>
+              {chips(them.picks, wants, p => onChange({ ...offer, gives, wants: flip(wants, p) }))}
+              {!both && <span className="shrink-0 text-xs text-muted-foreground">{gives.length ? 'choose what you get' : 'choose what you give'}</span>}
+            </div>
+            <TradeCheck you={shown(impact.a)} them={shown(impact.b)} theirName={them.name} maxRoster={rules.maxRoster} />
+          </>
         )}
         {blocked && <p className="text-sm text-destructive">{blocked}</p>}
         <div className="flex gap-2">

@@ -253,7 +253,7 @@ export class WaiverService {
   static async getClaimOrder(leagueId: string): Promise<string[]> {
     if (!supabase) throw new Error('Supabase not available')
     const { data, error } = await supabase.rpc('waiver_priority_order', { p_league_id: leagueId })
-    if (error) throw new Error(`Failed to load the waiver order: ${error.message}`)
+    if (error) throw new Error(`Failed to load the claim order: ${error.message}`)
     return [...(data ?? [])].sort((a, b) => a.priority - b.priority).map(r => r.team_id)
   }
 
@@ -272,10 +272,10 @@ export class WaiverService {
     const draft = await this.leagueDraft(leagueId)
     if (!draft.customFormatId) {
       const found = await this.getDraftPrices(draft.id)
-      if ('unavailable' in found) throw new Error(`Waivers cannot run: ${found.unavailable}.`)
+      if ('unavailable' in found) throw new Error(`Claims cannot run: ${found.unavailable}.`)
     }
     const { data, error } = await supabase.rpc('run_waiver_claims', { p_league_id: leagueId })
-    if (isMissingRpc(error)) throw new Error('Weekly waivers need a database update first. Claims stay queued.')
+    if (isMissingRpc(error)) throw new Error('Weekly claims need a database update first. Claims stay queued.')
     if (error) throw new Error(friendlyError(new Error(error.message), 'Could not run waivers'))
     const done = data ?? []
     for (const id of done) notifyDiscord('waiver', id)

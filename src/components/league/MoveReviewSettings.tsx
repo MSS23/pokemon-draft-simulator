@@ -103,9 +103,9 @@ export function WaiverRunSettings({ leagueId, settings, timeZone, save }: { leag
     setRunning(true)
     try {
       const done = await WaiverService.runClaims(leagueId)
-      notify.success('Waivers processed', done === 1 ? '1 claim went through.' : `${done} claims went through.`)
+      notify.success('Claims processed', done === 1 ? '1 claim went through.' : `${done} claims went through.`)
     } catch (err) {
-      notify.error('Waivers not processed', friendlyError(err, 'Could not run waivers. Try again.'))
+      notify.error('Claims not processed', friendlyError(err, 'Could not run the claims. Try again.'))
     } finally {
       setRunning(false)
     }
@@ -120,7 +120,7 @@ export function WaiverRunSettings({ leagueId, settings, timeZone, save }: { leag
         <option value="fcfs">First come, first served, at once</option>
         <option value="inverse_standings" disabled={ready !== 'ready'}>Once a week, worst record first</option>
       </select>
-      <NotReady id="waiver-ready" state={ready} what="Weekly waivers" />
+      <NotReady id="waiver-ready" state={ready} what="Weekly claims" />
       {run.weekly && (
         <>
           <div className="flex flex-wrap items-end gap-3">
@@ -134,12 +134,12 @@ export function WaiverRunSettings({ leagueId, settings, timeZone, save }: { leag
               <Label htmlFor="waiver-time" className="block text-sm">Time ({timeZone.replace(/_/g, ' ')})</Label>
               <Input id="waiver-time" type="time" className="min-h-11" value={time} onChange={e => setTime(e.target.value)} />
             </div>
-            <Button className="min-h-11" disabled={saver.saving || !isRunTime(time) || (day === run.day && time === run.time)} onClick={() => saver.run({ waiverRunDay: day, waiverRunTime: time }, 'Waiver time saved')}>Save time</Button>
+            <Button className="min-h-11" disabled={saver.saving || !isRunTime(time) || (day === run.day && time === run.time)} onClick={() => saver.run({ waiverRunDay: day, waiverRunTime: time }, 'Claim time saved')}>Save time</Button>
           </div>
           <p className="text-xs text-muted-foreground">
             Next run: {nextWaiverRun(run, timeZone).toLocaleString(undefined, { timeZone, weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. It starts within about five minutes of that time.
           </p>
-          <Button variant="outline" className="min-h-11" disabled={running || ready !== 'ready'} onClick={runNow}>{running ? 'Running...' : 'Run waivers now'}</Button>
+          <Button variant="outline" className="min-h-11" disabled={running || ready !== 'ready'} onClick={runNow}>{running ? 'Running...' : 'Run claims now'}</Button>
         </>
       )}
     </div>

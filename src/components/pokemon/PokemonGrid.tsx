@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useMemo, useDeferredValue, useRef } from 'react'
+import { useState, useMemo, useDeferredValue, useRef, type ReactNode } from 'react'
 import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
+import { DEFAULT_POOL_FILTERS, type PoolFilters } from '@/components/draft/room/room-logic'
 import { POOL_SEARCH_ID, PoolQuickFilters, type PoolQuickFiltersProps } from '@/components/draft/room/PoolQuickFilters'
 import { Pokemon } from '@/types'
 import PokemonCard from './PokemonCard'
@@ -38,7 +39,12 @@ interface PokemonGridProps {
   isLoading?: boolean
   className?: string
   cardSize?: 'sm' | 'md' | 'lg'
-  poolControls?: Omit<PoolQuickFiltersProps, 'matchCount' | 'open' | 'sortControl' | 'extraFilterCount' | 'onToggleFilters' | 'onClearExtra'>
+  poolControls?: Omit<PoolQuickFiltersProps, 'open' | 'sortControl' | 'extraFilterCount' | 'onToggleFilters' | 'onClearExtra'> & {
+    /** Undrafted Pokemon in the whole pool, before search and filters. */
+    availableTotal: number
+    /** Right side of the pool heading, e.g. points and slots left. */
+    summary?: ReactNode
+  }
   showFilters?: boolean
   showCost?: boolean
   showStats?: boolean
@@ -353,6 +359,10 @@ export default function PokemonGrid({
     [displayPokemon, draftedPokemonIds]
   )
 
+  const { availableTotal: _total, summary: _summary, ...quickFilters } = poolControls ?? ({} as NonNullable<typeof poolControls>)
+  const poolFiltered = !!poolControls && (activeFilterCount > 0 ||
+    (Object.keys(DEFAULT_POOL_FILTERS) as (keyof PoolFilters)[]).some(key => poolControls.value[key] !== DEFAULT_POOL_FILTERS[key]))
+
   const boxRef = useRef<HTMLDivElement>(null)
   const byId = (id: string) => displayPokemon.find(p => p.id === id)
   // Selecting goes through the same handler as a click, so the confirm step always follows.
@@ -396,7 +406,7 @@ export default function PokemonGrid({
 
   const sortControl = (
     <Select value={sortValue} onValueChange={handleSortChange}>
-      <SelectTrigger aria-label="Sort Pokémon" className={poolControls ? "h-11 w-[155px] md:h-9" : "h-12 w-full sm:w-[180px]"}>
+      <SelectTrigger aria-label="Sort Pokémon" className={poolControls ? "h-11 w-[7.25rem] md:w-[155px]" : "h-12 w-full sm:w-[180px]"}>
         <SelectValue placeholder="Sort by..." />
       </SelectTrigger>
       <SelectContent>
@@ -410,15 +420,27 @@ export default function PokemonGrid({
   )
 
   return (
-    <div className={cn('space-y-4 md:space-y-5 lg:space-y-6', className)}>
+    <div className={cn(poolControls ? 'space-y-2' : 'space-y-4 md:space-y-5 lg:space-y-6', className)}>
+      {poolControls && (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm tabular-nums">
+          <h2 className="font-semibold">
+            <span className="max-md:sr-only">Pokémon pool</span><span aria-hidden="true" className="md:hidden">Pool</span>
+            <span role="status" className="ml-2 font-normal text-muted-foreground">
+              {poolControls.availableTotal} available
+              {poolFiltered && <span className="ml-2 font-semibold text-foreground">Filtered: {availableCount}</span>}
+            </span>
+          </h2>
+          {poolControls.summary && <span className="font-semibold">{poolControls.summary}</span>}
+        </div>
+      )}
+
       {/* Filters */}
       {showFilters && (
         <div className="space-y-3">
           {poolControls ? (
             <PoolQuickFilters
-              {...poolControls}
+              {...quickFilters}
               sortControl={sortControl}
-              matchCount={displayPokemon.length}
               extraFilterCount={activeFilterCount}
               open={showFiltersPanel}
               onToggleFilters={setShowFiltersPanel}
@@ -641,15 +663,15 @@ export default function PokemonGrid({
       )}
 
       {/* Results info */}
-      <div className="flex items-center justify-between px-1 text-sm text-muted-foreground">
+      {!poolControls && <div className="flex items-center justify-between px-1 text-sm text-muted-foreground">
         <span>
           <span className="font-semibold text-foreground">{availableCount}</span> available
-          <span className="ml-1.5 text-xs">from {poolControls?.totalCount ?? pokemon.length} in this format</span>
+          <span className="ml-1.5 text-xs">from {pokemon.length} in this format</span>
           {draftedPokemonIds.length > 0 && (
             <span className="ml-1.5 text-xs">({draftedPokemonIds.length} drafted)</span>
           )}
         </span>
-        {!poolControls && hasActiveFilters && (
+        {hasActiveFilters && (
           <Button
             variant="ghost"
             size="sm"
@@ -659,15 +681,18 @@ export default function PokemonGrid({
             Clear all
           </Button>
         )}
-      </div>
+      </div>}
 
       {/* Budget reserve: guidance while a pick is possible (the reserve exists from pick one), a warning only when locked */}
       {maxAffordableCost !== undefined && remainingSlots !== undefined && remainingSlots > 0 && budgetRemaining !== undefined && maxAffordableCost < budgetRemaining && (
         <div className={cn(
-          "flex items-center gap-2 px-3 py-2 rounded-lg text-sm border",
+          "flex items-center gap-2 text-sm",
+          !(poolControls && maxAffordableCost > 0) && "rounded-lg border px-3 py-2",
+          // The room's heading already shows the maximum on phones.
+          poolControls && maxAffordableCost > 0 && "text-xs max-md:hidden",
           maxAffordableCost <= 0
             ? "bg-red-50 border-red-200 text-red-800 dark:bg-red-950/50 dark:border-red-800 dark:text-red-300"
-            : "bg-muted/50 border-border text-muted-foreground"
+            : cn(!poolControls && "bg-muted/50 border-border", "text-muted-foreground")
         )}>
           {maxAffordableCost <= 0 && <AlertTriangle className="h-4 w-4 flex-shrink-0" />}
           <span>

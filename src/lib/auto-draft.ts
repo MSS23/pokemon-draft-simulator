@@ -1,5 +1,5 @@
 /**
- * "Auto-draft from my queue": a participant flag (participants.auto_draft,
+ * "Pick instantly from my queue": a participant flag (participants.auto_draft,
  * migration 20261201120000). When it is on, the server tick
  * (src/lib/draft-tick.ts) picks the first valid queued Pokemon for that team
  * on the first tick of its turn instead of waiting for the timer.

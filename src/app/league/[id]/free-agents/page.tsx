@@ -329,7 +329,7 @@ export default function FreeAgentsPage() {
     return buildTeamColorMap(league.teams.map(t => t.id))
   }, [league])
 
-  if (isLoading) return <LoadingScreen title="Loading Free Agents..." description="Scanning available Pokemon." />
+  if (isLoading) return <LoadingScreen title="Loading free agency..." description="Scanning available Pokemon." />
   if (error && !league) return (
     <div className="min-h-screen bg-background flex items-center justify-center">
       <div className="text-center space-y-4">
@@ -347,7 +347,7 @@ export default function FreeAgentsPage() {
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       <LeagueNav
         settings={league?.settings}
-        leagueName={league?.name || 'Free Agents'}
+        leagueName={league?.name || 'Free agency'}
         currentWeek={league?.currentWeek}
         totalWeeks={league?.totalWeeks}
         teamCount={league?.teams?.length}
@@ -628,12 +628,12 @@ export default function FreeAgentsPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <History className="h-5 w-5" />
-                  Waiver Transaction History
+                  Claim history
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 {pastClaims.length === 0 ? (
-                  <p className="text-center text-muted-foreground py-6">No waiver transactions yet.</p>
+                  <p className="text-center text-muted-foreground py-6">No claims yet.</p>
                 ) : (
                   <div className="space-y-2">
                     {pastClaims.map(claim => {
