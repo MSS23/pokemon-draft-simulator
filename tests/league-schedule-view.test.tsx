@@ -70,7 +70,7 @@ describe('overrideWinnerId', () => {
 
 describe('TeamFixtureList (schedule inside the standings table)', () => {
   it('links every week to its matchup document, Prep before and Recap after', () => {
-    render(<TeamFixtureList leagueId="L1" fixtures={teamFixtures(schedule, 'A')} currentWeek={3} />)
+    render(<TeamFixtureList hrefFor={f => `/league/L1/matchup/${f.matchId}`} fixtures={teamFixtures(schedule, 'A')} currentWeek={3} />)
     const links = screen.getAllByRole('link')
     expect(links.map(l => l.getAttribute('href'))).toEqual([
       '/league/L1/matchup/m1', '/league/L1/matchup/m3', '/league/L1/matchup/m5',
@@ -84,7 +84,7 @@ describe('TeamFixtureList (schedule inside the standings table)', () => {
   })
 
   it('says so when the team has no matches', () => {
-    render(<TeamFixtureList leagueId="L1" fixtures={[]} currentWeek={1} />)
+    render(<TeamFixtureList hrefFor={f => `/league/L1/matchup/${f.matchId}`} fixtures={[]} currentWeek={1} />)
     expect(screen.getByText(/No matches scheduled/)).toBeTruthy()
   })
 })

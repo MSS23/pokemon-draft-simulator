@@ -10,8 +10,9 @@ const mocks = vi.hoisted(() => ({
   picks: [] as unknown[],
   auctions: [] as unknown[],
   matches: vi.fn(),
+  search: '',
 }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }))
 vi.mock('framer-motion', () => ({ motion: { div: ({ children }: { children: ReactNode }) => <div>{children}</div> } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <>{children}</> }))
@@ -41,6 +42,14 @@ function fixture(id: string, status: string) {
 }
 
 describe('dashboard priorities', () => {
+  it('opens on the Leagues tab from the sidebar link', async () => {
+    mocks.search = 'view=leagues'
+    mocks.matches.mockResolvedValue([])
+    render(<DashboardPage />)
+    expect(await screen.findByRole('tab', { name: /Leagues/ })).toHaveAttribute('aria-selected', 'true')
+    mocks.search = ''
+  })
+
   it('links to a live room ahead of setup and fixtures and uses its roster size', async () => {
     mocks.teams = [team('SETUP1', 'setup'), team('LIVE01', 'active')]
     mocks.matches.mockResolvedValue([fixture('cup', 'scheduled')])

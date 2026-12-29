@@ -1,7 +1,8 @@
 import { playoffRound } from '@/lib/playoffs'
 import type { Match, Team } from '@/types'
 
-type ScheduledMatch = Match & { homeTeam: Team; awayTeam: Team }
+type ScheduledMatch = Pick<Match, 'id' | 'homeTeamId' | 'awayTeamId' | 'homeScore' | 'awayScore' | 'winnerTeamId' | 'status' | 'notes'>
+  & { homeTeam: Pick<Team, 'name'>; awayTeam: Pick<Team, 'name'> }
 export interface ScheduleWeek { weekNumber: number; matches: ScheduledMatch[] }
 
 export function nextOpponent(schedule: ScheduleWeek[], teamId: string): string | undefined {

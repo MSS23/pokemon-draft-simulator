@@ -32,15 +32,20 @@ export interface LaunchpadSection {
   done: number
 }
 
+export interface FirstMatch { week: number; opponentId: string }
+
 export interface LaunchpadSnapshot {
   viewer: { isHost: boolean; isCommissioner: boolean; teamId: string | null }
   room: string
   minRoster: number
   teams: { id: string; name: string; picks: number }[]
   league: { id: string; knockout: boolean } | null
+  /** `league` is null but a season exists or may exist (still loading, or the read failed): never offer to create one. */
+  leagueUnknown?: boolean
   /** Weeks with at least one match; null while loading. */
   scheduleWeeks: number | null
-  week1OpponentId: string | null
+  /** The viewer's first scheduled match; its week is not always 1 (byes). */
+  firstMatch: FirstMatch | null
   tera: { enabled: boolean; declaredTeamIds: string[]; deadline: string | null }
   /** null = Discord settings not readable (not migrated, or still loading). */
   discord: { connected: boolean; enabled: boolean; posted: boolean } | null
@@ -51,10 +56,12 @@ export interface LaunchpadSnapshot {
   now: number
 }
 
+const SEASON_UNKNOWN = 'Your season is not loaded yet. See the note above.'
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** The viewer's prep links: league prep for a season, else the draft's own prep. */
-export function prepHref(s: LaunchpadSnapshot, opts: { opponent?: string | null; tab?: 'build' } = {}): string {
+export function prepHref(s: Pick<LaunchpadSnapshot, 'room' | 'league'> & { viewer: { teamId: string | null } }, opts: { opponent?: string | null; tab?: 'build' } = {}): string {
   const team = s.viewer.teamId
   const base = s.league && !s.league.knockout ? `/league/${s.league.id}/prep` : `/draft/${s.room}/prep`
   const q = new URLSearchParams()
@@ -78,7 +85,9 @@ function commissionerSteps(s: LaunchpadSnapshot): LaunchpadStep[] {
     href: '#team-rosters',
   })
 
-  if (!s.league) {
+  if (s.leagueUnknown) {
+    steps.push({ id: 'create-season', title: 'Create the season', status: 'blocked', detail: SEASON_UNKNOWN })
+  } else if (!s.league) {
     steps.push({ id: 'create-season', title: 'Create the season', status: 'todo', detail: 'Choose a League Season or a Knockout Tournament.', action: 'create-season' })
   } else if (s.league.knockout) {
     steps.push({ id: 'create-season', title: 'Create the season', status: 'done', detail: 'Knockout bracket created', href: `/tournament/${s.league.id}` })
@@ -94,7 +103,7 @@ function commissionerSteps(s: LaunchpadSnapshot): LaunchpadStep[] {
     const declared = s.teams.filter(t => s.tera.declaredTeamIds.includes(t.id)).length
     const count = `${declared} of ${plural(s.teams.length, 'team')} declared`
     steps.push(!s.league
-      ? { id: 'tera-declarations', title: 'Open Tera Captain declarations', status: 'blocked', detail: 'Create the season first. Coaches declare on their team pages.' }
+      ? { id: 'tera-declarations', title: 'Open Tera Captain declarations', status: 'blocked', detail: s.leagueUnknown ? SEASON_UNKNOWN : 'Create the season first. Coaches declare on their team pages.' }
       : {
         id: 'tera-declarations',
         title: 'Open Tera Captain declarations',
@@ -124,7 +133,7 @@ function coachSteps(s: LaunchpadSnapshot, teamId: string): LaunchpadStep[] {
     id: 'copy-roster',
     title: 'Copy my roster',
     status: s.copied ? 'done' : 'todo',
-    detail: s.copied ? 'Copied. Paste it into the Showdown teambuilder.' : `PokePaste of your ${mine?.picks ?? 0} Pokémon, one tap.`,
+    detail: s.copied ? 'Copied. Paste it into the Showdown teambuilder.' : `Your ${mine?.picks ?? 0} Pokémon, species only. Full sets export from Build.`,
     action: 'copy-roster',
   })
 
@@ -132,7 +141,7 @@ function coachSteps(s: LaunchpadSnapshot, teamId: string): LaunchpadStep[] {
     const declared = s.tera.declaredTeamIds.includes(teamId)
     const closed = !!s.tera.deadline && Date.parse(s.tera.deadline) <= s.now
     steps.push(!s.league
-      ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'blocked', detail: 'Opens once the season is created.' }
+      ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'blocked', detail: s.leagueUnknown ? SEASON_UNKNOWN : 'Opens once the season is created.' }
       : declared
         ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'done', detail: 'Captains declared', href: `/league/${s.league.id}/team/${teamId}`, deadline: s.tera.deadline }
         : closed
@@ -145,22 +154,22 @@ function coachSteps(s: LaunchpadSnapshot, teamId: string): LaunchpadStep[] {
     title: 'Build my team',
     status: s.built ? 'done' : 'todo',
     detail: s.built ? 'Build saved on this device' : 'Sets, items and moves for your team.',
-    href: prepHref(s, { opponent: s.week1OpponentId, tab: 'build' }),
+    href: prepHref(s, { opponent: s.firstMatch?.opponentId, tab: 'build' }),
   })
 
-  steps.push(s.week1OpponentId
+  steps.push(s.firstMatch
     ? {
       id: 'prep-week1',
-      title: 'Prep Week 1',
+      title: `Prep Week ${s.firstMatch.week}`,
       status: 'todo',
-      detail: `Week 1 vs ${s.teams.find(t => t.id === s.week1OpponentId)?.name ?? 'your opponent'}`,
-      href: prepHref(s, { opponent: s.week1OpponentId }),
+      detail: `Week ${s.firstMatch.week} vs ${s.teams.find(t => t.id === s.firstMatch!.opponentId)?.name ?? 'your opponent'}`,
+      href: prepHref(s, { opponent: s.firstMatch.opponentId }),
     }
     : {
       id: 'prep-week1',
       title: 'Prep Week 1',
       status: 'blocked',
-      detail: s.league && !s.league.knockout && s.scheduleWeeks === null ? 'Checking the schedule…' : 'Your Week 1 opponent shows once the schedule is made. Prep any opponent meanwhile.',
+      detail: s.leagueUnknown ? SEASON_UNKNOWN : s.league && !s.league.knockout && s.scheduleWeeks === null ? 'Checking the schedule…' : 'Your Week 1 opponent shows once the schedule is made. Prep any opponent meanwhile.',
       href: prepHref(s),
     })
   return steps
@@ -176,15 +185,27 @@ export function launchpadSections(s: LaunchpadSnapshot): LaunchpadSection[] {
   return sections
 }
 
-/** First scheduled opponent of a team: the lowest week with a match it plays that is not cancelled. */
-export function week1Opponent(
+/** The recap's links for a coach. They name the opponent, because prep otherwise opens on the one it last saved. */
+export function recapSteps(room: string, league: LaunchpadSnapshot['league'], teamId: string, first: FirstMatch | null) {
+  const to = { room, league, viewer: { teamId } }
+  const opponent = first?.opponentId
+  return {
+    kind: 'room' as const,
+    build: prepHref(to, { opponent, tab: 'build' }),
+    prep: prepHref(to, { opponent }),
+    prepLabel: first ? `Prep Week ${first.week}` : 'Prep a matchup',
+  }
+}
+
+/** A team's first match: the lowest week with one that is not cancelled. */
+export function firstMatch(
   weeks: { weekNumber: number; matches: { homeTeamId: string; awayTeamId: string; status: string }[] }[],
   teamId: string | null,
-): string | null {
+): FirstMatch | null {
   if (!teamId) return null
   for (const w of [...weeks].sort((a, b) => a.weekNumber - b.weekNumber)) {
     const m = w.matches.find(x => x.status !== 'cancelled' && (x.homeTeamId === teamId || x.awayTeamId === teamId))
-    if (m) return m.homeTeamId === teamId ? m.awayTeamId : m.homeTeamId
+    if (m) return { week: w.weekNumber, opponentId: m.homeTeamId === teamId ? m.awayTeamId : m.homeTeamId }
   }
   return null
 }

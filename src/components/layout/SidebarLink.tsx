@@ -10,6 +10,8 @@ interface SidebarLinkProps {
   icon: LucideIcon
   label: string
   badge?: string | number
+  /** Overrides the path match, for links that differ only in their query. */
+  active?: boolean
   onClick?: (e: React.MouseEvent) => void
   isProtected?: boolean
   onProtectedClick?: (e: React.MouseEvent, href: string) => void
@@ -22,11 +24,11 @@ interface SidebarLinkProps {
  */
 const PROTECTED_PREFIXES = ['/dashboard', '/settings', '/profile', '/admin', '/my-drafts']
 export const noPrefetch = (href: string): false | undefined =>
-  PROTECTED_PREFIXES.some(prefix => href === prefix || href.startsWith(prefix + '/')) ? false : undefined
+  PROTECTED_PREFIXES.some(prefix => (href + '/').replace('?', '/').startsWith(prefix + '/')) ? false : undefined
 
-export function SidebarLink({ href, icon: Icon, label, badge, onClick, isProtected, onProtectedClick }: SidebarLinkProps) {
+export function SidebarLink({ href, icon: Icon, label, badge, active, onClick, isProtected, onProtectedClick }: SidebarLinkProps) {
   const pathname = usePathname()
-  const isActive = pathname === href || pathname.startsWith(href + '/')
+  const isActive = active ?? (pathname === href || pathname.startsWith(href + '/'))
 
   const handleClick = (e: React.MouseEvent) => {
     if (isProtected && onProtectedClick) {

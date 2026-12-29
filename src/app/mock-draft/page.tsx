@@ -141,12 +141,17 @@ export default function MockDraftPage() {
     let live = true
     const restored = loadSaved()
     const url = new URL(window.location.href)
-    const seat = initialPracticeSlot(url.searchParams.get('slot'))
-    const instant = url.searchParams.get('start') === '1'
+    // ?quick=1 (home page): straight into a draft with the defaults; a finished mock makes way for a new one.
+    const quick = url.searchParams.get('quick') === '1'
+    const instant = quick || url.searchParams.get('start') === '1'
+    const slot = initialPracticeSlot(url.searchParams.get('slot'))
+    const seat = quick && slot === 'random' ? '1' : slot
+    const resumable = (draft: SavedMock | null) => draft !== null && !(quick && isComplete(draft.state))
 
     function readyWith(draft: SavedMock | null) {
       if (instant) {
         url.searchParams.delete('start')
+        url.searchParams.delete('quick')
         window.history.replaceState(window.history.state, '', url.href)
       }
       if (!draft || draft !== savedRef.current) commit(draft)
@@ -154,7 +159,7 @@ export default function MockDraftPage() {
       setReady(true)
     }
 
-    if (restored || !instant || seat === 'random') {
+    if (resumable(restored) || !instant || seat === 'random') {
       readyWith(restored)
       return
     }
@@ -162,7 +167,7 @@ export default function MockDraftPage() {
     loadPool(MOCK_DEFAULTS.formatId).then(pool => {
       if (!live) return
       const previous = loadSaved()
-      if (previous) return readyWith(previous)
+      if (resumable(previous)) return readyWith(previous)
       const { teams, rosterSize } = MOCK_DEFAULTS
       const budget = suggestedBudget(pool.map(p => p.cost), teams, rosterSize)
       begin({

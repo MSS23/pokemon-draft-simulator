@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MockSetup, MOCK_DEFAULTS } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
@@ -84,8 +84,11 @@ describe('mock draft flow', () => {
     expect(final).not.toBeNull()
     const done = final as unknown as MockDraftState
     expect(done.teams.every((t) => t.picks.length === 6 && t.budgetRemaining >= 0)).toBe(true)
-    expect(screen.getByRole('button', { name: 'Copy Showdown paste' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Run this draft with friends' }).getAttribute('href')).toBe('/create-draft?format=vgc-reg-mc')
+    const steps = within(screen.getByRole('navigation', { name: 'Next steps' }))
+    expect(steps.getByRole('button', { name: 'Export roster (species only)' })).toBeTruthy()
+    expect(steps.getByRole('link', { name: 'Run this draft with friends' }).getAttribute('href')).toBe('/create-draft?format=vgc-reg-mc')
+    expect(steps.getByText(/Build sets and Prep Week 1 need a real draft/)).toBeTruthy()
+    expect(steps.getByRole('link', { name: 'Try them in the demo league' }).getAttribute('href')).toBe('/demo/pallet-town/prep')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 

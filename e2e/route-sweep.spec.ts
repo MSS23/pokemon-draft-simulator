@@ -21,7 +21,8 @@ const SHOTS = path.resolve(process.env.E2E_SWEEP_DIR ?? 'test-results/route-swee
 const STATIC_ROUTES = [
   '/', '/dashboard', '/admin', '/my-drafts', '/history', '/profile', '/settings', '/create-draft', '/create-tournament',
   '/join-draft', '/join-tournament', '/lobby', '/watch-drafts', '/spectate', '/formats', '/formats/vgc-reg-md',
-  '/guides/how-to-run-a-pokemon-draft-league', '/mock-draft', '/about', '/feedback', '/terms', '/privacy',
+  '/guides/how-to-run-a-pokemon-draft-league', '/mock-draft', '/start-league', '/demo/pallet-town', '/demo/pallet-town/schedule',
+  '/demo/pallet-town/teams', '/demo/pallet-town/prep', '/demo/pallet-town/bracket', '/demo/pallet-town/recap', '/about', '/feedback', '/terms', '/privacy',
 ]
 const VIEWPORTS = [{ width: 375, height: 812 }, { width: 1440, height: 900 }]
 const THEMES = ['light', 'dark'] as const

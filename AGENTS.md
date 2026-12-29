@@ -18,7 +18,7 @@ Checks run on your machine, not in the cloud. Run this before every push:
 npm run check
 ```
 
-It runs lint, typecheck, unit tests, a production build and a Playwright smoke, and stops at the first failure. Screenshots of five signed-out screens (1280 and 390 px wide) go to a new `gate-artifacts/gate-<time>/screenshots/` folder per run, which is gitignored; old runs are kept, so delete them when you like. The build and smoke use placeholder Supabase and Clerk values, so they cannot reach a real project. They also leave a placeholder build in `.next`: run `npm run build` again before `npm start` or `npm run e2e`.
+It runs lint, typecheck, unit tests, a production build and a Playwright smoke, and stops at the first failure. Screenshots of 13 signed-out screens (1280 and 390 px wide; a page wider than its window fails) go to a new `gate-artifacts/gate-<time>/screenshots/` folder per run, which is gitignored; old runs are kept, so delete them when you like. The build and smoke use placeholder Supabase and Clerk values, so they cannot reach a real project. They also leave a placeholder build in `.next`: run `npm run build` again before `npm start` or `npm run e2e`.
 
 Only one heavy check runs on the machine at a time: `scripts/with-heavy-lock.mjs` prints `[heavy-lock] waiting` until the other one ends. Without `fleet-ops` installed it runs the gate directly.
 

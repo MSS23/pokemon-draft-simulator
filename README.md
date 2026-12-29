@@ -7,6 +7,10 @@ standings, trades, waivers, playoffs) or a tournament. Live at
 
 ## Features
 
+- **First run** — a mock draft in one click, a read-only demo league at
+  `/demo/pallet-town`, and a 3-step league wizard at `/start-league`.
+- **Draft recap** — an A to D grade per team with its reasons, steals, roster
+  gaps linked to free agents, and a PNG card to share.
 - **Draft types** — snake (points budget), tiered (per-tier slot caps), and
   auction (nominate + live bidding).
 - **Formats** — Pokémon Champions Regulation **M-D** (default, current

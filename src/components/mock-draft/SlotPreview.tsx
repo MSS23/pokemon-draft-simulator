@@ -57,7 +57,7 @@ export function SlotPreview() {
         </p>
         <Link className="flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href={`/mock-draft?slot=${selected}`}>Customize</Link>
       </div>
-      <Button asChild className="w-full h-11">
+      <Button asChild variant="outline" className="w-full h-11">
         <Link href={`/mock-draft?slot=${selected}&start=1`}>Practice from slot {selected}</Link>
       </Button>
     </section>

@@ -71,7 +71,7 @@ import { resolvePokemonPickAction, canUndoLastPick, draftStatusBadgeLabel, teamI
 import { fetchMakeupQueue } from '@/lib/draft-picks-service'
 import { getAutoDraft, setAutoDraft } from '@/lib/auto-draft'
 import { useWishlistSync } from '@/hooks/useWishlistSync'
-import type { QuietHours } from '@/lib/draft-clock'
+import { bidSeconds, type QuietHours } from '@/lib/draft-clock'
 import type { PriceCap } from '@/lib/draft-feasibility'
 import type { AutoDraftControl } from '@/components/draft/PickQueueParts'
 import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
@@ -608,7 +608,7 @@ export default function DraftRoomPage() {
       if (newStatus === 'completed') {
         draftSounds.play('celebration')
         setShowCelebration(true)
-        notify.success('Draft Complete!', 'Redirecting to results...', { duration: 3000 })
+        notify.success('Draft Complete!', 'Opening the draft recap...', { duration: 3000 })
         setTimeout(() => { router.push(`/draft/${roomCode}/results`) }, 3000)
       }
     },
@@ -1260,7 +1260,7 @@ export default function DraftRoomPage() {
                 onClick={() => router.push(`/draft/${roomCode}/results`)}
                 className="h-8"
               >
-                Results
+                Draft recap
               </Button>
             )}
           </div>
@@ -1601,6 +1601,7 @@ export default function DraftRoomPage() {
                     currentNominatingTeam={auction.nominationCurrentTeam}
                     canNominate={auction.canNominate}
                     onNominate={auction.handleNominatePokemon}
+                    defaultAuctionDuration={bidSeconds(draftState?.draftSettings?.timeLimit)}
                   />
                 )}
               </div>

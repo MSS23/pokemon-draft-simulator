@@ -1,11 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ArrowLeft, Home, ChevronRight, Shield, ClipboardCopy, MessageSquare } from 'lucide-react'
+import { ArrowLeft, Home, ChevronRight, ClipboardCopy, MessageSquare } from 'lucide-react'
 import { isFeatureEnabled } from '@/lib/env'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { useAuth } from '@/contexts/AuthContext'
@@ -18,12 +18,22 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
 import { SeasonActions } from '@/components/draft/SeasonActions'
 import { PostDraftLaunchpad } from '@/components/draft/PostDraftLaunchpad'
-import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
 import { PokePasteExportButton } from '@/components/draft/PokePasteExport'
 import { ResultsAnalysis } from '@/components/draft/ResultsAnalysis'
+import { DraftRecap } from '@/components/draft/DraftRecap'
+import { useDraftRecapData, type RecapInput } from '@/hooks/useDraftRecapData'
+import { useSeasonStart } from '@/hooks/useSeasonStart'
+import { freeAgentsHref } from '@/lib/free-agent-needs'
+import { recapSteps } from '@/lib/post-draft-launchpad'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('DraftResultsPage')
+
+interface LeagueLookup {
+  key: string
+  league: { id: string; knockout: boolean; commissionerId: string | null } | null
+  failed: boolean
+}
 
 export default function DraftResultsPage() {
   const params = useParams()
@@ -33,11 +43,65 @@ export default function DraftResultsPage() {
   const [draftState, setDraftState] = useState<DBDraftState | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
-  // The league or knockout made from this draft; one state object so the launchpad's effects see a stable value.
-  const [league, setLeague] = useState<{ id: string; knockout: boolean; commissionerId: string | null } | null>(null)
+  // The league or knockout made from this draft, for the viewer in `key`. `failed` = could not be read, so one may exist.
+  const [lookup, setLookup] = useState<LeagueLookup | null>(null)
+  const [isResolving, setIsResolving] = useState(false)
+  // The draft a season was created for on this visit: it exists even while, or if, it cannot be read back.
+  const [createdFor, setCreatedFor] = useState<string | null>(null)
+  const league = lookup?.league ?? null
   const [isLeagueModalOpen, setIsLeagueModalOpen] = useState(false)
   const [isTournamentModalOpen, setIsTournamentModalOpen] = useState(false)
   const { user: authUser } = useAuth()
+
+  const formatId = (draftState?.draft.settings as { formatId?: string } | undefined)?.formatId || draftState?.draft.ruleset || undefined
+  const recapInput = useMemo<RecapInput[]>(() => (draftState?.teams ?? []).map(team => ({
+    id: team.id,
+    name: team.name,
+    coach: (team as typeof team & { coach_display_name?: string | null }).coach_display_name?.trim() || draftState?.participants.find(p => p.team_id === team.id)?.display_name || undefined,
+    picks: (draftState?.picks ?? []).filter(p => p.team_id === team.id).sort((a, b) => a.pick_order - b.pick_order)
+      .map(p => ({ pokemonId: p.pokemon_id, name: p.pokemon_name, cost: p.cost })),
+  })), [draftState])
+  const recap = useDraftRecapData(recapInput, formatId, draftState?.draft.custom_format_id || undefined)
+
+  const seasonId = league && !league.knockout ? league.id : null
+  const userTeamId = draftState?.participants.find(p => p.user_id === authUser?.id)?.team_id || null
+  const season = useSeasonStart(seasonId, userTeamId)
+
+  // Looked up per team: in a split season each conference is its own league. The page waits for
+  // the lookup, so it never offers a second season or another conference's links meanwhile.
+  const draftUuid = draftState?.draft.id ?? null
+  const hostId = draftState?.draft.host_id ?? null
+  const lookupKey = `${draftUuid}:${userTeamId}`
+  const findLeague = useCallback(async (): Promise<LeagueLookup> => {
+    try {
+      const found = draftUuid ? await LeagueService.getLeagueByDraftId(draftUuid, userTeamId) : null
+      const commissionerId = (found?.settings as { commissionerId?: string } | null | undefined)?.commissionerId ?? hostId
+      return { key: lookupKey, league: found && { id: found.id, knockout: found.leagueType === 'knockout', commissionerId }, failed: false }
+    } catch (err) {
+      log.error('Error looking up the league:', err)
+      return { key: lookupKey, league: null, failed: true }
+    }
+  }, [draftUuid, hostId, lookupKey, userTeamId])
+  // A result for a viewer who has since changed must not replace the current one.
+  const applyLookup = (next: LeagueLookup) => setLookup(cur => (cur?.key === next.key ? next : cur))
+
+  useEffect(() => {
+    if (!draftUuid) return
+    let active = true
+    findLeague().then(next => { if (active) setLookup(next) })
+    return () => { active = false }
+  }, [draftUuid, findLeague])
+
+  // A season exists, or may exist, that is not loaded: never offer to create one.
+  const leagueUnknown = !league && (!!lookup?.failed || (draftUuid !== null && createdFor === draftUuid))
+
+  const resolveLeague = async () => {
+    setIsResolving(true)
+    const next = await findLeague()
+    applyLookup(next)
+    setIsResolving(false)
+    return next.league
+  }
 
   useEffect(() => {
     const loadDraftState = async () => {
@@ -58,17 +122,6 @@ export default function DraftResultsPage() {
         }
 
         setDraftState(dbState)
-
-        // Check if league/tournament already exists for this draft
-        try {
-          const found = await LeagueService.getLeagueByDraftId(dbState.draft.id)
-          if (found) {
-            const commissionerId = (found.settings as { commissionerId?: string } | null)?.commissionerId ?? dbState.draft.host_id ?? null
-            setLeague({ id: found.id, knockout: found.leagueType === 'knockout', commissionerId })
-          }
-        } catch (err) {
-          log.error('Error checking for existing league:', err)
-        }
       } catch (err) {
         log.error('Error loading draft state:', err)
         setError('Failed to load draft results')
@@ -81,21 +134,29 @@ export default function DraftResultsPage() {
   }, [roomCode])
 
   // Stay on the results page after creating: the launchpad then shows the schedule and the next steps.
-  const handleLeagueSuccess = (leagueId: string) => {
-    setLeague({ id: leagueId, knockout: false, commissionerId: draftState?.draft.host_id ?? null })
+  // The modal's id is Conference A in a split season and the host may play in Conference B,
+  // so only the lookup's league is ever linked.
+  const handleLeagueSuccess = async () => {
+    setCreatedFor(draftUuid) // before the lookup: the modal closes without waiting for it
+    const mine = await resolveLeague()
+    if (!mine) {
+      notify.success('League Created!', 'Your league could not be loaded yet. Use Try again on this page.')
+      return
+    }
     notify.success('League Created!', 'The schedule is ready. Your next steps are below.', {
-      action: { label: 'Open league', onClick: () => router.push(`/league/${leagueId}`) },
+      action: { label: 'Open league', onClick: () => router.push(`/league/${mine.id}`) },
     })
   }
 
   const handleTournamentSuccess = (leagueId: string) => {
-    setLeague({ id: leagueId, knockout: true, commissionerId: draftState?.draft.host_id ?? null })
+    setCreatedFor(draftUuid)
+    setLookup({ key: lookupKey, league: { id: leagueId, knockout: true, commissionerId: hostId }, failed: false })
     notify.success('Tournament Created!', 'Your knockout bracket is ready', {
       action: { label: 'Open bracket', onClick: () => router.push(`/tournament/${leagueId}`) },
     })
   }
 
-  if (isLoading) {
+  if (isLoading || (draftUuid && lookup?.key !== lookupKey)) {
     return (
       <LoadingScreen
         title="Loading Draft Results..."
@@ -137,9 +198,6 @@ export default function DraftResultsPage() {
     }
   }
 
-  // Find user's team and check if host
-  const userParticipant = draftState.participants.find(p => p.user_id === authUser?.id)
-  const userTeamId = userParticipant?.team_id || null
   const isHost = authUser?.id === draftState.draft.host_id
 
   // Transform data for the results component
@@ -200,7 +258,7 @@ export default function DraftResultsPage() {
             </Link>
             <ChevronRight className="h-4 w-4 mx-2" />
             <span className="text-foreground font-medium">
-              {draftState.draft.name || 'Draft Results'}
+              {draftState.draft.name || 'Draft Recap'}
             </span>
           </nav>
         </div>
@@ -218,7 +276,7 @@ export default function DraftResultsPage() {
             </Button>
           </div>
           <h1 className="page-title brand-gradient-text mb-2">
-            Draft Results: {roomCode}
+            Draft Recap: {roomCode}
           </h1>
           <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-300">
             Draft Completed
@@ -236,12 +294,20 @@ export default function DraftResultsPage() {
           )}
         </div>
 
+        {leagueUnknown && (
+          <div role={isResolving ? 'status' : 'alert'} className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <p>{isResolving ? 'Loading your season…' : 'Your season could not be loaded.'} Prep links below use the draft until it is loaded.</p>
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" disabled={isResolving} onClick={() => void resolveLeague()}>Try again</Button>
+          </div>
+        )}
         <PostDraftLaunchpad
           draftId={draftState.draft.id}
           room={roomCode}
           userId={authUser?.id ?? null}
           isHost={isHost}
           league={league}
+          leagueUnknown={leagueUnknown}
+          season={season}
           myTeamId={userTeamId}
           teams={teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length }))}
           minRoster={pokemonPerTeam}
@@ -249,63 +315,18 @@ export default function DraftResultsPage() {
           myRoster={myRoster}
           onCreateSeason={kind => (kind === 'league' ? setIsLeagueModalOpen(true) : setIsTournamentModalOpen(true))}
         />
-        <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} />
+        <SeasonActions draftId={draftState.draft.id} teamId={userTeamId} room={roomCode} league={league} />
 
-        {/* Your Team Roster */}
-        {userTeamId && (() => {
-          const userTeam = teams.find(t => t.id === userTeamId)
-          const userPicks = picks
-            .filter(p => p.team_id === userTeamId)
-            .sort((a, b) => a.pick_order - b.pick_order)
-          const totalCost = userPicks.reduce((sum, p) => sum + p.cost, 0)
-
-          if (!userTeam || userPicks.length === 0) return null
-
-          return (
-            <Card className="mb-6 border-2 border-blue-500/30 bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20">
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Shield className="h-5 w-5 text-blue-500" />
-                  Your Team &mdash; {userTeam.name}
-                </CardTitle>
-                <CardDescription>
-                  {userPicks.length} Pokemon &middot; {totalCost} pts spent &middot; {userTeam.budgetRemaining ?? 0} pts remaining
-                </CardDescription>
-                <div className="flex gap-2 mt-2">
-                  <PokePasteExportButton
-                    pokemonNames={userPicks.map(p => p.pokemon_name)}
-                    teamName={userTeam.name}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                  {userPicks.map((pick) => (
-                    <div
-                      key={pick.id}
-                      className="flex flex-col items-center gap-1.5 p-3 rounded-lg bg-white/60 dark:bg-white/5 border border-blue-200/50 dark:border-blue-800/30"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={getPokemonAnimatedUrl(pick.pokemon_id, pick.pokemon_name)}
-                        alt={pick.pokemon_name}
-                        className="w-16 h-16 object-contain object-center"
-                        loading="lazy"
-                        onError={(e) => { advancePokemonImage(e.currentTarget, pick.pokemon_id, pick.pokemon_name) }}
-                      />
-                      <span className="text-xs font-semibold text-center truncate w-full">
-                        {formatPokemonName(pick.pokemon_name)}
-                      </span>
-                      <Badge variant="secondary" size="sm" className="h-4">
-                        {pick.cost} pts
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )
-        })()}
+        <DraftRecap
+          draftName={draftState.draft.name || roomCode}
+          {...recap}
+          formatId={formatId}
+          draftType={draftType}
+          budget={draftState.draft.budget_per_team}
+          viewerTeamId={userTeamId}
+          steps={userTeamId ? recapSteps(roomCode, league, userTeamId, season?.first ?? null) : null}
+          freeAgentsHref={seasonId ? gaps => freeAgentsHref(seasonId, gaps) : null}
+        />
 
         {/* Per-Team PokePaste Export */}
         <Card id="team-rosters" className="mb-6 scroll-mt-16">
@@ -349,7 +370,7 @@ export default function DraftResultsPage() {
           viewerTeamId={userTeamId}
           maxPicks={pokemonPerTeam}
           budgetPerTeam={draftType === 'tiered' ? null : draftState.draft.budget_per_team}
-          leagueId={league && !league.knockout ? league.id : null}
+          leagueId={seasonId}
           draftKey={roomCode}
         />
 

@@ -14,8 +14,9 @@ const OUTCOME_STYLE: Record<TeamFixture['outcome'], string> = {
  * A team's week-by-week schedule, rendered inside its standings row. Every
  * line links to the matchup document (prep before the match, recap after).
  */
-export function TeamFixtureList({ leagueId, fixtures, currentWeek }: {
-  leagueId: string
+export function TeamFixtureList({ hrefFor, fixtures, currentWeek }: {
+  /** The page a line opens. */
+  hrefFor: (fixture: TeamFixture) => string
   fixtures: TeamFixture[]
   currentWeek: number
 }) {
@@ -29,7 +30,7 @@ export function TeamFixtureList({ leagueId, fixtures, currentWeek }: {
         return (
           <li key={f.matchId}>
             <Link
-              href={`/league/${leagueId}/matchup/${f.matchId}`}
+              href={hrefFor(f)}
               className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className={`w-12 shrink-0 text-xs tabular-nums ${f.weekNumber === currentWeek ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>

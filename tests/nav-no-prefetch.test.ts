@@ -3,7 +3,7 @@ import { noPrefetch } from '@/components/layout/SidebarLink'
 
 describe('nav links do not prefetch Clerk-protected routes (regression: "Failed to fetch RSC payload" on every signed-out page)', () => {
   it('turns prefetch off for protected routes and their children', () => {
-    for (const href of ['/dashboard', '/settings', '/profile', '/admin', '/my-drafts', '/dashboard/x']) {
+    for (const href of ['/dashboard', '/settings', '/profile', '/admin', '/my-drafts', '/dashboard/x', '/dashboard?view=leagues']) {
       expect(noPrefetch(href)).toBe(false)
     }
   })

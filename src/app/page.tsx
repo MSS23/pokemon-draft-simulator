@@ -1,46 +1,41 @@
 import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
 import { SlotPreview } from '@/components/mock-draft/SlotPreview'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { HomeAuthRedirect } from '@/components/home/HomeClient'
+import { ProofTiles } from '@/components/home/ProofTiles'
 import { Button } from '@/components/ui/button'
+import { DEMO_PATH } from '@/lib/demo-league'
 
 export default function Home() {
   return (
     <SidebarLayout>
       <HomeAuthRedirect />
-      <div className="mx-auto w-full max-w-[1280px] px-4 pt-3 pb-4 sm:px-8 sm:py-6 lg:px-12 lg:pt-20">
-        <div className="mx-auto grid max-w-xl items-center gap-3 pb-4 sm:gap-5 sm:pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:gap-y-6 lg:pb-20">
-          <div className="space-y-3 lg:row-span-2">
+      <div className="mx-auto w-full max-w-[1280px] px-4 pt-3 pb-4 sm:px-8 sm:py-6 lg:px-12 lg:pt-12">
+        <div className="mx-auto grid max-w-xl items-center gap-3 pb-4 sm:gap-5 sm:pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:pb-16">
+          <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-widest text-primary">Pokémon Champions · Reg M-D</p>
             <h1 className="text-[2rem] font-bold leading-[1.08] min-[400px]:text-4xl tracking-[-0.045em] sm:text-5xl xl:text-[56px]">
               Draft your team.<br />Run the league.
             </h1>
             <p className="max-w-md text-muted-foreground sm:text-lg">
-              Play a free Pokémon snake, tiered or auction draft. Take your roster from opening week to playoffs.
+              Free snake, tiered and auction drafts. Then standings, prep and playoffs.
             </p>
+            <div className="flex flex-col gap-2 pt-2 min-[400px]:flex-row sm:gap-3">
+              <Button asChild className="h-12 px-6 text-base"><Link href="/mock-draft?quick=1">Try a mock draft now</Link></Button>
+              <Button asChild variant="outline" className="h-12 px-6 text-base"><Link href="/start-league">Start a league</Link></Button>
+            </div>
+            <div className="flex flex-wrap gap-x-4 text-sm sm:gap-x-5">
+              <Link href={DEMO_PATH} className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline max-sm:w-full">Explore a demo league<ArrowRight className="h-4 w-4" aria-hidden /></Link>
+              <Link href="/join-draft" className="inline-flex min-h-11 items-center text-muted-foreground hover:text-foreground hover:underline">Join with code</Link>
+              <Link href="/vgc-draft" className="inline-flex min-h-11 items-center text-muted-foreground hover:text-foreground hover:underline">1v1 VGC draft</Link>
+            </div>
           </div>
-          {/* Three across on phones: a second row would push the sample season under the bottom nav at 390x844. */}
-          <div className="grid grid-cols-3 gap-2 sm:flex lg:col-start-2 lg:row-start-1">
-            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/create-draft">Create draft</Link></Button>
-            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/join-draft">Join with code</Link></Button>
-            <Button asChild variant="outline" className="h-11 px-1 text-[13px] sm:px-5 sm:text-sm"><Link href="/vgc-draft">1v1 VGC Draft</Link></Button>
-          </div>
-          <div className="min-w-0 lg:col-start-2 lg:row-start-2">
+          <div className="min-w-0">
             <SlotPreview />
           </div>
         </div>
-        <section aria-label="Sample league week" className="grid gap-1 border-y py-3 sm:grid-cols-3 sm:gap-4 sm:py-5">
-          {[
-            ['Sample season · Week 3', 'Atlas vs Ember'],
-            ['Final score', '4–0 · Atlas wins'],
-            ['Standings', 'Atlas moves to 3–0'],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-wrap items-center justify-between gap-1 sm:block">
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="text-sm font-semibold sm:mt-1 sm:text-lg">{value}</p>
-            </div>
-          ))}
-        </section>
+        <ProofTiles />
         <div className="grid gap-3 py-7 sm:grid-cols-2">
           <Link className="group rounded-xl border bg-card p-5 hover:border-primary" href="/formats">
             <h2 className="font-semibold group-hover:text-primary">Browse formats →</h2>

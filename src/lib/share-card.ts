@@ -34,7 +34,20 @@ export interface PlayoffCard {
   /** First shown round to the final, at most three; null = not known yet. */
   rounds: { name: string; matches: (readonly [PlayoffSide | null, PlayoffSide | null])[] }[]
 }
-export type ShareCardData = MatchupCard | StandingsCard | PlayoffCard
+export interface RecapCard {
+  kind: 'recap'
+  /** Draft or league name. */
+  draft: string
+  team: { name: string; color: string }
+  grade: 'A' | 'B' | 'C' | 'D'
+  /** "195 of 200 points"; empty in a draft without points. */
+  spent: string
+  /** Best first; the card shows the first three. */
+  reasons: { text: string; good: boolean }[]
+  /** The card shows the first three. `note` is e.g. "35 points"; empty = left off. */
+  keyPicks: (CardMon & { note: string })[]
+}
+export type ShareCardData = MatchupCard | StandingsCard | PlayoffCard | RecapCard
 
 /** The canvas calls a card uses, so tests can record them. */
 export type CardContext = Pick<CanvasRenderingContext2D,
@@ -59,6 +72,7 @@ const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 export const cardMons = (card: ShareCardData): CardMon[] =>
   card.kind === 'matchup' ? [...card.home.mons, ...card.away.mons]
     : card.kind === 'playoff' ? (card.champion && card.mvp ? [card.mvp] : [])
+    : card.kind === 'recap' ? card.keyPicks.slice(0, 3)
     : card.leaders.slice(0, 3)
 
 /** The card in words, for screen readers. */
@@ -69,6 +83,10 @@ export function cardAlt(card: ShareCardData): string {
     return `${cardTitle(card)}. ${card.rounds.map(r => `${r.name}: ${r.matches.map(([a, b]) => `${side(a)} vs ${side(b)}`).join(', ')}`).join('. ')}.${
       card.champion && card.mvp ? ` Playoffs MVP: ${formatPokemonName(card.mvp.name)}, ${card.mvp.kos} KOs.` : ''}`
   }
+  if (card.kind === 'recap') {
+    return `${cardTitle(card)}. ${[card.spent, ...card.reasons.slice(0, 3).map(r => r.text)].filter(Boolean).map(t => cardText(t, 120)).join('. ')}. Key picks: ${
+      card.keyPicks.slice(0, 3).map(p => formatPokemonName(p.name)).join(', ')}.`
+  }
   return `${cardTitle(card)}. ${card.teams.slice(0, 8).map((t, i) => `${i + 1}. ${cardText(t.name)} ${t.record}`).join(', ')}. Top performers: ${
     card.leaders.slice(0, 3).map(l => `${formatPokemonName(l.name)} ${l.kos} KOs`).join(', ') || 'none yet'}.`
 }
@@ -76,12 +94,14 @@ export function cardAlt(card: ShareCardData): string {
 export const cardTitle = (card: ShareCardData): string => card.kind === 'matchup'
   ? `Week ${card.week} · ${teamLabel(card.home)} vs ${teamLabel(card.away)}`
   : card.kind === 'playoff' ? `${cardText(card.league)} · ${card.champion ? `Season Champion: ${cardText(card.champion.name)}` : 'Playoff bracket'}`
+  : card.kind === 'recap' ? `${cardText(card.team.name)} · Draft grade ${card.grade}`
   : `${cardText(card.league)} · Standings after week ${card.week}`
 
 /** Safe file name: letters, digits and dashes only. */
 export const cardFileName = (card: ShareCardData): string => {
   const parts = card.kind === 'matchup' ? [`week-${card.week}`, card.home.name, 'vs', card.away.name]
     : card.kind === 'playoff' ? [card.league, card.champion ? 'season champion' : 'playoff bracket']
+    : card.kind === 'recap' ? [card.team.name, 'draft recap']
     : [card.league, 'standings', `week-${card.week}`]
   return `${parts.join('-').normalize('NFKD').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 80) || 'card'}.png`
 }
@@ -346,6 +366,69 @@ function drawPlayoff(pen: Pen, card: PlayoffCard) {
   })
 }
 
+const GRADE_COLOR = { A: '#4ade80', B: '#7dd3fc', C: '#fde047', D: '#fca5a5' } as const
+
+/** Up to `max` lines that fit the width; the last one is shortened when the text is longer. */
+function wrapText(pen: Pen, text: string, x: number, y: number, width: number, size: number, max: number): number {
+  const { ctx, font } = pen
+  ctx.font = `500 ${size}px ${font}`
+  const lines = ['']
+  for (const word of text.split(' ')) {
+    const longer = `${lines.at(-1)} ${word}`.trim()
+    if (lines.length < max && lines.at(-1) && ctx.measureText(longer).width > width) lines.push(word)
+    else lines[lines.length - 1] = longer
+  }
+  lines.forEach((line, i) => fitText(pen, line, x, y + i * size * 1.3, width, size, size, 500))
+  return lines.length
+}
+
+function drawRecap(pen: Pen, card: RecapCard) {
+  const { ctx } = pen
+  ctx.textAlign = 'left'
+  ctx.fillStyle = MUTED
+  fitText(pen, `${cardText(card.draft)} · Draft recap`, 40, 46, 1120, 22, 16, 600)
+  ctx.fillStyle = INK
+  fitText(pen, cardText(card.team.name), 40, 100, 1120, 52, 26)
+
+  // Grade, what was spent and why.
+  ctx.fillStyle = PANEL
+  ctx.fillRect(40, 148, 560, 458)
+  ctx.fillStyle = card.team.color
+  ctx.fillRect(40, 148, 8, 458)
+  ctx.fillStyle = GRADE_COLOR[card.grade]
+  ctx.fillRect(76, 180, 132, 132)
+  ctx.fillStyle = '#0d1b2e'
+  ctx.textAlign = 'center'
+  fitText(pen, card.grade, 142, 251, 120, 104, 60, 800)
+  ctx.textAlign = 'left'
+  ctx.fillStyle = MUTED
+  fitText(pen, 'Draft grade', 236, card.spent ? 224 : 246, 340, 22, 16, 600)
+  ctx.fillStyle = INK
+  if (card.spent) fitText(pen, cardText(card.spent), 236, 264, 340, 32, 20)
+  let y = 356
+  for (const reason of card.reasons.slice(0, 3)) {
+    ctx.fillStyle = reason.good ? '#86efac' : '#fca5a5'
+    ctx.beginPath(); ctx.arc(84, y, 6, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = INK
+    ctx.textAlign = 'left'
+    y += wrapText(pen, cardText(reason.text, 120), 106, y, 470, 23, 2) * 30 + 22
+  }
+
+  ctx.fillStyle = MUTED
+  fitText(pen, 'Key picks', 632, 164, 528, 22, 16, 600)
+  card.keyPicks.slice(0, 3).forEach((pick, i) => {
+    const top = 192 + i * 142
+    ctx.fillStyle = PANEL
+    ctx.fillRect(632, top, 528, 130)
+    sprite(pen, pick, 714, top + 65, 112)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = INK
+    fitText(pen, cardText(formatPokemonName(pick.name)), 800, top + (pick.note ? 48 : 65), 344, 32, 20)
+    ctx.fillStyle = MUTED
+    if (pick.note) fitText(pen, cardText(pick.note), 800, top + 88, 344, 22, 16, 500)
+  })
+}
+
 /** Draws the whole card on a CARD_WIDTH x CARD_HEIGHT surface. Never throws for a missing sprite. */
 export function drawCard(ctx: CardContext, card: ShareCardData, sprites: Sprites, font = 'system-ui, sans-serif'): void {
   const pen: Pen = { ctx, sprites, font }
@@ -354,6 +437,7 @@ export function drawCard(ctx: CardContext, card: ShareCardData, sprites: Sprites
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT)
   if (card.kind === 'matchup') drawMatchup(pen, card)
   else if (card.kind === 'playoff') drawPlayoff(pen, card)
+  else if (card.kind === 'recap') drawRecap(pen, card)
   else drawStandings(pen, card)
   ctx.globalAlpha = 0.6
   ctx.fillStyle = INK

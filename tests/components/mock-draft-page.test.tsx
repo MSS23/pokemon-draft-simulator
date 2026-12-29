@@ -101,4 +101,38 @@ describe('/mock-draft page', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Your pick')
     expect(screen.getByLabelText('Pick feed').textContent).toContain('Mon')
   })
+
+  describe('?quick=1', () => {
+    const mdPool = poolFor('vgc-reg-md').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
+    const setup = { formatId: 'vgc-reg-md', draftType: 'points' as const, teams: 4, rosterSize: 6, budget: 200, userSeat: 1, seed: 3 }
+    const store = (state: ReturnType<typeof createMockDraft>) => window.localStorage.setItem(KEY, JSON.stringify({ setup, state, startedAt: Date.now(), notice: null, completedTracked: true }))
+    beforeEach(() => window.history.replaceState(null, '', '/mock-draft?quick=1'))
+    afterEach(() => window.history.replaceState(null, '', '/mock-draft'))
+
+    it('lands on the board with the user on the clock, and a reload does not start another', async () => {
+      render(<MockDraftPage />)
+      await screen.findByRole('button', { name: 'Quit' })
+      expect(screen.getByRole('status').textContent).toContain('Your pick')
+      expect(screen.queryByRole('button', { name: 'Start mock draft' })).toBeNull()
+      expect(window.location.search).toBe('')
+    })
+
+    it('resumes a mock that is still running', async () => {
+      let state = createMockDraft(setup, mdPool)
+      state = applyPick(state, legalPicks(state, 0)[0].id)
+      store(state)
+      render(<MockDraftPage />)
+      await screen.findByRole('button', { name: 'Quit' })
+      expect(JSON.parse(window.localStorage.getItem(KEY)!).state.picks).toHaveLength(1)
+    })
+
+    it('starts a new one when the saved mock is finished', async () => {
+      let state = createMockDraft(setup, mdPool)
+      while (currentSeat(state) != null) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id)
+      store(state)
+      render(<MockDraftPage />)
+      await screen.findByRole('button', { name: 'Quit' })
+      expect(JSON.parse(window.localStorage.getItem(KEY)!).state.picks).toEqual([])
+    })
+  })
 })

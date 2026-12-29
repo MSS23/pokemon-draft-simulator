@@ -8,6 +8,11 @@ const SCREENS = [
   { name: 'format-reg-md', path: '/formats/vgc-reg-md', heading: /draft league$/i },
   { name: 'guide', path: '/guides/how-to-run-a-pokemon-draft-league', heading: /draft league/i },
   { name: 'mock-draft', path: '/mock-draft', heading: /mock draft/i },
+  { name: 'mock-draft-quick', path: '/mock-draft?quick=1', heading: /mock draft/i },
+  { name: 'start-league', path: '/start-league', heading: /start a league/i },
+  ...['', '/schedule', '/teams', '/prep', '/bracket', '/recap'].map((section) => (
+    { name: `demo${section.replace('/', '-')}`, path: `/demo/pallet-town${section}`, heading: /pallet town league/i }
+  )),
 ]
 
 const VIEWPORTS = [
@@ -45,6 +50,7 @@ for (const { name, path, heading } of SCREENS) {
       })
 
       await expect(page.getByText(/something went wrong|application error/i)).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
       expect(pageErrors).toEqual([])
     })
   }

@@ -446,7 +446,7 @@ export default function LeaguePage() {
       >
         <div className="border-t bg-muted/20">
           <TeamFixtureList
-            leagueId={leagueId}
+            hrefFor={f => `/league/${leagueId}/matchup/${f.matchId}`}
             fixtures={teamFixtures(fullSchedule, standing.teamId)}
             currentWeek={league.currentWeek || 1}
           />

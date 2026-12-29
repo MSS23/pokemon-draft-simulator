@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { launchpadSections, rosterPaste, week1Opponent, type LaunchpadSnapshot } from '@/lib/post-draft-launchpad'
+import { launchpadSections, firstMatch, recapSteps, rosterPaste, type LaunchpadSnapshot } from '@/lib/post-draft-launchpad'
 
 const teams = Array.from({ length: 8 }, (_, i) => ({ id: `t${i + 1}`, name: `Team ${i + 1}`, picks: 8 }))
 
@@ -10,7 +10,7 @@ const snap = (over: Partial<LaunchpadSnapshot> = {}): LaunchpadSnapshot => ({
   teams,
   league: null,
   scheduleWeeks: null,
-  week1OpponentId: null,
+  firstMatch: null,
   tera: { enabled: false, declaredTeamIds: [], deadline: null },
   discord: null,
   copied: false,
@@ -84,7 +84,7 @@ describe('coach checklist', () => {
   const coach = { viewer: { isHost: false, isCommissioner: false, teamId: 't1' } }
 
   it('links Build and Week 1 prep to the league prep page', () => {
-    const s = snap({ ...coach, league: { id: 'L1', knockout: false }, scheduleWeeks: 7, week1OpponentId: 't4' })
+    const s = snap({ ...coach, league: { id: 'L1', knockout: false }, scheduleWeeks: 7, firstMatch: { week: 1, opponentId: 't4' } })
     expect(step(s, 'coach', 'build-team')!.href).toBe('/league/L1/prep?team=t1&opponent=t4&tab=build')
     expect(step(s, 'coach', 'prep-week1')).toMatchObject({ status: 'todo', detail: 'Week 1 vs Team 4', href: '/league/L1/prep?team=t1&opponent=t4' })
   })
@@ -97,7 +97,7 @@ describe('coach checklist', () => {
   })
 
   it('marks copy and build done from this visit and this device', () => {
-    expect(step(snap(coach), 'coach', 'copy-roster')).toMatchObject({ status: 'todo', action: 'copy-roster', detail: 'PokePaste of your 8 Pokémon, one tap.' })
+    expect(step(snap(coach), 'coach', 'copy-roster')).toMatchObject({ status: 'todo', action: 'copy-roster', detail: 'Your 8 Pokémon, species only. Full sets export from Build.' })
     expect(step(snap({ ...coach, copied: true }), 'coach', 'copy-roster')!.status).toBe('done')
     expect(step(snap({ ...coach, built: true }), 'coach', 'build-team')!.status).toBe('done')
   })
@@ -120,9 +120,17 @@ describe('helpers', () => {
       { weekNumber: 2, matches: [{ homeTeamId: 't3', awayTeamId: 't1', status: 'scheduled' }] },
       { weekNumber: 1, matches: [{ homeTeamId: 't1', awayTeamId: 't2', status: 'cancelled' }, { homeTeamId: 't5', awayTeamId: 't6', status: 'scheduled' }] },
     ]
-    expect(week1Opponent(weeks, 't1')).toBe('t3')
-    expect(week1Opponent(weeks, 't5')).toBe('t6')
-    expect(week1Opponent(weeks, null)).toBeNull()
+    expect(firstMatch(weeks, 't1')).toEqual({ week: 2, opponentId: 't3' })
+    expect(firstMatch(weeks, 't5')).toEqual({ week: 1, opponentId: 't6' })
+    expect(firstMatch(weeks, null)).toBeNull()
+  })
+
+  it('sends the recap to the first opponent by name, and promises no week without one', () => {
+    const league = { id: 'L1', knockout: false }
+    expect(recapSteps('ABC123', league, 't1', { week: 2, opponentId: 't3' })).toEqual({
+      kind: 'room', build: '/league/L1/prep?team=t1&opponent=t3&tab=build', prep: '/league/L1/prep?team=t1&opponent=t3', prepLabel: 'Prep Week 2',
+    })
+    expect(recapSteps('ABC123', null, 't1', null)).toMatchObject({ prep: '/draft/ABC123/prep?team=t1', prepLabel: 'Prep a matchup' })
   })
 
   it('builds a species-only Showdown paste', () => {

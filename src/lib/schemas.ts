@@ -77,6 +77,8 @@ export const createDraftRequestSchema = z.object({
     splitIntoConferences: z.boolean().nullish(),
     // parseInt('') on the page becomes NaN, which JSON sends as null.
     leagueWeeks: z.number().int().min(1).max(52).nullish(),
+    // Where the league battles; the league made from the draft inherits it.
+    matchPlatform: z.enum(['showdown', 'switch', 'both']).nullish(),
   }),
   isPublic: z.boolean().nullish(),
   description: z.string().max(500).nullish(),

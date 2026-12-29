@@ -270,6 +270,7 @@ export async function POST(request: NextRequest) {
       createLeague: s.createLeague ?? undefined,
       splitIntoConferences: s.splitIntoConferences ?? undefined,
       leagueWeeks: s.leagueWeeks ?? undefined,
+      matchPlatform: s.matchPlatform ?? undefined,
       quietHours,
       timeoutAction,
       skipPenaltySeconds,
@@ -404,6 +405,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({
     roomCode,
     draftId: roomCode.toLowerCase(),
+    draftUuid: draftId,
     teamId,
   })
 }

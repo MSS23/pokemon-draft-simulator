@@ -30,7 +30,7 @@ export interface DraftNeeds {
 }
 
 // Entry hazards matter over a long singles game; a four-turn doubles game wants Fake Out and redirection.
-const ROLES: Record<'doubles' | 'singles', [string, string][]> = {
+export const NEED_ROLES: Record<'doubles' | 'singles', [string, string][]> = {
   doubles: [['intimidate', 'Intimidate'], ['speed', 'Speed control'], ['fakeout', 'Fake Out'], ['redirect', 'Redirection']],
   singles: [['hazards', 'Hazards'], ['removal', 'Hazard removal'], ['speed', 'Speed control'], ['intimidate', 'Intimidate']],
 }
@@ -43,7 +43,7 @@ export function draftNeeds(roster: NeedsMon[], data: PrepData | null, doubles: b
   const fastest = roster.reduce<DraftNeeds['fastest']>(
     (best, m) => (m.speed != null && m.speed > (best?.speed ?? -1) ? { name: m.name, speed: m.speed } : best), null)
   const team = roster.map(m => ({ name: learnsetKey(m.name), abilities: m.abilities }))
-  const roles = ROLES[doubles ? 'doubles' : 'singles'].map(([id, label]) => {
+  const roles = NEED_ROLES[doubles ? 'doubles' : 'singles'].map(([id, label]) => {
     const flags = PREP_FLAG_CATEGORIES.find(c => c.id === id)!.flags!
     if (!data && flags.some(f => !f.startsWith('ab:'))) return { id, label, have: null }
     const names = new Set(flags.flatMap(f => whoLearns(f, team, data ?? { moves: {}, learnsets: {} } as PrepData)))

@@ -306,9 +306,10 @@ export class LeagueService {
     // Look up draft host to set as commissioner
     const { data: draftInfo } = await supabase
       .from('drafts')
-      .select('host_id')
+      .select('host_id, settings')
       .eq('id', draftId)
       .single()
+    const matchPlatform = (draftInfo?.settings as { matchPlatform?: ExtendedLeagueSettings['matchPlatform'] } | null | undefined)?.matchPlatform
 
     const { data: league, error: leagueError } = await supabase
       .from('leagues')
@@ -324,6 +325,7 @@ export class LeagueService {
           pointsPerWin: 3,
           pointsPerDraw: 1,
           commissionerId: draftInfo?.host_id || null,
+          ...(matchPlatform && { matchPlatform }),
         }
       })
       .select()
@@ -1781,12 +1783,14 @@ export class LeagueService {
   }
 
   /**
-   * Get league by draft ID
+   * The league made from a draft (the newest one). A split season has one league per
+   * conference: pass the viewer's team to get theirs, or its schedule and links are the
+   * other conference's. null means no league exists; a failed read throws.
    */
-  static async getLeagueByDraftId(draftId: string): Promise<League | null> {
+  static async getLeagueByDraftId(draftId: string, teamId?: string | null): Promise<League | null> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    const { data: league } = await supabase
+    const { data: league, error: leagueError } = await supabase
       .from('leagues')
       .select('id, draft_id, name, league_type, battle_type, season_number, status, start_date, end_date, current_week, total_weeks, settings, created_at, updated_at')
       .eq('draft_id', draftId)
@@ -1794,9 +1798,23 @@ export class LeagueService {
       .limit(1)
       .maybeSingle()
 
+    if (leagueError) throw new Error(`Failed to load the league: ${leagueError.message}`)
     if (!league) return null
 
-    return mapLeagueRow(league)
+    if (!teamId || !league.league_type.startsWith('split_conference')) return mapLeagueRow(league)
+
+    const { data: own, error } = await supabase
+      .from('leagues')
+      .select('*, league_teams!inner(team_id)')
+      .eq('draft_id', draftId)
+      .in('league_type', ['split_conference_a', 'split_conference_b'])
+      .eq('league_teams.team_id', teamId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    // Never answer with the other conference because a read failed or came back empty.
+    if (error || !own) throw new Error(`Failed to load your conference: ${error?.message ?? 'team not found in either one'}`)
+    return mapLeagueRow(own as unknown as LeagueRow)
   }
 
   /**

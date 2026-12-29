@@ -51,6 +51,15 @@ const draftSettings = () => (inserts.drafts[0] as { settings: Record<string, unk
 
 beforeEach(() => { inserts = {} })
 
+describe('create draft', () => {
+  it('returns the draft UUID and stores where the league battles', async () => {
+    const res = await create(payload({ matchPlatform: 'switch' }))
+    expect(await res.json()).toMatchObject({ draftUuid: 'drafts-1' })
+    expect(draftSettings().matchPlatform).toBe('switch')
+    expect((await create(payload({ matchPlatform: 'gameboy' }))).status).toBe(400)
+  })
+})
+
 describe('create draft with power-rules', () => {
   it('stores no power-rule keys when none is turned on', async () => {
     expect((await create(payload())).status).toBe(200)

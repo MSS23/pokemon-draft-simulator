@@ -11,7 +11,14 @@ vi.mock('@/lib/league-service', () => ({
 }))
 vi.mock('@/lib/notifications', () => ({ notify: { success: vi.fn(), error: vi.fn() } }))
 
-import { PostDraftLaunchpad } from '@/components/draft/PostDraftLaunchpad'
+import type { ComponentProps } from 'react'
+import { PostDraftLaunchpad as Launchpad } from '@/components/draft/PostDraftLaunchpad'
+import { useSeasonStart } from '@/hooks/useSeasonStart'
+
+/** As on the results page: the schedule comes from the hook. */
+function PostDraftLaunchpad(props: Omit<ComponentProps<typeof Launchpad>, 'season'>) {
+  return <Launchpad {...props} season={useSeasonStart(props.league && !props.league.knockout ? props.league.id : null, props.myTeamId)} />
+}
 
 const teams = [{ id: 't1', name: 'Kanto Kings', picks: 6 }, { id: 't2', name: 'Johto Jets', picks: 6 }]
 const base = {

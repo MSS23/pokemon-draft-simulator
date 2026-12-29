@@ -18,6 +18,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 
 const log = createLogger('AuctionNomination')
 import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
+import { BID_TIMER_PRESETS, DEFAULT_BID_SECONDS } from '@/lib/draft-clock'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
 import { draftSounds } from '@/lib/draft-sounds'
@@ -56,7 +57,7 @@ export default function AuctionNomination({
   currentNominatingTeam,
   canNominate,
   onNominate,
-  defaultAuctionDuration = 60,
+  defaultAuctionDuration = DEFAULT_BID_SECONDS,
   className,
 }: AuctionNominationProps) {
   const [startingBid, setStartingBid] = useState('')
@@ -261,15 +262,11 @@ export default function AuctionNomination({
                     value={auctionDuration}
                     onValueChange={setAuctionDuration}
                   >
-                    <SelectTrigger className="h-10 bg-background border-border text-foreground">
+                    <SelectTrigger aria-label="Bidding time" className="h-10 bg-background border-border text-foreground">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="30">30s</SelectItem>
-                      <SelectItem value="45">45s</SelectItem>
-                      <SelectItem value="60">1 min</SelectItem>
-                      <SelectItem value="90">90s</SelectItem>
-                      <SelectItem value="120">2 min</SelectItem>
+                      {BID_TIMER_PRESETS.map(p => <SelectItem key={p.value} value={String(p.value)}>{p.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground flex items-center gap-1">

@@ -1,6 +1,6 @@
 /** PNG share cards: what is drawn, text cleaning, and a sprite that will not load. */
 import { describe, expect, it, vi } from 'vitest'
-import { cardAlt, cardFileName, cardMons, cardText, cardTitle, drawCard, initials, loadSprite, type CardContext, type MatchupCard, type PlayoffCard, type Sprite, type StandingsCard } from '@/lib/share-card'
+import { cardAlt, cardFileName, cardMons, cardText, cardTitle, drawCard, initials, loadSprite, type CardContext, type MatchupCard, type PlayoffCard, type RecapCard, type Sprite, type StandingsCard } from '@/lib/share-card'
 
 /** Records text and images; every character is 8 wide. */
 function recorder(drawImage: () => void = () => {}) {
@@ -144,5 +144,30 @@ describe('playoff card', () => {
     expect(cardMons(open)).toEqual([])
     expect(r.texts).not.toContain('Season Champion')
     expect(cardTitle(open)).toBe('Rage League · Playoff bracket')
+  })
+})
+
+describe('draft recap card', () => {
+  const recap: RecapCard = {
+    kind: 'recap', draft: 'Friday draft', team: { name: 'Alpha', color: '#3b82f6' }, grade: 'B', spent: '95 of 100 points',
+    reasons: [{ text: 'Covers Fake Out', good: true }, { text: 'Open to Ice', good: false }, { text: 'Paid 4 points less than the going rate for similar Pokémon in this draft pool', good: true }, { text: 'Fourth reason', good: true }],
+    keyPicks: [{ id: '445', name: 'garchomp', note: '35 points' }, { id: '727', name: 'incineroar', note: '25 points' }, { id: '10035', name: 'charizard-mega-y', note: '' }, { id: '1', name: 'bulbasaur', note: '1 point' }],
+  }
+  it('names the team, its grade, points, three reasons and three key picks', () => {
+    const r = recorder()
+    drawCard(r.ctx, recap, new Map([['445', img]]))
+    for (const t of ['Friday draft · Draft recap', 'Alpha', 'B', '95 of 100 points', 'Covers Fake Out', 'Open to Ice', 'Garchomp', '35 points', 'Mega Charizard Y', 'draftpokemon.com']) expect(r.texts).toContain(t)
+    expect(r.texts).not.toContain('Fourth reason')
+    expect(r.texts).not.toContain('Bulbasaur')
+    expect(r.images).toHaveLength(1)
+    expect(cardMons(recap).map(m => m.id)).toEqual(['445', '727', '10035'])
+    expect(cardFileName(recap)).toBe('alpha-draft-recap.png')
+    expect(cardAlt(recap)).toContain('Draft grade B')
+  })
+  it('wraps a long reason over two lines and keeps every word', () => {
+    const r = recorder()
+    drawCard(r.ctx, recap, new Map())
+    const at = r.texts.findIndex(t => t.startsWith('Paid 4 points'))
+    expect(`${r.texts[at]} ${r.texts[at + 1]}`).toBe(recap.reasons[2].text)
   })
 })

@@ -40,6 +40,20 @@ export const PICK_TIMER_PRESETS: ReadonlyArray<{ value: number; label: string }>
   { value: 86400, label: '24 hours' },
 ]
 
+/** Bidding time of one auction lot. nominate_pokemon accepts 10 to 600 seconds. */
+export const BID_TIMER_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 30, label: '30 seconds' },
+  { value: 45, label: '45 seconds' },
+  { value: 60, label: '1 minute' },
+  { value: 90, label: '90 seconds' },
+  { value: 120, label: '2 minutes' },
+]
+export const DEFAULT_BID_SECONDS = 60
+
+/** The nomination form's starting duration for a draft's timeLimit; a limit no lot can use gives the default. */
+export const bidSeconds = (timeLimit: number | undefined): number =>
+  BID_TIMER_PRESETS.find(p => p.value === timeLimit)?.value ?? DEFAULT_BID_SECONDS
+
 /** Longest pick timer / skip penalty accepted by the create route (24 h). */
 export const MAX_PICK_SECONDS = 86400
 export const MIN_PICK_SECONDS = 15

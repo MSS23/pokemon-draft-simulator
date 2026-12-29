@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import {
   Plus,
   UserPlus,
@@ -24,7 +24,7 @@ import { SidebarLink } from './SidebarLink'
 import { supabase } from '@/lib/supabase'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
 
 interface LeagueInfo {
@@ -34,6 +34,22 @@ interface LeagueInfo {
   leagueType: string | null
   currentWeek: number | null
   totalWeeks: number | null
+}
+
+function HomeLinks({ signedIn, view }: { signedIn: boolean; view: string | null }) {
+  const onDashboard = usePathname() === '/dashboard'
+  const leagues = onDashboard && view === 'leagues'
+  return (
+    <>
+      <SidebarLink href={signedIn ? '/dashboard' : '/'} icon={LayoutDashboard} label={signedIn ? 'Dashboard' : 'Home'} active={onDashboard ? !leagues : undefined} />
+      <SidebarLink href="/dashboard?view=leagues" icon={Trophy} label="Leagues" active={leagues} />
+    </>
+  )
+}
+
+/** Dashboard and Leagues are one page: ?view= says which is current. */
+function HomeLinksByView({ signedIn }: { signedIn: boolean }) {
+  return <HomeLinks signedIn={signedIn} view={useSearchParams().get('view')} />
 }
 
 export function Sidebar({ onClose }: { onClose?: () => void }) {
@@ -128,7 +144,8 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
 
       {/* Nav */}
       <nav role="navigation" aria-label="Main navigation" className="md:flex-1 md:overflow-y-auto px-2 py-3 space-y-0.5">
-        <SidebarLink href={user ? '/dashboard' : '/'} icon={LayoutDashboard} label={user ? 'Dashboard' : 'Home'} />
+        {/* Static pages cannot read the query while they are built: they get the links without a view. */}
+        <Suspense fallback={<HomeLinks signedIn={!!user} view={null} />}><HomeLinksByView signedIn={!!user} /></Suspense>
         <SidebarLink href="/lobby" icon={Globe} label="Browse" />
         <SidebarLink href="/history" icon={History} label="History" />
 

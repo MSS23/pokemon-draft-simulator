@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/lib/supabase'
 import type { DraftSettings } from '@/types/supabase-helpers'
@@ -179,7 +179,9 @@ export default function DashboardPage() {
   const [deletingLeagueId, setDeletingLeagueId] = useState<string | null>(null)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'active' | 'completed' | 'all'>('active')
-  const [dashboardView, setDashboardView] = useState<'drafts' | 'leagues' | 'tournaments'>('drafts')
+  // In the URL, so the sidebar's Leagues link opens that tab.
+  const view = useSearchParams().get('view')
+  const dashboardView = view === 'leagues' || view === 'tournaments' ? view : 'drafts'
 
   const handleDeleteLeague = useCallback(async (leagueId: string) => {
     if (!user) return
@@ -654,7 +656,7 @@ export default function DashboardPage() {
         </dl></details>
 
         {/* ═══════════════════ View Tabs ═══════════════════ */}
-        <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => setDashboardView(v as typeof dashboardView)}>
+        <Tabs id="tour-view-tabs" value={dashboardView} onValueChange={(v) => window.history.replaceState(null, '', `/dashboard?view=${v}`)}>
           <TabsList className="max-sm:grid max-sm:grid-cols-[1fr_1fr_1.4fr] max-sm:h-auto max-sm:[&>button]:h-11 max-sm:[&>button]:px-1">
             <TabsTrigger value="drafts" className="gap-1 sm:gap-1.5 max-sm:[&>svg]:hidden">
               <Trophy className="h-3.5 w-3.5" />

@@ -19,7 +19,7 @@ async function loadSource(source: PrepDataSource): Promise<PrepData> {
  * The source comes from the format's rules (getPrepRules); the default is Champions.
  * Does nothing while enabled is false, so callers can defer it until a panel opens.
  */
-export function usePrepData(enabled: boolean, source: PrepDataSource = 'champions'): { data: PrepData | null; isLoading: boolean; error: Error | null } {
+export function usePrepData(enabled: boolean, source: PrepDataSource = 'champions'): { data: PrepData | null; isLoading: boolean; error: Error | null; refetch: () => void } {
   const query = useQuery({
     queryKey: ['prep-data', source],
     queryFn: () => loadSource(source),
@@ -28,5 +28,5 @@ export function usePrepData(enabled: boolean, source: PrepDataSource = 'champion
     gcTime: Infinity,
     retry: 1,
   })
-  return { data: query.data ?? null, isLoading: enabled && query.isLoading, error: query.error ?? null }
+  return { data: query.data ?? null, isLoading: enabled && query.isLoading, error: query.error ?? null, refetch: () => void query.refetch() }
 }

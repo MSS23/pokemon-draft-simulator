@@ -2,7 +2,7 @@
 
 import { friendlyError } from '@/lib/friendly-error'
 import { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -10,8 +10,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
 import { WaiverService } from '@/lib/waiver-service'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
+import { usePrepData } from '@/hooks/usePrepData'
+import { filterByNeeds, needsMet, needsMovepools, parseNeeds } from '@/lib/free-agent-needs'
+import { getPrepRules } from '@/lib/prep/format-rules'
 import { LoadingScreen } from '@/components/ui/loading-states'
-import { Search, UserPlus, History, Coins, Lock } from 'lucide-react'
+import { Search, UserPlus, History, Coins, Lock, X } from 'lucide-react'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { League, Team, Pick, WaiverClaim } from '@/types'
 import type { Pokemon } from '@/types'
@@ -159,15 +162,24 @@ export default function FreeAgentsPage() {
     return allPokemon.filter(p => !draftedIds.has(p.id))
   }, [allPokemon, draftedIds])
 
+  // ?need= filter (links from the draft recap's "Your team's gaps").
+  const needParam = useSearchParams().get('need')
+  const pathname = usePathname()
+  const needs = useMemo(() => parseNeeds(needParam), [needParam])
+  const wantMoves = needs.some(needsMovepools)
+  const { data: prepData, isLoading: movesLoading, error: movesError } = usePrepData(wantMoves && !!league, getPrepRules(formatId).dataSource)
+  const setNeeds = (keys: string[]) => router.replace(keys.length ? `${pathname}?need=${keys.join(',')}` : pathname, { scroll: false })
+  const neededPokemon = useMemo(() => filterByNeeds(availablePokemon, needs, prepData), [availablePokemon, needs, prepData])
+
   // Search filter
   const filteredPokemon = useMemo(() => {
-    if (!deferredSearch.trim()) return availablePokemon
+    if (!deferredSearch.trim()) return neededPokemon
     const query = deferredSearch.toLowerCase()
-    return availablePokemon.filter(p =>
+    return neededPokemon.filter(p =>
       p.name.toLowerCase().includes(query) ||
       p.types.some(t => t.name.toLowerCase().includes(query))
     )
-  }, [availablePokemon, deferredSearch])
+  }, [neededPokemon, deferredSearch])
 
   // Compute net cost and whether the swap is affordable
   const dropPick = useMemo(() => {
@@ -301,6 +313,27 @@ export default function FreeAgentsPage() {
               />
             </div>
 
+            {needs.length > 0 && (
+              <div className="space-y-1.5" data-need-filter>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium">Fills:</span>
+                  {needs.map(n => (
+                    <button
+                      key={n.key}
+                      type="button"
+                      onClick={() => setNeeds(needs.filter(x => x !== n).map(x => x.key))}
+                      aria-label={`Remove filter: ${n.label}`}
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full border bg-muted px-3 text-sm font-medium hover:bg-muted/70 md:min-h-8"
+                    >
+                      {n.label}<X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  ))}
+                  <Button variant="ghost" size="sm" className="min-h-11 md:min-h-8" onClick={() => setNeeds([])}>Show all</Button>
+                </div>
+                {movesError && <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">Moves did not load, so roles that need a move are not checked. Reload to try again.</p>}
+              </div>
+            )}
+
             {/* Claim modal */}
             {selectedPokemon && (
               <Card className="border-blue-500 dark:border-blue-500/60">
@@ -406,7 +439,7 @@ export default function FreeAgentsPage() {
             )}
 
             {/* Pokemon grid */}
-            {pokemonLoading ? (
+            {pokemonLoading || movesLoading ? (
               <div className="text-center py-8 text-sm text-muted-foreground">Loading Pokemon data...</div>
             ) : (
               <>
@@ -440,6 +473,9 @@ export default function FreeAgentsPage() {
                         ))}
                       </div>
                       <div className="text-[10px] text-muted-foreground mt-1">{pokemon.cost} pts</div>
+                      {needs.length > 0 && (
+                        <div className="mt-1 text-[11px] leading-snug text-green-800 dark:text-green-400">{needsMet(pokemon, needs, prepData).map(n => n.label).join(', ')}</div>
+                      )}
                     </CardContent>
                   </Card>
                 ))}
@@ -456,9 +492,11 @@ export default function FreeAgentsPage() {
             {filteredPokemon.length === 0 && !pokemonLoading && searchQuery && (
               <p className="text-center py-8 text-muted-foreground">No Pokemon matching &ldquo;{searchQuery}&rdquo;</p>
             )}
-            {filteredPokemon.length === 0 && !pokemonLoading && !searchQuery && (
+            {filteredPokemon.length === 0 && !pokemonLoading && !movesLoading && !searchQuery && (
               <p className="text-center py-8 text-muted-foreground">
-                {draftMissing
+                {availablePokemon.length > 0
+                  ? 'No free agent fills these needs. Remove one to see more.'
+                  : draftMissing
                   ? "This league's draft was deleted, so its Pokemon pool can't be loaded. Free agents are unavailable."
                   : 'All Pokemon have been drafted!'}
               </p>

@@ -142,6 +142,8 @@ export interface DraftSettings {
   pausedRemainingSeconds?: number
   /** Require full roster before completion */
   requireFullRoster?: boolean
+  /** Where the league battles; copied to the league's settings when it is made. */
+  matchPlatform?: 'showdown' | 'switch' | 'both'
   /** Create league after draft completes */
   createLeague?: boolean
   /** Split league into conferences */

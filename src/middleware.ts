@@ -124,6 +124,8 @@ const isPublicRoute = createRouteMatcher([
   '/guides(.*)',
   '/mock-draft(.*)',
   '/vgc-draft(.*)',
+  '/demo(.*)',
+  '/start-league',
   '/terms(.*)',
   '/privacy(.*)',
   '/feedback(.*)',

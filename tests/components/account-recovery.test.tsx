@@ -5,7 +5,7 @@ import DashboardPage from '@/app/dashboard/page'
 import HistoryPage from '@/app/history/page'
 const mocks = vi.hoisted(() => ({ fail: true, standings: vi.fn(), user: { id: 'user-1', email: 'player@example.com', user_metadata: {} } }))
 vi.mock('framer-motion', () => ({ motion: { div: ({ children }: { children: ReactNode }) => <div>{children}</div> } }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }))
 vi.mock('@/components/auth/AuthModal', () => ({ AuthModal: () => null }))

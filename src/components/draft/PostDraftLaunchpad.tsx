@@ -5,12 +5,12 @@ import Link from 'next/link'
 import { CircleCheck, CircleDashed, Circle, ListChecks, Loader2, Swords, Trophy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { HQCard, SectionHeader } from '@/components/team-hq/ui'
-import { LeagueService } from '@/lib/league-service'
+import type { SeasonStart } from '@/hooks/useSeasonStart'
 import { notify } from '@/lib/notifications'
 import { readLeagueRules } from '@/lib/league-rules/schema'
 import { cn } from '@/lib/utils'
 import {
-  launchpadSections, rosterPaste, week1Opponent,
+  launchpadSections, rosterPaste,
   type LaunchpadSnapshot, type LaunchpadStep,
 } from '@/lib/post-draft-launchpad'
 
@@ -24,7 +24,7 @@ const LINK_LABEL: Record<LaunchpadStep['id'], (s: LaunchpadStep) => string> = {
   'copy-roster': () => 'Copy roster',
   'declare-captains': () => 'Open team page',
   'build-team': () => 'Open Build',
-  'prep-week1': s => (s.status === 'blocked' ? 'Prep a matchup' : 'Prep Week 1'),
+  'prep-week1': s => (s.status === 'blocked' ? 'Prep a matchup' : s.title),
 }
 
 const deadlineText = (iso: string) =>
@@ -42,12 +42,16 @@ function StatusIcon({ status }: { status: LaunchpadStep['status'] }) {
  * see nothing here. State is derived from real data each visit; the only
  * thing stored is this viewer's "Hide".
  */
-export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, myTeamId, teams, minRoster, draftSettings, myRoster, onCreateSeason }: {
+export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leagueUnknown, season, myTeamId, teams, minRoster, draftSettings, myRoster, onCreateSeason }: {
   draftId: string
   room: string
   userId: string | null
   isHost: boolean
   league: { id: string; knockout: boolean; commissionerId: string | null } | null
+  /** A season exists or may exist, but is not loaded. */
+  leagueUnknown?: boolean
+  /** From useSeasonStart. */
+  season: SeasonStart | null
   myTeamId: string | null
   teams: { id: string; name: string; picks: number }[]
   minRoster: number
@@ -59,7 +63,6 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, myTe
   const canRun = isHost || isCommissioner
   const dismissKey = `launchpad:dismissed:${draftId}:${userId ?? 'guest'}`
   const [dismissed, setDismissed] = useState(false)
-  const [schedule, setSchedule] = useState<{ weeks: number; week1: string | null } | null>(null)
   const [discord, setDiscord] = useState<DiscordState>(null)
   const [copied, setCopied] = useState(false)
   const [built, setBuilt] = useState(false)
@@ -68,16 +71,6 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, myTe
   useEffect(() => {
     try { setDismissed(localStorage.getItem(dismissKey) === '1') } catch { setDismissed(false) }
   }, [dismissKey])
-
-  useEffect(() => {
-    let active = true
-    setSchedule(null)
-    if (!league || league.knockout) return
-    LeagueService.getFullSchedule(league.id)
-      .then(weeks => { if (active) setSchedule({ weeks: weeks.filter(w => w.matches.length > 0).length, week1: week1Opponent(weeks, myTeamId) }) })
-      .catch(() => { if (active) setSchedule({ weeks: 0, week1: null }) })
-    return () => { active = false }
-  }, [league, myTeamId])
 
   useEffect(() => {
     let active = true
@@ -119,8 +112,9 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, myTe
     minRoster,
     teams,
     league: league ? { id: league.id, knockout: league.knockout } : null,
-    scheduleWeeks: league && !league.knockout ? schedule?.weeks ?? null : null,
-    week1OpponentId: schedule?.week1 ?? null,
+    leagueUnknown,
+    scheduleWeeks: league && !league.knockout ? season?.weeks ?? null : null,
+    firstMatch: season?.first ?? null,
     tera,
     discord,
     copied,
@@ -149,7 +143,7 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, myTe
     try {
       await navigator.clipboard.writeText(rosterPaste(myRoster.teamName, myRoster.pokemonNames))
       setCopied(true)
-      notify.success('Roster copied', 'Paste it into the Showdown teambuilder.')
+      notify.success('Roster copied', 'Species only, without sets. Paste it into the Showdown teambuilder.')
     } catch {
       notify.error('Could not copy', 'Your browser blocked clipboard access.')
     }

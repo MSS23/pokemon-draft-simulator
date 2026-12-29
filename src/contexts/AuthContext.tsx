@@ -1,7 +1,8 @@
 'use client'
 
-import { createContext, useContext, useMemo, useCallback } from 'react'
+import { createContext, useContext, useEffect, useMemo, useCallback } from 'react'
 import { useUser, useClerk } from '@clerk/nextjs'
+import { claimWizard } from '@/lib/wizard-storage'
 
 interface AuthUser {
   id: string
@@ -64,6 +65,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isLoaded, clerkUser])
 
   const loading = !isLoaded
+
+  // Here, not in signOut: Clerk's own menu, account deletion and an expired session also end a session.
+  const userId = clerkUser?.id ?? null
+  useEffect(() => {
+    if (isLoaded) claimWizard(userId)
+  }, [isLoaded, userId])
 
   // Clerk handles sign-in UI — redirect to its hosted/embedded sign-in page.
   // The email/password params are kept for interface compatibility but not used directly;

@@ -36,6 +36,7 @@ const FOOTER_SECTIONS: { title: string; links: { href: string; label: string }[]
   {
     title: "Play",
     links: [
+      { href: "/start-league", label: "Start a league" },
       { href: "/create-draft", label: "New draft" },
       { href: "/join-draft", label: "Join a draft" },
       { href: "/mock-draft", label: "Mock draft" },
@@ -54,6 +55,7 @@ const FOOTER_SECTIONS: { title: string; links: { href: string; label: string }[]
   {
     title: "Learn",
     links: [
+      { href: "/demo/pallet-town", label: "Demo league" },
       { href: "/formats", label: "Formats" },
       { href: "/guides/how-to-run-a-pokemon-draft-league", label: "Run a draft league" },
       { href: "/about", label: "About" },
