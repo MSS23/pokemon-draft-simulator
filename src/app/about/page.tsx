@@ -35,7 +35,7 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-12">
+      <div className="page-reading space-y-8">
         {/* Hero */}
         <div className="space-y-4">
           <div className="flex items-center gap-2">
@@ -45,7 +45,7 @@ export default function AboutPage() {
               <div className="absolute top-1/2 left-0 right-0 h-[1.5px] bg-foreground/60 -translate-y-1/2" />
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[10px] w-[10px] rounded-full border-[1.5px] border-foreground/60 bg-background" />
             </div>
-            <h1 className="text-3xl font-bold">About DraftPokemon</h1>
+            <h1 className="page-title">About DraftPokemon</h1>
           </div>
           <p className="text-muted-foreground leading-relaxed">
             DraftPokemon started because managing a draft league in Google Sheets was a nightmare.
@@ -63,7 +63,7 @@ export default function AboutPage() {
 
         {/* Features */}
         <div className="space-y-4">
-          <h2 className="text-xl font-bold">What it does</h2>
+          <h2 className="section-heading">What it does</h2>
           <div className="grid sm:grid-cols-2 gap-3">
             {FEATURES.map((feat) => (
               <Card key={feat.title}>
@@ -87,7 +87,7 @@ export default function AboutPage() {
 
         {/* Draft formats */}
         <div className="space-y-4">
-          <h2 className="text-xl font-bold">Supported draft formats</h2>
+          <h2 className="section-heading">Supported draft formats</h2>
           <div className="grid sm:grid-cols-3 gap-3">
             <Card>
               <CardContent className="pt-5 pb-4 text-center">
@@ -115,7 +115,7 @@ export default function AboutPage() {
 
         {/* Tech */}
         <div className="space-y-4">
-          <h2 className="text-xl font-bold flex items-center gap-2">
+          <h2 className="section-heading flex items-center gap-2">
             <Code2 className="h-5 w-5" />
             Built with
           </h2>
@@ -133,7 +133,7 @@ export default function AboutPage() {
 
         {/* Links */}
         <div className="space-y-4">
-          <h2 className="text-xl font-bold">Get involved</h2>
+          <h2 className="section-heading">Get involved</h2>
           <div className="grid sm:grid-cols-2 gap-3">
             <a
               href="https://github.com"

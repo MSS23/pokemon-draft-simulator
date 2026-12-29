@@ -77,7 +77,7 @@ export default async function FormatPage({ params }: Props) {
 
   return (
     <SidebarLayout>
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+      <div className="page-container space-y-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }} />
 
         <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
@@ -86,14 +86,14 @@ export default async function FormatPage({ params }: Props) {
         </nav>
 
         <header className="space-y-4">
-          <h1 className="text-3xl font-bold">{format.name} draft league</h1>
+          <h1 className="page-title">{format.name} draft league</h1>
           {content.paragraphs.map((p, i) => (
             <p key={i} className="text-muted-foreground leading-relaxed">{p}</p>
           ))}
         </header>
 
         <section aria-labelledby="setup-heading" className="rounded-lg border p-5 space-y-2">
-          <h2 id="setup-heading" className="text-lg font-semibold">Suggested league setup</h2>
+          <h2 id="setup-heading" className="section-heading">Suggested league setup</h2>
           <dl className="grid gap-2 sm:grid-cols-3 text-sm">
             <div><dt className="text-muted-foreground">Roster size</dt><dd className="font-medium">{content.rosterSize}</dd></div>
             <div><dt className="text-muted-foreground">Budget</dt><dd className="font-medium">{content.budget}</dd></div>
@@ -108,12 +108,12 @@ export default async function FormatPage({ params }: Props) {
         </section>
 
         <section aria-labelledby="pool-heading" className="space-y-6">
-          <h2 id="pool-heading" className="text-xl font-semibold">Legal Pokémon and point values</h2>
+          <h2 id="pool-heading" className="section-heading">Legal Pokémon and point values</h2>
           <FormatPoolSearch tiers={tiers} />
         </section>
 
         <section aria-labelledby="faq-heading" className="space-y-4">
-          <h2 id="faq-heading" className="text-xl font-semibold">{format.shortName} draft FAQ</h2>
+          <h2 id="faq-heading" className="section-heading">{format.shortName} draft FAQ</h2>
           {content.faq.map((item) => (
             <div key={item.q}>
               <h3 className="font-medium">{item.q}</h3>

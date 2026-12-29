@@ -269,11 +269,10 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
     return { rules: leagueRules, captainNames: picks.filter(p => captains.includes(p.id)).map(p => p.pokemonName) }
   }, [leagueRules, teamId, picks])
 
-  // md:pb-24: the last notes and controls scroll clear of the floating Feedback button (shown from md).
   return (
     <PrepRulesProvider value={rules}>
     <LeagueRulesProvider value={leagueValue}>
-    <div className="container mx-auto px-4 pt-2 pb-4 md:pb-24 max-w-6xl space-y-3 sm:pt-4 sm:space-y-4">
+    <div className="page-wide space-y-3 sm:space-y-4">
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
         <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc], ['Threat matrix', threats.sync], ['Trainer info', syncTrainer]]} />
         <details className="group">

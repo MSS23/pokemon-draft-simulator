@@ -80,7 +80,7 @@ export function TeamBrings({ fixtures, picks, teamId, leagueId, userId }: {
   )
   if (!entry) return warning || <p className="text-sm text-muted-foreground">No confirmed brings available.</p>
   return <section className="rounded-xl border bg-card p-4 space-y-3" aria-label="Pokémon brought">
-    <h2 className="font-semibold">Pokémon brought</h2>
+    <h2 className="section-heading">Pokémon brought</h2>
     {warning}
     {entries.length > 1 ?
       <select id={'brings-' + teamId} name="brings-game" aria-label="Match or game" className="block w-full min-w-0 truncate rounded-md border bg-background px-2 h-11 text-sm" value={index} onChange={e => select(Number(e.target.value))}>

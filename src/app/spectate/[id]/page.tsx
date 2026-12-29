@@ -10,6 +10,7 @@ import { getServerClockOffsetMs } from "@/lib/server-clock";
 import { useParams, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadingScreen } from "@/components/ui/loading-states";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Eye, RefreshCw, Monitor } from "lucide-react";
 import { useDraftStateWithRealtime } from "@/hooks/useDraftRealtime";
@@ -143,19 +144,7 @@ export default function SpectateRoomPage() {
   if (isLoading && validatedRoomCode) {
     return (
       <SidebarLayout>
-        <div className="min-h-screen bg-background flex items-center justify-center">
-          <Card className="max-w-md">
-            <CardContent className="pt-6">
-              <div className="text-center">
-                <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600 mx-auto mb-4"></div>
-                <h2 className="text-xl font-semibold mb-2">Loading Draft...</h2>
-                <p className="text-sm text-muted-foreground">
-                  Connecting to spectator view
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <LoadingScreen title="Loading Draft..." description="Connecting to spectator view" />
       </SidebarLayout>
     );
   }
@@ -216,10 +205,10 @@ export default function SpectateRoomPage() {
   return (
     <SidebarLayout>
       <div className="min-h-screen bg-background transition-colors duration-500">
-        <div className="container mx-auto px-3 py-3 sm:px-4 sm:py-6">
+        <div className="page-wide max-w-screen-2xl">
           {/* Header */}
-          <div className="relative mb-4 sm:mb-6 sm:text-center">
-            <div className="-ml-2 mb-1 sm:absolute sm:left-0 sm:top-0 sm:ml-0">
+          <div className="mb-4 sm:mb-6">
+            <div className="-ml-2 mb-1">
               <Button
                 variant="ghost"
                 size="sm"
@@ -230,13 +219,13 @@ export default function SpectateRoomPage() {
                 Back
               </Button>
             </div>
-            <div className="flex items-center gap-2 sm:justify-center">
+            <div className="flex items-center gap-2">
               <Eye className="h-6 w-6 text-primary" />
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text">
+              <h1 className="page-title brand-gradient-text">
                 Spectating: <span className="font-mono slashed-zero">{roomCode.toUpperCase()}</span>
               </h1>
             </div>
-            <div className="mt-2 flex flex-wrap gap-2 sm:justify-center">
+            <div className="mt-2 flex flex-wrap gap-2">
               <Badge
                 variant={
                   draftState.draft.status === "active" ? "default" : "secondary"

@@ -154,8 +154,8 @@ export default function StatsPage() {
         teamCount={league.teams?.length}
         isMember={!!userTeamId}
       />
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
-        <h1 className="text-2xl font-bold tracking-tight">Season leaders</h1>
+      <div className="page-wide">
+        <h1 className="page-title">Season leaders</h1>
         <p className="my-3 text-sm text-muted-foreground">Kills are credited knockouts. Faints count every time a Pokémon went down.
           {league.settings && 'seriesTotals' in league.settings && ' Includes imported series. Recording KOs for a series replaces its sheet totals. Appearance and win rates use app records only.'}
         </p>

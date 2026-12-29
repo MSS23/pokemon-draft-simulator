@@ -349,7 +349,7 @@ export default function MatchScorePage() {
           <CardContent className="pt-6">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
-              <h2 className="font-semibold">Couldn&apos;t load match</h2>
+              <h2 className="section-heading">Couldn&apos;t load match</h2>
             </div>
             <p className="text-sm text-muted-foreground mb-4">{error}</p>
             <Button onClick={() => router.push(`/league/${leagueId}`)}>Back to league</Button>
@@ -370,14 +370,14 @@ export default function MatchScorePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-6xl">
+      <div className="page-wide">
         {/* Header */}
         <div className="flex items-center gap-2 mb-4">
           <Button variant="ghost" size="icon" aria-label="Back to matchup" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">{finished ? 'Final Score' : 'Live Score'} · Week {match.weekNumber}</h1>
+            <h1 className="page-title truncate">{finished ? 'Final Score' : 'Live Score'} · Week {match.weekNumber}</h1>
             <p className="text-xs sm:text-sm text-muted-foreground break-words">
               {league.name}
               {canEdit && match.status !== 'completed' && (
@@ -392,7 +392,7 @@ export default function MatchScorePage() {
           className="mb-4 overflow-hidden border-2"
           style={{ borderColor: `rgb(${homeColor.rgb} / 0.4)` }}
         >
-          <CardContent className="p-4 sm:p-5">
+          <CardContent className="p-[var(--card-pad)]">
             <div className="grid grid-cols-[1fr_auto_1fr] sm:grid-cols-3 items-center gap-3">
               <div className="text-center min-w-0">
                 <div

@@ -33,7 +33,7 @@ export function MatchupSpeedTiers({ mons, teams }: { mons: MatchupMon[]; teams: 
           No items, abilities or Tailwind.
         </p>
       </CardHeader>
-      <CardContent className="p-0 sm:px-6 sm:pb-6">
+      <CardContent className="p-0 sm:px-5 sm:pb-5">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>

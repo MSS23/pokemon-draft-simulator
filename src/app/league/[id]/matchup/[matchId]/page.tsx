@@ -384,14 +384,14 @@ export default function MatchupPreviewPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-3 py-4 sm:px-4 sm:py-6 max-w-5xl">
+      <div className="page-container">
         {/* Header */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4 sm:mb-6 max-sm:[&>button]:min-h-11">
           <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-[12rem] break-words">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
+            <h1 className="page-title">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
             <p className="text-sm text-muted-foreground">
               {league.name} &middot; Week {match.weekNumber}
             </p>
@@ -451,7 +451,7 @@ export default function MatchupPreviewPage() {
         </> : <>
         {/* Main Matchup Header */}
         <Card className="mb-4 sm:mb-6">
-          <CardContent className="p-4 sm:p-6">
+          <CardContent className="p-[var(--card-pad)]">
             {/* Phones: teams side by side, score block on its own row below. */}
             <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2 sm:flex sm:items-center sm:justify-between sm:gap-0">
               <div className="flex-1 min-w-0 text-center">
@@ -504,13 +504,13 @@ export default function MatchupPreviewPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 sm:gap-4 sm:mb-6">
           {/* Home Roster */}
           <Card className={`border-l-4 ${homeColors?.border || ''}`}>
-            <CardHeader className="pb-3 max-sm:p-4 max-sm:pb-2">
+            <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <Shield className="h-4 w-4" />
                 {match.homeTeam.name} Roster
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 max-sm:px-4 max-sm:pb-4">
+            <CardContent className="space-y-2">
               {homePicks.map(pick => {
                 const status = homeStatuses.find(s => s.pickId === pick.id)
                 const types = pokemonTypes.get(pick.pokemonId) || []
@@ -550,13 +550,13 @@ export default function MatchupPreviewPage() {
 
           {/* Away Roster */}
           <Card className={`border-l-4 ${awayColors?.border || ''}`}>
-            <CardHeader className="pb-3 max-sm:p-4 max-sm:pb-2">
+            <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <Shield className="h-4 w-4" />
                 {match.awayTeam.name} Roster
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 max-sm:px-4 max-sm:pb-4">
+            <CardContent className="space-y-2">
               {awayPicks.map(pick => {
                 const status = awayStatuses.find(s => s.pickId === pick.id)
                 const types = pokemonTypes.get(pick.pokemonId) || []
@@ -608,7 +608,7 @@ export default function MatchupPreviewPage() {
         />
 
         <section className="my-6 space-y-2" aria-labelledby="matchup-analysis">
-          <h2 id="matchup-analysis" className="text-lg font-semibold">Matchup analysis</h2>
+          <h2 id="matchup-analysis" className="section-heading">Matchup analysis</h2>
           <MatchupDetails title="Base stats and speed tiers">
             <MatchupStatTable mons={matchupMons} teams={matchupTeams} />
             <MatchupSpeedTiers mons={matchupMons} teams={matchupTeams} />

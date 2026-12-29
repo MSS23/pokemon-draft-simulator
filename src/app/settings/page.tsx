@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
@@ -193,9 +194,7 @@ export default function SettingsPage() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <div className="min-h-full flex items-center justify-center">
-          <div className="text-muted-foreground">Loading...</div>
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -203,10 +202,10 @@ export default function SettingsPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-full p-8 flex items-center justify-center">
+        <div className="min-h-[65dvh] p-4 flex items-center justify-center">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <h2 className="text-xl font-bold">Login Required</h2>
+              <h2 className="section-heading">Login Required</h2>
               <p className="text-sm text-muted-foreground">Sign in to manage your settings.</p>
             </CardHeader>
             <CardContent>
@@ -227,9 +226,9 @@ export default function SettingsPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
+      <div className="page-reading space-y-4 sm:space-y-6">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Settings</h1>
+          <h1 className="page-title">Settings</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage your account and preferences.</p>
         </div>
 
@@ -256,7 +255,7 @@ export default function SettingsPage() {
           {/* ── Profile Tab ── */}
           <TabsContent value="profile" className="mt-6">
             <Card>
-              <CardContent className="p-4 sm:p-6 space-y-6">
+              <CardContent className="p-[var(--card-pad)] space-y-6">
                 {/* Avatar row */}
                 <div className="flex items-center gap-4">
                   <Avatar className="w-16 h-16">
@@ -379,7 +378,7 @@ export default function SettingsPage() {
           <TabsContent value="account" className="mt-6 space-y-4">
             {/* Email info */}
             <Card>
-              <CardContent className="p-6 space-y-4">
+              <CardContent className="p-[var(--card-pad)] space-y-4">
                 <h3 className="font-semibold">Account Details</h3>
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div>
@@ -400,7 +399,7 @@ export default function SettingsPage() {
 
             {/* Security — managed by Clerk */}
             <Card>
-              <CardContent className="p-6 space-y-4">
+              <CardContent className="p-[var(--card-pad)] space-y-4">
                 <div>
                   <h3 className="font-semibold flex items-center gap-2">
                     <Shield className="h-4 w-4" />
@@ -422,7 +421,7 @@ export default function SettingsPage() {
 
             {/* Replay Tour */}
             <Card>
-              <CardContent className="p-6 space-y-3">
+              <CardContent className="p-[var(--card-pad)] space-y-3">
                 <div>
                   <h3 className="font-semibold flex items-center gap-2">
                     <MapPin className="h-4 w-4" />
@@ -450,7 +449,7 @@ export default function SettingsPage() {
 
             {/* Data Export */}
             <Card>
-              <CardContent className="p-6 space-y-3">
+              <CardContent className="p-[var(--card-pad)] space-y-3">
                 <div>
                   <h3 className="font-semibold flex items-center gap-2">
                     <Download className="h-4 w-4" />
@@ -484,7 +483,7 @@ export default function SettingsPage() {
 
             {/* Danger Zone */}
             <Card className="border-destructive/40">
-              <CardContent className="p-6 space-y-4">
+              <CardContent className="p-[var(--card-pad)] space-y-4">
                 <div>
                   <h3 className="font-semibold flex items-center gap-2 text-destructive">
                     <Trash2 className="h-4 w-4" />
@@ -538,7 +537,7 @@ export default function SettingsPage() {
           <TabsContent value="notifications" className="mt-6 space-y-4">
             {/* Push Notifications Card */}
             <Card>
-              <CardContent className="p-6 space-y-4">
+              <CardContent className="p-[var(--card-pad)] space-y-4">
                 <div>
                   <h3 className="font-semibold flex items-center gap-2">
                     <Smartphone className="h-4 w-4" />
@@ -601,7 +600,7 @@ export default function SettingsPage() {
 
             {/* In-App Notification Preferences */}
             <Card>
-              <CardContent className="p-4 sm:p-6 space-y-6">
+              <CardContent className="p-[var(--card-pad)] space-y-6">
                 <div>
                   <h3 className="font-semibold">In-App Alert Preferences</h3>
                   <p className="text-sm text-muted-foreground mt-1">Control which in-app alerts you receive.</p>
@@ -644,7 +643,7 @@ export default function SettingsPage() {
           {/* ── Privacy Tab ── */}
           <TabsContent value="privacy" className="mt-6">
             <Card>
-              <CardContent className="p-4 sm:p-6 space-y-6">
+              <CardContent className="p-[var(--card-pad)] space-y-6">
                 <div>
                   <h3 className="font-semibold">Privacy Settings</h3>
                   <p className="text-sm text-muted-foreground mt-1">Control who can see your profile and activity.</p>

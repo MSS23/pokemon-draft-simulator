@@ -406,7 +406,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
           <CardHeader className="pb-2 space-y-2">
             <CardTitle className="text-base">Available Pokémon</CardTitle>
             <div className="flex gap-2">
-              <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Name or ability" className="h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
+              <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Name or ability" className="h-11 md:h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
                 onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} />
               <select
                 id="mock-pool-type" name="type"

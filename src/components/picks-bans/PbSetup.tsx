@@ -69,12 +69,12 @@ export function PbSetup({ initial, busy, error, onPractice, onCreate, onJoin }: 
   }
 
   return (
-    <div className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
+    <div className="space-y-4 rounded-xl border bg-card p-[var(--card-pad)]">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="pb-name">Your name</Label>
           <Input id="pb-name" name="name" autoComplete="nickname" maxLength={PB_NAME_MAX} placeholder="Guest name, no account needed"
-            value={values.name} onChange={(e) => set('name', e.target.value)} className="h-11 text-base md:text-sm" />
+            value={values.name} onChange={(e) => set('name', e.target.value)} className="h-11 md:h-11 text-base md:text-sm" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="pb-format">Regulation</Label>
@@ -105,7 +105,7 @@ export function PbSetup({ initial, busy, error, onPractice, onCreate, onJoin }: 
         <div className="min-w-0 flex-1 space-y-1.5">
           <Label htmlFor="pb-code">Join with code</Label>
           <Input id="pb-code" name="code" autoComplete="off" autoCapitalize="characters" maxLength={6} placeholder="ABC123"
-            value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="h-11 font-mono text-base slashed-zero tracking-widest md:text-sm" />
+            value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="h-11 md:h-11 font-mono text-base slashed-zero tracking-widest md:text-sm" />
         </div>
         <Button type="submit" variant="outline" className="h-11" disabled={busy}><LogIn aria-hidden="true" />Join</Button>
       </form>

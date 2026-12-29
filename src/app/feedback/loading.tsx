@@ -1,6 +1,6 @@
 export default function FeedbackLoading() {
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8 space-y-8 animate-pulse">
+    <div className="page-narrow space-y-6 animate-pulse">
       <div className="space-y-2">
         <div className="h-4 w-16 bg-muted rounded" />
         <div className="h-8 w-48 bg-muted rounded" />

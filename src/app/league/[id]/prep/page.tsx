@@ -117,7 +117,7 @@ export default function PrepPage() {
   if (!league) {
     return (
       <div className="container mx-auto max-w-md px-4 py-16 text-center space-y-4">
-        <h1 className="text-xl font-bold">{notFound ? 'League not found' : 'Failed to load league'}</h1>
+        <h1 className="page-title">{notFound ? 'League not found' : 'Failed to load league'}</h1>
         <p className="text-sm text-muted-foreground">
           {notFound ? 'It may have been deleted, or you may need to sign in to see it.' : 'Check your connection and try again.'}
         </p>

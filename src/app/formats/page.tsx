@@ -27,9 +27,9 @@ export default function FormatsIndexPage() {
   const formats = listedFormats()
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+      <div className="page-reading space-y-8">
         <header className="space-y-3">
-          <h1 className="text-3xl font-bold">Pokémon draft league formats</h1>
+          <h1 className="page-title">Pokémon draft league formats</h1>
           <p className="text-muted-foreground leading-relaxed">
             Pick a ruleset to see its legal Pokémon, point values and a suggested roster size and budget.
             Every format here can be started as a snake or auction draft in a couple of clicks.
@@ -41,7 +41,7 @@ export default function FormatsIndexPage() {
           if (items.length === 0) return null
           return (
             <section key={group.label} className="space-y-3">
-              <h2 className="text-xl font-semibold">{group.label}</h2>
+              <h2 className="section-heading">{group.label}</h2>
               <ul className="divide-y rounded-lg border">
                 {items.map((format) => (
                   <li key={format.id} className="p-4">

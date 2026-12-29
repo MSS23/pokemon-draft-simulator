@@ -81,7 +81,7 @@ export function SpectatorMatch({ match, home, away, games, settings }: {
       {complete && !result && <p className="text-sm text-muted-foreground">Series score unavailable</p>}
     </section>
     {match.status !== 'cancelled' && (complete || groups.size > 0 || match.status === 'in_progress') && <section>
-      <h2 className="font-bold text-lg">Pokémon brought</h2>
+      <h2 className="section-heading">Pokémon brought</h2>
       {!groups.size && <p className="text-sm text-muted-foreground">{failed ? 'Could not load lineups.' : events ? 'No lineups recorded.' : 'Loading lineups…'}</p>}
       {[...groups].sort(([a],[b]) => a-b).map(([game, ids]) => <section key={game} className="mt-3">
         <h3 className="text-sm text-muted-foreground">{game ? 'Game ' + game : bestOf === 1 ? 'Game 1' : 'Across the series'} · Confirmed by KOs or faints</h3>

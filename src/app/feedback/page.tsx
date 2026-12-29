@@ -74,11 +74,11 @@ export default function FeedbackPage() {
   if (isSubmitted) {
     return (
       <SidebarLayout>
-        <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-6">
+        <div className="page-narrow py-16 sm:py-16 text-center space-y-6">
           <div className="w-16 h-16 rounded-full bg-green-500/10 flex items-center justify-center mx-auto">
             <CheckCircle2 className="h-8 w-8 text-green-500" />
           </div>
-          <h1 className="text-2xl font-bold">Thanks for your feedback!</h1>
+          <h1 className="page-title">Thanks for your feedback!</h1>
           <p className="text-muted-foreground">
             Your {category === 'bug' ? 'bug report' : category === 'feature' ? 'feature request' : 'feedback'} has been submitted.
             We review every submission and use it to improve the platform.
@@ -98,14 +98,14 @@ export default function FeedbackPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-2xl mx-auto px-4 py-8 space-y-8">
+      <div className="page-narrow space-y-6">
         {/* Header */}
         <div>
           <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-4">
             <ArrowLeft className="h-4 w-4" />
             Back
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">Send Feedback</h1>
+          <h1 className="page-title">Send Feedback</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Help us make DraftPokemon better. Report bugs, request features, or suggest improvements.
           </p>

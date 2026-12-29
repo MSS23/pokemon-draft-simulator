@@ -287,9 +287,9 @@ export default function VgcDraftPage() {
 
   return (
     <SidebarLayout>
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-4 px-3 py-4 sm:px-4 sm:py-8">
+      <div className="page-wide space-y-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">1v1 VGC Draft</h1>
+          <h1 className="page-title">1v1 VGC Draft</h1>
           {view.kind === 'setup' && (
             <p className="text-sm text-muted-foreground">Picks and bans for two players. Practise against a bot or send a friend a room code. No account needed.</p>
           )}

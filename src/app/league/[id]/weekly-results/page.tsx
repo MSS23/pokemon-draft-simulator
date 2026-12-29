@@ -313,13 +313,13 @@ export default function WeeklyResultsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-3 sm:px-4 py-4 sm:py-6 max-w-[1600px]">
+      <div className="page-wide max-w-[1600px]">
         <div className="flex items-center gap-2 mb-4">
           <Button variant="ghost" size="icon" aria-label="Back to league" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Weekly Results</h1>
+            <h1 className="page-title truncate">Weekly Results</h1>
             <p className="text-xs sm:text-sm text-muted-foreground break-words">
               {league.name} · {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'}
               <span className="block sm:inline sm:ml-2">Select a team for its Pokémon breakdown.</span>

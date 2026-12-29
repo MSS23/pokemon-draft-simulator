@@ -17,7 +17,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="bg-white dark:bg-card p-8 rounded-lg shadow-lg max-w-md w-full text-center">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground mb-4">
+        <h1 className="page-title text-foreground mb-4">
           Password Reset
         </h1>
         <p className="text-muted-foreground mb-4">

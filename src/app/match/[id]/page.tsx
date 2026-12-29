@@ -134,8 +134,8 @@ export default function MatchDetailPage() {
   const awayStanding = standings.find(s => s.teamId === match.awayTeam.id)
 
   return (
-    <div className="min-h-screen bg-background p-4 pb-20 [overflow-wrap:anywhere]">
-      <div className="max-w-5xl mx-auto sm:pt-4 space-y-4 sm:space-y-6">
+    <div className="min-h-screen bg-background pb-16 [overflow-wrap:anywhere]">
+      <div className="page-container space-y-4 sm:space-y-6">
         {/* Back Button */}
         <Button variant="ghost" className="min-h-11" onClick={() => router.push('/dashboard')}>
           <ArrowLeft className="h-4 w-4 mr-2" />
@@ -149,7 +149,7 @@ export default function MatchDetailPage() {
               <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <Trophy className="h-6 w-6 text-yellow-500" />
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
+                  <h1 className="page-title break-words">{match.homeTeam.name} vs {match.awayTeam.name}</h1>
                   <p className="text-sm text-muted-foreground">{match.league.name} • Week {match.weekNumber} • Match #{match.matchNumber}</p>
                 </div>
               </div>

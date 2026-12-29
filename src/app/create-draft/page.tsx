@@ -601,12 +601,7 @@ function CreateDraftForm() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-[65dvh] bg-background flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4" />
-            <p className="text-muted-foreground">Checking authentication...</p>
-          </div>
-        </div>
+        <LoadingScreen title="Checking authentication..." />
       </SidebarLayout>
     );
   }
@@ -1597,10 +1592,10 @@ function CreateDraftForm() {
   return (
     <SidebarLayout>
       <div className="bg-background">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
+        <div className="page-reading">
           {/* Header */}
           <div className="mb-6">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
+            <h1 className="page-title mb-1">
               Create Draft Room
             </h1>
             <p className="text-sm text-muted-foreground">
@@ -1693,14 +1688,14 @@ function CreateDraftForm() {
 
           {/* Step content */}
           <Card className="shadow-sm">
-            <CardContent className="p-4 sm:p-5">
+            <CardContent className="p-[var(--card-pad)]">
               {step === 0 && renderStep0_DraftType()}
               {step === 1 && renderStep1_Setup()}
               {step === 2 && renderStep2_Rules()}
               {step === 3 && renderStep3_Review()}
             </CardContent>
 
-            <CardFooter className="gap-2 px-4 sm:px-5 [&>button]:min-h-11">
+            <CardFooter className="gap-2 [&>button]:min-h-11">
               <Button variant="outline" onClick={goBack} className="sm:flex-1">
                 <ChevronLeft className="h-4 w-4" />
                 {step === 0 ? "Templates" : "Back"}

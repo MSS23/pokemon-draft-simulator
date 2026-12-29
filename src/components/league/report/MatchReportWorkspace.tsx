@@ -152,9 +152,9 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   const replayForm = (
     <form className="space-y-1.5" onSubmit={e => { e.preventDefault(); void readReplay() }}>
       <label htmlFor="replay-url" className="text-sm font-medium">Showdown replay link</label>
-      <div className="flex gap-2">
-        <Input id="replay-url" inputMode="url" placeholder="https://replay.pokemonshowdown.com/…" value={replayInput} onChange={e => setReplayInput(e.target.value)} className="min-h-11 sm:min-h-9" />
-        <Button type="submit" disabled={busy || !replayInput.trim()} className="min-h-11 shrink-0 sm:min-h-9">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input id="replay-url" inputMode="url" placeholder="https://replay.pokemonshowdown.com/…" value={replayInput} onChange={e => setReplayInput(e.target.value)} className="placeholder:text-sm" />
+        <Button type="submit" disabled={busy || !replayInput.trim()} className="h-11 shrink-0 md:h-10">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : 'Read replay'}
         </Button>
       </div>
@@ -165,9 +165,9 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   const videoForm = (
     <form className="space-y-1.5" onSubmit={e => { e.preventDefault(); addVideo() }}>
       <label htmlFor="vod-url" className="text-sm font-medium">YouTube video of the game</label>
-      <div className="flex gap-2">
-        <Input id="vod-url" inputMode="url" placeholder="https://youtu.be/…?t=90" value={videoInput} onChange={e => setVideoInput(e.target.value)} className="min-h-11 sm:min-h-9" />
-        <Button type="submit" variant={showdownFirst ? 'outline' : 'default'} disabled={!videoInput.trim()} className="min-h-11 shrink-0 sm:min-h-9">Add video</Button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input id="vod-url" inputMode="url" placeholder="https://youtu.be/…?t=90" value={videoInput} onChange={e => setVideoInput(e.target.value)} className="placeholder:text-sm" />
+        <Button type="submit" variant={showdownFirst ? 'outline' : 'default'} disabled={!videoInput.trim()} className="h-11 shrink-0 md:h-10">Add video</Button>
       </div>
       <p className="text-xs text-muted-foreground">Add a timestamp (?t=1m30s) to start where the game starts.</p>
     </form>

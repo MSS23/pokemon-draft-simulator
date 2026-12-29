@@ -226,8 +226,8 @@ export default function MockDraftPage() {
 
   return (
     <SidebarLayout>
-      <div ref={page} className="mx-auto w-full min-w-0 max-w-5xl space-y-4 px-3 py-4 sm:px-4 sm:py-10">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Mock Draft</h1>
+      <div ref={page} className="page-container space-y-4">
+        <h1 className="page-title">Mock Draft</h1>
         {!ready ? <p role="status" className="text-muted-foreground">Preparing your draft…</p> : !saved ? (
           <MockSetup
             initialSeat={initialPracticeSlot(new URLSearchParams(window.location.search).get('slot'))}

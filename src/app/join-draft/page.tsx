@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
+import { LoadingScreen } from "@/components/ui/loading-states";
 import { JoinDraftForm } from "./JoinDraftForm";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -36,9 +37,7 @@ export default function JoinDraftPage() {
     <Suspense
       fallback={
         <SidebarLayout>
-          <div className="min-h-screen flex items-center justify-center">
-            Loading...
-          </div>
+          <LoadingScreen title="Loading..." />
         </SidebarLayout>
       }
     >

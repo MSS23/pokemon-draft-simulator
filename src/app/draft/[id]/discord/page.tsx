@@ -28,17 +28,17 @@ export default function DraftDiscordPage() {
     return () => { cancelled = true }
   }, [id])
 
-  if (missing) return <p className="container mx-auto px-3 py-8 text-center text-sm text-muted-foreground">Draft room not found.</p>
+  if (missing) return <p className="page-reading text-center text-sm text-muted-foreground">Draft room not found.</p>
   if (!state) return <LoadingScreen title="Loading" />
 
   return (
-    <div className="container mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-4 sm:py-6">
+    <div className="page-reading space-y-4">
       <div className="flex items-center gap-2">
         <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0 sm:h-8 sm:w-8" aria-label="Back to the draft">
           <Link href={`/draft/${id}`}><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Discord</h1>
+          <h1 className="page-title">Discord</h1>
           <p className="break-words text-sm text-muted-foreground">{state.name}</p>
         </div>
       </div>

@@ -19,6 +19,8 @@
 
   :root {
     --app-header-height: 51px;
+    /* Card padding, one step up from sm (below). */
+    --card-pad: 1rem;
     --mobile-nav-height: calc(4rem + env(safe-area-inset-bottom, 0px));
     /* Refined Crimson + Slate — Championship Arena palette */
     --background: 216 26% 96%;
@@ -223,9 +225,24 @@
     @apply text-sm font-semibold tracking-tight flex items-center gap-2;
   }
 
-  /* Page container */
-  .page-container {
-    @apply max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8;
+  /* Page widths: forms, reading, default, wide (aligned with LeagueNav). One gutter and one page padding. */
+  .page-narrow,
+  .page-reading,
+  .page-container,
+  .page-wide {
+    @apply mx-auto w-full min-w-0 px-4 sm:px-6 py-4 sm:py-6;
+  }
+  .page-narrow { @apply max-w-2xl; }
+  .page-reading { @apply max-w-3xl; }
+  .page-container { @apply max-w-5xl; }
+  .page-wide { @apply max-w-[1216px]; }
+
+  /* The one page title and the one section heading */
+  .page-title {
+    @apply text-xl sm:text-2xl font-bold tracking-tight;
+  }
+  .section-heading {
+    @apply text-lg font-semibold tracking-tight;
   }
 
   /* Stat card hover */
@@ -680,6 +697,10 @@
   }
 
 
+}
+
+@media (min-width: 640px) {
+  :root { --card-pad: 1.25rem; }
 }
 
 /* Mobile draft room utilities */

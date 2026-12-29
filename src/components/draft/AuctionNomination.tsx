@@ -114,7 +114,7 @@ export default function AuctionNomination({
 
   return (
     <Card className={cn('w-full bg-card border-border', className)}>
-      <CardContent className="p-4 md:p-6 space-y-4">
+      <CardContent className="p-[var(--card-pad)] space-y-4">
         {/* Header with status */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

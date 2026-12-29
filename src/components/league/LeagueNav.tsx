@@ -125,15 +125,15 @@ export function LeagueNav({
   return (
     // data-league-nav: the Matchup doc's section nav measures this bar and sticks below it.
     <div data-league-nav className="border-b bg-background/95 backdrop-blur-sm sticky top-0 z-30">
-      <div className="mx-auto px-4 max-w-[1216px]">
+      <div className="mx-auto px-4 sm:px-6 max-w-[1216px]">
         {/* Header row */}
         <div className="flex items-center gap-1 sm:gap-3 min-h-14 py-1.5 sm:py-3">
           <Button variant="ghost" size="icon" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 title={leagueName} className="text-base sm:text-lg font-bold tracking-tight truncate">{leagueName}</h1>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 min-w-0">
+              <h1 title={leagueName} className="page-title break-words max-sm:line-clamp-2 max-sm:leading-tight sm:truncate">{leagueName}</h1>
               {!isMember && !isCommissioner && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground border shrink-0"

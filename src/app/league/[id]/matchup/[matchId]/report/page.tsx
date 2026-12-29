@@ -121,7 +121,7 @@ export default function MatchReportPage() {
 
   if (loadError) {
     return (
-      <div className="container mx-auto max-w-3xl px-3 py-8 text-center">
+      <div className="page-reading text-center">
         <p className="text-sm text-muted-foreground">{loadError}</p>
         <Button variant="outline" className="mt-3 min-h-11" onClick={() => void load()}>Retry</Button>
       </div>
@@ -218,13 +218,13 @@ export default function MatchReportPage() {
   }[done ? 'confirmed' : confirmation] ?? null
 
   return (
-    <div className="container mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-4 sm:py-6">
+    <div className="page-wide space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0 sm:h-8 sm:w-8" aria-label="Back to the matchup">
           <Link href={`/league/${leagueId}/matchup/${matchId}`}><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Report result</h1>
+          <h1 className="page-title">Report result</h1>
           <p className="break-words text-sm text-muted-foreground">{data.leagueName} · {home.name} vs {away.name}</p>
         </div>
         {statusPill}

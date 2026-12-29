@@ -61,10 +61,10 @@ export default function LobbyPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
+      <div className="page-container space-y-4 sm:space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Public Lobby</h1>
+            <h1 className="page-title">Public Lobby</h1>
             <p className="text-sm text-muted-foreground mt-1" role="status">
               {drafts.isPending ? 'Checking rooms…' : drafts.isError ? 'Room availability may be out of date.' :
                 `${rooms.filter(d => d.status === 'Open').length} open to join · ${rooms.filter(d => d.status === 'Live').length} live now`}
@@ -81,13 +81,13 @@ export default function LobbyPage() {
             <Input type="search" aria-label="Search rooms and leagues" placeholder="Name, format or code"
               value={search} onChange={e => setSearch(e.target.value)} className="pl-10 max-md:h-11" />
           </div>
-          <Button size="icon" className="max-md:size-11" variant="outline" aria-label="Refresh" disabled={busy}
+          <Button size="icon" className="size-11 md:size-10" variant="outline" aria-label="Refresh" disabled={busy}
             onClick={() => { void drafts.refetch(); void leagues.refetch() }}>
             <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
           </Button>
           <div role="group" aria-label="Show rooms" className="flex flex-wrap gap-1 w-full lg:w-auto">
             {filters.map(f => (
-              <Button key={f} size="sm" className="max-md:h-11 max-md:flex-auto px-1 sm:px-3" aria-pressed={filter === f}
+              <Button key={f} size="sm" className="h-11 md:h-10 max-md:flex-auto px-1 sm:px-3" aria-pressed={filter === f}
                 variant={filter === f ? 'default' : 'ghost'} onClick={() => setFilter(f)}>{f}</Button>
             ))}
           </div>
@@ -99,9 +99,9 @@ export default function LobbyPage() {
         )}
         {showDrafts && (
           <section className="space-y-3">
-            <h2 className="font-semibold">Public drafts</h2>
-            {drafts.isPending ? <p className="text-sm">Loading drafts…</p> : visibleRooms.length ? (
-              <ul className="rounded-2xl border divide-y bg-card">
+            <h2 className="section-heading">Public drafts</h2>
+            {drafts.isPending ? <p className="text-sm text-muted-foreground">Loading drafts…</p> : visibleRooms.length ? (
+              <ul className="rounded-xl border divide-y bg-card">
                 {visibleRooms.map(room => {
                   const open = room.status === 'Open'
                   const free = room.maxTeams - room.currentTeams
@@ -152,9 +152,9 @@ export default function LobbyPage() {
         )}
         {showLeagues && (
           <section className="space-y-3">
-            <h2 className="font-semibold">Public leagues</h2>
-            {leagues.isPending ? <p className="text-sm">Loading leagues…</p> : visibleLeagues.length ? (
-              <ul className="rounded-2xl border divide-y bg-card">
+            <h2 className="section-heading">Public leagues</h2>
+            {leagues.isPending ? <p className="text-sm text-muted-foreground">Loading leagues…</p> : visibleLeagues.length ? (
+              <ul className="rounded-xl border divide-y bg-card">
                 {visibleLeagues.map(l => (
                   <li key={l.id}>
                     <Link prefetch={false} href={`/league/${l.id}`} className="flex items-center justify-between p-4 gap-4 hover:bg-muted/60">

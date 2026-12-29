@@ -6,6 +6,7 @@ import { Calendar, Trophy, Users, ArrowRight, Clock, Trash2 } from 'lucide-react
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { LeagueService } from '@/lib/league-service'
@@ -172,12 +173,7 @@ export default function MyDraftsPage() {
   if (authLoading || isLoading) {
     return (
       <SidebarLayout>
-        <div className="p-4 min-h-full flex items-center justify-center">
-          <div className="text-center">
-            <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-            <p className="text-slate-600 dark:text-slate-400">Loading your drafts...</p>
-          </div>
-        </div>
+        <LoadingScreen title="Loading your drafts..." />
       </SidebarLayout>
     )
   }
@@ -186,8 +182,8 @@ export default function MyDraftsPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="p-4 min-h-full">
-          <div className="max-w-4xl mx-auto pt-8">
+        <div className="min-h-full">
+          <div className="page-reading">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -231,8 +227,8 @@ export default function MyDraftsPage() {
   if (matches.length === 0 && drafts.length === 0) {
     return (
       <SidebarLayout>
-        <div className="p-4 min-h-full">
-          <div className="max-w-4xl mx-auto pt-8">
+        <div className="min-h-full">
+          <div className="page-reading">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -257,12 +253,12 @@ export default function MyDraftsPage() {
 
   return (
     <SidebarLayout>
-      <div className="p-4 min-h-full">
-        <div className="max-w-6xl mx-auto md:pt-4 space-y-5">
+      <div className="min-h-full">
+        <div className="page-wide space-y-4 sm:space-y-6">
           {/* Header */}
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-3">
+              <h1 className="page-title flex items-center gap-3">
                 <Trophy className="h-8 w-8 text-yellow-500" />
                 My Drafts and Matches
               </h1>
@@ -275,7 +271,7 @@ export default function MyDraftsPage() {
         {/* Drafts Section */}
         {drafts.length > 0 && (
           <div className="space-y-4">
-            <h2 className="text-base font-semibold tracking-tight flex items-center gap-2">
+            <h2 className="section-heading flex items-center gap-2">
               <Users className="h-6 w-6 text-blue-500" />
               My Drafts
             </h2>
@@ -415,7 +411,7 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
     <Card
       className="relative hover:shadow-lg transition-shadow"
     >
-      <CardContent className="p-4 sm:p-6">
+      <CardContent className="p-[var(--card-pad)]">
         <div className="flex items-center justify-between">
           <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -493,7 +489,7 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
       )}
       onClick={onClick}
     >
-      <CardContent className="p-4 sm:p-6">
+      <CardContent className="p-[var(--card-pad)]">
         <div className="flex items-center justify-between">
           {/* Match Info */}
           <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">

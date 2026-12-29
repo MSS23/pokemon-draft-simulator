@@ -256,7 +256,7 @@ export default function FreeAgentsPage() {
         teamCount={league?.teams?.length}
         isMember={!!userTeamId}
       />
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
+      <div className="page-wide">
         {/* Budget & claims summary */}
         {userTeamId && (
           <div className="flex items-center justify-between mb-4">
@@ -407,7 +407,7 @@ export default function FreeAgentsPage() {
 
             {/* Pokemon grid */}
             {pokemonLoading ? (
-              <div className="text-center py-12 text-muted-foreground">Loading Pokemon data...</div>
+              <div className="text-center py-8 text-sm text-muted-foreground">Loading Pokemon data...</div>
             ) : (
               <>
               <p className="text-xs text-muted-foreground mb-2">

@@ -481,16 +481,16 @@ export default function LeaguePage() {
         onSettingsClick={() => setSettingsOpen(true)}
       />
 
-      <div className="mx-auto px-4 pt-4 pb-4 md:pb-24 max-w-[1216px]">
+      <div className="page-wide">
 
         {playoffTournament && league.leagueType !== 'knockout' && (
-          <div className="mb-5">
+          <div className="mb-6">
             <LeaguePlayoffs leagueId={leagueId} leagueName={league.name} tournament={playoffTournament} matches={seasonMatches} teams={mvpTeams}
               colorOf={teamHex} isCommissioner={isCommissioner} myTeamId={userTeamId} onChange={onPlayoffsChange} onReseed={() => setShowStartPlayoffs(true)} />
           </div>
         )}
-        <div className="grid gap-5 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-5">
+        <div className="grid gap-4 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap gap-x-5 text-sm font-semibold text-primary">
               <Link className="py-3" href={base + '/prep'}>Prep next matchup →</Link>
               <Link className="py-3" href={base + '/prep?tab=games' + (myTeam && upcoming ? '&team=' + myTeam.id + '&opponent=' + (upcoming.homeTeamId === myTeam.id ? upcoming.awayTeamId : upcoming.homeTeamId) : '')}>Game notes</Link>
@@ -516,7 +516,7 @@ export default function LeaguePage() {
               ) : null}
             </section>
         {openFixtures.length > 0 && <section className="rounded-xl border bg-card px-4">
-          <h2 className="py-3 text-lg font-bold">My open matches</h2>
+          <h2 className="py-3 section-heading">My open matches</h2>
           {openFixtures.map(m => <div key={m.id} className="border-t py-3">
             <Link href={base + '/matchup/' + m.id} className="block py-1 font-semibold text-primary">Week {m.weekNumber} · {m.homeTeamId === userTeamId ? m.awayTeam.name : m.homeTeam.name} →</Link>
             {m.status === 'in_progress' ? 'In progress' : <FixtureClock match={m} />}
@@ -543,7 +543,7 @@ export default function LeaguePage() {
         </div>
         {board === 'mvp' && (
           <section aria-labelledby="mvp-title" className="space-y-3">
-            <h2 id="mvp-title" className="text-base font-semibold">Best performers</h2>
+            <h2 id="mvp-title" className="section-heading">Best performers</h2>
             <LeagueMvp leagueId={leagueId} draftId={league.draftId} teams={mvpTeams} standings={{
               league: league.name,
               week: league.currentWeek || 1,
@@ -556,10 +556,10 @@ export default function LeaguePage() {
             }} />
           </section>
         )}
-        {board === 'standings' && <div className="mb-6">
+        {board === 'standings' && <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold flex items-center gap-2">
+              <h2 className="section-heading flex items-center gap-2">
                 <TrendingUp className="h-4 w-4" />
                 {isConference ? conferenceName + ' standings' : 'Standings'}
               </h2>
@@ -650,7 +650,7 @@ export default function LeaguePage() {
           <aside className="space-y-4 min-w-0">
             {myTeam && (
               <section className="rounded-xl bg-card border p-4">
-                <h2 className="font-semibold text-lg break-words">{myTeam.name}</h2>
+                <h2 className="section-heading break-words">{myTeam.name}</h2>
                 <div className="flex gap-4 text-sm text-primary font-semibold">
                   <Link className="inline-flex items-center min-h-11" href={base + '/team/' + myTeam.id}>My roster</Link>
                   <Link className="inline-flex items-center min-h-11" href={base + '/prep'}>Prep matchup</Link>
@@ -669,7 +669,7 @@ export default function LeaguePage() {
             )}
             {(myTeam || isCommissioner) && leagueSettings.enableTrades !== false && (
               <section className="rounded-xl border bg-card px-4 pt-4">
-                <h2 className="text-lg font-semibold pb-2">Roster moves</h2>
+                <h2 className="section-heading pb-2">Roster moves</h2>
                 <Link href={base + '/trades'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Review trades <span aria-hidden>&rarr;</span></Link>
                 {leagueSettings.enableWaivers !== false && (
                   <Link href={base + '/free-agents'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Waivers &amp; free agents <span aria-hidden>&rarr;</span></Link>
@@ -677,7 +677,7 @@ export default function LeaguePage() {
               </section>
             )}
             <section className="rounded-xl bg-card border px-4 pt-4">
-              <h2 className="font-semibold text-lg pb-2">Week {currentViewWeek}</h2>
+              <h2 className="section-heading pb-2">Week {currentViewWeek}</h2>
               {weekFixtures.length === 0 && <p className="pb-4 text-sm text-muted-foreground">No fixtures scheduled.</p>}
               {weekFixtures.map(match => (
                 <Link key={match.id} href={base + '/matchup/' + match.id} className="block py-3 border-t text-sm hover:text-primary break-words">
@@ -712,7 +712,7 @@ export default function LeaguePage() {
                 <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Previous week" disabled={currentViewWeek <= 1} onClick={() => handleChangeWeek(currentViewWeek - 1)}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <h2 className="text-base font-semibold">Week {currentViewWeek}</h2>
+                <h2 className="section-heading">Week {currentViewWeek}</h2>
                 <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Next week" disabled={currentViewWeek >= league.totalWeeks} onClick={() => handleChangeWeek(currentViewWeek + 1)}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
@@ -874,7 +874,7 @@ export default function LeaguePage() {
         {/* Season Schedule — all weeks at a glance */}
         {fullSchedule.length > 0 && (
           <div className="mb-6">
-            <h2 className="text-base font-semibold mb-3 hidden sm:flex items-center gap-2">
+            <h2 className="section-heading mb-3 hidden sm:flex items-center gap-2">
               <CalendarDays className="h-4 w-4" />
               Season Schedule
             </h2>
@@ -948,7 +948,7 @@ export default function LeaguePage() {
 
         {/* Kill Leaders + Weekly Results CTA */}
         {standings.length > 0 && league && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
             <div className="lg:col-span-2">
               <Card>
                 <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center gap-3">
@@ -991,7 +991,7 @@ export default function LeaguePage() {
         {isConference && siblingLeague && siblingStandings.length > 0 && (
           <div className="mb-6">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold flex items-center gap-2">
+              <h2 className="section-heading flex items-center gap-2">
                 <TrendingUp className="h-4 w-4" />
                 {siblingConferenceName}
               </h2>
@@ -1027,7 +1027,7 @@ export default function LeaguePage() {
         {/* Sibling conference fixtures */}
         {isConference && siblingLeague && siblingFixtures.length > 0 && (
           <div className="mb-6">
-            <h2 className="text-base font-semibold mb-3">{siblingConferenceName} Fixtures</h2>
+            <h2 className="section-heading mb-3">{siblingConferenceName} Fixtures</h2>
             <Card>
               <CardContent className="p-0">
                 {siblingFixtures.map((match, index) => (

@@ -9,12 +9,13 @@ import type { League, Match, Team } from '@/types'
 import { LeagueService } from '@/lib/league-service'
 import { getFormatById } from '@/lib/formats'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Progress } from '@/components/ui/progress'
 import {
-  Loader2, Plus, Users, Trophy, Swords, Shield,
+  Plus, Users, Trophy, Swords, Shield,
   ChevronRight, Trash2, Eye, Clock, Crown
 } from 'lucide-react'
 import {
@@ -413,9 +414,7 @@ export default function DashboardPage() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -424,14 +423,14 @@ export default function DashboardPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center p-8">
+        <div className="min-h-[60vh] flex items-center justify-center p-4">
           <Card className="max-w-sm w-full text-center">
-            <CardContent className="pt-8 pb-6 px-6 space-y-4">
+            <CardContent className="p-[var(--card-pad)] space-y-4">
               <div className="mx-auto w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
                 <Trophy className="h-6 w-6 text-primary" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold">Sign in to continue</h2>
+                <h2 className="section-heading">Sign in to continue</h2>
                 <p className="text-sm text-muted-foreground mt-1">View your drafts and league activity.</p>
               </div>
               <Button asChild variant="brand" className="w-full">
@@ -448,7 +447,7 @@ export default function DashboardPage() {
     return (
       <SidebarLayout>
         <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
-          <h1 className="text-xl font-bold">Could not load your dashboard</h1>
+          <h1 className="page-title">Could not load your dashboard</h1>
           <p>Your saved records are unavailable right now. Please try again.</p>
           <Button onClick={() => setReload(value => value + 1)}>Retry</Button>
         </div>
@@ -519,7 +518,7 @@ export default function DashboardPage() {
 
   return (
     <SidebarLayout>
-      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
+      <div className="page-container space-y-4 sm:space-y-6">
 
         {/* Header */}
         <motion.div
@@ -530,7 +529,7 @@ export default function DashboardPage() {
         >
           <div>
             <p className="text-xs text-muted-foreground mb-1">Welcome back, {displayName}</p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">Today</h1>
+            <h1 className="page-title [overflow-wrap:anywhere]">Today</h1>
           </div>
           <div className="flex flex-wrap gap-2 [&_a]:h-11">
             {dashboardView !== 'tournaments' && (
@@ -575,7 +574,7 @@ export default function DashboardPage() {
         {!myTurn && stalledOpeners.map(d => (
           <section key={d.draft_id} aria-label={d.format === 'auction' ? 'First nomination reminder' : 'Opening pick reminder'} className="flex flex-col gap-3 rounded-xl border border-l-4 border-l-primary bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 [overflow-wrap:anywhere]">
-              <h2 className="font-semibold">You {d.format === 'auction' ? 'nominate' : 'pick'} first in {d.draft_name}</h2>
+              <h2 className="section-heading">You {d.format === 'auction' ? 'nominate' : 'pick'} first in {d.draft_name}</h2>
               <p className="text-sm text-muted-foreground">{d.format === 'auction' ? auctionHint : 'No picks yet. Select a Pokémon from the pool and confirm your pick to pass the turn.'}</p>
             </div>
             <Button asChild className="h-11 shrink-0">
@@ -687,7 +686,7 @@ export default function DashboardPage() {
             {/* My Drafts */}
             <div className="space-y-1 sm:space-y-3" id="tour-drafts">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">My Drafts</h2>
+                <h2 className="section-heading">My Drafts</h2>
                 {drafts.length > 0 && (
                   <Link className="ml-auto sm:mr-3 inline-flex items-center min-h-10 text-sm text-primary font-medium hover:underline" href="/mock-draft">Practice draft</Link>
                 )}
@@ -825,7 +824,7 @@ export default function DashboardPage() {
             {/* My Teams */}
             {teamRosters.length > 0 && (
               <div className="space-y-3">
-                <h2 className="text-sm font-semibold flex items-center gap-2">
+                <h2 className="section-heading flex items-center gap-2">
                   <Users className="h-4 w-4 text-primary" />
                   My Teams
                 </h2>
@@ -872,7 +871,7 @@ export default function DashboardPage() {
             {/* Spectating */}
             {spectatedDrafts.filter(d => d.status !== 'completed').length > 0 && (
               <div className="space-y-3">
-                <h2 className="text-sm font-semibold flex items-center gap-2">
+                <h2 className="section-heading flex items-center gap-2">
                   <Eye className="h-4 w-4 text-primary" />
                   Spectating
                 </h2>
@@ -903,7 +902,7 @@ export default function DashboardPage() {
             {upcomingMatches.length > 0 && (
               <div className="space-y-3" id="tour-matches">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <h2 className="section-heading flex items-center gap-2">
                     <Swords className="h-4 w-4 text-primary" />
                     This Week
                   </h2>
@@ -973,7 +972,7 @@ export default function DashboardPage() {
             {/* League Standings */}
             {leagueStandings.filter(s => s.league.leagueType !== 'knockout').length > 0 ? (
               <div className="space-y-3" id="tour-leagues">
-                <h2 className="text-sm font-semibold flex items-center gap-2">
+                <h2 className="section-heading flex items-center gap-2">
                   <Shield className="h-4 w-4 text-primary" />
                   My Leagues
                 </h2>
@@ -1055,7 +1054,7 @@ export default function DashboardPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
+              <div className="flex flex-col items-center justify-center py-8 text-center">
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
                   <Trophy className="h-6 w-6 text-muted-foreground" />
                 </div>
@@ -1071,7 +1070,7 @@ export default function DashboardPage() {
           <TabsContent value="tournaments" className="mt-4 space-y-6">
             {leagueStandings.filter(s => s.league.leagueType === 'knockout').length > 0 ? (
               <div className="space-y-3">
-                <h2 className="text-sm font-semibold flex items-center gap-2">
+                <h2 className="section-heading flex items-center gap-2">
                   <Swords className="h-4 w-4 text-red-500" />
                   My Tournaments
                 </h2>
@@ -1112,7 +1111,7 @@ export default function DashboardPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
+              <div className="flex flex-col items-center justify-center py-8 text-center">
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
                   <Swords className="h-6 w-6 text-muted-foreground" />
                 </div>

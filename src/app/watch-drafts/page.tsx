@@ -234,10 +234,10 @@ export default function WatchDraftsPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      <div className="page-container space-y-4 sm:space-y-6">
           {/* Header */}
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-2">Watch Live</h1>
+            <h1 className="page-title mb-2">Watch Live</h1>
             <p className="text-sm text-muted-foreground">Spectate active drafts in real time.</p>
           </div>
 
@@ -258,7 +258,7 @@ export default function WatchDraftsPage() {
             <TabsContent value="drafts" className="space-y-6 mt-4">
               {/* Filters and Search */}
               <Card>
-                <CardContent className="p-3 sm:p-6">
+                <CardContent className="p-[var(--card-pad)]">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] md:flex gap-2 md:gap-4 max-md:[&>div:first-child]:col-span-2 max-md:[&_button]:h-11 max-md:[&_button]:px-2">
                     <div className="flex-1 relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -309,19 +309,19 @@ export default function WatchDraftsPage() {
               <div>
                 {isDraftsLoading ? (
                   <Card>
-                    <CardContent className="py-12 text-center">
+                    <CardContent className="py-8 text-center">
                       <RefreshCw className="h-8 w-8 animate-spin mx-auto mb-4 text-muted-foreground" />
                       <p className="text-muted-foreground">Loading public drafts...</p>
                     </CardContent>
                   </Card>
                 ) : filteredDrafts.length === 0 ? (
                   <Card>
-                    <CardContent className="py-12 text-center">
-                      <Eye className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                      <h3 className="text-lg font-semibold text-foreground mb-2">
+                    <CardContent className="py-8 text-center">
+                      <Eye className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
+                      <h3 className="font-medium text-foreground mb-1">
                         No Public Drafts Found
                       </h3>
-                      <p className="text-muted-foreground mb-4">
+                      <p className="text-sm text-muted-foreground mb-4">
                         {searchQuery
                           ? "Try a different search term"
                           : "No public drafts available right now"}
@@ -430,7 +430,7 @@ export default function WatchDraftsPage() {
             <TabsContent value="leagues" className="space-y-6 mt-4">
               {/* Filters and Search */}
               <Card>
-                <CardContent className="p-3 sm:p-6">
+                <CardContent className="p-[var(--card-pad)]">
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] md:flex gap-2 md:gap-4 max-md:[&>div:first-child]:col-span-2 max-md:[&_button]:h-11 max-md:[&_button]:px-2">
                     <div className="flex-1 relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -482,19 +482,19 @@ export default function WatchDraftsPage() {
               <div>
                 {isLeaguesLoading ? (
                   <Card>
-                    <CardContent className="py-12 text-center">
+                    <CardContent className="py-8 text-center">
                       <RefreshCw className="h-8 w-8 animate-spin mx-auto mb-4 text-muted-foreground" />
                       <p className="text-muted-foreground">Loading public leagues...</p>
                     </CardContent>
                   </Card>
                 ) : filteredLeagues.length === 0 ? (
                   <Card>
-                    <CardContent className="py-12 text-center">
-                      <Trophy className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                      <h3 className="text-lg font-semibold text-foreground mb-2">
+                    <CardContent className="py-8 text-center">
+                      <Trophy className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
+                      <h3 className="font-medium text-foreground mb-1">
                         No Public Leagues Found
                       </h3>
-                      <p className="text-muted-foreground mb-4">
+                      <p className="text-sm text-muted-foreground mb-4">
                         {leagueSearch
                           ? "Try a different search term"
                           : "No public leagues available right now. Leagues become public when their draft is marked as public."}

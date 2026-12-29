@@ -377,7 +377,7 @@ export default function CommissionerPage() {
         isCommissioner={true}
         isMember={true}
       />
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
+      <div className="page-wide">
         <Tabs defaultValue="matches" className="space-y-4">
           <TabsList className="grid grid-cols-3 md:flex md:justify-start w-full h-auto md:overflow-x-auto max-md:[&>button]:min-h-11 max-md:[&>button]:px-1">
             <TabsTrigger value="matches" className="flex-1 text-xs sm:text-sm">Matches</TabsTrigger>

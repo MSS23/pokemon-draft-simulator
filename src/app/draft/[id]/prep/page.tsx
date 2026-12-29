@@ -76,7 +76,7 @@ export default function DraftPrepPage() {
   if (loadError) {
     return (
       <div className="container mx-auto max-w-md px-4 py-16 text-center space-y-4">
-        <h1 className="text-xl font-bold">Failed to load draft</h1>
+        <h1 className="page-title">Failed to load draft</h1>
         <p className="text-sm text-muted-foreground">Check your connection and try again.</p>
         <div className="flex justify-center gap-2">
           <Button onClick={() => { setIsLoading(true); setAttempt(a => a + 1) }}>Retry</Button>
@@ -88,7 +88,7 @@ export default function DraftPrepPage() {
   if (!state) {
     return (
       <div className="container mx-auto max-w-md px-4 py-16 text-center space-y-4">
-        <h1 className="text-xl font-bold">Draft room not found</h1>
+        <h1 className="page-title">Draft room not found</h1>
         <p className="text-sm text-muted-foreground">It may have been deleted, or you may need to sign in to see it.</p>
         <Button asChild><Link href="/">Go home</Link></Button>
       </div>
@@ -99,9 +99,9 @@ export default function DraftPrepPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 pt-6 max-w-6xl flex flex-wrap items-center justify-between gap-3">
+      <div className="page-wide pb-0 sm:pb-0 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Matchup Prep</h1>
+          <h1 className="page-title">Matchup Prep</h1>
           <p className="text-sm text-muted-foreground">{state.draft.name}</p>
         </div>
         <Button asChild variant="outline" size="sm" className="h-11 md:h-8">

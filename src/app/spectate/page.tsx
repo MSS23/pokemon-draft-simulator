@@ -164,8 +164,8 @@ export default function SpectatePage() {
 
   return (
     <SidebarLayout>
-      <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Spectate drafts</h1>
+      <div className="page-wide">
+        <h1 className="page-title">Spectate drafts</h1>
         <p className="mt-1 text-sm text-muted-foreground">Watch picks, team builds and bids as they happen.</p>
         <form
           className="my-5 rounded-xl border bg-card p-4"
@@ -197,7 +197,7 @@ export default function SpectatePage() {
           </p>
         </form>
         <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold">Public drafts</h2>
+          <h2 className="section-heading">Public drafts</h2>
           <div className="relative sm:w-72">
             <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
             <Input type="search" aria-label="Search public drafts" placeholder="Search by name, code or tag"

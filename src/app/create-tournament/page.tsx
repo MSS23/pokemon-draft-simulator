@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -92,9 +93,7 @@ export default function CreateTournamentPage() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-[65dvh] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -104,7 +103,7 @@ export default function CreateTournamentPage() {
       <SidebarLayout>
         <div className="min-h-[65dvh] flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
-            <CardContent className="pt-8 pb-6 space-y-3">
+            <CardContent className="p-[var(--card-pad)] space-y-3">
               <div className="flex items-center gap-2 font-semibold text-lg">
                 <Shield className="h-6 w-6 text-yellow-500" />Sign In Required
               </div>
@@ -122,14 +121,14 @@ export default function CreateTournamentPage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-2xl mx-auto px-4 py-5 sm:py-8">
+      <div className="page-narrow">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
           <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Back to dashboard" onClick={() => router.push('/dashboard')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Create Tournament</h1>
+            <h1 className="page-title">Create Tournament</h1>
             <p className="text-sm text-muted-foreground">Pick a format, share the room code, and start when ready</p>
           </div>
         </div>
@@ -150,7 +149,7 @@ export default function CreateTournamentPage() {
         </div>
 
         <Card>
-          <CardContent className="p-4 sm:p-6 space-y-6">
+          <CardContent className="p-[var(--card-pad)] space-y-6">
             {/* Step 0: Format */}
             {step === 0 && (
               <div className="space-y-4">

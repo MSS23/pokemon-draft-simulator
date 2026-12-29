@@ -102,9 +102,9 @@ function Section({ id, title, icon, hint, offset, children }: { id: string; titl
   )
 }
 
-function TeamBadge({ team }: { team: DocTeam }) {
+function TeamBadge({ team, className }: { team: DocTeam; className?: string }) {
   return (
-    <span className={cn('inline-block max-w-full rounded-full px-2.5 py-0.5 align-middle text-sm font-semibold break-words', getTeamColor(team.colorIndex).badge)}>
+    <span className={cn('inline-block max-w-full rounded-lg px-2.5 py-0.5 align-middle text-sm font-semibold break-words', getTeamColor(team.colorIndex).badge, className)}>
       {team.name}
     </span>
   )
@@ -151,10 +151,10 @@ function TeamComparison({ myTeam, opponent, mine, theirs }: Pick<MatchupDocProps
     <table aria-label="Team comparison" className="w-full table-fixed text-center text-sm tabular-nums">
       <thead>
         <tr>
-          <th scope="col" className="w-[30%] text-left"><span className="sr-only">Stat</span></th>
+          <th scope="col" className="w-[26%] text-left sm:w-[30%]"><span className="sr-only">Stat</span></th>
           {sides.map(({ team }) => (
-            <th key={team.id} scope="col" className="px-1 pb-2 align-bottom [overflow-wrap:anywhere]">
-              <TeamBadge team={team} />
+            <th key={team.id} scope="col" className="h-px px-1 pb-2 [overflow-wrap:anywhere]">
+              <TeamBadge team={team} className="flex h-full items-center justify-center px-2 py-1 text-xs sm:text-sm" />
             </th>
           ))}
         </tr>
@@ -230,7 +230,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
   return (
     <article data-matchup-doc className="min-w-0 space-y-4 sm:space-y-6">
       <HQCard as="header" className="space-y-2 sm:space-y-3">
-        <h2 className="text-lg font-bold tracking-tight">Matchup overview</h2>
+        <h2 className="section-heading">Matchup overview</h2>
         <TeamComparison myTeam={myTeam} opponent={opponent} mine={mine} theirs={theirs} />
         <p className="text-xs text-muted-foreground">{rules.hints.summary}.</p>
       </HQCard>
@@ -242,7 +242,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         className="sticky z-40 -mx-4 h-11 border-b bg-background px-4 sm:mx-0 sm:px-0"
         style={{ top: navTop }}
       >
-        <ul ref={navList} className="flex h-full items-center gap-0 sm:gap-1 overflow-x-auto snap-x [scrollbar-width:none]">
+        <ul ref={navList} className="flex h-full items-center gap-0 sm:gap-1 overflow-x-auto snap-x [scrollbar-width:none] max-sm:pr-8 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)]">
           {sections.map(s => (
             <li key={s.id} className="shrink-0 snap-start">
               <a

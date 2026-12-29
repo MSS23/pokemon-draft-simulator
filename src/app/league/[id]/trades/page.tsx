@@ -606,10 +606,10 @@ export default function TradesPage() {
         isCommissioner={isCommissioner}
         isMember={!!userTeamId}
       />
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
+      <div className="page-wide">
         <section className="mb-4 rounded-xl border bg-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-xl font-bold">Weekly trades</h1>
+            <h1 className="page-title">Weekly trades</h1>
             <select id="trade-week" name="trade-week" aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
               className="min-h-11 max-w-full rounded-lg border bg-background px-3 text-sm">
               {weeks.map(w => <option key={w} value={w}>Week {w}{w === currentWeek ? ' · current' : ''} ({trades.filter(t => t.week_number === w).length})</option>)}
@@ -665,7 +665,7 @@ export default function TradesPage() {
           {/* ============ ACTIVITY TAB (visible to all) ============ */}
           <TabsContent value="activity" className="space-y-4">
             {activityFeed.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
+              <div className="text-center py-8 text-sm text-muted-foreground">
                 <p>No roster moves yet.</p>
                 {canPropose && <Button className="mt-4 min-h-11" onClick={() => setSelectedTab('propose')}>Propose a trade</Button>}
               </div>
@@ -1129,7 +1129,7 @@ export default function TradesPage() {
             )}
 
             {pendingCount === 0 && !counteringTradeId && !hijackingTradeId && (
-              <div className="text-center py-12 text-muted-foreground">
+              <div className="text-center py-8 text-sm text-muted-foreground">
                 <Inbox className="h-8 w-8 mx-auto mb-2 opacity-50" />
                 No pending trades
               </div>
@@ -1139,7 +1139,7 @@ export default function TradesPage() {
           {/* ============ HISTORY TAB ============ */}
           <TabsContent value="history" className="space-y-3">
             {completedTrades.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
+              <div className="text-center py-8 text-sm text-muted-foreground">
                 <History className="h-8 w-8 mx-auto mb-2 opacity-50" />
                 No trade history yet
               </div>

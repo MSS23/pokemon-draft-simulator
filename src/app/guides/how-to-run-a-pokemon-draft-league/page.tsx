@@ -39,10 +39,10 @@ export default function DraftLeagueGuidePage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
+      <div className="page-reading">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(article) }} />
         <article className="space-y-6 leading-relaxed">
-          <h1 className="text-3xl font-bold">{HEADLINE}</h1>
+          <h1 className="page-title">{HEADLINE}</h1>
           <p className="text-muted-foreground">
             A draft league is a season-long competition where each coach builds a team from a shared pool. Once a
             Pokémon is drafted, nobody else can use it. That one rule turns team building into a strategy game of
@@ -51,7 +51,7 @@ export default function DraftLeagueGuidePage() {
             organiser has to make before the first pick.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">1. Choose a format</h2>
+          <h2 className="section-heading pt-4">1. Choose a format</h2>
           <p>
             The format decides which Pokémon are legal and what each one costs. Doubles leagues usually follow the
             current Pokémon Champions or VGC regulation, while singles leagues tend to use a Smogon tier such as
@@ -60,7 +60,7 @@ export default function DraftLeagueGuidePage() {
             the <Link href="/formats" className={linkClass}>formats page</Link>.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">2. Snake, points or auction?</h2>
+          <h2 className="section-heading pt-4">2. Snake, points or auction?</h2>
           <p>
             There are three common ways to hand out Pokémon, and each changes the feel of the league.
           </p>
@@ -82,7 +82,7 @@ export default function DraftLeagueGuidePage() {
             </li>
           </ul>
 
-          <h2 className="text-2xl font-semibold pt-4">3. Set the roster size</h2>
+          <h2 className="section-heading pt-4">3. Set the roster size</h2>
           <p>
             Roster size controls how deep each team is and how much of the pool gets used. For doubles, eight to
             ten Pokémon per coach gives room to build different sixes for different opponents. Singles teams face
@@ -91,7 +91,7 @@ export default function DraftLeagueGuidePage() {
             the last rounds turn into filler, so trim the roster or pick a larger format.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">4. Pick a budget</h2>
+          <h2 className="section-heading pt-4">4. Pick a budget</h2>
           <p>
             In a points draft the budget is the main balancing tool. A budget of around 100 points works well for
             doubles with standard pricing, and around 120 for singles with bigger rosters. A tight budget forces
@@ -100,7 +100,7 @@ export default function DraftLeagueGuidePage() {
             certain cost, to keep teams from being built around three superstars.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">5. Agree on pick timers</h2>
+          <h2 className="section-heading pt-4">5. Agree on pick timers</h2>
           <p>
             Live drafts on a call can use a short timer of one or two minutes. Leagues spread across time zones
             often draft slowly over several days, with a timer of a few hours per pick and a pause overnight so
@@ -109,7 +109,7 @@ export default function DraftLeagueGuidePage() {
             end. A clear rule avoids arguments later.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">6. Treat Megas and forms as their own picks</h2>
+          <h2 className="section-heading pt-4">6. Treat Megas and forms as their own picks</h2>
           <p>
             In formats with Mega Evolution, such as Pokémon Champions, list each Mega as a separate entry with its
             own price. Otherwise one coach can draft a base species cheaply and get its Mega for free. The same
@@ -117,7 +117,7 @@ export default function DraftLeagueGuidePage() {
             Hisuian form or a Rotom appliance.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">7. Run the season on Discord</h2>
+          <h2 className="section-heading pt-4">7. Run the season on Discord</h2>
           <p>
             Most leagues live on a Discord server. A simple setup has a channel for announcements, one for the
             draft, one for trades and one for match results. Post the draft link in the draft channel so coaches
@@ -127,7 +127,7 @@ export default function DraftLeagueGuidePage() {
             for, even after a slow start.
           </p>
 
-          <h2 className="text-2xl font-semibold pt-4">Start your league</h2>
+          <h2 className="section-heading pt-4">Start your league</h2>
           <p>
             DraftPokemon handles the draft order, budgets, timers, night pauses and auto-picks, then carries the
             teams straight into standings, schedules and trades. Pick a format, invite your coaches and you can be

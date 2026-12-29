@@ -1089,9 +1089,9 @@ export default function DraftRoomPage() {
   if (draftState?.status === 'completed') {
     return (
       <div className="min-h-screen bg-background transition-colors duration-500">
-        <div className="container mx-auto px-4 py-6">
+        <div className="page-wide">
           <div className="text-center mb-6">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text mb-2">
+            <h1 className="page-title brand-gradient-text mb-2">
               Draft Room: {roomCode}
             </h1>
           </div>
@@ -1675,7 +1675,7 @@ export default function DraftRoomPage() {
           <section className={cn('mb-4', activeTab !== 'board' && activeTab !== 'teams' && activeTab !== 'hq' && 'hidden md:block')} id="tour-team-rosters">
             <div className="mb-2 flex justify-end" role="group" aria-label="Board view">
               <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
-                className={cn('hidden rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded && 'bg-primary text-primary-foreground')}>Pool</button>
+                className={cn('hidden h-11 rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>Pool</button>
               {(['board', 'teams', 'hq'] as const).map(view => (
                 <button
                   key={view}

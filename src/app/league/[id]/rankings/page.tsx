@@ -352,11 +352,11 @@ export default function PowerRankingsPage() {
         totalWeeks={totalWeeks}
         isMember={!!userTeamId}
       />
-      <div className="container mx-auto px-4 py-4 max-w-6xl">
+      <div className="page-wide">
         {/* Page-specific header */}
         <div className="flex items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-lg font-bold">Power Rankings</h2>
+            <h2 className="section-heading">Power Rankings</h2>
             <p className="text-xs text-muted-foreground">Ranked by performance and form</p>
           </div>
           {rankings.length > 0 && (
@@ -441,9 +441,9 @@ export default function PowerRankingsPage() {
 
         {rankings.length === 0 && (
           <Card>
-            <CardContent className="py-12 text-center">
-              <Trophy className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-              <h3 className="text-lg font-semibold mb-2">No Rankings Yet</h3>
+            <CardContent className="py-8 text-center">
+              <Trophy className="h-10 w-10 mx-auto text-muted-foreground/40 mb-3" />
+              <h3 className="font-medium mb-1">No Rankings Yet</h3>
               <p className="text-sm text-muted-foreground">
                 Rankings will appear after teams play some matches
               </p>

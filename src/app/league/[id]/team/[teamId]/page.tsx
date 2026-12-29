@@ -334,7 +334,7 @@ export default function TeamDetailPage() {
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
-      <div className="container mx-auto px-4 py-6">
+      <div className="page-wide">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
           <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
@@ -352,7 +352,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight break-words sm:truncate">{team.name}</h1>
+              <h1 className="page-title break-words sm:truncate">{team.name}</h1>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}

@@ -59,7 +59,7 @@ export function MatchupStatTable({ mons, teams }: { mons: MatchupMon[]; teams: M
         </CardTitle>
         <p className="text-xs text-muted-foreground">Base stats for both teams. Tap a column to sort.</p>
       </CardHeader>
-      <CardContent className="p-0 sm:px-6 sm:pb-6">
+      <CardContent className="p-0 sm:px-5 sm:pb-5">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>

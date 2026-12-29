@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -13,7 +14,6 @@ import { useAuth } from '@/contexts/AuthContext'
 import { AuthModal } from '@/components/auth/AuthModal'
 import { getPokemonAnimatedUrl, toShowdownName } from '@/utils/pokemon'
 import { Settings, Trophy, Swords, CalendarDays, Twitter, Twitch, Star } from 'lucide-react'
-import { Loader2 } from 'lucide-react'
 import { countryFlag, countryName } from '@/lib/countries'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
@@ -139,9 +139,7 @@ export default function ProfilePage() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -149,7 +147,7 @@ export default function ProfilePage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center p-8">
+        <div className="min-h-[60vh] flex items-center justify-center p-4">
           <Card className="max-w-sm w-full">
             <CardHeader className="text-center">
               <CardTitle className="text-lg">Sign in to view your profile</CardTitle>
@@ -168,7 +166,7 @@ export default function ProfilePage() {
     return (
       <SidebarLayout>
         <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
-          <h1 className="text-xl font-bold">Could not load your profile</h1>
+          <h1 className="page-title">Could not load your profile</h1>
           <p>Please try again. Your saved profile and records have not changed.</p>
           <Button onClick={() => loadProfileAndStats(user.id)}>Retry</Button>
         </div>
@@ -193,11 +191,11 @@ export default function ProfilePage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="page-reading space-y-4 sm:space-y-6">
 
         {/* Profile Card */}
         <Card>
-          <CardContent className="p-6">
+          <CardContent className="p-[var(--card-pad)]">
             <div className="flex flex-col sm:flex-row items-start gap-6">
               {/* Avatar */}
               <div className="relative shrink-0">
@@ -228,7 +226,7 @@ export default function ProfilePage() {
               <div className="flex-1 min-w-0 space-y-2 [overflow-wrap:anywhere]">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
-                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2">
+                    <h1 className="page-title flex items-center gap-2">
                       {displayName}
                       {profile?.nationality && (
                         <span title={countryName(profile.nationality)} className="text-2xl leading-none">

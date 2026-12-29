@@ -297,7 +297,7 @@ export default function AuctionBiddingInterface({
   if (!currentAuction) {
     return (
       <Card className={cn('w-full bg-card border-border', className)}>
-        <CardContent className="p-6">
+        <CardContent className="p-[var(--card-pad)]">
           <div className="flex items-center gap-2 mb-6">
             <Gavel className="h-5 w-5 text-amber-500" />
             <h3 className="text-lg font-bold text-foreground">Auction Draft</h3>

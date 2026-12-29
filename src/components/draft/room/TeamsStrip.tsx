@@ -40,7 +40,7 @@ export const TeamsStrip = memo(function TeamsStrip({
 
   return (
     <section aria-label="Teams" className={className}>
-      <div className="flex items-center justify-between gap-2 px-1 mb-1.5">
+      <div className="flex items-center justify-between gap-2 px-1 mb-1">
         <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Teams</h3>
         {label && (
           <span data-testid="viewer-turn" className={cn(
@@ -51,7 +51,7 @@ export const TeamsStrip = memo(function TeamsStrip({
           </span>
         )}
       </div>
-      <ol className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1 -mx-1 px-1' : 'flex flex-col gap-1.5')}>
+      <ol className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-1 p-1 -mx-1' : 'flex flex-col gap-1.5')}>
         {sorted.map(team => {
           const s = teamSummary(team, maxPicks)
           const c = getTeamColor(team)
@@ -65,7 +65,7 @@ export const TeamsStrip = memo(function TeamsStrip({
               aria-current={isCurrent ? 'true' : undefined}
               className={cn(
                 'rounded-lg border bg-card px-2.5 py-2 transition-shadow',
-                chips && 'snap-start shrink-0 w-[11.5rem]',
+                chips && 'snap-start shrink-0 w-max min-w-[11.5rem] max-w-[17rem]',
                 isCurrent && 'ring-2 ring-primary shadow-md',
                 !isCurrent && upIdx >= 0 && 'border-dashed border-amber-400/80',
                 isViewer && 'bg-primary/5'
@@ -85,7 +85,7 @@ export const TeamsStrip = memo(function TeamsStrip({
                 {isCurrent && <span className="text-[10px] font-bold uppercase text-primary shrink-0">Now</span>}
                 {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
               </div>
-              <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums [&>span]:whitespace-nowrap">
                 <span data-testid="team-slots">{s.slotsFilled}/{s.rosterSize}</span>
                 {showBudget && <span data-testid="team-budget">{s.budgetLeft} left</span>}
                 {showBudget && isViewer && s.slotsFilled < s.rosterSize && (

@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase, type Database } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { formatPokemonName } from '@/utils/pokemon'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -380,9 +381,7 @@ export default function HistoryPage() {
   if (loading || authLoading) {
     return (
       <SidebarLayout>
-        <div className="min-h-full bg-background flex items-center justify-center">
-          <div className="text-muted-foreground">Loading...</div>
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -390,13 +389,13 @@ export default function HistoryPage() {
   if (!user) {
     return (
       <SidebarLayout>
-        <div className="min-h-full p-8">
-          <div className="container mx-auto px-4 py-8">
-            <Card className="max-w-md mx-auto">
+        <div className="min-h-full">
+          <div className="page-container min-h-[65dvh] flex items-center justify-center">
+            <Card className="max-w-md w-full">
               <CardHeader>
                 <div className="flex items-center gap-2 mb-4">
                   <Trophy className="h-6 w-6 text-yellow-500" />
-                  <h2 className="text-xl font-bold">Sign In Required</h2>
+                  <h2 className="section-heading">Sign In Required</h2>
                 </div>
                 <p className="text-muted-foreground">
                   Sign in to view your draft results, league performances, and
@@ -424,7 +423,7 @@ export default function HistoryPage() {
     return (
       <SidebarLayout>
         <div role="alert" className="max-w-lg mx-auto p-8 space-y-4">
-          <h1 className="text-xl font-bold">Could not load your history</h1>
+          <h1 className="page-title">Could not load your history</h1>
           <p>Your saved records are unavailable right now. Please try again.</p>
           <Button onClick={() => setReload(value => value + 1)}>Retry</Button>
         </div>
@@ -438,11 +437,11 @@ export default function HistoryPage() {
 
   return (
     <SidebarLayout>
-      <div className="min-h-full p-4 md:p-8">
-        <div className="max-w-7xl mx-auto space-y-4 md:space-y-6">
+      <div className="min-h-full">
+        <div className="page-wide space-y-4 sm:space-y-6">
           {/* Header */}
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1 [overflow-wrap:anywhere]">
+            <h1 className="page-title mb-1 [overflow-wrap:anywhere]">
               {displayName}&apos;s History
             </h1>
             <p className="text-sm text-muted-foreground">
@@ -482,12 +481,12 @@ export default function HistoryPage() {
 
           {/* Empty state */}
           {isEmpty && (
-            <Card className="text-center py-12">
-              <CardContent className="space-y-4">
-                <Trophy className="h-16 w-16 mx-auto text-muted-foreground" />
+            <Card className="text-center">
+              <CardContent className="py-8">
+                <Trophy className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
                 <div>
-                  <h3 className="text-xl font-semibold mb-2">No History Yet</h3>
-                  <p className="text-muted-foreground max-w-md mx-auto mb-4">
+                  <h3 className="font-medium mb-1">No History Yet</h3>
+                  <p className="text-sm text-muted-foreground max-w-md mx-auto mb-4">
                     Complete a draft to see it here. If you&apos;re in a league,
                     your performances will show up too.
                   </p>
@@ -502,7 +501,7 @@ export default function HistoryPage() {
           {/* Tabbed content */}
           {!isEmpty && (
             <Card>
-              <CardHeader className="max-md:p-3">
+              <CardHeader>
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                   <CardTitle className="max-md:sr-only">History</CardTitle>
                   <div className="relative w-full md:w-64">
@@ -517,7 +516,7 @@ export default function HistoryPage() {
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="max-md:px-3">
+              <CardContent>
                 <Tabs
                   value={activeTab}
                   onValueChange={(v) => setActiveTab(v as 'drafts' | 'leagues')}
@@ -548,7 +547,7 @@ export default function HistoryPage() {
                             router.push(`/draft/${draft.roomCode}/results`)
                           }
                         >
-                          <CardContent className="p-4 md:p-5">
+                          <CardContent className="p-[var(--card-pad)]">
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex-1 min-w-0 space-y-3">
                                 {/* Title row */}
@@ -656,7 +655,7 @@ export default function HistoryPage() {
                               router.push(`/league/${league.league_id}`)
                             }
                           >
-                            <CardContent className="p-4 md:p-5">
+                            <CardContent className="p-[var(--card-pad)]">
                               <div className="flex flex-col lg:flex-row items-start gap-5">
                                 {/* Left — info */}
                                 <div className="flex-1 space-y-3 w-full">

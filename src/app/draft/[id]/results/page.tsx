@@ -187,7 +187,7 @@ export default function DraftResultsPage() {
 
   return (
     <div className="min-h-screen bg-background transition-colors duration-500">
-      <div className="container mx-auto px-4 py-6">
+      <div className="page-wide">
         {/* Breadcrumb Navigation */}
         <div className="mb-4">
           <nav className="flex items-center text-sm text-muted-foreground">
@@ -217,7 +217,7 @@ export default function DraftResultsPage() {
               Back to Draft History
             </Button>
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight brand-gradient-text mb-2">
+          <h1 className="page-title brand-gradient-text mb-2">
             Draft Results: {roomCode}
           </h1>
           <Badge variant="secondary" className="text-green-700 bg-green-100 border-green-300">

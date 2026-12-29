@@ -65,7 +65,7 @@ export function LoadingScreen({
   showLogo?: boolean
 }) {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
+    <div className="min-h-[65dvh] bg-background flex items-center justify-center p-4">
       <div className="text-center space-y-5">
         {showLogo && (
           <div className="flex justify-center">
@@ -74,7 +74,7 @@ export function LoadingScreen({
         )}
 
         <div className="space-y-2">
-          <h1 className="text-lg font-bold tracking-tight">
+          <h1 className="page-title">
             {title}
           </h1>
           {description && (

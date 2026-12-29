@@ -10,12 +10,13 @@ import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { LoadingScreen } from '@/components/ui/loading-states'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { countryFlag, countryName } from '@/lib/countries'
-import { ArrowLeft, Trophy, Swords, Medal, Loader2 } from 'lucide-react'
+import { ArrowLeft, Trophy, Swords, Medal } from 'lucide-react'
 
 export default function PlayerProfilePage() {
   const params = useParams()
@@ -37,9 +38,7 @@ export default function PlayerProfilePage() {
   if (loading) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingScreen title="Loading..." />
       </SidebarLayout>
     )
   }
@@ -47,7 +46,7 @@ export default function PlayerProfilePage() {
   if (error || !career || (!career.profile && career.seasons.length === 0)) {
     return (
       <SidebarLayout>
-        <div className="min-h-[60vh] flex items-center justify-center p-8">
+        <div className="min-h-[60vh] flex items-center justify-center p-4">
           <Card className="max-w-sm w-full">
             <CardContent className="pt-6 text-center space-y-3">
               <p className="text-sm text-muted-foreground">
@@ -73,11 +72,11 @@ export default function PlayerProfilePage() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="page-reading space-y-4 sm:space-y-6">
 
         {/* Player header */}
         <Card>
-          <CardContent className="p-6">
+          <CardContent className="p-[var(--card-pad)]">
             <div className="flex items-start gap-5">
               <Avatar className="w-20 h-20 ring-4 ring-primary/10 shrink-0">
                 <AvatarImage src={career.profile?.avatarUrl || ''} />
@@ -86,7 +85,7 @@ export default function PlayerProfilePage() {
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0">
-                <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+                <h1 className="page-title flex items-center gap-2">
                   {displayName}
                   {nationality && (
                     <span title={countryName(nationality)} className="text-2xl leading-none">

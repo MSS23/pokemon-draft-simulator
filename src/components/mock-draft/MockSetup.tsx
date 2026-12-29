@@ -108,7 +108,7 @@ export function MockSetup({ initialSeat = 'random', onStart, poolCosts = null, f
   }
 
   return (
-    <Card className="max-w-xl mx-auto">
+    <Card className="max-w-2xl">
       <CardHeader>
         <CardTitle>Mock draft vs bots</CardTitle>
         <CardDescription>
@@ -133,15 +133,15 @@ export function MockSetup({ initialSeat = 'random', onStart, poolCosts = null, f
           options={[{ value: 'points', label: 'Points' }, { value: 'tiered', label: 'Tiered' }]}
         />
 
-        <div className="grid grid-cols-2 items-end gap-3">
+        <div className="grid grid-cols-[2fr_3fr] items-end gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="mock-teams">Teams ({MOCK_LIMITS.teams.min}-{MOCK_LIMITS.teams.max})</Label>
-            <Input id="mock-teams" name="teams" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}
+            <Label htmlFor="mock-teams">Teams <span className="whitespace-nowrap">({MOCK_LIMITS.teams.min}-{MOCK_LIMITS.teams.max})</span></Label>
+            <Input id="mock-teams" name="teams" className="h-11 md:h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.teams.min} max={MOCK_LIMITS.teams.max}
               value={teams} onChange={(e) => setTeams(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="mock-roster">Pokémon per team ({MOCK_LIMITS.rosterSize.min}-{MOCK_LIMITS.rosterSize.max})</Label>
-            <Input id="mock-roster" name="rosterSize" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.rosterSize.min} max={MOCK_LIMITS.rosterSize.max}
+            <Label htmlFor="mock-roster">Pokémon per team <span className="whitespace-nowrap">({MOCK_LIMITS.rosterSize.min}-{MOCK_LIMITS.rosterSize.max})</span></Label>
+            <Input id="mock-roster" name="rosterSize" className="h-11 md:h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.rosterSize.min} max={MOCK_LIMITS.rosterSize.max}
               value={rosterSize} onChange={(e) => setRosterSize(e.target.value)} />
           </div>
         </div>
@@ -149,7 +149,7 @@ export function MockSetup({ initialSeat = 'random', onStart, poolCosts = null, f
         {draftType === 'points' && (
           <div className="space-y-1.5">
             <Label htmlFor="mock-budget">Budget per team</Label>
-            <Input id="mock-budget" name="budget" className="h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.budget.min} max={MOCK_LIMITS.budget.max}
+            <Input id="mock-budget" name="budget" className="h-11 md:h-11 text-base md:text-sm" type="number" inputMode="numeric" min={MOCK_LIMITS.budget.min} max={MOCK_LIMITS.budget.max}
               value={budget} onChange={(e) => setBudgetInput(e.target.value)} />
             {belowMin && (
               <p className="text-xs text-muted-foreground">

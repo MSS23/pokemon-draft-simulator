@@ -403,14 +403,14 @@ export default function TournamentPage() {
   if (isLobby) {
     return (
       <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
-        <div className="container mx-auto px-4 py-6 max-w-2xl">
+        <div className="page-narrow">
           {/* Header */}
           <div className="flex flex-wrap items-center gap-3 mb-5">
             <Button variant="ghost" size="icon" aria-label="Back to dashboard" className="shrink-0 h-11 w-11" onClick={() => router.push('/dashboard')}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="flex-1 min-w-0 basis-[calc(100%-4rem)] sm:basis-0">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere]">{league.name}</h1>
+              <h1 className="page-title [overflow-wrap:anywhere]">{league.name}</h1>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 {tournamentFormat && <Badge variant="outline">{tournamentFormat.shortName}</Badge>}
                 {tournamentType && (
@@ -571,7 +571,7 @@ export default function TournamentPage() {
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
-      <div className="container mx-auto px-4 py-6 max-w-6xl">
+      <div className="page-wide">
 
         {/* Header */}
         <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -580,7 +580,7 @@ export default function TournamentPage() {
           </Button>
           <div className="flex-1 min-w-0 basis-[calc(100%-4rem)] sm:basis-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight [overflow-wrap:anywhere] max-w-full">{league.name}</h1>
+              <h1 className="page-title [overflow-wrap:anywhere] max-w-full">{league.name}</h1>
               {tournamentFormat && (
                 <Badge variant="outline" className="whitespace-nowrap">{tournamentFormat.shortName}</Badge>
               )}

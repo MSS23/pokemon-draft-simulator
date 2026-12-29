@@ -263,17 +263,17 @@ export function JoinDraftForm() {
 
   return (
     <SidebarLayout>
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-6">
+      <div className="page-narrow space-y-4 sm:space-y-6">
         {/* Header */}
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">Join Draft Room</h1>
+          <h1 className="page-title mb-1">Join Draft Room</h1>
           <p className="text-sm text-muted-foreground">
             Enter a room code to join an existing Pokémon draft.
           </p>
         </div>
 
             <Card>
-              <CardContent className="space-y-4 p-4 sm:p-5">
+              <CardContent className="space-y-4 p-[var(--card-pad)]">
                 {/* Room Code */}
                 <div id="tour-join-code" className="space-y-4">
                   <Label htmlFor="draft-room-code">Room Code</Label>
@@ -291,7 +291,7 @@ export function JoinDraftForm() {
                           normalizeRoomCode(e.target.value),
                         )
                       }
-                      className="min-w-0 h-12 text-center font-mono text-lg tracking-widest"
+                      className="min-w-0 h-12 md:h-12 text-center font-mono text-lg tracking-widest"
                       maxLength={6}
                       aria-label="Room code"
                       aria-required="true"
@@ -470,7 +470,7 @@ export function JoinDraftForm() {
                 )}
               </CardContent>
 
-              <CardFooter className="gap-3 px-4 sm:px-5 [&>button]:min-h-11">
+              <CardFooter className="gap-3 [&>button]:min-h-11">
                 <Button
                   variant="outline"
                   onClick={() => router.push("/")}
@@ -544,9 +544,9 @@ function SignedOutInvite({
     : null;
 
   return (
-    <div className="max-w-xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-6">
+    <div className="page-narrow space-y-4 sm:space-y-6">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight mb-1">
+        <h1 className="page-title mb-1">
           {isValidRoomCode(roomCode) && !editing ? "You've been invited to a Pokémon draft" : "Join a Pokémon draft"}
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -555,14 +555,14 @@ function SignedOutInvite({
       </div>
 
       <Card data-testid="signed-out-invite">
-        <CardContent className="space-y-4 p-4 sm:p-5">
+        <CardContent className="space-y-4 p-[var(--card-pad)]">
           <form className="space-y-2" onSubmit={event => {
             event.preventDefault();
             if (isValidRoomCode(code)) onLookup(code);
           }}>
             <Label htmlFor="invite-code">Room code</Label>
             <div className="flex gap-2">
-              <Input id="invite-code" className="font-mono h-12 text-center text-lg tracking-widest min-w-0" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              <Input id="invite-code" className="font-mono h-12 md:h-12 text-center text-lg tracking-widest min-w-0" autoComplete="off" autoCapitalize="characters" spellCheck={false}
                 placeholder="ABC123" value={entry} onChange={e => setEntry(normalizeRoomCode(e.target.value))} />
               <Button className="h-12 px-3" type="submit" variant="outline" disabled={!isValidRoomCode(code) || (loading && !editing)}>
                 {loading && !editing ? "Checking…" : "Find room"}
@@ -613,7 +613,7 @@ function SignedOutInvite({
           )}
         </CardContent>
 
-        <CardFooter className="flex flex-col sm:flex-row gap-3 px-4 sm:px-5 [&>a]:min-h-11">
+        <CardFooter className="flex flex-col sm:flex-row gap-3 [&>a]:min-h-11">
           <Button asChild className="w-full sm:flex-1">
             <Link
               href={`/sign-up${query}`}
