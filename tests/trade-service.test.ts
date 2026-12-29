@@ -42,6 +42,8 @@ const mockSupabase = supabase as unknown as {
 describe('TradeService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The deadline check has its own tests in trade-service-gates.test.ts.
+    vi.spyOn(TradeService as unknown as { assertTradingOpen: () => Promise<void> }, 'assertTradingOpen').mockResolvedValue()
   })
 
   // =========================================================================
@@ -256,6 +258,9 @@ describe('TradeService', () => {
       mockSupabase.rpc.mockResolvedValue({
         error: { code: 'P0001', message: 'Trade is no longer open for a response (current: accepted)' },
       })
+
+      const single = vi.fn().mockResolvedValue({ data: { league_id: 'league-1', status: 'accepted' }, error: null })
+      mockSupabase.from.mockReturnValue({ select: () => ({ eq: () => ({ single }) }) })
 
       await expect(
         TradeService.respondToTrade('trade-1', true)

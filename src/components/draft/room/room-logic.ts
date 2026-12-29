@@ -340,6 +340,8 @@ export function filterPool(
   f: PoolFilters,
   ctx: {
     maxAffordableCost?: number | null
+    /** Within maxAffordableCost, but the pick would leave the roster unfillable (unsafeFormes). */
+    unsafeIds?: ReadonlySet<string>
     draftedIds?: ReadonlySet<string>
     /** Move ids a Pokemon learns (prep data); undefined = unknown, excluded while "learns" is on. */
     learnsetFor?: (p: Pokemon) => readonly string[] | undefined
@@ -353,7 +355,7 @@ export function filterPool(
     if (f.maxCost != null && p.cost > f.maxCost) return false
     if (f.forms === 'only' && !isAltForm(p)) return false
     if (f.forms === 'hide' && isAltForm(p)) return false
-    if (f.affordableOnly && ctx.maxAffordableCost != null && p.cost > ctx.maxAffordableCost) return false
+    if (f.affordableOnly && ctx.maxAffordableCost != null && (p.cost > ctx.maxAffordableCost || ctx.unsafeIds?.has(p.id))) return false
     return spotlightMatch(p, f.query)
   })
 }

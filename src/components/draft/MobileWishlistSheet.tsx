@@ -60,6 +60,7 @@ export default function MobileWishlistSheet({
   maxPokemonPerTeam,
   priceCaps,
   minPokemonCost,
+  unsafeIds,
   draftedPokemonIds,
   autoDraft,
   searchPool,
@@ -73,6 +74,7 @@ export default function MobileWishlistSheet({
     maxPokemonPerTeam,
     priceCaps,
     minPokemonCost,
+    unsafeIds,
     draftedPokemonIds,
   })
   const nextPick = wishlist.find(item => item.id === evaluation.firstValidId) ?? null

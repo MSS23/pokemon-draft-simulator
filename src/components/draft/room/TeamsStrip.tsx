@@ -1,6 +1,6 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { Pokemon } from '@/types'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/lib/team-colors'
@@ -38,20 +38,37 @@ export const TeamsStrip = memo(function TeamsStrip({
   const label = viewerTurnLabel(picksUntilViewer)
   const chips = variant === 'chips'
 
+  // Two chips fit on a phone. Usually the next team is beside the current one: start at the earlier of the two.
+  // When full rosters lie between them, start at the current team and name the next one in the header instead.
+  const listRef = useRef<HTMLOListElement>(null)
+  const nowAt = sorted.findIndex(t => t.id === currentTeamId)
+  const nextAt = sorted.findIndex(t => t.id === nextUpIds[0])
+  const apart = nowAt >= 0 && nextAt >= 0 && Math.abs(nowAt - nextAt) > 1
+  const startAt = Math.max(0, apart || nextAt < 0 ? nowAt : nowAt < 0 ? nextAt : Math.min(nowAt, nextAt))
+  useEffect(() => {
+    const list = listRef.current
+    const first = list?.children[0] as HTMLElement | undefined
+    const target = list?.children[startAt] as HTMLElement | undefined
+    if (chips && list && first && target) list.scrollLeft = target.offsetLeft - first.offsetLeft
+  }, [chips, startAt])
+
   return (
     <section aria-label="Teams" className={className}>
       <div className="flex items-center justify-between gap-2 px-1 mb-1">
         <h3 className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Teams</h3>
+        {chips && apart && (
+          <span data-testid="next-team" className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-600 dark:text-amber-400">Next: {sorted[nextAt].name}</span>
+        )}
         {label && (
           <span data-testid="viewer-turn" className={cn(
-            'text-xs font-semibold',
+            'shrink-0 text-xs font-semibold',
             picksUntilViewer === 0 ? 'text-primary' : picksUntilViewer === 1 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
           )}>
             {label}
           </span>
         )}
       </div>
-      <ol className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-1 p-1 -mx-1' : 'flex flex-col gap-1.5')}>
+      <ol ref={listRef} className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-1 p-1 -mx-1' : 'flex flex-col gap-1.5')}>
         {sorted.map(team => {
           const s = teamSummary(team, maxPicks)
           const c = getTeamColor(team)
@@ -65,7 +82,7 @@ export const TeamsStrip = memo(function TeamsStrip({
               aria-current={isCurrent ? 'true' : undefined}
               className={cn(
                 'rounded-lg border bg-card px-2.5 py-2 transition-shadow',
-                chips && 'snap-start shrink-0 w-max min-w-[11.5rem] max-w-[17rem]',
+                chips && 'snap-start shrink-0 w-[10.25rem]',
                 isCurrent && 'ring-2 ring-primary shadow-md',
                 !isCurrent && upIdx >= 0 && 'border-dashed border-amber-400/80',
                 isViewer && 'bg-primary/5'
@@ -81,8 +98,14 @@ export const TeamsStrip = memo(function TeamsStrip({
                     {team.name.charAt(0).toUpperCase()}
                   </span>
                 )}
-                <span className="font-semibold text-sm truncate flex-1">{team.name}{isViewer && <span className="text-muted-foreground font-normal"> (you)</span>}</span>
-                {isCurrent && <span className="text-[10px] font-bold uppercase text-primary shrink-0">Now</span>}
+                <span className="min-w-0 line-clamp-2 break-words text-sm font-semibold leading-tight">{team.name}{isViewer && <span className="text-muted-foreground font-normal"> (you)</span>}</span>
+                {isCurrent && (
+                  <span className="flex shrink-0 flex-col text-[10px] font-bold uppercase leading-tight text-primary">
+                    <span>Now</span>
+                    {/* The end of a snake round: the same team picks again. */}
+                    {upIdx === 0 && <span>Next</span>}
+                  </span>
+                )}
                 {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums [&>span]:whitespace-nowrap">

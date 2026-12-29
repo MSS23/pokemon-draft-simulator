@@ -21,7 +21,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { supabase } from '@/lib/supabase'
 import {
   Swords, Megaphone, Trophy, AlertTriangle,
-  Check, X, Pin, PinOff, Trash2, Edit2, SkipForward,
+  Check, Pin, PinOff, Trash2, Edit2, SkipForward,
   Lock, Unlock, CalendarX2, Timer, ShieldX, Settings, ListOrdered, CalendarDays
 } from 'lucide-react'
 import { LeagueLoadError } from '@/components/league/LeagueLoadError'
@@ -36,6 +36,10 @@ import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
 import { SheetsImporter } from '@/components/sheets-import/SheetsImporter'
+import { TradeReviewSettings, WaiverRunSettings } from '@/components/league/MoveReviewSettings'
+import { TradeReviewStatus } from '@/components/league/trades/TradeReviewStatus'
+import { leagueTimeZone } from '@/lib/trade-deadline'
+import { readTradeReview } from '@/lib/trade-rules'
 import { LeaguePowerRulesPanel } from '@/components/league/LeaguePowerRulesPanel'
 
 const log = createLogger('CommissionerPage')
@@ -73,10 +77,18 @@ export default function CommissionerPage() {
   const [savingRosterLock, setSavingRosterLock] = useState(false)
   const [savingWaiverDeadline, setSavingWaiverDeadline] = useState(false)
   const [savingInSeasonWaivers, setSavingInSeasonWaivers] = useState(false)
+  // For the draft's night-pause time zone, which the weekly waiver run uses.
+  const [draftSettings, setDraftSettings] = useState<unknown>(null)
   const [tiebreak, setTiebreak] = useState<StandingsTiebreak>('ko_diff')
   const [savingTiebreak, setSavingTiebreak] = useState(false)
   const [scheduleText, setScheduleText] = useState('')
   const [importing, setImporting] = useState(false)
+
+  const draftId = league?.draftId
+  useEffect(() => {
+    if (!supabase || !draftId) return
+    void supabase.from('drafts').select('settings').eq('id', draftId).maybeSingle().then(({ data }) => setDraftSettings(data?.settings ?? null))
+  }, [draftId])
 
   const teamNameOf = useCallback(
     (id: string) => league?.teams.find(t => t.id === id)?.name ?? 'Unknown team',
@@ -178,8 +190,8 @@ export default function CommissionerPage() {
         const session = await UserSessionService.getOrCreateSession()
         userId = session.userId
       }
-      await TradeService.approveTrade(tradeId, userId, approved, approved ? 'Commissioner approved' : 'Commissioner rejected')
-      notify.success(approved ? 'Trade Approved' : 'Trade Rejected', '')
+      await TradeService.approveTrade(tradeId, userId, approved, approved ? 'Commissioner approved' : 'Commissioner vetoed this trade')
+      notify.success(approved ? 'Trade Approved' : 'Trade Vetoed', approved ? '' : 'The trade has been blocked by the commissioner.')
       loadData()
     } catch (err) {
       log.error('Failed to handle trade:', err)
@@ -231,20 +243,10 @@ export default function CommissionerPage() {
     }
   }
 
-  const handleVetoTrade = async (tradeId: string) => {
-    try {
-      let userId = user?.id
-      if (!userId) {
-        const session = await UserSessionService.getOrCreateSession()
-        userId = session.userId
-      }
-      await TradeService.approveTrade(tradeId, userId, false, 'Commissioner vetoed this trade')
-      notify.success('Trade Vetoed', 'The trade has been blocked by the commissioner.')
-      loadData()
-    } catch (err) {
-      log.error('Failed to veto trade:', err)
-      notify.error('Veto Failed', err instanceof Error ? err.message : 'Unknown error')
-    }
+  /** A veto window ended while this page was open. The server refuses what the cron would refuse, so that is no error. */
+  const handleTradeDue = async (tradeId: string) => {
+    await TradeService.executeTrade(tradeId).catch(err => log.warn('Trade not completed:', err))
+    loadData()
   }
 
   const saveSettings = async (patch: Partial<ExtendedLeagueSettings>) => {
@@ -510,13 +512,14 @@ export default function CommissionerPage() {
 
           {/* Trades Tab */}
           <TabsContent value="trades" className="space-y-4">
+            <TradeReviewSettings settings={league.settings} save={saveSettings} />
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <ShieldX className="h-5 w-5" />
                   Trade Management
                 </CardTitle>
-                <CardDescription>Approve, reject, or veto pending trades</CardDescription>
+                <CardDescription>Approve or veto accepted trades. A veto window ends by itself.</CardDescription>
               </CardHeader>
               <CardContent>
                 {pendingTrades.length === 0 ? (
@@ -531,17 +534,14 @@ export default function CommissionerPage() {
                             <span className="text-muted-foreground mx-2">&harr;</span>
                             <span className="font-medium">{trade.teamBName || 'Team B'}</span>
                           </div>
-                          <div className="flex gap-2">
-                            <Button size="sm" onClick={() => handleApproveTrade(trade.id, true)}>
-                              <Check className="h-3 w-3 mr-1" />Approve
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => handleApproveTrade(trade.id, false)}>
-                              <X className="h-3 w-3 mr-1" />Reject
-                            </Button>
-                            <Button size="sm" variant="destructive" onClick={() => handleVetoTrade(trade.id)}>
-                              <ShieldX className="h-3 w-3 mr-1" />Veto
-                            </Button>
-                          </div>
+                          <TradeReviewStatus
+                            trade={trade}
+                            review={readTradeReview(league.settings, league.currentWeek)}
+                            canComplete
+                            isCommissioner
+                            onDue={handleTradeDue}
+                            onDecide={handleApproveTrade}
+                          />
                         </CardContent>
                       </Card>
                     ))}
@@ -1015,6 +1015,7 @@ export default function CommissionerPage() {
                     No waiver deadline set. Free agent claims are open indefinitely.
                   </p>
                 )}
+                <WaiverRunSettings leagueId={leagueId} settings={league.settings} timeZone={leagueTimeZone(league.settings, draftSettings)} save={saveSettings} />
               </CardContent>
             </Card>
           </TabsContent>

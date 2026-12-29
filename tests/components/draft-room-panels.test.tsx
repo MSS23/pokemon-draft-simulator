@@ -194,6 +194,7 @@ describe('spotlight', () => {
     expect(filterPool(pool, { ...DEFAULT_POOL_FILTERS, forms: 'hide' }, {})).toEqual([base])
     expect(filterPool(pool, { ...DEFAULT_POOL_FILTERS, forms: 'only' }, {})).toEqual([zard])
     expect(filterPool(pool, { ...DEFAULT_POOL_FILTERS, affordableOnly: true }, { maxAffordableCost: 15 })).toEqual([base])
+    expect(filterPool(pool, { ...DEFAULT_POOL_FILTERS, affordableOnly: true }, { maxAffordableCost: 15, unsafeIds: new Set(['6']) })).toEqual([])
     expect(filterPool(pool, { ...DEFAULT_POOL_FILTERS, hideDrafted: true }, { draftedIds: new Set(['6']) })).toEqual([zard])
   })
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  leagueTradeWindow,
   canTrade, formatTradeDeadline, getNextTradeDeadline, isWeeklyTradeWindowOpen, leagueTimeZone, tradeEffectCopy,
 } from '@/lib/trade-deadline'
 
@@ -45,6 +46,35 @@ describe('leagueTimeZone', () => {
     expect(leagueTimeZone({}, { quietHours: { start: '23:00', end: '08:00', timeZone: 'Asia/Tokyo' } })).toBe('Asia/Tokyo')
     expect(leagueTimeZone(null, null)).toBe('UTC')
     expect(leagueTimeZone({ timeZone: 'Not/AZone' }, {})).toBe('UTC')
+  })
+})
+
+describe('leagueTradeWindow', () => {
+  const sunday = new Date('2026-12-27T12:00:00Z'), monday = new Date('2026-12-28T12:00:00Z')
+  const open = (settings: object, commissioner = false, now = sunday, draft: unknown = null) =>
+    leagueTradeWindow({ settings, currentWeek: 3 }, draft, commissioner, now).allowed
+
+  it('locks Sunday unless the league switched it off, and opens on Monday', () => {
+    expect(open({})).toBe(false)
+    expect(open({ weeklyTradeDeadline: false })).toBe(true)
+    expect(open({}, false, monday)).toBe(true)
+  })
+  it('uses the league clock, not the viewer clock', () => {
+    const late = new Date('2026-12-28T03:00:00Z') // still Sunday in New York
+    expect(open({ timeZone: 'America/New_York' }, false, late)).toBe(false)
+    expect(open({}, false, late, { quietHours: { timeZone: 'America/New_York' } })).toBe(false)
+    expect(open({}, false, late)).toBe(true)
+  })
+  it('lets the commissioner through a lock only with the override, but always through a roster lock', () => {
+    expect(open({}, true)).toBe(false)
+    expect(open({ adminOverrideTradeDeadline: true }, true)).toBe(true)
+    expect(open({ adminOverrideTradeDeadline: true })).toBe(false)
+    expect(open({ rosterLocked: true }, false, monday)).toBe(false)
+    expect(open({ rosterLocked: true }, true, monday)).toBe(true)
+  })
+  it('closes after the deadline week and when trades are off, for everyone', () => {
+    expect(open({ tradeDeadlineWeek: 2 }, false, monday)).toBe(false)
+    expect(open({ enableTrades: false, adminOverrideTradeDeadline: true }, true, monday)).toBe(false)
   })
 })
 

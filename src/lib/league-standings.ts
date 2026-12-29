@@ -195,6 +195,16 @@ const byRecord = (a: TeamRecord, b: TeamRecord): number =>
 const byRecordAndGames = (a: TeamRecord, b: TeamRecord): number => byRecord(a, b) || b.gameDiff - a.gameDiff
 
 /**
+ * The last tiebreak: team name A to Z, then id. By lower-case code point, not by the viewer's language, so every
+ * viewer sees one order and `waiver_priority_order` (066) can reverse it exactly.
+ */
+function compareTeams(a: { teamId: string; team?: { name: string } | null }, b: typeof a): number {
+  const keys = (x: typeof a) => [(x.team?.name ?? '').toLowerCase(), x.teamId]
+  const [nameA, idA] = keys(a), [nameB, idB] = keys(b)
+  return nameA < nameB ? -1 : nameA > nameB ? 1 : idA < idB ? -1 : idA > idB ? 1 : 0
+}
+
+/**
  * Orders standings rows. 'ko_diff' keeps the input order (the server rank);
  * 'record_game_diff_h2h' sorts by record, game difference, head-to-head, KO
  * difference, name. Every row gets its computed record either way.
@@ -209,7 +219,6 @@ export function rankStandings<T extends { teamId: string; team?: { name: string 
   const ranked = rows.map(row => ({ row, record: records.get(row.teamId)! }))
   if (tiebreak === 'ko_diff') return ranked
 
-  const name = (x: RankedRow<T>) => x.row.team?.name ?? ''
   const primary = (a: RankedRow<T>, b: RankedRow<T>) => byRecordAndGames(a.record, b.record)
 
   ranked.sort(primary)
@@ -223,7 +232,7 @@ export function rankStandings<T extends { teamId: string; team?: { name: string 
       tied.sort((a, b) =>
         (h2h.get(b.row.teamId) ?? 0) - (h2h.get(a.row.teamId) ?? 0) ||
         b.record.koDiff - a.record.koDiff ||
-        name(a).localeCompare(name(b))
+        compareTeams(a.row, b.row)
       )
     }
     out.push(...tied)

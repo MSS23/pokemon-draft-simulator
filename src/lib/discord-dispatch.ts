@@ -349,7 +349,7 @@ export function announceTrade(db: Db, tradeId: string): Promise<void | null> {
 export function announceFreeAgency(db: Db, claimId: string): Promise<void | null> {
   return safely('free agency', async () => {
     const { data: claim } = await db.from('waiver_claims')
-      .select('id, league_id, team_id, status, claimed_pokemon_name, dropped_pick_id')
+      .select('id, league_id, team_id, status, claimed_pokemon_name, dropped_pick_id, notes')
       .eq('id', claimId).maybeSingle()
     if (!claim || (claim.status !== 'completed' && claim.status !== 'approved')) return
     const ctx = await leagueContext(db, claim.league_id)
@@ -361,7 +361,8 @@ export function announceFreeAgency(db: Db, claimId: string): Promise<void | null
     ])
     await deliver(db, ctx.s, leagueHook(ctx.s), [freeAgencyPayload({
       teamName: team?.name ?? 'A team',
-      dropped: dropped.data?.pokemon_name ? formatPokemonName(dropped.data.pokemon_name) : null,
+      // The dropped pick is deleted with the claim; the claim's notes keep its name.
+      dropped: ((name?: string | null) => (name ? formatPokemonName(name) : null))(dropped.data?.pokemon_name ?? claim.notes?.match(/^Dropped (.+)$/)?.[1]),
       added: formatPokemonName(claim.claimed_pokemon_name),
     })])
   })

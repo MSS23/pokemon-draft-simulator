@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase'
 import { notifyDiscord } from '@/lib/discord-notify'
 import { broadcastLeagueUpdate } from './league-broadcast'
 import { createLogger } from '@/lib/logger'
+import { isMissingRpc } from './missing-rpc'
+import { leagueTradeWindow } from './trade-deadline'
 
 const log = createLogger('TradeService')
 
@@ -20,6 +22,8 @@ export interface TradeWithDetails {
   proposed_by: string
   proposed_at: string
   responded_at: string | null
+  responded_by?: string | null
+  veto_ends_at?: string | null
   completed_at: string | null
   notes: string | null
   commissioner_approved: boolean | null
@@ -55,7 +59,7 @@ export class TradeService {
 
     const { data, error } = await (supabase as SupabaseAny)
       .from('trades')
-      .select('id, league_id, week_number, team_a_id, team_b_id, team_a_gives, team_b_gives, status, proposed_by, proposed_at, responded_at, completed_at, notes, commissioner_approved, commissioner_id, commissioner_notes, counter_to_id')
+      .select('*') // veto_ends_at exists only from migration 066 on
       .eq('league_id', leagueId)
       .order('proposed_at', { ascending: false })
 
@@ -93,6 +97,34 @@ export class TradeService {
   }
 
   /**
+   * Refuses an offer or an acceptance while trading is closed (trades off, season deadline, Sunday lock), from
+   * settings read now. What only a commissioner may pass (a roster lock, the admin override) is left to the page,
+   * which knows who is asking, and to the database, which decides (066).
+   */
+  private static async assertTradingOpen(leagueId: string): Promise<void> {
+    const db = supabase as SupabaseAny
+    const { data: league, error } = await db.from('leagues').select('settings, current_week, draft_id').eq('id', leagueId).single()
+    if (error || !league) throw new Error('Could not check the trade deadline. Try again.')
+    const { data: draft } = await db.from('drafts').select('settings').eq('id', league.draft_id).maybeSingle()
+    const { allowed, reason } = leagueTradeWindow({ settings: league.settings, currentWeek: league.current_week }, draft?.settings, true)
+    if (!allowed) throw new Error(reason)
+  }
+
+  private static async readTrade(tradeId: string): Promise<{ league_id: string; status: string } | null> {
+    const { data } = await (supabase as SupabaseAny).from('trades').select('league_id, status').eq('id', tradeId).single()
+    return data ?? null
+  }
+
+  /** 066 completes an accepted or approved trade in the same step. An older database needs the second call. */
+  private static async ensureCompleted(tradeId: string): Promise<void> {
+    const trade = await this.readTrade(tradeId)
+    if (!trade) throw new Error('The answer was saved, but the trade could not be read. Reload to see its status.')
+    if (trade.status !== 'completed') return this.executeTrade(tradeId)
+    notifyDiscord('trade', tradeId)
+    this.broadcastTradeUpdate(trade.league_id, 'completed', tradeId)
+  }
+
+  /**
    * Propose a new trade
    */
   static async proposeTrade(
@@ -106,6 +138,7 @@ export class TradeService {
     notes?: string
   ): Promise<TradeWithDetails> {
     if (!supabase) throw new Error('Supabase not configured')
+    await this.assertTradingOpen(leagueId)
 
     const { data, error } = await (supabase as SupabaseAny)
       .from('trades')
@@ -145,6 +178,11 @@ export class TradeService {
     if (!supabase) throw new Error('Supabase not configured')
 
     const newStatus = accepted ? 'accepted' : 'rejected'
+    if (accepted) {
+      const open = await this.readTrade(tradeId)
+      if (!open) throw new Error('Trade not found')
+      await this.assertTradingOpen(open.league_id)
+    }
 
     // Server-side authz: respond_to_trade verifies the caller owns a team in
     // the trade OTHER than the proposer (or is the commissioner), so a
@@ -174,16 +212,10 @@ export class TradeService {
       throw new Error(rpcError.message || 'Failed to respond to trade')
     }
 
-    // If accepted and no commissioner approval needed, execute immediately
-    if (accepted && !requireCommissionerApproval) {
-      await this.executeTrade(tradeId)
-    }
+    // No review: the trade is complete, or is completed here
+    if (accepted && !requireCommissionerApproval) return this.ensureCompleted(tradeId)
 
-    const { data: trade } = await (supabase as SupabaseAny)
-      .from('trades')
-      .select('league_id')
-      .eq('id', tradeId)
-      .single()
+    const trade = await this.readTrade(tradeId)
     if (trade) {
       this.broadcastTradeUpdate(trade.league_id, accepted ? 'accepted' : 'rejected', tradeId)
     }
@@ -266,7 +298,7 @@ export class TradeService {
 
     const { data, error } = await (supabase as SupabaseAny)
       .from('trades')
-      .select('id, league_id, week_number, team_a_id, team_b_id, team_a_gives, team_b_gives, status, proposed_by, proposed_at, responded_at, completed_at, notes, commissioner_approved, commissioner_id, commissioner_notes, counter_to_id')
+      .select('*') // veto_ends_at exists only from migration 066 on
       .eq('league_id', leagueId)
       .eq('status', 'accepted')
       .is('commissioner_approved', null)
@@ -352,9 +384,7 @@ export class TradeService {
     }
 
     if (approved) {
-      // Execute the pick swap (sets status → 'completed' on success)
-      await this.executeTrade(tradeId)
-      this.broadcastTradeUpdate(tradeRow.league_id, 'completed', tradeId)
+      await this.ensureCompleted(tradeId)
     } else {
       this.broadcastTradeUpdate(tradeRow.league_id, 'rejected', tradeId)
     }
@@ -390,7 +420,26 @@ export class TradeService {
   ): Promise<TradeWithDetails> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    // Close the original trade as 'countered'. respond_to_trade enforces the
+    // Checked before the original closes, so a refused counter leaves it open.
+    const original = await this.readTrade(originalTradeId)
+    if (!original) throw new Error('Original trade not found')
+    await this.assertTradingOpen(original.league_id)
+    const counterNotes = notes ? `[Counter] ${notes}` : '[Counter-offer]'
+
+    // One transaction (066): the original closes only when the counter is saved.
+    const { data: countered, error: counterError } = await (supabase as SupabaseAny).rpc('counter_trade', {
+      p_trade_id: originalTradeId, p_gives: teamAGives, p_wants: teamBGives, p_week_number: weekNumber, p_notes: counterNotes,
+    })
+    if (!counterError) {
+      this.broadcastTradeUpdate(original.league_id, 'countered', countered.id)
+      return countered as TradeWithDetails
+    }
+    if (!isMissingRpc(counterError)) {
+      log.error('counter_trade failed:', counterError)
+      throw new Error(counterError.message || 'Failed to counter trade')
+    }
+
+    // A database without 066: two steps. Close the original trade as 'countered'. respond_to_trade enforces the
     // status guard AND that the caller is the receiving side (or commissioner).
     const { error: rpcError } = await (supabase as SupabaseAny)
       .rpc('respond_to_trade', { p_trade_id: originalTradeId, p_response: 'countered' })
@@ -423,7 +472,7 @@ export class TradeService {
     const { data, error } = await (supabase as SupabaseAny)
       .from('trades')
       .insert({
-        league_id: (await (supabase as SupabaseAny).from('trades').select('league_id').eq('id', originalTradeId).single()).data?.league_id,
+        league_id: original.league_id,
         team_a_id: teamAId,
         team_b_id: teamBId,
         team_a_gives: teamAGives,
@@ -431,7 +480,7 @@ export class TradeService {
         proposed_by: proposedBy,
         week_number: weekNumber,
         status: 'proposed',
-        notes: notes ? `[Counter] ${notes}` : '[Counter-offer]',
+        notes: counterNotes,
         counter_to_id: originalTradeId,
       })
       .select()
@@ -473,6 +522,7 @@ export class TradeService {
 
     if (!originalTrade) throw new Error('Original trade not found')
     if (originalTrade.status !== 'proposed') throw new Error('Can only hijack pending trades')
+    await this.assertTradingOpen(originalTrade.league_id)
 
     // Create the hijack trade
     const { data, error } = await (supabase as SupabaseAny)
@@ -505,7 +555,7 @@ export class TradeService {
   /**
    * Get unified activity feed for a league (trades + waiver claims)
    */
-  static async getLeagueActivity(leagueId: string): Promise<LeagueActivityItem[]> {
+  static async getLeagueActivity(leagueId: string, viewerTeamId?: string | null): Promise<LeagueActivityItem[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
     const activities: LeagueActivityItem[] = []
@@ -585,7 +635,8 @@ export class TradeService {
     // Map waiver claims to activity items
     if (claims) {
       for (const c of claims) {
-        if (c.status === 'completed' || c.status === 'pending') {
+        // A waiting claim is only its own team's business until the run.
+        if (c.status === 'completed' || (c.status === 'pending' && c.team_id === viewerTeamId)) {
           activities.push({
             id: `waiver-${c.id}`,
             type: 'waiver_claim',

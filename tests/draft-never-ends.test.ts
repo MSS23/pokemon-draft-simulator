@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import { getMaxAffordableCost, isPickSafe } from '@/utils/budget-feasibility'
+import { getMaxAffordableCost, isPickSafe, openSlotCosts, unsafeFormes } from '@/utils/budget-feasibility'
 import { isTournamentPlaceholder } from '@/utils/draft'
 
 /**
@@ -26,6 +26,56 @@ describe('client budget reserve never locks a team the server lets pick', () => 
     // Then 25 points and 2 slots: still pickable. Then 10 points: nothing is.
     expect(isPickSafe(15, 25, 2, costs)).toBe(true)
     expect(isPickSafe(15, 10, 1, costs)).toBe(false)
+  })
+})
+
+describe('the reserve counts one forme per species', () => {
+  const pool = [['ten', 10], ['a', 4], ['b', 4], ['x', 1], ['y', 1]].map(([id, cost]) => ({ id: String(id), cost: Number(cost) }))
+
+  it('12 points, 3 slots: 10 does not fit when the two 1-point formes exclude each other', () => {
+    const costs = openSlotCosts(pool, { x: 'mon', y: 'mon' })
+    expect(costs).toEqual([1, 4, 4, 10])
+    expect(isPickSafe(10, 12, 3, costs)).toBe(false)
+    expect(isPickSafe(4, 12, 3, costs)).toBe(true)
+  })
+
+  it('counts both when they do not', () => {
+    expect(isPickSafe(10, 12, 3, openSlotCosts(pool))).toBe(true)
+  })
+
+  const formes = [{ id: 'mega', cost: 10 }, { id: 'plain', cost: 1 }, { id: 'other', cost: 5 }]
+  const species = { mega: 'mon', plain: 'mon' }
+  it('11 points, 2 slots: the 10-point forme takes its 1-point sibling with it, so 5 would be left to pay with 1', () => {
+    expect([...unsafeFormes(formes, species, 11, 2)]).toEqual(['mega'])
+    expect(unsafeFormes(formes, species, 15, 2).size).toBe(0)
+    expect(unsafeFormes(formes, species, 10, 1).size).toBe(0)
+    expect(unsafeFormes(formes, {}, 11, 2).size).toBe(0)
+  })
+
+  it('blocks nothing when no roster can be filled', () => {
+    expect(unsafeFormes(formes, species, 5, 2).size).toBe(0)
+    expect(getMaxAffordableCost(5, 2, openSlotCosts(formes, species))).toBe(5)
+  })
+
+  it('agrees with trying every roster', () => {
+    let seed = 7
+    const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    for (let run = 0; run < 400; run++) {
+      const mons = Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, cost: 1 + rand(12) }))
+      const kin = Object.fromEntries(mons.filter(() => rand(2)).map(m => [m.id, `s${rand(2)}`]))
+      const kind = (m: { id: string }) => kin[m.id] ?? m.id
+      const slots = 1 + rand(3), budget = 1 + rand(30)
+      const canFill = (left: typeof mons, points: number, open: number): boolean =>
+        points >= 0 && (open === 0 || left.some(m => canFill(left.filter(o => kind(o) !== kind(m)), points - m.cost, open - 1)))
+      const costs = openSlotCosts(mons, kin)
+      if (costs.length < slots) continue
+      const max = getMaxAffordableCost(budget, slots, costs), unsafe = unsafeFormes(mons, kin, budget, slots)
+      for (const m of mons) {
+        const allowed = m.cost <= max && !unsafe.has(m.id)
+        const fills = canFill(mons.filter(o => kind(o) !== kind(m)), budget - m.cost, slots - 1)
+        expect(allowed).toBe(canFill(mons, budget, slots) ? fills : m.cost <= budget)
+      }
+    }
   })
 })
 

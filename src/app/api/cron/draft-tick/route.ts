@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { processDraftTick } from '@/lib/draft-tick'
 import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
+import { runLeagueUpkeep } from '@/lib/league-upkeep'
 import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
 
@@ -16,7 +17,8 @@ const log = createLogger('api/cron/draft-tick')
  * is connected to drive the timer. Configured in vercel.json to run every
  * five minutes. Sweeps a page of active drafts and advances any whose turn /
  * auction has timed out. Idempotent with the client-triggered
- * /api/draft/[id]/tick route.
+ * /api/draft/[id]/tick route. After the response it also completes trades whose
+ * veto window ended and runs weekly waivers (league-upkeep.ts).
  *
  * Auth: Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when
  * CRON_SECRET is set in the project env. We reject anything else so the
@@ -74,6 +76,8 @@ export async function GET(request: NextRequest) {
       return r.status === 'fulfilled' && (r.value.action === 'auto_picked' || r.value.action === 'skipped')
     })
     if (moved.length) afterResponse(() => Promise.all(moved.map(d => announceDraftProgress(db, d.id))))
+
+    afterResponse(() => runLeagueUpkeep(db))
 
     const advanced = results.filter(
       (r) => r.status === 'fulfilled' && r.value.action !== 'none' && r.value.action !== 'not_expired' && r.value.action !== 'not_active'

@@ -11,6 +11,8 @@
  * viewer's own clock, so two coaches could see different lock days.
  */
 
+import { localToUtc } from './draft-clock'
+
 export const DEFAULT_LEAGUE_TIME_ZONE = 'UTC'
 
 const validZone = (zone: unknown): zone is string => {
@@ -33,7 +35,7 @@ export function leagueTimeZone(leagueSettings: unknown, draftSettings: unknown):
 }
 
 /** Wall-clock parts of an instant in a zone. */
-function zoned(at: Date, timeZone: string) {
+export function zoned(at: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone, weekday: 'short', year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
@@ -43,18 +45,7 @@ function zoned(at: Date, timeZone: string) {
   return { day, year: +get('year'), month: +get('month'), date: +get('day'), hour: +get('hour'), minute: +get('minute'), second: +get('second') }
 }
 
-/** The instant a wall-clock midnight starts in a zone (DST-safe to the minute). */
-function zonedMidnight(year: number, month: number, date: number, timeZone: string): Date {
-  let guess = Date.UTC(year, month - 1, date)
-  for (let i = 0; i < 3; i++) {
-    const z = zoned(new Date(guess), timeZone)
-    const asUtc = Date.UTC(z.year, z.month - 1, z.date, z.hour, z.minute, z.second)
-    const diff = asUtc - Date.UTC(year, month - 1, date)
-    if (diff === 0) break
-    guess -= diff
-  }
-  return new Date(guess)
-}
+const zonedMidnight = (year: number, month: number, date: number, timeZone: string) => new Date(localToUtc(year, month, date, 0, 0, timeZone))
 
 /**
  * Check if the weekly trade window is currently open.
@@ -93,8 +84,10 @@ export function formatTradeDeadline(now: Date = new Date(), timeZone: string = D
  * rosters swap on the final yes (the other team, or the commissioner when the
  * league reviews trades), even for a future week.
  */
-export function tradeEffectCopy(opts: { week: number; currentWeek: number; requireApproval?: boolean; accepting?: boolean }): string {
-  const when = opts.accepting
+export function tradeEffectCopy(opts: { week: number; currentWeek: number; requireApproval?: boolean; vetoHours?: number; accepting?: boolean }): string {
+  const when = opts.vetoHours && !opts.requireApproval
+    ? `Takes effect: ${opts.vetoHours} hours after ${opts.accepting ? 'you' : 'they'} accept, unless the commissioner vetoes it.`
+    : opts.accepting
     ? opts.requireApproval ? 'Takes effect: after the commissioner approves.' : 'Takes effect: now, when you accept.'
     : opts.requireApproval ? 'Takes effect: now, once they accept and the commissioner approves.' : 'Takes effect: now, once they accept.'
   return opts.week > opts.currentWeek ? `${when} Week ${opts.week} only labels the offer.` : when
@@ -105,6 +98,7 @@ export function tradeEffectCopy(opts: { week: number; currentWeek: number; requi
  */
 export function canTrade(options: {
   enableTrades?: boolean
+  rosterLocked?: boolean
   weeklyTradeDeadline?: boolean
   tradeDeadlineWeek?: number
   currentWeek?: number
@@ -115,6 +109,7 @@ export function canTrade(options: {
 }): { allowed: boolean; reason?: string } {
   const {
     enableTrades,
+    rosterLocked,
     weeklyTradeDeadline,
     tradeDeadlineWeek,
     currentWeek,
@@ -127,6 +122,10 @@ export function canTrade(options: {
   // Trades disabled entirely
   if (enableTrades === false) {
     return { allowed: false, reason: 'Trades are disabled for this league' }
+  }
+
+  if (rosterLocked && !isCommissioner) {
+    return { allowed: false, reason: 'Rosters are currently locked by the commissioner' }
   }
 
   // Hard week deadline (e.g., no trades after week 4)
@@ -146,4 +145,23 @@ export function canTrade(options: {
   }
 
   return { allowed: true }
+}
+
+/**
+ * Whether this league takes offers and acceptances now. The weekly lock is on unless switched off.
+ * `trade_closed_reason` (migration 066) applies the same rules on the server.
+ */
+export function leagueTradeWindow(league: { settings: unknown; currentWeek?: number | null }, draftSettings: unknown, isCommissioner: boolean, now = new Date()): { allowed: boolean; reason?: string } {
+  const s = (league.settings ?? {}) as Omit<NonNullable<Parameters<typeof canTrade>[0]>, 'currentWeek' | 'isCommissioner' | 'timeZone' | 'now'>
+  return canTrade({
+    enableTrades: s.enableTrades,
+    rosterLocked: s.rosterLocked,
+    weeklyTradeDeadline: s.weeklyTradeDeadline ?? true,
+    tradeDeadlineWeek: s.tradeDeadlineWeek,
+    adminOverrideTradeDeadline: s.adminOverrideTradeDeadline,
+    currentWeek: league.currentWeek ?? 1,
+    isCommissioner,
+    timeZone: leagueTimeZone(s, draftSettings),
+    now,
+  })
 }

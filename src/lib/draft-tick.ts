@@ -4,13 +4,14 @@
  *
  * This is the ONLY place absent-user progression happens. It runs with the
  * service-role client and calls the service-role-only RPCs system_make_pick /
- * system_autopick_cheapest / system_advance_turn / resolve_auction (see
+ * system_autopick_best / system_advance_turn / resolve_auction (see
  * migrations 20260705120100_auction_resolve_and_system_rpcs.sql and
  * 20261130220000_timeout_autopick_and_roster_completion.sql).
  *
- * Snake timeout order: wishlist pick, else the cheapest legal Pokemon, else
+ * Snake timeout order: wishlist pick, else the best affordable Pokemon by
+ * points (the cheapest legal one before migration 20261229120000), else
  * (only when the team can legally pick nothing) skip the turn. With
- * settings.timeoutAction = 'wishlist_then_skip' the cheapest-pick step is
+ * settings.timeoutAction = 'wishlist_then_skip' that fallback step is
  * replaced by system_timeout_skip, which records an owed pick (made up after
  * the regular rounds) and the skip penalty (migration 20261201120000).
  *
@@ -32,7 +33,10 @@
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 import { getServerSpeciesResolver } from '@/lib/server-format-pool'
-import { canonicalCustomPool } from '@/lib/custom-pool-keys'
+import { isMissingRpc } from '@/lib/missing-rpc'
+import { canonicalCustomPool, pickNameFromSlug } from '@/lib/custom-pool-keys'
+import { readLeagueRules } from '@/lib/league-rules/schema'
+import { unsafePicks } from '@/utils/budget-feasibility'
 import { parseDraftClockSettings, turnElapsedSeconds, turnTimeLimit, type TurnClockState } from '@/lib/draft-clock'
 
 const log = createLogger('draftTick')
@@ -60,6 +64,12 @@ export interface TickResult {
   draftId: string
   action: 'none' | 'auction_resolved' | 'auto_picked' | 'skipped' | 'nomination_skipped' | 'not_expired' | 'not_active'
   detail?: string
+  /** auto_picked only: where the Pokemon came from. Private to the picking team (their queue is). */
+  source?: 'queue' | 'best_available' | 'cheapest'
+  /** auto_picked only: the turn it was made for. */
+  turn?: number
+  /** auto_picked only: the team that got the Pokemon. */
+  teamId?: string
 }
 
 /**
@@ -195,8 +205,8 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     // Turn still running (or untimed): only auto-draft participants act now.
     const team = await resolveTeam()
     if ('teamId' in team) {
-      const auto = await tryAutoDraftPick(db, draft.id, team.teamId, expectedTurn)
-      if (auto) return { draftId, action: 'auto_picked', detail: auto }
+      const auto = await tryAutoDraftPick(db, draft, team.teamId, expectedTurn)
+      if (auto) return { draftId, action: 'auto_picked', detail: auto, source: 'queue', turn: expectedTurn, teamId: team.teamId }
     }
     return timeLimit
       ? { draftId, action: 'not_expired' }
@@ -208,9 +218,9 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   const currentTeamId = team.teamId
 
   // Try to auto-pick the highest-priority affordable, un-drafted wishlist mon.
-  const autoPick = await tryWishlistAutoPick(db, draft.id, currentTeamId, expectedTurn)
+  const autoPick = await tryWishlistAutoPick(db, draft, currentTeamId, expectedTurn)
   if (autoPick.kind === 'picked') {
-    return { draftId, action: 'auto_picked', detail: autoPick.name }
+    return { draftId, action: 'auto_picked', detail: autoPick.name, source: 'queue', turn: expectedTurn, teamId: currentTeamId }
   }
   // A transient query/RPC failure must not cost the team its pick: leave the
   // turn for the next tick to retry. After the grace window, skip anyway so a
@@ -238,13 +248,13 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
       : { draftId, action: 'none', detail: skip?.reason }
   }
 
-  // No wishlist pick: take the cheapest legal Pokemon so the team keeps its slot.
-  const cheapest = await tryCheapestAutoPick(db, draft.id, draft.custom_format_id ?? null, expectedTurn, customPool)
-  if (cheapest.kind === 'picked') {
-    return { draftId, action: 'auto_picked', detail: cheapest.name }
+  // No wishlist pick: take the best affordable Pokemon so the team keeps its slot.
+  const fallback = await tryFallbackAutoPick(db, draft.id, draft.custom_format_id ?? null, expectedTurn, customPool)
+  if (fallback.kind === 'picked') {
+    return { draftId, action: 'auto_picked', detail: fallback.name, source: fallback.source ?? 'best_available', turn: expectedTurn, teamId: currentTeamId }
   }
-  if (cheapest.kind === 'error' && withinGrace) {
-    return { draftId, action: 'none', detail: cheapest.message }
+  if (fallback.kind === 'error' && withinGrace) {
+    return { draftId, action: 'none', detail: fallback.message }
   }
 
   // The team can legally pick nothing — skip the turn.
@@ -260,12 +270,13 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 }
 
 type ServiceDb = ReturnType<typeof createServiceRoleClient>
-type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>
+type TickDraft = { id: string; settings: unknown; custom_format_id: string | null }
+type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string; code?: string } | null }>
 
 const AUTO_PICK_ERROR_GRACE_SEC = 60
 
 type AutoPickResult =
-  | { kind: 'picked'; name: string }
+  | { kind: 'picked'; name: string; source?: TickResult['source'] }
   | { kind: 'empty' }
   | { kind: 'error'; message: string }
 
@@ -277,11 +288,12 @@ type AutoPickResult =
  */
 async function tryWishlistAutoPick(
   db: ServiceDb,
-  draftId: string,
+  draft: TickDraft,
   teamId: string,
   expectedTurn: number,
   onlyParticipantIds?: string[]
 ): Promise<AutoPickResult> {
+  const draftId = draft.id
   let participantIds = onlyParticipantIds
   if (!participantIds) {
     // A team can have more than one participant (co-owners); use every
@@ -317,20 +329,36 @@ async function tryWishlistAutoPick(
 
   const { data: existingPicks, error: picksErr } = await db
     .from('picks')
-    .select('pokemon_id')
+    .select('pokemon_id, team_id')
     .eq('draft_id', draftId)
   if (picksErr) return { kind: 'error', message: picksErr.message }
   const drafted = new Set((existingPicks ?? []).map((p) => p.pokemon_id))
 
+  let catalogue: Awaited<ReturnType<typeof getServerSpeciesResolver>> | null = null
+  let unsafe: Set<string>
+  try {
+    if (draft.custom_format_id) catalogue = await getServerSpeciesResolver()
+    unsafe = await loadUnsafeFormes(db, draft, drafted, budget, (existingPicks ?? []).filter((p) => p.team_id === teamId).length)
+  } catch (err) {
+    return { kind: 'error', message: err instanceof Error ? err.message : 'Pokemon pool unavailable' }
+  }
+
   for (const item of wishlist) {
-    if (drafted.has(item.pokemon_id)) continue
+    if (drafted.has(item.pokemon_id) || unsafe.has(item.pokemon_id)) continue
     if (item.cost > budget) continue
+    // The queue's name comes from the browser and custom pools are priced by name, so the id decides the name.
+    let name = item.pokemon_name
+    if (catalogue) {
+      const entry = catalogue.get(item.pokemon_id)
+      if (entry?.id !== item.pokemon_id) continue
+      name = pickNameFromSlug(entry.name)
+    }
 
     const { data: result, error } = await db.rpc('system_make_pick', {
       p_draft_id: draftId,
       p_team_id: teamId,
       p_pokemon_id: item.pokemon_id,
-      p_pokemon_name: item.pokemon_name,
+      p_pokemon_name: name,
       p_cost: item.cost,
       p_expected_turn: expectedTurn,
     })
@@ -340,7 +368,7 @@ async function tryWishlistAutoPick(
     }
     const pickResult = result as { success?: boolean; error?: string } | null
     if (pickResult?.success) {
-      return { kind: 'picked', name: item.pokemon_name }
+      return { kind: 'picked', name }
     }
     // A full tier or stale wishlist row should not block lower-priority legal
     // choices. Stop only when another tick already moved this turn.
@@ -350,17 +378,38 @@ async function tryWishlistAutoPick(
 }
 
 /**
+ * Formes after which the team could not fill its roster, where a species' formes exclude each
+ * other. system_make_pick refuses every such pick since migration 20261229120000; this keeps
+ * them out of the queue on a database without it too.
+ */
+async function loadUnsafeFormes(db: ServiceDb, draft: TickDraft, drafted: ReadonlySet<string>, budget: number, held: number): Promise<Set<string>> {
+  const settings = (draft.settings ?? {}) as { scoringSystem?: string; maxPokemonPerTeam?: number; pokemonPerTeam?: number }
+  const { mode, exclusive, groups } = readLeagueRules(settings).formePricing
+  if (draft.custom_format_id || settings.scoringSystem === 'tiered' || mode !== 'separate' || !exclusive || !Object.keys(groups).length) return new Set()
+  const { data, error } = await db
+    .from('pokemon_tiers')
+    .select('pokemon_id, cost')
+    .eq('draft_id', draft.id)
+    .eq('is_legal', true)
+    .limit(1000) // PostgREST's page; the cheapest ones set the reserve, and SQL judges any beyond it
+    .order('cost')
+  if (error) throw new Error(error.message)
+  const open = (data ?? []).filter((p) => !drafted.has(p.pokemon_id)).map((p) => ({ id: p.pokemon_id, cost: p.cost }))
+  return unsafePicks(open, groups, budget, (settings.maxPokemonPerTeam ?? settings.pokemonPerTeam ?? 6) - held)
+}
+
+/**
  * Auto-draft: when a participant of the team on the clock turned on
  * participants.auto_draft (set_auto_draft), pick the first valid queued
  * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
  * caps; refused items are passed over in queue order. Returns the picked name,
  * or null (nothing valid, or any error: the normal timer path still applies).
  */
-async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, expectedTurn: number): Promise<string | null> {
+async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string, expectedTurn: number): Promise<string | null> {
   const { data, error } = await db
     .from('participants')
     .select('id, auto_draft')
-    .eq('draft_id', draftId)
+    .eq('draft_id', draft.id)
     .eq('team_id', teamId)
   // Before migration 20261201120000 the column is missing: no auto-draft.
   if (error) return null
@@ -368,7 +417,7 @@ async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, 
     .filter((p) => p.auto_draft === true)
     .map((p) => p.id)
   if (ids.length === 0) return null
-  const result = await tryWishlistAutoPick(db, draftId, teamId, expectedTurn, ids)
+  const result = await tryWishlistAutoPick(db, draft, teamId, expectedTurn, ids)
   return result.kind === 'picked' ? result.name : null
 }
 
@@ -383,12 +432,14 @@ async function readPenaltyPending(db: ServiceDb, teamId: string): Promise<boolea
 }
 
 /**
- * Timeout fallback: system_autopick_cheapest picks the cheapest legal,
- * affordable, un-drafted Pokemon in SQL (same rules as make_draft_pick).
+ * Timeout fallback: system_autopick_best picks the most expensive legal,
+ * un-drafted Pokemon that leaves the points to fill the roster, in SQL (same
+ * rules as make_draft_pick). A database without migration 20261229120000 keeps
+ * the old rule, system_autopick_cheapest.
  * Custom pools are keyed by name only, so their ids are resolved here from the
  * canonical pool (canonicalCustomPool) and passed in.
  */
-async function tryCheapestAutoPick(
+async function tryFallbackAutoPick(
   db: ServiceDb,
   draftId: string,
   customFormatId: string | null,
@@ -402,21 +453,26 @@ async function tryCheapestAutoPick(
     candidates = pool.candidates
   }
 
-  const { data, error } = await db.rpc('system_autopick_cheapest', {
-    p_draft_id: draftId,
-    p_expected_turn: expectedTurn,
-    p_candidates: candidates,
-  })
+  const rpc = db.rpc.bind(db) as unknown as UntypedRpc
+  const args = { p_draft_id: draftId, p_expected_turn: expectedTurn, p_candidates: candidates }
+  let fn = 'system_autopick_best'
+  let { data, error } = await rpc(fn, args)
+  if (isMissingRpc(error)) {
+    fn = 'system_autopick_cheapest'
+    ;({ data, error } = await rpc(fn, args))
+  }
   if (error) {
-    logTickError('system_autopick_cheapest', draftId, error.message)
+    logTickError(fn, draftId, error.message)
     return { kind: 'error', message: error.message }
   }
   const result = data as { success?: boolean; picked?: boolean; pokemonName?: string; error?: string } | null
-  if (result?.success && result.picked) return { kind: 'picked', name: result.pokemonName ?? 'Pokemon' }
+  if (result?.success && result.picked) {
+    return { kind: 'picked', name: result.pokemonName ?? 'Pokemon', source: fn === 'system_autopick_best' ? 'best_available' : 'cheapest' }
+  }
   if (result?.success === false) {
     // Another tick already moved this turn: nothing to do here.
     if (result.error?.toLowerCase().includes('turn')) return { kind: 'empty' }
-    logTickError('system_autopick_cheapest', draftId, result.error ?? 'unknown')
+    logTickError(fn, draftId, result.error ?? 'unknown')
     return { kind: 'error', message: result.error ?? 'Auto-pick failed' }
   }
   return { kind: 'empty' }

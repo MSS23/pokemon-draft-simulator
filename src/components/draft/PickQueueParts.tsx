@@ -56,15 +56,17 @@ export interface QueueValidityProps {
   priceCaps?: PriceCap[]
   /** Cheapest legal cost, reserved per empty slot. */
   minPokemonCost?: number
+  /** Entry ids after which the roster cannot be filled any more. */
+  unsafeIds?: ReadonlySet<string>
   /** Entry ids drafted by any team. */
   draftedPokemonIds?: string[]
 }
 
 export function useQueueEvaluation(items: WishlistItem[], ctx: QueueContext): QueueEvaluation {
-  const { budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, draftedPokemonIds } = ctx
+  const { budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, unsafeIds, draftedPokemonIds } = ctx
   return useMemo(
-    () => evaluateQueue(items, { budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, draftedPokemonIds }),
-    [items, budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, draftedPokemonIds]
+    () => evaluateQueue(items, { budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, unsafeIds, draftedPokemonIds }),
+    [items, budgetRemaining, rosterCosts, rosterCount, maxPokemonPerTeam, priceCaps, minPokemonCost, unsafeIds, draftedPokemonIds]
   )
 }
 

@@ -268,28 +268,41 @@ describe('processDraftTick', () => {
     expect(res.action).toBe('skipped')
   })
 
-  it('auto-picks the cheapest legal mon when the wishlist is empty (no skip)', async () => {
+  it('auto-picks the best affordable mon when the wishlist is empty (no skip)', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
     dbConfig.tables.wishlist_items = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Magikarp', newTurn: 4 } }
+    dbConfig.rpc.system_autopick_best = { data: { success: true, picked: true, pokemonName: 'Magikarp', newTurn: 4 } }
 
     const res = await processDraftTick('draft-1')
-    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Magikarp' })
-    expect(dbConfig.rpcArgs?.system_autopick_cheapest).toEqual({ p_draft_id: 'draft-1', p_expected_turn: 3, p_candidates: null })
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Magikarp', source: 'best_available', turn: 3, teamId: 'team-1' })
+    expect(dbConfig.rpcArgs?.system_autopick_best).toEqual({ p_draft_id: 'draft-1', p_expected_turn: 3, p_candidates: null })
     expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
   })
 
-  it('falls back to the cheapest pick when no wishlist mon is affordable', async () => {
+  it('uses the cheapest pick while the database has no system_autopick_best', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_autopick_best = { error: { message: 'not found', code: 'PGRST202' } as { message: string } }
+    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Sunkern' } }
+
+    const res = await processDraftTick('draft-1')
+    expect(res).toMatchObject({ action: 'auto_picked', detail: 'Sunkern', source: 'cheapest' })
+    expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
+  })
+
+  it('falls back to the best affordable pick when no wishlist mon is affordable', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 5 } }]
     dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
     dbConfig.tables.wishlist_items = [{ data: [{ pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
     dbConfig.tables.picks = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Sunkern' } }
+    dbConfig.rpc.system_autopick_best = { data: { success: true, picked: true, pokemonName: 'Sunkern' } }
 
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('auto_picked')
@@ -297,49 +310,49 @@ describe('processDraftTick', () => {
     expect(dbConfig.rpcCalls).not.toContain('system_make_pick')
   })
 
-  it('skips only when the cheapest auto-pick finds nothing legal', async () => {
+  it('skips only when the fallback auto-pick finds nothing legal', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: false, reason: 'No legal pick available' } }
+    dbConfig.rpc.system_autopick_best = { data: { success: true, picked: false, reason: 'No legal pick available' } }
     dbConfig.rpc.system_advance_turn = { data: { success: true, skipped: true, newTurn: 4 } }
 
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('skipped')
-    expect(dbConfig.rpcCalls).toEqual(['get_current_team_id', 'system_autopick_cheapest', 'system_advance_turn'])
+    expect(dbConfig.rpcCalls).toEqual(['get_current_team_id', 'system_autopick_best', 'system_advance_turn'])
   })
 
-  it('does not skip when the cheapest auto-pick errors inside the grace window', async () => {
+  it('does not skip when the fallback auto-pick errors inside the grace window', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { error: { message: 'timeout' } }
+    dbConfig.rpc.system_autopick_best = { error: { message: 'timeout' } }
 
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('none')
     expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
   })
 
-  it('does not skip when the cheapest auto-pick reports a non-turn failure inside the grace window', async () => {
+  it('does not skip when the fallback auto-pick reports a non-turn failure inside the grace window', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake() }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { data: { success: false, error: 'Custom pool auto-pick needs resolved candidates' } }
+    dbConfig.rpc.system_autopick_best = { data: { success: false, error: 'Custom pool auto-pick needs resolved candidates' } }
 
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('none')
     expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
   })
 
-  it('skips once the cheapest auto-pick error persists past the grace window', async () => {
+  it('skips once the fallback auto-pick error persists past the grace window', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date(Date.now() - 200_000).toISOString() }) }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { error: { message: 'function does not exist' } }
+    dbConfig.rpc.system_autopick_best = { error: { message: 'function does not exist' } }
     dbConfig.rpc.system_advance_turn = { data: { success: true, skipped: true, newTurn: 4 } }
 
     const res = await processDraftTick('draft-1')
@@ -373,16 +386,64 @@ describe('processDraftTick', () => {
     dbConfig.tables.participants = [{ data: [] }]
     dbConfig.tables.custom_formats = [{ data: { pokemon_pricing: { scizor: 5, 'Chi-Yu': 20, notamon: 1 } } }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
-    dbConfig.rpc.system_autopick_cheapest = { data: { success: true, picked: true, pokemonName: 'Scizor' } }
+    dbConfig.rpc.system_autopick_best = { data: { success: true, picked: true, pokemonName: 'Scizor' } }
 
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('auto_picked')
-    const args = dbConfig.rpcArgs?.system_autopick_cheapest as { p_candidates: unknown }
+    const args = dbConfig.rpcArgs?.system_autopick_best as { p_candidates: unknown }
     // jsonb key order: by length, then bytes ('C' < 's').
     expect(args.p_candidates).toEqual([
       { key: 'Chi-Yu', id: '1004', name: 'Chi-Yu' },
       { key: 'scizor', id: '212', name: 'Scizor' },
     ])
+  })
+
+  /** An expired turn whose queue holds `queue`; every system_make_pick call is recorded and answered by `answer`. */
+  const queueTick = async (draft: Record<string, unknown>, queue: [string, string, number][], budget = 100, more: Record<string, MockResult[]> = {}) => {
+    dbConfig.tables = {
+      drafts: [{ data: activeSnake(draft) }], teams: [{ count: 4 }, { data: { budget_remaining: budget } }], participants: [{ data: [{ id: 'part-1' }] }],
+      wishlist_items: [{ data: queue.map(([pokemon_id, pokemon_name, cost], priority) => ({ pokemon_id, pokemon_name, cost, priority })) }], picks: [{ data: [] }], ...more,
+    }
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_make_pick = { data: { success: true } }
+    const result = await processDraftTick('draft-1')
+    return { result, args: dbConfig.rpcArgs?.system_make_pick as { p_pokemon_id: string; p_pokemon_name: string } | undefined }
+  }
+  const custom = { custom_format_id: 'cf-1', settings: { timeLimit: 60, maxPokemonPerTeam: 6, customPoolKeys: ['magikarp', 'mewtwo'] } }
+
+  it('custom pool: the queued id decides the name, so a cheap name cannot price it', async () => {
+    const { result, args } = await queueTick(custom, [['150', 'Magikarp', 1]])
+    expect(args).toMatchObject({ p_pokemon_id: '150', p_pokemon_name: 'Mewtwo' })
+    expect(result.detail).toBe('Mewtwo')
+  })
+
+  it('custom pool: passes over ids the catalogue does not have', async () => {
+    const { args } = await queueTick(custom, [['made-up', 'Magikarp', 1], ['mewtwo', 'Magikarp', 1], ['129', 'Magikarp', 1]])
+    expect(args).toMatchObject({ p_pokemon_id: '129' })
+    expect(dbConfig.rpcCalls!.filter(c => c === 'system_make_pick')).toHaveLength(1)
+  })
+
+  describe('exclusive formes in the queue', () => {
+    const formes = (exclusive: boolean) => ({ settings: { timeLimit: 60, maxPokemonPerTeam: 2, formePricing: { mode: 'separate', exclusive, prices: {}, groups: { base: 'mon', mega: 'mon' } } } })
+    const pool = { pokemon_tiers: [{ data: [{ pokemon_id: 'base', cost: 1 }, { pokemon_id: 'other', cost: 3 }, { pokemon_id: 'mega', cost: 9 }] }] }
+
+    it('passes over one that leaves the roster unfillable and takes the next', async () => {
+      // 10 points, 2 slots: after the 9-point forme only 1 point is left, and its 1-point sibling is gone. The queue lies about the price.
+      const { args } = await queueTick(formes(true), [['mega', 'Mega', 2], ['other', 'Other', 3]], 10, pool)
+      expect(args).toMatchObject({ p_pokemon_id: 'other' })
+      expect(dbConfig.rpcCalls!.filter(c => c === 'system_make_pick')).toHaveLength(1)
+    })
+
+    it('takes it when the points or the rules allow it', async () => {
+      expect((await queueTick(formes(true), [['mega', 'Mega', 9]], 12, pool)).args).toMatchObject({ p_pokemon_id: 'mega' })
+      expect((await queueTick(formes(false), [['mega', 'Mega', 9]], 10, pool)).args).toMatchObject({ p_pokemon_id: 'mega' })
+    })
+
+    it('waits for the next tick when the pool cannot be read', async () => {
+      const { result, args } = await queueTick(formes(true), [['mega', 'Mega', 9]], 10, { pokemon_tiers: [{ data: null, error: { message: 'down' } }] })
+      expect(result).toMatchObject({ action: 'none', detail: 'down' })
+      expect(args).toBeUndefined()
+    })
   })
 
   it('offers only canonical pool keys (no numeric ids, aliases, legacy keys or duplicates)', async () => {
@@ -415,7 +476,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
 
   const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16)
 
-  it('wishlist_then_skip: no wishlist pick calls system_timeout_skip, never the cheapest auto-pick', async () => {
+  it('wishlist_then_skip: no wishlist pick calls system_timeout_skip, never the fallback auto-pick', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, timeoutAction: 'wishlist_then_skip' } }) }]
     dbConfig.tables.teams = [{ count: 4 }]
     dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
@@ -426,7 +487,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     const res = await processDraftTick('draft-1')
     expect(res).toEqual({ draftId: 'draft-1', action: 'skipped', detail: 'queued' })
     expect(dbConfig.rpcArgs?.system_timeout_skip).toEqual({ p_draft_id: 'draft-1', p_expected_turn: 3 })
-    expect(dbConfig.rpcCalls).not.toContain('system_autopick_cheapest')
+    expect(dbConfig.rpcCalls).not.toContain('system_autopick_best')
     expect(dbConfig.rpcCalls).not.toContain('system_advance_turn')
   })
 
@@ -468,7 +529,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, quietHours } }) }]
     const res = await processDraftTick('draft-1')
     expect(res.action).toBe('not_expired')
-    expect(dbConfig.rpcCalls).not.toContain('system_autopick_cheapest')
+    expect(dbConfig.rpcCalls).not.toContain('system_autopick_best')
   })
 
   it('counts time from manual-pause segments (resumed turn keeps its used time)', async () => {
@@ -503,7 +564,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
     dbConfig.rpc.system_make_pick = { data: { success: true } }
     const res = await processDraftTick('draft-1')
-    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X' })
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X', source: 'queue', turn: 3, teamId: 'team-1' })
     expect(dbConfig.rpcArgs?.system_make_pick).toMatchObject({ p_pokemon_id: '10034', p_expected_turn: 3 })
   })
 

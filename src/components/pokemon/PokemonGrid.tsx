@@ -46,6 +46,8 @@ interface PokemonGridProps {
   showQuickDraft?: boolean
   budgetRemaining?: number
   maxAffordableCost?: number
+  /** Within maxAffordableCost, but the pick would leave the roster unfillable (unsafeFormes). */
+  unsafeIds?: ReadonlySet<string>
   remainingSlots?: number
   // Tiered draft props
   scoringSystem?: 'budget' | 'tiered'
@@ -104,6 +106,7 @@ export default function PokemonGrid({
   showQuickDraft = false,
   budgetRemaining,
   maxAffordableCost,
+  unsafeIds,
   remainingSlots,
   scoringSystem,
   tierConfig,
@@ -699,6 +702,7 @@ export default function PokemonGrid({
           showQuickDraft={showQuickDraft}
           budgetRemaining={budgetRemaining}
           maxAffordableCost={maxAffordableCost}
+          unsafeIds={unsafeIds}
           draftedByTeamMap={draftedByTeamMap}
           isTiered={!!isTiered}
           tierConfig={tierConfig}
@@ -735,7 +739,7 @@ export default function PokemonGrid({
               isUnsafe={
                 !isTiered &&
                 maxAffordableCost !== undefined &&
-                p.cost > maxAffordableCost &&
+                (p.cost > maxAffordableCost || !!unsafeIds?.has(p.id)) &&
                 (budgetRemaining === undefined || p.cost <= budgetRemaining)
               }
               showCost={showCost}

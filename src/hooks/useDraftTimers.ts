@@ -3,6 +3,7 @@ import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { createLogger } from '@/lib/logger'
 import { draftSounds } from '@/lib/draft-sounds'
+import { autoPickNotice, autoPickToastId, claimAutoPickNotice, type AutoPickSource } from '@/lib/auto-pick-notice'
 import { calculatePickTimeRemaining } from '@/lib/draft-timer'
 import {
   normalizeQuietHours,
@@ -210,11 +211,13 @@ export function useDraftTimers({
   // case. Concurrent client ticks are harmless (the server no-ops all but one).
   const autoSkipInFlightRef = useRef(false)
   const turnStartedAtRef = useLatest(turnStartedAt)
+  const isUserTurnRef = useLatest(isUserTurn)
   const handleAutoSkip = useCallback(async () => {
     if (!draftId || timeLimit <= 0) return
     if (autoSkipInFlightRef.current) return
     autoSkipInFlightRef.current = true
     const turn = turnStartedAtRef.current
+    const own = isUserTurnRef.current
 
     try {
       // One POST can miss: the client clock may be slightly ahead (not_expired),
@@ -229,9 +232,12 @@ export function useDraftTimers({
           const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
           // 401/403/404 (spectator, viewer, gone) will not change: stop. Retry 5xx only.
           if (!res.ok) { if (res.status < 500) break; continue }
-          const result = (await res.json()) as { action?: string; detail?: string }
+          const result = (await res.json()) as { action?: string; detail?: string; source?: AutoPickSource; turn?: number }
           if (result.action === 'auto_picked') {
-            notify.info('Auto-Pick', result.detail ? `${result.detail} was auto-picked` : 'A Pokémon was auto-picked')
+            if (result.turn === undefined || claimAutoPickNotice(draftId, result.turn, { sourced: !!result.source })) {
+              const { title, message } = autoPickNotice({ name: result.detail, source: result.source, own })
+              notify.info(title, message, { duration: own ? 10000 : 4000, id: result.turn === undefined ? undefined : autoPickToastId(draftId, result.turn) })
+            }
             break
           }
           if (result.action === 'skipped') {
@@ -247,7 +253,7 @@ export function useDraftTimers({
     } finally {
       autoSkipInFlightRef.current = false
     }
-  }, [draftId, timeLimit, turnStartedAtRef])
+  }, [draftId, timeLimit, turnStartedAtRef, isUserTurnRef])
 
   // Auto-skip effect: ANY connected client can trigger the skip when the timer hits 0.
   const autoSkipTimerRef = useRef<NodeJS.Timeout | null>(null)

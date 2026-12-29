@@ -164,12 +164,13 @@ function zoneOffset(ms: number, timeZone: string): number {
  *     (01:30 -> 02:30 BST = 01:30Z);
  *   - overlap (time repeated by a fall-back, e.g. London 01:30 on 2026-10-25):
  *     resolves to the FIRST occurrence (01:30 BST = 00:30Z).
- * Offsets 12 h either side bracket the transition (no zone changes twice in 24 h).
+ * Offsets a day either side bracket the transition: `wall` is up to 14 h from the instant it names
+ * (12 h was too near for Auckland), and no zone changes twice in two days.
  */
-function localToUtc(y: number, m: number, d: number, h: number, mi: number, timeZone: string): number {
+export function localToUtc(y: number, m: number, d: number, h: number, mi: number, timeZone: string): number {
   const wall = Date.UTC(y, m - 1, d, h, mi)
-  const before = zoneOffset(wall - 12 * 3_600_000, timeZone)
-  const after = zoneOffset(wall + 12 * 3_600_000, timeZone)
+  const before = zoneOffset(wall - DAY_MS, timeZone)
+  const after = zoneOffset(wall + DAY_MS, timeZone)
   const valid = [wall - before, wall - after].filter((t) => wall - zoneOffset(t, timeZone) === t)
   if (valid.length > 0) return Math.min(...valid) // overlap: first occurrence
   return wall - before // gap: forward by the jump, i.e. after it

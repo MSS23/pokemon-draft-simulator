@@ -1754,6 +1754,10 @@ export type Database = {
         Args: { p_trade_id: string; p_response: 'accepted' | 'rejected' | 'countered' }
         Returns: undefined
       }
+      counter_trade: {
+        Args: { p_trade_id: string; p_gives: string[]; p_wants: string[]; p_week_number: number; p_notes?: string | null }
+        Returns: Record<string, unknown>
+      }
       cancel_trade: {
         Args: { p_trade_id: string }
         Returns: undefined
@@ -1761,6 +1765,26 @@ export type Database = {
       approve_trade: {
         Args: { p_trade_id: string; p_approved: boolean; p_notes?: string | null }
         Returns: undefined
+      }
+      system_settle_due_trades: {
+        Args: Record<string, never>
+        Returns: string[]
+      }
+      league_moves_ready: {
+        Args: Record<string, never>
+        Returns: boolean
+      }
+      system_waiver_leagues: {
+        Args: { p_after?: string; p_limit?: number }
+        Returns: { league_id: string; draft_id: string; oldest_claim: string; settings: Record<string, unknown> | null; draft_settings: Record<string, unknown> | null }[]
+      }
+      waiver_priority_order: {
+        Args: { p_league_id: string }
+        Returns: { team_id: string; priority: number }[]
+      }
+      run_waiver_claims: {
+        Args: { p_league_id: string; p_cutoff?: string }
+        Returns: string[]
       }
       process_waiver_claim: {
         Args: {

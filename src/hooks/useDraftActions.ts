@@ -9,7 +9,7 @@ import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { useDraftStore } from '@/stores/draftStore'
-import { isPickSafe } from '@/utils/budget-feasibility'
+import { formatPokemonName } from '@/utils/pokemon'
 import { teamIdForTurn } from '@/utils/draft'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import { createLogger } from '@/lib/logger'
@@ -128,6 +128,8 @@ export interface DraftActionsResult {
   pendingRefreshRef: React.MutableRefObject<boolean>
   /** Bumped when a pick starts; a refresh fetched before it must not be applied after it. */
   pickSeqRef: React.MutableRefObject<number>
+  /** The Pokemon this tab last tried to draft, so its own picks are never called auto-picks. */
+  attemptedPickRef: React.MutableRefObject<string | null>
 }
 
 interface UseDraftActionsParams {
@@ -141,8 +143,7 @@ interface UseDraftActionsParams {
   isAuctionDraft: boolean
   userTeam: DraftUIState['teams'][number] | null
   currentTeam: DraftUIState['teams'][number] | null
-  budgetFeasibility: { maxAffordableCost: number; remainingSlots: number } | null
-  availablePokemon: Pokemon[]
+  budgetFeasibility: { maxAffordableCost: number; remainingSlots: number; unsafeIds: ReadonlySet<string> } | null
   shouldShowNotification: (key: string, dedupWindowMs?: number) => boolean
   transformDraftState: (dbState: DBDraftState, currentUserId: string) => DraftUIState
   requestBrowserNotificationPermission: () => void
@@ -161,7 +162,6 @@ export function useDraftActions({
   userTeam,
   currentTeam,
   budgetFeasibility,
-  availablePokemon,
   shouldShowNotification,
   transformDraftState,
   requestBrowserNotificationPermission,
@@ -184,6 +184,7 @@ export function useDraftActions({
   const pickInFlightRef = useRef(false)
   const pendingRefreshRef = useRef(false)
   const pickSeqRef = useRef(0)
+  const attemptedPickRef = useRef<string | null>(null)
 
   // Show draft order reveal when transitioning to drafting
   const prevStatusRef = useRef<string | null>(null)
@@ -365,12 +366,15 @@ export function useDraftActions({
         }
       }
     } else {
-      if (budgetFeasibility && !isPickSafe(
-        pokemon.cost,
-        userTeam?.budgetRemaining ?? 0,
-        budgetFeasibility.remainingSlots,
-        availablePokemon.map(p => p.cost).sort((a, b) => a - b)
-      )) {
+      if (budgetFeasibility?.unsafeIds.has(pokemon.id)) {
+        notify.error(
+          'Pick Blocked',
+          `${formatPokemonName(pokemon.name)} (${pokemon.cost} pts) also takes its cheaper formes out of the pool, and without them you could not fill your remaining ${budgetFeasibility.remainingSlots} slots.`,
+          { duration: 6000 }
+        )
+        return
+      }
+      if (budgetFeasibility && pokemon.cost > budgetFeasibility.maxAffordableCost) {
         const minReserve = (userTeam?.budgetRemaining ?? 0) - budgetFeasibility.maxAffordableCost
         notify.error(
           'Pick Blocked',
@@ -384,7 +388,7 @@ export function useDraftActions({
     setConfirmationPokemon(pokemon)
     setIsConfirmationOpen(true)
     setIsDetailsOpen(false)
-  }, [budgetFeasibility, userTeam?.budgetRemaining, userTeam?.pickTiers, availablePokemon, draftState?.draftSettings?.scoringSystem, draftState?.draftSettings?.tierConfig])
+  }, [budgetFeasibility, userTeam?.budgetRemaining, userTeam?.pickTiers, draftState?.draftSettings?.scoringSystem, draftState?.draftSettings?.tierConfig])
 
   // handleDraftPokemon
   const handleDraftPokemon = useCallback(async (pokemon: Pokemon) => {
@@ -402,6 +406,7 @@ export function useDraftActions({
     setIsDrafting(true)
     pickInFlightRef.current = true
     pickSeqRef.current++
+    attemptedPickRef.current = pokemon.id
 
     const targetTeam = userTeam
     const targetUserId = userId
@@ -836,5 +841,6 @@ export function useDraftActions({
     pickInFlightRef,
     pendingRefreshRef,
     pickSeqRef,
+    attemptedPickRef,
   }
 }

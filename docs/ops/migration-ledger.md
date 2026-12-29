@@ -66,6 +66,50 @@ until they are applied (staging first, prod only with Manraj's OK):
   `matches.notes.reschedule`. Until applied, only the commissioner can move a
   match (the app falls back to the direct update).
 
+### Pending (2026-12-29, batch 9 pass 2, not applied anywhere)
+
+- `20261229120000_trade_review_waiver_run_best_autopick` (`066`):
+  `is_league_commissioner` (settings, else the draft host) used by every trade
+  and waiver RPC and policy; `respond_to_trade` and `approve_trade` complete
+  the trade in the same transaction when nothing is left to wait for; both
+  teams are checked for league membership (`is_league_team`, `league_teams`),
+  points or tier slots, price caps and roster size, and both budgets move
+  (`check_trade_internal`, which every new offer and counter must pass too, so
+  a counter that does not fit leaves the original open); `approve_trade` refuses
+  a veto once the window ended (`trade_is_due`, shared with the cron), and later
+  settings changes do not move that window (saved in `trades.veto_ends_at`);
+  each side gives at least one Pokemon; `execute_trade` applies the cron's
+  conditions to every caller, the commissioner included (`approve_trade` is the
+  way past them);
+  `counter_trade` closes an offer and sends the new one in one transaction; trigger `trades_check_open` and `respond_to_trade` refuse offers,
+  counters and acceptances while `trade_closed_reason` gives one (trades off,
+  roster lock, deadline week, Sunday lock on the league's clock);
+  `settings.tradeVetoHours`, new column `trades.veto_ends_at`;
+  `system_settle_due_trades` and `run_waiver_claims` (run by the draft-tick
+  cron, leagues from `system_waiver_leagues`); `waiver_priority_order`;
+  `process_waiver_claim` refuses instant claims in weekly leagues; new table
+  `pokemon_catalogue` (id to name): `resolve_draft_pick_rule` refuses a custom
+  pool id sent with another Pokemon's name, for picks, queue picks, nominations
+  and claims; claims are priced
+  by the draft only (the app server writes missing `pokemon_tiers` rows of an older built-in draft
+  first, `src/lib/draft-prices.ts`, with `system_save_draft_prices`: prices, forme groups and
+  sibling locks under the draft lock; a draft that still has none refuses claims) and
+  cannot take back the Pokemon they drop; trigger
+  `waiver_claims_stamp`; trigger `waiver_claims_limit` (10 pending claims per
+  team, one per Pokemon); claims lock the draft for `pick_order`; trades can be
+  deleted only while proposed; `waiver_claims` policies: pending claims are readable
+  by their team and the commissioner only, owners delete pending claims only,
+  and nobody queues while claims are off; `league_moves_ready` (the
+  settings page offers veto windows and weekly waivers only when it answers);
+  `system_autopick_best` with `draft_can_fill` (one forme per species);
+  `system_make_pick` refuses a queued Pokemon that leaves a fillable roster
+  unfillable (`pick_strands_roster`). Until applied, a coach's own pick or nomination in a custom
+  pool is still priced by the name the browser sends, a counter is
+  still two writes, a timeout still picks the cheapest
+  legal Pokemon, trades do not move budgets, the Sunday lock is checked only in
+  the app, a veto window only completes from
+  an open trades page, and weekly claims wait.
+
 After an MCP apply, repair each ledger row to the file version as above.
 
 ## Rules

@@ -9,6 +9,8 @@ import { CheckCircle, XCircle, AlertTriangle, Info, Trophy, Zap, Clock } from 'l
  */
 
 export interface NotificationOptions {
+  /** Info only: a later notice with the same id replaces this one. */
+  id?: string
   duration?: number
   action?: {
     label: string
@@ -58,6 +60,7 @@ export const notify = {
    */
   info: (title: string, message?: string, options?: NotificationOptions) => {
     toast.info(title, {
+      ...(options?.id && { id: options.id }),
       description: message,
       duration: options?.duration || 3000,
       icon: <Info className="h-4 w-4 text-blue-500" />,

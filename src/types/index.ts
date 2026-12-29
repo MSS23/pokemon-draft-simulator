@@ -382,6 +382,9 @@ export interface ExtendedLeagueSettings extends LeagueSettings {
   weeklyTradeDeadline?: boolean // Lock trades on Sunday (match day) each week
   adminOverrideTradeDeadline?: boolean // Admin can bypass trade deadline
   requireCommissionerApproval?: boolean // Require commissioner to approve trades
+  tradeVetoHours?: number // Hours the commissioner can veto an accepted trade (0 or absent = no window)
+  waiverRunDay?: number // Weekly waiver run, 0 = Sunday (waiverPriority 'inverse_standings' only)
+  waiverRunTime?: string // HH:MM in the league's time zone
   /** Where league games are played: picks the primary report action. Absent = 'both'. */
   matchPlatform?: 'showdown' | 'switch' | 'both'
   /** Hold agreed results for the commissioner (results with parser warnings are always held). */

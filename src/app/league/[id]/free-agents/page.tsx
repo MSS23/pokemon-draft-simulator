@@ -1,7 +1,7 @@
 'use client'
 
 import { friendlyError } from '@/lib/friendly-error'
-import { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react'
+import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef } from 'react'
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,9 +10,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
 import { WaiverService } from '@/lib/waiver-service'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
+import { useFormePricedPool } from '@/hooks/useFormePricedPool'
+import { readLeagueRules } from '@/lib/league-rules/schema'
 import { usePrepData } from '@/hooks/usePrepData'
 import { filterByNeeds, needsMet, needsMovepools, parseNeeds } from '@/lib/free-agent-needs'
 import { getPrepRules } from '@/lib/prep/format-rules'
+import { PendingClaims } from '@/components/league/waivers/PendingClaims'
+import { WaiverOrder } from '@/components/league/waivers/WaiverOrder'
+import { leagueTimeZone } from '@/lib/trade-deadline'
+import { readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
+import { priceCapsError, rosterRules, tierError, tierOf } from '@/lib/trade-rules'
+import { canDrop, claimBudget, NO_PRICE, nextWaiverRun, savedAllowlist, type PriorityRow, type WaiverRun } from '@/lib/waiver-rules'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { Search, UserPlus, History, Coins, Lock, X } from 'lucide-react'
 import { LeagueNav } from '@/components/league/LeagueNav'
@@ -54,21 +62,48 @@ export default function FreeAgentsPage() {
   const [isClaiming, setIsClaiming] = useState(false)
   const [isLocked, setIsLocked] = useState(false)
   const [lockReason, setLockReason] = useState<string | null>(null)
+  // Set only while the league processes claims once a week.
+  const [weekly, setWeekly] = useState<{ run: WaiverRun; timeZone: string; order: PriorityRow[]; tiebreak: StandingsTiebreak } | null>(null)
+  const [claimsOff, setClaimsOff] = useState(false)
+  // What the draft charges per Pokemon id; null in a custom pool, or while it is not known.
+  const [prices, setPrices] = useState<Record<string, number> | null>(null)
+  // Why no price can be worked out for this draft: then no claim is possible.
+  const [unpriced, setUnpriced] = useState<string | null>(null)
+  const [draftSettings, setDraftSettings] = useState<unknown>(null)
+  const [cancellingId, setCancellingId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const deferredSearch = useDeferredValue(searchQuery)
 
   // Fetch pokemon list based on format
-  const { data: allPokemon, isLoading: pokemonLoading } = usePokemonListByFormat(
+  const { data: basePokemon, isLoading: pokemonLoading } = usePokemonListByFormat(
     formatId,
     customFormatId,
     !!formatId || !!customFormatId
   )
+  // The draft room's pool: separately priced formes join it, and a drafted Pokemon's other formes leave it.
+  const formePricing = useMemo(() => readLeagueRules(draftSettings).formePricing, [draftSettings])
+  const draftedList = useMemo(() => [...draftedIds], [draftedIds])
+  const { pokemon: pool, formeLocks } = useFormePricedPool(basePokemon, formePricing, customFormatId ? 'custom' : formatId, draftedList)
+  // Show what a claim is charged: the format's prices can have changed since the draft saved its own.
+  const allPokemon = useMemo(
+    () => (prices ? pool?.map(p => (prices[p.id] === undefined || prices[p.id] === p.cost ? p : { ...p, cost: prices[p.id] })) : pool),
+    [pool, prices],
+  )
 
-  const loadData = useCallback(async () => {
-    setError(null)
-    setIsLoading(true)
+  /**
+   * Reads everything first and then shows it at once, so an older answer never replaces a newer one.
+   * `quiet` keeps the page on screen: no loader, no redirect, and a failure leaves what is there.
+   */
+  const loadSeq = useRef(0)
+  const shownSeq = useRef(0)
+  const loadData = useCallback(async (quiet = false) => {
+    const seq = ++loadSeq.current
+    if (!quiet) {
+      setError(null)
+      setIsLoading(true)
+    }
     try {
       let userId = user?.id
       if (!userId) {
@@ -79,56 +114,72 @@ export default function FreeAgentsPage() {
       }
 
       const leagueData = await LeagueService.getLeague(leagueId)
-      if (!leagueData) { router.push('/dashboard'); return }
-      setLeague(leagueData)
-      setDraftId(leagueData.draftId)
-
-      // Get draft settings for format
-      if (supabase) {
-        const { data: draft } = await supabase
-          .from('drafts')
-          .select('settings, custom_format_id, ruleset')
-          .eq('id', leagueData.draftId)
-          .maybeSingle()
-
-        if (draft) {
-          const settings = draft.settings as Record<string, unknown>
-          setFormatId((settings.formatId as string) || draft.ruleset || undefined)
-          setCustomFormatId(draft.custom_format_id || undefined)
-        }
-        setDraftMissing(!draft)
+      if (!leagueData) {
+        if (!quiet) router.push('/dashboard')
+        return
       }
+      const team = userId ? leagueData.teams.find(t => t.ownerId === userId) : undefined
 
-      // Get drafted Pokemon IDs
-      const drafted = await WaiverService.getDraftedPokemonIds(leagueData.draftId)
-      setDraftedIds(drafted)
-
-      // Find user's team
-      if (userId) {
-        const userTeam = leagueData.teams.find(t => t.ownerId === userId)
-        if (userTeam) {
-          setUserTeamId(userTeam.id)
-          setUserBudget(userTeam.budgetRemaining)
-
-          // Load team picks for drop selection
-          const picks = await WaiverService.getTeamPicks(userTeam.id)
-          setUserTeamPicks(picks)
-
-          // Load claims count
-          const claims = await WaiverService.getTeamClaimsThisSeason(userTeam.id, leagueId)
-          setClaimsUsed(claims)
-        }
-      }
+      const [draftRead, drafted, picks, used, waiverSettings, settings, history] = await Promise.all([
+        supabase
+          ? supabase.from('drafts').select('settings, custom_format_id, ruleset').eq('id', leagueData.draftId).maybeSingle()
+          : null,
+        WaiverService.getDraftedPokemonIds(leagueData.draftId),
+        team ? WaiverService.getTeamPicks(team.id) : [],
+        team ? WaiverService.getTeamClaimsThisSeason(team.id, leagueId) : 0,
+        WaiverService.getWaiverSettings(leagueId),
+        LeagueService.getLeagueSettings(leagueId),
+        WaiverService.getWaiverHistory(leagueId).catch(() => null), // table might not exist yet
+      ])
+      if (draftRead?.error) throw new Error('Could not load the draft for this league. Try again.')
+      const draft = draftRead?.data
+      const draftRules = draft?.settings as Record<string, unknown> | undefined
 
       // Locked when: rosters locked, deadline passed, or (pre-season leagues
       // only) the first match has been played. Leagues with
       // allowInSeasonWaivers keep free agency open all season.
-      const waiverSettings = await WaiverService.getWaiverSettings(leagueId)
       const pastDeadline = !!waiverSettings.waiverDeadline &&
         Date.now() > new Date(waiverSettings.waiverDeadline).getTime()
       const seasonStarted = waiverSettings.allowInSeasonWaivers
         ? false
         : await WaiverService.hasFirstGameBeenPlayed(leagueId)
+
+      // Only coaches can claim. A check that fails now is made again when the claim is sent.
+      const priced = team && draft && !draft.custom_format_id
+        ? await WaiverService.getDraftPrices(leagueData.draftId).catch(err => { log.warn('Prices did not load:', err); return null })
+        : null
+
+      let order: PriorityRow[] = []
+      if (waiverSettings.run?.weekly) {
+        try {
+          const [ids, standings] = await Promise.all([WaiverService.getClaimOrder(leagueId), LeagueService.getStandings(leagueId)])
+          order = ids.map(id => {
+            const s = standings.find(x => x.teamId === id)
+            return { teamId: id, name: leagueData.teams.find(t => t.id === id)?.name ?? 'Team', wins: s?.wins ?? 0, losses: s?.losses ?? 0, draws: s?.draws ?? 0 }
+          })
+        } catch (err) {
+          log.warn('Waiver order did not load:', err)
+        }
+      }
+
+      if (seq < shownSeq.current) return
+      shownSeq.current = seq
+      setLeague(leagueData)
+      setDraftId(leagueData.draftId)
+      if (draftRead) setDraftMissing(!draft)
+      if (draft) {
+        setDraftSettings(draftRules)
+        setFormatId((draftRules?.formatId as string) || draft.ruleset || undefined)
+        setCustomFormatId(draft.custom_format_id || undefined)
+      }
+      setDraftedIds(drafted)
+      setUserTeamId(team?.id ?? null)
+      setUserBudget(team?.budgetRemaining ?? 0)
+      setUserTeamPicks(picks)
+      setClaimsUsed(used)
+      setClaimsOff(waiverSettings.enableWaivers === false)
+      setPrices(priced && 'prices' in priced ? priced.prices : null)
+      setUnpriced(priced && 'unavailable' in priced ? priced.unavailable : null)
       setIsLocked(waiverSettings.rosterLocked || pastDeadline || seasonStarted)
       setLockReason(
         waiverSettings.rosterLocked ? 'Rosters are currently locked by the commissioner.' :
@@ -136,31 +187,43 @@ export default function FreeAgentsPage() {
         seasonStarted ? 'Free agent claims are locked — a match has already been played.' :
         null
       )
-
-      // Load waiver settings
-      const settings = await LeagueService.getLeagueSettings(leagueId)
-      setMaxClaims(settings.freeAgentPicksAllowed ?? settings.maxWaiverClaimsPerSeason ?? 3)
-
-      // Load waiver history
-      try {
-        const history = await WaiverService.getWaiverHistory(leagueId)
-        setWaiverHistory(history)
-      } catch { /* table might not exist yet */ }
+      // Not from `settings`: getLeagueSettings fills in freeAgentPicksAllowed, which would hide the older key.
+      setMaxClaims(waiverSettings.freeAgentPicksAllowed ?? waiverSettings.maxWaiverClaimsPerSeason ?? 3)
+      setWeekly(waiverSettings.run?.weekly
+        ? { run: waiverSettings.run, timeZone: leagueTimeZone(leagueData.settings, draftRules), order, tiebreak: readStandingsTiebreak(settings) }
+        : null)
+      if (history) setWaiverHistory(history)
     } catch (err) {
+      if (quiet) {
+        log.warn('Refresh failed:', err)
+        return
+      }
       log.error('Failed to load free agents:', err)
       setError(err instanceof Error ? err.message : 'Failed to load free agents')
     } finally {
-      setIsLoading(false)
+      if (!quiet) setIsLoading(false)
     }
   }, [leagueId, router, user?.id])
 
   useEffect(() => { loadData() }, [loadData])
 
-  // Filter to only available (undrafted) Pokemon
+  // The weekly run and trades settled by the cron send no nudge, so coming back to the page reads everything again.
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') void loadData(true) }
+    window.addEventListener('focus', onReturn)
+    document.addEventListener('visibilitychange', onReturn)
+    return () => {
+      window.removeEventListener('focus', onReturn)
+      document.removeEventListener('visibilitychange', onReturn)
+    }
+  }, [loadData])
+
+  // Filter to only available (in the draft's saved pool, undrafted, not locked by a drafted forme) Pokemon
   const availablePokemon = useMemo(() => {
     if (!allPokemon) return []
-    return allPokemon.filter(p => !draftedIds.has(p.id))
-  }, [allPokemon, draftedIds])
+    const allowed = customFormatId ? null : savedAllowlist(draftSettings)
+    return allPokemon.filter(p => !draftedIds.has(p.id) && !formeLocks[p.id] && (!allowed || allowed.has(p.id)))
+  }, [allPokemon, draftedIds, formeLocks, draftSettings, customFormatId])
 
   // ?need= filter (links from the draft recap's "Your team's gaps").
   const needParam = useSearchParams().get('need')
@@ -184,22 +247,60 @@ export default function FreeAgentsPage() {
   // Compute net cost and whether the swap is affordable
   const dropPick = useMemo(() => {
     if (!dropPickId) return null
-    return userTeamPicks.find(p => p.id === dropPickId) || null
-  }, [dropPickId, userTeamPicks])
+    return userTeamPicks.find(p => p.id === dropPickId && (!selectedPokemon || canDrop(p, selectedPokemon.id))) || null
+  }, [dropPickId, userTeamPicks, selectedPokemon])
 
   const netCost = selectedPokemon && dropPick
     ? selectedPokemon.cost - dropPick.cost
     : selectedPokemon?.cost ?? 0
 
-  const canAffordSwap = dropPick
-    ? netCost <= 0 || userBudget >= netCost
-    : false
+  const swap = selectedPokemon && dropPick ? claimBudget(userBudget, selectedPokemon.cost, dropPick.cost) : null
+  // Tiered drafts have no points: a swap must fit the tier's slots instead.
+  const rules = useMemo(() => rosterRules(draftSettings), [draftSettings])
+  const priceOf = (p: { cost: number; tierName?: string | null }) =>
+    rules.usesBudget ? `${p.cost} pts` : `Tier ${tierOf(p, rules.tiers ?? [])?.name ?? '-'}`
+  const afterSwap = selectedPokemon && dropPick && [...userTeamPicks.filter(p => p.id !== dropPick.id), { cost: selectedPokemon.cost }]
+  const rosterProblem = afterSwap
+    ? tierError('You', userTeamPicks, afterSwap, rules.tiers) ?? priceCapsError('You', userTeamPicks, afterSwap, rules.priceCaps)
+    : null
+  const canAffordSwap = !rules.usesBudget || !!swap?.ok
+  // Someone else can take the chosen Pokemon, or another forme of it, while this card is open.
+  const lockedBy = selectedPokemon ? formeLocks[selectedPokemon.id] : undefined
+  const taken = !!selectedPokemon && (draftedIds.has(selectedPokemon.id) || !!lockedBy)
+  const takenName = (lockedBy && allPokemon?.find(p => p.id === lockedBy)?.name) || selectedPokemon?.name || ''
+
+  const myClaims = waiverHistory.filter(c => c.status === 'pending' && c.teamId === userTeamId)
+  // A waiting claim tells rivals who I want, so only its own team sees it here.
+  const pastClaims = waiverHistory.filter(c => c.status !== 'pending')
+
+  const handleCancelClaim = async (claim: WaiverClaim) => {
+    setCancellingId(claim.id)
+    try {
+      await WaiverService.cancelClaim(claim.id)
+      notify.success('Claim cancelled')
+    } catch (err) {
+      notify.error('Claim not cancelled', friendlyError(err, 'Could not cancel that claim. Please try again.'))
+    } finally {
+      await loadData(true)
+      setCancellingId(null)
+    }
+  }
 
   const handleClaim = useCallback(async () => {
     if (!selectedPokemon || !userTeamId || !draftId || !dropPickId) return
     setIsClaiming(true)
 
     try {
+      if (weekly) {
+        const drop = userTeamPicks.find(p => p.id === dropPickId)
+        if (!drop) return
+        await WaiverService.queueClaim(leagueId, userTeamId, selectedPokemon, { pickId: drop.id, pokemonId: drop.pokemonId, name: drop.pokemonName })
+        notify.success('Claim queued', `${formatPokemonName(selectedPokemon.name)} is in your pending claims.`)
+        setSelectedPokemon(null)
+        setDropPickId(null)
+        await loadData(true)
+        return
+      }
       await WaiverService.claimPokemon(
         leagueId,
         userTeamId,
@@ -211,34 +312,17 @@ export default function FreeAgentsPage() {
 
       notify.success('Pokemon Claimed!', `${selectedPokemon.name} has been added to your roster.`)
 
-      // Update local state
       setDraftedIds(prev => new Set([...prev, selectedPokemon.id]))
-      setClaimsUsed(prev => prev + 1)
       setSelectedPokemon(null)
       setDropPickId(null)
-
-      // Reload picks and refresh budget from DB
-      const [picks] = await Promise.all([
-        WaiverService.getTeamPicks(userTeamId),
-        supabase
-          ? supabase.from('teams').select('budget_remaining').eq('id', userTeamId).single()
-              .then(({ data }) => { if (data) setUserBudget(data.budget_remaining ?? 0) })
-          : Promise.resolve(),
-      ])
-      setUserTeamPicks(picks)
-
-      // Reload history
-      try {
-        const history = await WaiverService.getWaiverHistory(leagueId)
-        setWaiverHistory(history)
-      } catch { /* ignore */ }
+      await loadData(true)
     } catch (err) {
       log.error('Failed to claim Pokemon:', err)
       notify.error('Claim Failed', friendlyError(err, 'Could not claim that Pokemon. Please try again.'))
     } finally {
       setIsClaiming(false)
     }
-  }, [selectedPokemon, userTeamId, draftId, leagueId, dropPickId])
+  }, [selectedPokemon, userTeamId, draftId, leagueId, dropPickId, weekly, userTeamPicks, loadData])
 
   const teamColorMap = useMemo(() => {
     if (!league) return new Map()
@@ -250,13 +334,14 @@ export default function FreeAgentsPage() {
     <div className="min-h-screen bg-background flex items-center justify-center">
       <div className="text-center space-y-4">
         <p className="text-destructive font-medium">{error}</p>
-        <Button onClick={loadData}>Retry</Button>
+        <Button onClick={() => loadData()}>Retry</Button>
       </div>
     </div>
   )
   if (!league) return null
 
-  const canClaim = userTeamId && claimsUsed < maxClaims && !isLocked
+  const noPrice = !!selectedPokemon && !!prices && prices[selectedPokemon.id] === undefined
+  const canClaim = userTeamId && !claimsOff && !unpriced && claimsUsed < maxClaims && !isLocked
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
@@ -269,6 +354,18 @@ export default function FreeAgentsPage() {
         isMember={!!userTeamId}
       />
       <div className="page-wide">
+        {claimsOff && (
+          <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border bg-card p-4 text-sm font-medium">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            The commissioner has turned off free agent claims. You can still browse who is available.
+          </p>
+        )}
+        {unpriced && !claimsOff && (
+          <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border bg-card p-4 text-sm font-medium">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Free agent claims are unavailable: {unpriced}. You can still browse who is available.
+          </p>
+        )}
         {/* Budget & claims summary */}
         {userTeamId && (
           <div className="flex items-center justify-between mb-4">
@@ -276,14 +373,32 @@ export default function FreeAgentsPage() {
               {availablePokemon.length} available Pokemon
             </p>
             <div className="text-right">
-              <div className="text-sm font-medium">
+              {rules.usesBudget && <div className="text-sm font-medium">
                 <Coins className="h-4 w-4 inline mr-1" />
                 {userBudget} {userBudget === 1 ? 'pt' : 'pts'}
-              </div>
-              <div className="text-xs text-muted-foreground">
+              </div>}
+              {!claimsOff && !unpriced && <div className="text-xs text-muted-foreground">
                 Claims: {claimsUsed}/{maxClaims}
-              </div>
+              </div>}
             </div>
+          </div>
+        )}
+
+        {((weekly && !claimsOff && !unpriced) || myClaims.length > 0) && (
+          <div className="mb-4 space-y-4">
+            {weekly && !claimsOff && !unpriced && <WaiverOrder order={weekly.order} tiebreak={weekly.tiebreak} myTeamId={userTeamId} nextRun={nextWaiverRun(weekly.run, weekly.timeZone)} timeZone={weekly.timeZone} />}
+            {userTeamId && (
+              <PendingClaims
+                claims={myClaims}
+                roster={userTeamPicks}
+                budget={userBudget}
+                usesBudget={rules.usesBudget}
+                costOf={id => allPokemon?.find(p => p.id === id)?.cost}
+                weekly={!!weekly}
+                busyId={cancellingId}
+                onCancel={handleCancelClaim}
+              />
+            )}
           </div>
         )}
 
@@ -340,9 +455,9 @@ export default function FreeAgentsPage() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
                     <UserPlus className="h-4 w-4" />
-                    Claim {selectedPokemon.name}
+                    Claim {formatPokemonName(selectedPokemon.name)}
                   </CardTitle>
-                  <CardDescription>{selectedPokemon.cost} pts | Budget: {userBudget} pts remaining</CardDescription>
+                  <CardDescription>{priceOf(selectedPokemon)}{rules.usesBudget && ` | Budget: ${userBudget} pts remaining`}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="flex items-center gap-4 mb-4">
@@ -387,13 +502,14 @@ export default function FreeAgentsPage() {
                           className="w-full min-h-11 sm:min-h-0 px-3 py-2 border rounded-md bg-background text-base sm:text-sm"
                         >
                           <option value="">Select a Pokemon to drop...</option>
-                          {userTeamPicks.map(pick => (
+                          {userTeamPicks.filter(p => canDrop(p, selectedPokemon.id)).map(pick => (
                             <option key={pick.id} value={pick.id}>
-                              {formatPokemonName(pick.pokemonName)} ({pick.cost} pts)
+                              {formatPokemonName(pick.pokemonName)} ({priceOf(pick)})
                             </option>
                           ))}
                         </select>
-                        {dropPick && (
+                        {rosterProblem && <p role="alert" className="mt-1.5 text-sm text-destructive">{rosterProblem}</p>}
+                        {dropPick && rules.usesBudget && (
                           <div className={`text-xs mt-1.5 px-2 py-1 rounded ${
                             netCost <= 0
                               ? 'text-green-700 bg-green-50 dark:text-green-400 dark:bg-green-950/40'
@@ -405,6 +521,7 @@ export default function FreeAgentsPage() {
                             {netCost < 0 && `+${Math.abs(netCost)} pts refund (drop ${dropPick.cost} → pick up ${selectedPokemon.cost})`}
                             {netCost > 0 && canAffordSwap && `Costs ${netCost} extra pts from budget (drop ${dropPick.cost} → pick up ${selectedPokemon.cost})`}
                             {netCost > 0 && !canAffordSwap && `Can't afford: need ${netCost} pts but only have ${userBudget} pts`}
+                            {swap?.ok && <span className="block font-medium">{swap.after} pts left after this swap</span>}
                           </div>
                         )}
                       </>
@@ -414,19 +531,21 @@ export default function FreeAgentsPage() {
                   <div className="flex gap-2">
                     <Button
                       onClick={handleClaim}
-                      disabled={!canClaim || isClaiming || !dropPickId || !canAffordSwap}
+                      disabled={!canClaim || isClaiming || !dropPick || !canAffordSwap || !!rosterProblem || taken || noPrice}
                     >
-                      {isClaiming ? 'Claiming...' : `Swap for ${selectedPokemon.name}`}
+                      {isClaiming ? 'Claiming...' : weekly ? 'Queue claim' : `Swap for ${formatPokemonName(selectedPokemon.name)}`}
                     </Button>
                     <Button variant="outline" onClick={() => { setSelectedPokemon(null); setDropPickId(null) }}>
                       Cancel
                     </Button>
                   </div>
 
+                  {taken && <p role="alert" className="mt-2 text-sm text-destructive">{formatPokemonName(takenName)} was just taken. Choose another Pokémon.</p>}
+                  {noPrice && !taken && canClaim && <p role="alert" className="mt-2 text-sm text-destructive">{NO_PRICE}</p>}
                   {!canClaim && (
-                    <p className="text-xs text-red-500 mt-2 flex items-center gap-1">
+                    <p className="text-xs text-destructive mt-2 flex items-center gap-1">
                       <Lock className="h-3 w-3" />
-                      {!userTeamId ? 'You are not part of this league.' : isLocked ? (lockReason || 'Free agent claims are locked.') : `Free agent pick limit reached (${maxClaims} allowed).`}
+                      {!userTeamId ? 'You are not part of this league.' : claimsOff ? 'Free agent claims are off in this league.' : unpriced ? `Free agents cannot be claimed: ${unpriced}.` : isLocked ? (lockReason || 'Free agent claims are locked.') : `Free agent pick limit reached (${maxClaims} allowed).`}
                     </p>
                   )}
                   {!dropPickId && userTeamPicks.length > 0 && (
@@ -472,7 +591,7 @@ export default function FreeAgentsPage() {
                           />
                         ))}
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-1">{pokemon.cost} pts</div>
+                      <div className="text-[10px] text-muted-foreground mt-1">{priceOf(pokemon)}</div>
                       {needs.length > 0 && (
                         <div className="mt-1 text-[11px] leading-snug text-green-800 dark:text-green-400">{needsMet(pokemon, needs, prepData).map(n => n.label).join(', ')}</div>
                       )}
@@ -513,11 +632,11 @@ export default function FreeAgentsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                {waiverHistory.length === 0 ? (
+                {pastClaims.length === 0 ? (
                   <p className="text-center text-muted-foreground py-6">No waiver transactions yet.</p>
                 ) : (
                   <div className="space-y-2">
-                    {waiverHistory.map(claim => {
+                    {pastClaims.map(claim => {
                       const team = league.teams.find(t => t.id === claim.teamId)
                       const colors = teamColorMap.get(claim.teamId)
                       return (
@@ -534,6 +653,7 @@ export default function FreeAgentsPage() {
                                 <span className={colors?.badge ? `px-1 rounded ${colors.badge}` : ''}>
                                   {team?.name || 'Unknown'}
                                 </span>
+                                {claim.notes && <span className="block break-words">{claim.notes}</span>}
                               </div>
                             </div>
                           </div>

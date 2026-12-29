@@ -7,8 +7,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { HotkeyHelp } from '@/components/draft/room/HotkeyHelp'
+import { PresenceRow } from '@/components/draft/room/PresenceRow'
 import { TeamNeeds } from '@/components/draft/room/TeamNeeds'
 import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
+import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
+import { autoPickNotice } from '@/lib/auto-pick-notice'
+import { notify } from '@/lib/notifications'
 import type { PrepData } from '@/lib/prep/types'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { formatPokemonName, getTypeColor, getTypeTextColor } from '@/utils/pokemon'
@@ -94,7 +98,9 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
     return () => clearTimeout(id)
   }, [state, seat, userSeat, done, onStateChange])
 
-  // Optional pick timer: on expiry the first legal queued Pokemon is drafted, else the best legal pick.
+  useTurnTitleFlash(userTurn && !done)
+
+  // Optional pick timer: on expiry the first legal queued Pokemon is drafted, else the highest-priced legal one, as in a real draft.
   useEffect(() => {
     if (!userTurn || timer <= 0) return
     setSecondsLeft(timer)
@@ -104,9 +110,13 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
       setSecondsLeft(Math.max(0, left))
       if (left <= 0) {
         clearInterval(id)
-        const queued = (state.queue ?? []).find((q) => legalPicks(state, userSeat).some((p) => p.id === q))
-        const pick = queued ?? choosePick(state, userSeat, rngForTurn(state), 'normal')?.id
-        if (pick) onStateChange(applyPick(state, pick))
+        const legal = legalPicks(state, userSeat)
+        const queued = (state.queue ?? []).map((q) => legal.find((p) => p.id === q)).find(Boolean)
+        const pick = queued ?? [...legal].sort((a, b) => b.cost - a.cost || b.bst - a.bst)[0]
+        if (!pick) return
+        const { title, message } = autoPickNotice({ name: pick.name, source: queued ? 'queue' : 'best_available', own: true })
+        notify.info(title, message, { duration: 10000 })
+        onStateChange(applyPick(state, pick.id))
       }
     }, 250)
     return () => clearInterval(id)
@@ -241,6 +251,13 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   return (
     <div ref={board} data-mock-board className="space-y-3">
       {notice && <p className="rounded-xl border bg-muted/50 px-4 py-2 text-sm">{notice}</p>}
+
+      {/* Everyone is on this device: bots are always here, you are while the page is open. */}
+      {!done && (
+        <PresenceRow
+          rows={state.teams.map((team, i) => ({ teamId: String(i), name: team.name, presence: 'online', isViewer: false, onClock: i === seat }))}
+        />
+      )}
 
       <div className="sticky top-[var(--app-header-height,51px)] z-20 space-y-2 bg-background py-2">
         <div

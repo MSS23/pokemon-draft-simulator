@@ -13,12 +13,13 @@ vi.mock('@/lib/supabase', () => ({ supabase: null }))
 vi.mock('@/lib/user-session', () => ({ UserSessionService: { getOrCreateSession: async () => ({ userId: 'guest' }) } }))
 vi.mock('@/lib/league-service', () => ({ LeagueService: { getLeague: async () => ({ id: 'L1', name: 'Rage', draftId: 'D1', teams: [] }), getLeagueSettings: async () => ({}) } }))
 vi.mock('@/lib/waiver-service', () => ({ WaiverService: {
-  getDraftedPokemonIds: async () => new Set(['4']), getWaiverSettings: async () => ({ allowInSeasonWaivers: true }), getWaiverHistory: async () => [],
+  getDraftedPokemonIds: async () => new Set(['4']), getDraftPrices: async () => { throw new Error('offline') }, getWaiverSettings: async () => ({ allowInSeasonWaivers: true }), getWaiverHistory: async () => [],
 } }))
 const mon = (id: string, name: string, type: string, abilities: string[] = []) => ({ id, name, types: [{ name: type, color: '#000' }], abilities, cost: 10, stats: { total: 500, speed: 80 } })
 vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: () => ({ isLoading: false, data: [
   mon('1', 'Garchomp', 'dragon'), mon('2', 'Arcanine', 'fire', ['intimidate']), mon('3', 'Kangaskhan', 'normal'), mon('4', 'Incineroar', 'fire', ['intimidate']),
 ] }) }))
+vi.mock('@/hooks/useFormePricedPool', () => ({ useFormePricedPool: (pokemon: unknown) => ({ pokemon, formeLocks: {} }) }))
 vi.mock('@/hooks/usePrepData', () => ({ usePrepData: () => nav.moves }))
 
 import FreeAgentsPage from '@/app/league/[id]/free-agents/page'

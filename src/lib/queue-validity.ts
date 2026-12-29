@@ -38,6 +38,8 @@ export interface QueueContext {
   priceCaps?: PriceCap[]
   /** Cheapest legal cost; reserved for every slot still empty after this pick. */
   minPokemonCost?: number
+  /** Pokémon after which the rest of the roster cannot be filled (unsafePicks: one forme per species). */
+  unsafeIds?: ReadonlySet<string>
   /** Pokémon already drafted by any team (entry ids, so forms are distinct). */
   draftedPokemonIds?: Iterable<string>
 }
@@ -60,7 +62,7 @@ export interface QueueEvaluation {
   validCount: number
 }
 
-const capLabel = (cap: PriceCap) =>
+export const capLabel = (cap: PriceCap) =>
   cap.maxCost === undefined ? `${cap.minCost}+ pts` : cap.minCost === cap.maxCost ? `${cap.minCost} pts` : `${cap.minCost}-${cap.maxCost} pts`
 
 export const costInCap = (cost: number, cap: PriceCap) =>
@@ -114,6 +116,11 @@ export function evaluateQueueItem(
         message: `Leaves ${left} pts for ${slotsAfter} more slot${slotsAfter === 1 ? '' : 's'} (need ${reserve})`,
       })
     }
+  }
+
+  // The flat reserve cannot see that a forme takes its cheaper sibling out of the pool.
+  if (issues.length === 0 && ctx.unsafeIds?.has(item.pokemonId)) {
+    issues.push({ code: 'reserve', message: 'Leaves too few points to fill your roster' })
   }
 
   return { valid: issues.length === 0, drafted: false, issues }

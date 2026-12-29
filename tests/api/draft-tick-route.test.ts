@@ -15,6 +15,7 @@ const tick = vi.fn()
 vi.mock('@/lib/draft-tick', () => ({ processDraftTick: (id: string) => tick(id) }))
 
 let participants: string[] = []
+let teamOf: Record<string, string | null> = {}
 let participantError: { message: string } | null = null
 vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
@@ -24,7 +25,7 @@ vi.mock('@/lib/supabase-server', () => ({
       builder.select = () => builder
       builder.limit = () => builder
       builder.eq = (col: string, val: string) => { if (col === 'user_id') userId = val; return builder }
-      builder.maybeSingle = async () => ({ data: participantError ? null : participants.includes(userId) ? { id: 'p1' } : null, error: participantError })
+      builder.maybeSingle = async () => ({ data: participantError ? null : participants.includes(userId) ? { id: 'p1', team_id: teamOf[userId] ?? null } : null, error: participantError })
       return builder
     },
   }),
@@ -45,6 +46,7 @@ describe('/api/draft/[id]/tick auth', () => {
     currentUser = null
     participantError = null
     participants = ['user_host', 'guest-abc']
+    teamOf = {}
     process.env.CRON_SECRET = 'cron-secret'
     tick.mockResolvedValue({ draftId: DRAFT, action: 'none', detail: 'raw rpc error text' })
   })
@@ -84,6 +86,27 @@ describe('/api/draft/[id]/tick auth', () => {
     currentUser = 'user_host'
     tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu' })
     expect((await (await callTick()).json()).detail).toBe('Pikachu')
+  })
+
+  it('says where the pick came from to the picking team only', async () => {
+    participants = ['picker', 'rival', 'spectator']
+    teamOf = { picker: 'A', rival: 'B', spectator: null }
+    const toast = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', turn: 4 }
+    tick.mockResolvedValue({ ...toast, source: 'queue', teamId: 'A' })
+    const bodyFor = async (user: string | null, headers?: Record<string, string>) => { currentUser = user; return (await callTick(headers)).json() }
+    expect(await bodyFor('picker')).toEqual({ ...toast, source: 'queue' })
+    for (const other of ['rival', 'spectator']) expect(await bodyFor(other)).toEqual(toast)
+    expect(await bodyFor(null, { authorization: 'Bearer cron-secret' })).toEqual(toast)
+    // Anyone can send a guest cookie with the picking team's participant id.
+    currentUser = null
+    for (const id of ['picker', 'guest-picker']) {
+      participants.push('guest-picker')
+      teamOf['guest-picker'] = 'A'
+      expect(await (await callTick({}, id)).json()).toEqual(toast)
+    }
+    // A result without a team never matches a spectator, who has none either.
+    tick.mockResolvedValue({ ...toast, source: 'queue' })
+    expect(await bodyFor('spectator')).toEqual(toast)
   })
 
   it('accepts a guest cookie participant (spectators included)', async () => {

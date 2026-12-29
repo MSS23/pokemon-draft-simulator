@@ -52,6 +52,7 @@ export async function POST(
   }
 
   try {
+    let callerTeamId: string | null = null
     if (!hasCronSecret(request)) {
       const { userId } = await auth()
       const callerId = userId ?? request.cookies.get(GUEST_COOKIE_NAME)?.value
@@ -60,7 +61,7 @@ export async function POST(
       }
       const { data: participant, error: participantError } = await createServiceRoleClient()
         .from('participants')
-        .select('id')
+        .select('id, team_id')
         .eq('draft_id', id)
         .eq('user_id', callerId)
         .limit(1)
@@ -69,6 +70,9 @@ export async function POST(
       if (!participant) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
+      // The guest cookie is not proof of who this is, and participant ids are public in the
+      // room, so a guest may tick but is never treated as a team's owner.
+      callerTeamId = userId ? participant.team_id : null
     }
 
     const result = await processDraftTick(id)
@@ -76,9 +80,16 @@ export async function POST(
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
     }
     // detail can carry raw RPC error text; only the auto-picked species name
-    // is meant for the client toast.
+    // is meant for the client toast. `source` says whether it was queued, which
+    // only the picking team, signed in, may know.
     const body = result.action === 'auto_picked'
-      ? result
+      ? {
+          draftId: result.draftId,
+          action: result.action,
+          detail: result.detail,
+          turn: result.turn,
+          ...(callerTeamId !== null && callerTeamId === result.teamId && { source: result.source }),
+        }
       : { draftId: result.draftId, action: result.action }
     return NextResponse.json(body, {
       status: 200,

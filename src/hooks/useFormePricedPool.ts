@@ -22,18 +22,21 @@ export function useFormePricedPool(
   const separate = pricing.mode === 'separate' && !!formatId && formatId !== 'custom'
   const { data: rows } = useQuery({ queryKey: ['pokemon-forms'], queryFn: () => loadPokemonForms(), enabled: separate, staleTime: Infinity })
 
+  // The groups stored at creation say which formes the server allowed; trust them over a newer catalogue.
+  const stored = Object.keys(pricing.groups).length > 0
+  const plan = useMemo(
+    () => (separate && pool && rows && formatId ? planFormesForFormat(formatId, pool, rows, pricing) : null),
+    [separate, pool, rows, formatId, pricing],
+  )
   const pokemon = useMemo(() => {
-    if (!separate || !pool || !rows || !formatId) return pool
-    const plan = planFormesForFormat(formatId, pool, rows, pricing)
-    // The groups stored at creation say which formes the server allowed; trust them over a newer catalogue.
-    const stored = Object.keys(pricing.groups).length > 0
+    if (!plan || !pool) return pool
     const extra = plan.added.filter(a => !stored || pricing.groups[a.form.id]).map(a => pokemonFromIndex(a.form.row, a.cost))
     return extra.length ? [...pool, ...extra] : pool
-  }, [separate, pool, rows, formatId, pricing])
+  }, [plan, stored, pool, pricing])
 
   const locks = useMemo(
-    () => (separate && pricing.exclusive ? formeLocks(draftedIds, pricing.groups) : NO_LOCKS),
-    [separate, pricing, draftedIds],
+    () => (separate && pricing.exclusive ? formeLocks(draftedIds, stored ? pricing.groups : plan?.groups ?? {}) : NO_LOCKS),
+    [separate, pricing, stored, plan, draftedIds],
   )
   return { pokemon, formeLocks: locks }
 }

@@ -57,6 +57,7 @@ import { CommissionerService, type Announcement } from '@/lib/commissioner-servi
 import { createLogger } from '@/lib/logger'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { countryFlag } from '@/lib/countries'
+import { LeagueTradeHistory } from '@/components/league/trades/TradeTimeline'
 import { PlayerProfileService } from '@/lib/player-profile-service'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -686,6 +687,7 @@ export default function LeaguePage() {
                 </Link>
               ))}
             </section>
+            <LeagueTradeHistory leagueId={leagueId} />
           </aside>
         </div>
         <div id="record-week" className="scroll-mt-32" />

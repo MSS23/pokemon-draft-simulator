@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { unsafePicks } from '@/utils/budget-feasibility'
 import {
   evaluateQueue,
   evaluateQueueItem,
@@ -61,6 +62,20 @@ describe('evaluateQueueItem', () => {
   it('does not double-report reserve when already unaffordable', () => {
     const v = evaluateQueueItem(item('a', '6', 99), { ...base, minPokemonCost: 5 })
     expect(v.issues.map(i => i.code)).toEqual(['unaffordable'])
+  })
+
+  it('refuses a forme that leaves too few points because its cheaper sibling goes with it', () => {
+    const pool = [{ id: 'base', cost: 1 }, { id: 'mega', cost: 9 }, { id: 'other', cost: 3 }]
+    const ctx = (species: Record<string, string>, budgetRemaining = 10): QueueContext =>
+      ({ budgetRemaining, rosterCosts: [], maxPokemonPerTeam: 2, minPokemonCost: 1, unsafeIds: unsafePicks(pool, species, budgetRemaining, 2) })
+    const kin = { base: 'mon', mega: 'mon' }
+    expect(evaluateQueueItem(item('a', 'mega', 9), ctx(kin)).issues).toEqual([{ code: 'reserve', message: 'Leaves too few points to fill your roster' }])
+    expect(evaluateQueueItem(item('a', 'mega', 9), ctx({})).valid).toBe(true)
+    expect(evaluateQueueItem(item('a', 'mega', 9), ctx(kin, 12)).valid).toBe(true)
+    // The queue goes on to the next one.
+    expect(evaluateQueue([item('a', 'mega', 9), item('b', 'other', 3)], ctx(kin)).firstValidId).toBe('b')
+    // A roster nobody can fill any more holds nothing back.
+    expect(unsafePicks(pool, kin, 10, 5).size).toBe(0)
   })
 
   it('flags a full roster', () => {

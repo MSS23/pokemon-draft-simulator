@@ -16,6 +16,22 @@ export interface BudgetStatus {
 }
 
 /**
+ * Costs the open slots can count on, ascending: one per Pokemon, and only the cheapest forme of
+ * a species whose formes exclude each other (`species`: draft id -> species slug).
+ */
+export function openSlotCosts(
+  available: ReadonlyArray<{ id: string; cost: number }>,
+  species: Readonly<Record<string, string>> = {},
+): number[] {
+  const cheapest = new Map<string, number>()
+  for (const { id, cost } of available) {
+    const key = species[id] ? `species ${species[id]}` : id
+    cheapest.set(key, Math.min(cost, cheapest.get(key) ?? Infinity))
+  }
+  return [...cheapest.values()].sort((a, b) => a - b)
+}
+
+/**
  * Returns the maximum cost a player can spend on their NEXT pick
  * while still being able to fill all remaining slots with the
  * cheapest available Pokemon.
@@ -34,20 +50,18 @@ export function getMaxAffordableCost(
   if (remainingSlots === 1) return budgetRemaining
   if (availableCosts.length < remainingSlots) return 0
 
-  // Reserve budget for the cheapest (remainingSlots - 1) Pokemon
-  // to fill the other slots after this pick
-  let reservedCost = 0
-  for (let i = 0; i < remainingSlots - 1; i++) {
-    reservedCost += availableCosts[i]
-  }
-
-  const max = Math.max(0, budgetRemaining - reservedCost)
   // The roster can no longer be filled, so the reserve would lock every card
   // while the server (make_draft_pick) still accepts a pick: the draft then
   // never ended. Stop reserving and let the team take what it can afford.
-  if (max < availableCosts[0]) return budgetRemaining
-  return max
+  if (sumOfCheapest(availableCosts, remainingSlots) > budgetRemaining) return budgetRemaining
+
+  // Reserve budget for the cheapest (remainingSlots - 1) Pokemon
+  // to fill the other slots after this pick
+  return budgetRemaining - sumOfCheapest(availableCosts, remainingSlots - 1)
 }
+
+const sumOfCheapest = (sortedCosts: number[], count: number): number =>
+  sortedCosts.slice(0, count).reduce((sum, cost) => sum + cost, 0)
 
 /**
  * Highest auction bid that still leaves `minBid` for every other open slot, the same reserve the
@@ -80,15 +94,61 @@ export function bidProblem(
 /**
  * Checks whether picking a Pokemon at the given cost is safe —
  * meaning the player can still fill all remaining slots afterward.
+ *
+ * @param speciesCost - What `availableCosts` holds for this Pokemon's species: its cheapest forme,
+ *   which leaves the pool together with the picked one, so it cannot fill a later slot.
  */
 export function isPickSafe(
   cost: number,
   budgetRemaining: number,
   remainingSlots: number,
   availableCosts: number[],
+  speciesCost: number = cost,
 ): boolean {
-  const max = getMaxAffordableCost(budgetRemaining, remainingSlots, availableCosts)
-  return cost <= max
+  if (cost > getMaxAffordableCost(budgetRemaining, remainingSlots, availableCosts)) return false
+  if (remainingSlots <= 1) return true
+  const cheapestRoster = sumOfCheapest(availableCosts, remainingSlots)
+  if (cheapestRoster > budgetRemaining) return true // no reserve any more, see getMaxAffordableCost
+  const reserve = speciesCost <= availableCosts[remainingSlots - 2]
+    ? cheapestRoster - speciesCost
+    : sumOfCheapest(availableCosts, remainingSlots - 1)
+  return cost + reserve <= budgetRemaining
+}
+
+/**
+ * Ids after which the rest of the roster can no longer be filled (isPickSafe, one forme per species).
+ * Empty when the pool is too small to fill it anyway: then nothing is worth holding back for.
+ */
+export function unsafePicks(
+  available: ReadonlyArray<{ id: string; cost: number }>,
+  species: Readonly<Record<string, string>>,
+  budgetRemaining: number,
+  remainingSlots: number,
+): Set<string> {
+  const costs = openSlotCosts(available, species)
+  if (costs.length < remainingSlots) return new Set()
+  const cheapest = new Map<string, number>()
+  for (const { id, cost } of available) {
+    if (species[id]) cheapest.set(species[id], Math.min(cost, cheapest.get(species[id]) ?? Infinity))
+  }
+  return new Set(available
+    .filter(({ id, cost }) => !isPickSafe(cost, budgetRemaining, remainingSlots, costs, cheapest.get(species[id])))
+    .map(p => p.id))
+}
+
+/**
+ * The unsafePicks within getMaxAffordableCost, which still leave the roster unfillable, because the reserve
+ * counted a cheaper forme of the same species. Always empty when formes do not exclude each other.
+ */
+export function unsafeFormes(
+  available: ReadonlyArray<{ id: string; cost: number }>,
+  species: Readonly<Record<string, string>>,
+  budgetRemaining: number,
+  remainingSlots: number,
+): Set<string> {
+  const max = getMaxAffordableCost(budgetRemaining, remainingSlots, openSlotCosts(available, species))
+  const unsafe = unsafePicks(available, species, budgetRemaining, remainingSlots)
+  return new Set(available.filter(p => p.cost <= max && unsafe.has(p.id)).map(p => p.id))
 }
 
 /**

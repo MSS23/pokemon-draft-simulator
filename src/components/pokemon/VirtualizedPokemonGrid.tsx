@@ -25,6 +25,7 @@ interface VirtualizedPokemonGridProps {
   showQuickDraft?: boolean
   budgetRemaining?: number
   maxAffordableCost?: number
+  unsafeIds?: ReadonlySet<string>
   draftedByTeamMap?: Record<string, string>
   isTiered?: boolean
   tierConfig?: { tiers: import('@/types').TierDefinition[] }
@@ -127,6 +128,7 @@ export default function VirtualizedPokemonGrid({
   showQuickDraft = false,
   budgetRemaining,
   maxAffordableCost,
+  unsafeIds,
   draftedByTeamMap = {},
   isTiered,
   tierConfig,
@@ -251,7 +253,7 @@ export default function VirtualizedPokemonGrid({
                     isUnsafe={
                       !isTiered &&
                       maxAffordableCost !== undefined &&
-                      p.cost > maxAffordableCost &&
+                      (p.cost > maxAffordableCost || !!unsafeIds?.has(p.id)) &&
                       (budgetRemaining === undefined || p.cost <= budgetRemaining)
                     }
                     showCost={showCost}

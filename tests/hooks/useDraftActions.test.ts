@@ -44,7 +44,8 @@ function makeState() {
   }
 }
 
-function renderActions() {
+type Feasibility = Parameters<typeof useDraftActions>[0]['budgetFeasibility']
+function renderActions(budgetFeasibility: Feasibility = null) {
   const state = makeState()
   return renderHook(() => useDraftActions({
     draftState: state,
@@ -57,8 +58,7 @@ function renderActions() {
     isAuctionDraft: false,
     userTeam: state.teams[0],
     currentTeam: state.teams[0],
-    budgetFeasibility: null,
-    availablePokemon: [],
+    budgetFeasibility,
     shouldShowNotification: () => true,
     transformDraftState: vi.fn(() => state),
     requestBrowserNotificationPermission: vi.fn(),
@@ -69,6 +69,15 @@ function renderActions() {
 describe('useDraftActions', () => {
   beforeEach(() => {
     useDraftStore.getState().setWishlistItems([])
+  })
+
+  it('opens no confirmation for a forme whose cheaper sibling the reserve counted on', () => {
+    const { result } = renderActions({ maxAffordableCost: 10, remainingSlots: 2, unsafeIds: new Set(['25']) })
+    act(() => result.current.handleInitiateDraft(pokemon))
+    expect(h.notify.error).toHaveBeenCalledWith('Pick Blocked', expect.stringContaining('cheaper formes'), expect.anything())
+    expect(result.current.isConfirmationOpen).toBe(false)
+    act(() => result.current.handleInitiateDraft({ ...pokemon, id: '26' }))
+    expect(result.current.isConfirmationOpen).toBe(true)
   })
 
   it('writes the wishlist row with participants.id, not the user id (H-02)', async () => {

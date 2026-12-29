@@ -50,6 +50,7 @@ export default function WishlistManager({
   maxPokemonPerTeam,
   priceCaps,
   minPokemonCost,
+  unsafeIds,
   draftedPokemonIds,
   autoDraft,
   searchPool,
@@ -66,6 +67,7 @@ export default function WishlistManager({
     maxPokemonPerTeam,
     priceCaps,
     minPokemonCost,
+    unsafeIds,
     draftedPokemonIds,
   })
   const nextPick = userWishlist.find(item => item.id === evaluation.firstValidId) ?? null
