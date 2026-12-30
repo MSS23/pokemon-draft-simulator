@@ -8,6 +8,7 @@
  * differential, then name. It is computed here from the league's matches
  * and match_games rows, so no RPC change is needed.
  */
+import { keptSeries, seriesConflict } from '@/lib/scouting'
 
 export type StandingsTiebreak = 'ko_diff' | 'record_game_diff_h2h'
 
@@ -48,18 +49,35 @@ export interface StandingsMatch {
   homeScore: number | null
   awayScore: number | null
   notes?: string | null
+  /** Games won [home, away] counted from match_games, for results whose notes do not say. */
+  gameWins?: [number, number]
 }
 
-/** Imported final scores have no per-game order. Never infer individual games. */
+/**
+ * Games won [home, away] in a completed match: what the commissioner or an import recorded, else the coaches'
+ * kept submission, else the saved games. A pair that contradicts the winner is skipped. Never infer individual games.
+ * Null when the coaches sent different series and nobody approved one: the saved games are one coach's too.
+ */
 export function reportedSeries(m: StandingsMatch): [number, number] | null {
-  if (!m.notes || m.status !== 'completed') return null
-  try {
-    const pair = JSON.parse(m.notes)?.reportedSeries
-    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n => Number.isInteger(n) && n >= 0 && n <= 3)) return null
+  if (m.status !== 'completed') return null
+  let notes: Record<string, unknown> = {}
+  try { notes = Object(JSON.parse(m.notes ?? 'null')) } catch { /* legacy plain-text note */ }
+  for (const pair of [notes.reportedSeries, keptSeries(notes), seriesConflict(notes) ? null : m.gameWins]) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n => Number.isInteger(n) && n >= 0 && n <= 3)) continue
     const [home, away] = pair
-    if (home === away || m.winnerTeamId !== (home > away ? m.homeTeamId : m.awayTeamId)) return null
-    return [home, away]
-  } catch { return null }
+    if (home !== away && m.winnerTeamId === (home > away ? m.homeTeamId : m.awayTeamId)) return [home, away]
+  }
+  return null
+}
+
+/**
+ * The score [home, away] to print for a completed match, the same on every page: games won. homeScore / awayScore
+ * are KO totals, so a series entered with game winners only is 0-0 there. A best of one shows its KOs when it has any.
+ */
+export function matchScore(m: StandingsMatch): [number, number] {
+  const kos: [number, number] = [m.homeScore ?? 0, m.awayScore ?? 0]
+  const series = reportedSeries(m)
+  return series && (series[0] + series[1] > 1 || kos[0] + kos[1] === 0) ? series : kos
 }
 
 export interface StandingsGame {
@@ -112,8 +130,9 @@ function countedMatches(matches: StandingsMatch[]): StandingsMatch[] {
 
 /**
  * Per-team record from completed matches. Game difference comes from
- * match_games winners; a completed match with no game rows counts as a 1-0
- * series for the winner (0-0 for a draw) and sets gameDiffEstimated.
+ * reportedSeries, the series every page prints, so match_games never overrules
+ * it. A result with no series that fits its winner counts as 1-0 (0-0 for a
+ * draw) and sets gameDiffEstimated.
  */
 export function computeTeamRecords(
   teamIds: string[],
@@ -132,19 +151,11 @@ export function computeTeamRecords(
   for (const m of countedMatches(matches)) {
     const home = records.get(m.homeTeamId)
     const away = records.get(m.awayTeamId)
-    const matchGames = gamesByMatch.get(m.id)
-    const reported = reportedSeries(m)
-    let homeGames: number
-    let awayGames: number
-    if (matchGames && matchGames.length > 0) {
-      homeGames = matchGames.filter(g => g.winnerTeamId === m.homeTeamId).length
-      awayGames = matchGames.filter(g => g.winnerTeamId === m.awayTeamId).length
-    } else if (reported) {
-      ;[homeGames, awayGames] = reported
-    } else {
-      homeGames = m.winnerTeamId === m.homeTeamId ? 1 : 0
-      awayGames = m.winnerTeamId === m.awayTeamId ? 1 : 0
-    }
+    const won = (teamId: string) => (gamesByMatch.get(m.id) ?? []).filter(g => g.winnerTeamId === teamId).length
+    const gameWins: [number, number] = [won(m.homeTeamId), won(m.awayTeamId)]
+    const drawn = !m.winnerTeamId && gameWins[0] > 0 && gameWins[0] === gameWins[1]
+    const series = drawn ? gameWins : reportedSeries({ ...m, gameWins })
+    const [homeGames, awayGames] = series ?? [m.winnerTeamId === m.homeTeamId ? 1 : 0, m.winnerTeamId === m.awayTeamId ? 1 : 0]
     const sides: [TeamRecord | undefined, string, number, number, number, number][] = [
       [home, m.homeTeamId, homeGames, awayGames, m.homeScore ?? 0, m.awayScore ?? 0],
       [away, m.awayTeamId, awayGames, homeGames, m.awayScore ?? 0, m.homeScore ?? 0],
@@ -159,7 +170,7 @@ export function computeTeamRecords(
       r.gamesLost += gl
       r.koFor += kf
       r.koAgainst += ka
-      if (!matchGames?.length && !reported) r.gameDiffEstimated = true
+      if (!series) r.gameDiffEstimated = true
     }
   }
   for (const r of records.values()) {

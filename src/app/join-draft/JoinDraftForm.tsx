@@ -48,7 +48,6 @@ export function JoinDraftForm() {
     roomCode: searchParams.get("code") || "",
     password: "",
   });
-  const [joinAsSpectator, setJoinAsSpectator] = useState(false);
   const [requiresPassword, setRequiresPassword] = useState(false);
 
   const lookupSequence = useRef(0);
@@ -58,7 +57,6 @@ export function JoinDraftForm() {
       lookupSequence.current++;
       setIsJoining(false);
       setRequiresPassword(false);
-      setJoinAsSpectator(false);
       setError("");
       setDraftInfo(null);
     }
@@ -99,18 +97,18 @@ export function JoinDraftForm() {
     }
   }, [formData.roomCode]);
 
-  const handleJoinDraft = async () => {
-    if (!userDisplayName.trim()) {
+  const handleJoinDraft = async (asSpectator: boolean) => {
+    if (!asSpectator && !userDisplayName.trim()) {
       setError("Please wait for your profile to load");
       return;
     }
 
-    if (!joinAsSpectator && !formData.teamName.trim()) {
-      setError("Please enter a team name or join as spectator");
+    if (!asSpectator && !formData.teamName.trim()) {
+      setError("Please enter a team name");
       return;
     }
 
-    if (!joinAsSpectator) {
+    if (!asSpectator) {
       const teamCheck = validateName(formData.teamName, { fieldLabel: 'Team name', maxLength: 50 });
       if (!teamCheck.ok) { setError(teamCheck.reason!); return; }
     }
@@ -131,7 +129,7 @@ export function JoinDraftForm() {
       const { grantDraftAccess } = await import("@/lib/draft-access");
 
       // /api/draft/join checks the password server-side (401/429 surface via the catch below).
-      if (joinAsSpectator) {
+      if (asSpectator) {
         // Join as spectator (no team)
         await DraftService.joinAsSpectator({
           roomCode: formData.roomCode,
@@ -259,7 +257,7 @@ export function JoinDraftForm() {
   const isFormValid =
     userDisplayName.trim() &&
     formData.roomCode.trim() &&
-    (joinAsSpectator || formData.teamName.trim());
+    formData.teamName.trim();
 
   return (
     <SidebarLayout>
@@ -395,27 +393,18 @@ export function JoinDraftForm() {
                           htmlFor="teamName"
                           className="text-sm font-medium"
                         >
-                          {joinAsSpectator ? "Join Mode" : "Team Name"}
+                          Team Name
                         </Label>
-                        {joinAsSpectator ? (
-                          <div className="flex items-center justify-center h-10 bg-info/10 border border-info/20 rounded-md">
-                            <div className="flex items-center gap-2 text-info text-sm font-medium">
-                              <Eye className="h-4 w-4" />
-                              Joining as Spectator
-                            </div>
-                          </div>
-                        ) : (
-                          <Input
-                            id="teamName"
-                            placeholder="Enter team name"
-                            value={formData.teamName}
-                            onChange={(e) =>
-                              handleInputChange("teamName", e.target.value)
-                            }
-                            className="min-h-11"
-                            aria-required="true"
-                          />
-                        )}
+                        <Input
+                          id="teamName"
+                          placeholder="Enter team name"
+                          value={formData.teamName}
+                          onChange={(e) =>
+                            handleInputChange("teamName", e.target.value)
+                          }
+                          className="min-h-11"
+                          aria-required="true"
+                        />
                       </div>
                     </div>
 
@@ -446,23 +435,23 @@ export function JoinDraftForm() {
                       </div>
                     )}
 
-                    {/* Spectator Mode Toggle */}
+                    {/* Spectate: opens the room at once, no team needed */}
                     <div className="pt-4 border-t border-border">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <h4 className="text-sm font-medium">Join as Spectator</h4>
-                          <p className="text-xs text-muted-foreground">Watch the draft without participating</p>
+                          <h4 className="text-sm font-medium">Just watching?</h4>
+                          <p className="text-xs text-muted-foreground">Open the room now, no team needed</p>
                         </div>
                         <Button
                           type="button"
-                          variant={joinAsSpectator ? "default" : "outline"}
+                          variant="outline"
                           size="sm"
-                          aria-pressed={joinAsSpectator}
-                          onClick={() => setJoinAsSpectator(!joinAsSpectator)}
+                          onClick={() => handleJoinDraft(true)}
+                          disabled={isJoining}
                           className="min-h-11 flex items-center gap-2"
                         >
                           <Eye className="h-4 w-4" />
-                          {joinAsSpectator ? "Spectating" : "Spectate"}
+                          Spectate
                         </Button>
                       </div>
                     </div>
@@ -480,7 +469,7 @@ export function JoinDraftForm() {
                 </Button>
                 {draftInfo && (
                   <Button
-                    onClick={handleJoinDraft}
+                    onClick={() => handleJoinDraft(false)}
                     disabled={!isFormValid || isJoining}
                     className="flex-1"
                   >

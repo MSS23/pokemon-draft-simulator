@@ -158,19 +158,21 @@ function parseNotes(notes: string | null): Record<string, unknown> {
 }
 
 /**
- * The submission whose report a completed match keeps. Once a side is approved, only that side counts, even
- * when it sent no report: the other one describes a result that was rejected. `approvedSide: null` = the
- * commissioner entered another score than either coach, so neither counts. No approval recorded = the coaches
- * agreed: the side that sent a report, home first.
+ * The submission a completed match keeps, when it `has` what the caller needs. Once a side is approved, only
+ * that side counts, even when it lacks it: the other one describes a result that was rejected. `approvedSide:
+ * null` = the commissioner entered another score than either coach, so neither counts. No approval recorded =
+ * the coaches agreed: the side that has it, home first.
  */
-function reportOf(notes: Record<string, unknown>): Record<string, unknown> | null {
+function keptSubmission(notes: Record<string, unknown>, has: (sub: Record<string, unknown>) => boolean): Record<string, unknown> | null {
   const subs = isObj(notes.submissions) ? notes.submissions : {}
-  const withReport = (s: unknown) => (isObj(s) && isObj(s.report) && Array.isArray(s.report.games) ? s : null)
-  if (notes.approvedSide !== undefined) return withReport(subs[String(notes.approvedSide)])
+  const pick = (s: unknown) => (isObj(s) && has(s) ? s : null)
+  if (notes.approvedSide !== undefined) return pick(subs[String(notes.approvedSide)])
   // Completed over a dispute without an approval (overrides saved before they recorded one).
   if (notes.confirmationStatus === 'disputed') return null
-  return withReport(subs.home) ?? withReport(subs.away)
+  return pick(subs.home) ?? pick(subs.away)
 }
+
+const reportOf = (notes: Record<string, unknown>) => keptSubmission(notes, s => isObj(s.report) && Array.isArray(s.report.games))
 
 /** The games of a submission that has a report. */
 const gamesOf = (sub: unknown): Record<string, unknown>[] =>
@@ -191,6 +193,24 @@ function videosByGame(notes: Record<string, unknown>): Map<number, string[]> {
   }
   return out
 }
+
+/** Games won [home, away] in one submission: its report's games, else the series sent without one. Not validated. */
+export function sentSeries(sub: unknown): unknown {
+  const games = gamesOf(sub)
+  if (games.length) return (['home', 'away'] as const).map(side => games.filter(g => g.winner === side).length)
+  return isObj(sub) ? sub.series : undefined
+}
+
+/** The coaches sent different series and nobody approved a side (confirm_match_side compares the winner and KO totals only). */
+export function seriesConflict(notes: Record<string, unknown>): boolean {
+  if (notes.approvedSide !== undefined || !isObj(notes.submissions)) return false
+  const [home, away] = [sentSeries(notes.submissions.home), sentSeries(notes.submissions.away)]
+  return Array.isArray(home) && Array.isArray(away) && home.join() !== away.join()
+}
+
+/** sentSeries() of the submission a completed match keeps; nothing when seriesConflict(). */
+export const keptSeries = (notes: Record<string, unknown>): unknown =>
+  (seriesConflict(notes) ? null : sentSeries(keptSubmission(notes, s => Array.isArray(sentSeries(s)))))
 
 /** The match has a per-game report, so older KO totals are not needed for it. */
 export const hasGameReport = (match: Pick<ScoutMatchRow, 'notes'>): boolean => {

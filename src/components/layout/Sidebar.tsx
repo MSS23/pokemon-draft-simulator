@@ -24,7 +24,7 @@ import { SidebarLink } from './SidebarLink'
 import { supabase } from '@/lib/supabase'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
 
 interface LeagueInfo {
@@ -39,6 +39,8 @@ interface LeagueInfo {
 export function Sidebar({ onClose }: { onClose?: () => void }) {
   const router = useRouter()
   const { user, signOut } = useAuth()
+  // Watching a room is not joining it.
+  const spectating = /^\/spectate\/./.test(usePathname() ?? '')
   const [leagues, setLeagues] = useState<LeagueInfo[]>([])
 
   useEffect(() => {
@@ -137,7 +139,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
         {/* Quick actions */}
         <SidebarSection title="Play">
           <SidebarLink href="/create-draft" icon={Plus} label="New Draft" />
-          <SidebarLink href="/join-draft" icon={UserPlus} label="Join Draft" />
+          {!spectating && <SidebarLink href="/join-draft" icon={UserPlus} label="Join Draft" />}
           <SidebarLink href="/mock-draft" icon={ListChecks} label="Practice Draft" />
           <SidebarLink href="/formats" icon={BookOpen} label="Formats" />
           <SidebarLink href="/create-tournament" icon={Swords} label="New Tournament" />

@@ -3,7 +3,7 @@
  * Centralizes image loading, error handling, and fallback logic
  */
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { getPokemonImageChain, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
 export interface PokemonImageConfig {
@@ -40,11 +40,16 @@ export function usePokemonImage({
 
   // Reset the fallback chain when the Pokemon changes — otherwise a component
   // reused for a new Pokemon stays stuck on the previous one's error state.
-  useEffect(() => {
+  // During render, never in an effect: a cached sprite fires its load event before
+  // effects run, and resetting after it left the sprite invisible for good.
+  const key = `${pokemonId}:${pokemonName}`
+  const [shownKey, setShownKey] = useState(key)
+  if (key !== shownKey) {
+    setShownKey(key)
     setFallbackAttempt(0)
     setImageError(false)
     setIsLoading(true)
-  }, [pokemonId, pokemonName])
+  }
 
   // Showdown gif → PokeAPI gif → official artwork → static PNG → base species (forms)
   const chain = useMemo(() => getPokemonImageChain(pokemonId, pokemonName), [pokemonId, pokemonName])

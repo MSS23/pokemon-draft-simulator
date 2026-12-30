@@ -20,7 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { mapTeamRowFull } from '@/lib/league-service'
+import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { LeagueStatsService } from '@/lib/league-stats-service'
 import { MatchKOService } from '@/lib/match-ko-service'
 import { TeamIdentityModal } from '@/components/league/TeamIdentityModal'
@@ -222,12 +222,14 @@ export default function TeamDetailPage() {
             const opponentId = m.home_team_id === teamId ? m.away_team_id : m.home_team_id
             return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || "Unknown" }
           }))
-          setMatchHistory(matchRows.filter(m => m.status === "completed").map(m => {
+          const completed = matchRows.filter(m => m.status === "completed")
+          const scored = await LeagueService.addGameWins(completed.map(m => ({ id: m.id, notes: m.notes, status: m.status,
+            homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
+            winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })))
+          setMatchHistory(completed.map((m, i) => {
             const isHome = m.home_team_id === teamId
             const opponentId = isHome ? m.away_team_id : m.home_team_id
-            const series = reportedSeries({ id: m.id, notes: m.notes, status: m.status,
-              homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
-              winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })
+            const series = reportedSeries(scored[i])
             const games = series ? (isHome ? series : [...series].reverse()).join('–') : null
             const myScore = (isHome ? m.home_score : m.away_score) ?? 0
             const theirScore = (isHome ? m.away_score : m.home_score) ?? 0

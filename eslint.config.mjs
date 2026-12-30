@@ -24,6 +24,8 @@ const eslintConfig = [
       // Gitignored local output and vendor skill dumps.
       "gate-artifacts/**",
       ".agents/**",
+      // Gitignored Vercel build output left by local releases.
+      ".vercel/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),

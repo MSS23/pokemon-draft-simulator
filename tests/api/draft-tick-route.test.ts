@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase-server', () => ({
       builder.select = () => builder
       builder.limit = () => builder
       builder.eq = (col: string, val: string) => { if (col === 'user_id') userId = val; return builder }
-      builder.maybeSingle = async () => ({ data: participantError ? null : participants.includes(userId) ? { id: 'p1' } : null, error: participantError })
+      builder.maybeSingle = async () => ({ data: participantError ? null : participants.includes(userId) ? { id: `p-${userId}` } : null, error: participantError })
       return builder
     },
   }),
@@ -84,6 +84,39 @@ describe('/api/draft/[id]/tick auth', () => {
     currentUser = 'user_host'
     tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu' })
     expect((await (await callTick()).json()).detail).toBe('Pikachu')
+  })
+
+  describe('a pick that proves a private queue exists', () => {
+    const queuePick = { draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu', participantId: 'p-user_owner', publicAction: 'not_expired' }
+    beforeEach(() => {
+      participants = ['user_owner', 'user_coowner', 'user_rival', 'user_spectator', 'guest-abc']
+      tick.mockResolvedValue(queuePick)
+    })
+
+    it('is reported to the signed-in owner, without the internal fields', async () => {
+      currentUser = 'user_owner'
+      expect(await (await callTick()).json()).toEqual({ draftId: DRAFT, action: 'auto_picked', detail: 'Pikachu' })
+    })
+
+    it.each(['user_coowner', 'user_rival', 'user_spectator'])('looks like a tick that made no pick to %s', async (user) => {
+      currentUser = user
+      const seen = await (await callTick()).text()
+      tick.mockResolvedValue({ draftId: DRAFT, action: 'not_expired' })
+      expect(seen).toBe(await (await callTick()).text())
+    })
+
+    it('stays hidden from a guest cookie, even the queue owner, and from the cron caller', async () => {
+      tick.mockResolvedValue({ ...queuePick, participantId: 'p-guest-abc' })
+      const hidden = { draftId: DRAFT, action: 'not_expired' }
+      expect(await (await callTick({}, 'guest-abc')).json()).toEqual(hidden)
+      expect(await (await callTick({ authorization: 'Bearer cron-secret' })).json()).toEqual(hidden)
+    })
+
+    it('an ordinary timeout pick is still announced to everyone', async () => {
+      currentUser = 'user_rival'
+      tick.mockResolvedValue({ draftId: DRAFT, action: 'auto_picked', detail: 'Magikarp' })
+      expect(await (await callTick()).json()).toEqual({ draftId: DRAFT, action: 'auto_picked', detail: 'Magikarp' })
+    })
   })
 
   it('accepts a guest cookie participant (spectators included)', async () => {

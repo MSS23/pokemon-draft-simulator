@@ -14,17 +14,17 @@ import {
 
 const label = (state: SeriesState, seat: Seat) => state.players[seat].name || 'Opponent'
 
-/** `compact`: always 3 x 2, for the narrow series sidebar where 6 across made the names collide. */
+/** 6 across only where a long name fits its column; `compact` (the narrow series sidebar) is always 3 x 2. */
 function Team({ state, game, seat, viewer, byId, compact = false }: { state: SeriesState; game: PbGame; seat: Seat; viewer: Seat | null; byId: Map<string, MockPokemon>; compact?: boolean }) {
   const mons = teamOf(game, seat).map((id) => byId.get(id)).filter((p): p is MockPokemon => !!p)
   return (
     <div className="min-w-0">
       <p className="text-sm font-semibold">{seat === viewer && label(state, seat) !== 'You' ? `You (${label(state, seat)})` : label(state, seat)}</p>
-      <ul className={compact ? 'mt-1 grid grid-cols-3 gap-x-1 gap-y-2' : 'mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6'}>
+      <ul className={compact ? 'mt-1 grid grid-cols-3 gap-x-1 gap-y-2' : 'mt-1 grid grid-cols-3 gap-1 sm:grid-cols-6 lg:grid-cols-3 xl:grid-cols-6'}>
         {mons.map((p) => (
           <li key={p.id} className="flex min-w-0 flex-col items-center text-center">
             <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="h-10 w-10 object-contain" />
-            <span className="line-clamp-2 break-words text-[11px] leading-tight">{formatPokemonName(p.name)}</span>
+            <span className="w-full break-words text-[11px] leading-tight">{formatPokemonName(p.name)}</span>
           </li>
         ))}
       </ul>
@@ -99,7 +99,7 @@ export function PbResult({ state, seat, byId, onCommand, busy }: {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-3">
         {((seat === 1 ? [1, 0] : [0, 1]) as Seat[]).map((s) => <Team key={s} state={state} game={game} seat={s} viewer={seat} byId={byId} />)}
       </div>
 

@@ -19,7 +19,7 @@ import type {
   TeamRow,
 } from '@/types/supabase-helpers'
 import { MatchKOService } from './match-ko-service'
-import { isPlayoffMatch, toStandingsGames, type StandingsGame, type StandingsMatch } from './league-standings'
+import { isPlayoffMatch, matchScore, toStandingsGames, type StandingsGame, type StandingsMatch } from './league-standings'
 import {
   fixtureDate,
   planScheduleReplacement,
@@ -36,6 +36,7 @@ import type { MvpSource } from '@/lib/league-mvp'
 import { pickKeys, hasGameReport, ownerAtMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
 import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
+import { isTestRoom, listedName } from './public-listing'
 
 const log = createLogger('LeagueService')
 
@@ -941,7 +942,7 @@ export class LeagueService {
         status,
         completed_at: status === 'completed' ? now : null,
         updated_at: now,
-        ...(status === 'completed' && { notes: settleSubmissions(match.notes, { status: match.status, winnerTeamId: match.winner_team_id }, result, now) }),
+        ...(status === 'completed' && { notes: this.withSeries(settleSubmissions(match.notes, { status: match.status, winnerTeamId: match.winner_team_id }, result, now), result) }),
       })
       .eq('id', matchId)
       .eq('updated_at', match.updated_at)
@@ -1014,6 +1015,24 @@ export class LeagueService {
     }
   }
 
+  /** Notes that also say how many games each side won, when the caller knows it and somebody won. */
+  private static withSeries(notes: string | null, result: { winnerTeamId: string | null; series?: [number, number] }): string | null {
+    return result.series && result.winnerTeamId ? JSON.stringify({ ...this.parseMatchNotes(notes), reportedSeries: result.series }) : notes
+  }
+
+  /**
+   * Adds games won to completed matches that would print 0-0 although somebody won: results recorded before the
+   * series was saved in the notes. No query when there are none; a failed one leaves the matches as they are.
+   */
+  static async addGameWins<T extends StandingsMatch>(matches: T[]): Promise<T[]> {
+    const blank = matches.filter(m => m.status === 'completed' && m.winnerTeamId && matchScore(m).join() === '0,0')
+    if (!supabase || blank.length === 0) return matches
+    const { data, error } = await supabase.from('match_games').select('match_id, winner_team_id').in('match_id', blank.map(m => m.id))
+    if (error) log.warn('match_games unavailable; some series scores stay 0-0:', error.message)
+    const wins = (matchId: string, teamId: string) => (data ?? []).filter(g => g.match_id === matchId && g.winner_team_id === teamId).length
+    return matches.map(m => (blank.includes(m) ? { ...m, gameWins: [wins(m.id, m.homeTeamId), wins(m.id, m.awayTeamId)] } : m))
+  }
+
   private static assertFinishedSeries(battleFormat: string, series: readonly [number, number] | undefined): void {
     const games = bestOf({ battleFormat })
     if (!series || !isFinalSeries(games, ...series)) {
@@ -1066,6 +1085,7 @@ export class LeagueService {
       awayScore: result.awayScore,
       winnerTeamId: result.winnerTeamId,
       submittedAt: new Date().toISOString(),
+      ...(result.series && { series: result.series }),
     }
     // Participants cannot UPDATE matches directly (migration 050), so replay
     // links ride along in this side's submission.
@@ -1180,8 +1200,9 @@ export class LeagueService {
     // Cast to access joined relations since Supabase Relationships config is empty
     const match = rawMatch as unknown as MatchWithJoins
 
+    const [scored] = await this.addGameWins([mapMatchRow(match)])
     return {
-      ...mapMatchRow(match),
+      ...scored,
       league: mapLeagueRow(match.league),
       homeTeam: mapTeamRowFull(match.home_team),
       awayTeam: mapTeamRowFull(match.away_team),
@@ -1390,7 +1411,7 @@ export class LeagueService {
 
     // Deduplicate by match id (safety net for any duplicate rows in DB)
     const seen = new Set<string>()
-    return matches
+    return this.addGameWins(matches
       .filter((m: MatchWithTeams) => {
         if (seen.has(m.id)) return false
         seen.add(m.id)
@@ -1400,7 +1421,7 @@ export class LeagueService {
         ...mapMatchRow(m),
         homeTeam: mapTeamRowFull(m.home_team),
         awayTeam: mapTeamRowFull(m.away_team),
-      }))
+      })))
   }
 
   /**
@@ -1719,9 +1740,9 @@ export class LeagueService {
       .limit(30)
     if (error) throw new Error('Failed to fetch public leagues')
 
-    return (data ?? []).map(row => ({
+    return (data ?? []).filter(row => !isTestRoom(row)).map(row => ({
       id: row.id,
-      name: row.name,
+      name: listedName(row.name),
       status: row.status,
       currentWeek: row.current_week,
       teamCount: (row.league_teams as unknown as { count: number }[])[0]?.count ?? 0,
@@ -1749,6 +1770,7 @@ export class LeagueService {
         )
       `)
       .eq('drafts.is_public', true)
+      .is('drafts.deleted_at', null)
       .order('updated_at', { ascending: false })
       .limit(options?.limit ?? 30)
 
@@ -1772,8 +1794,10 @@ export class LeagueService {
       league_teams: Array<{ team: TeamRow }>
     }
 
-    return (data as unknown as PublicLeagueJoin[]).map(row => ({
+    const listed = (data as unknown as PublicLeagueJoin[]).filter(row => row.status === 'completed' || !isTestRoom(row))
+    return listed.map(row => ({
       ...mapLeagueRow(row),
+      name: listedName(row.name),
       teams: row.league_teams.map((lt: { team: TeamRow }) => mapTeamRowFull(lt.team)),
       teamCount: row.league_teams.length,
       draftFormat: row.drafts.format,
@@ -2124,14 +2148,14 @@ export class LeagueService {
 
     // Group by week
     const weekMap = new Map<number, (Match & { homeTeam: Team; awayTeam: Team })[]>()
-    for (const m of matches) {
-      const mapped = {
-        ...mapMatchRow(m),
-        homeTeam: mapTeamRowFull(m.home_team),
-        awayTeam: mapTeamRowFull(m.away_team),
-      }
-      if (!weekMap.has(m.week_number)) weekMap.set(m.week_number, [])
-      weekMap.get(m.week_number)!.push(mapped)
+    const mapped = await this.addGameWins(matches.map(m => ({
+      ...mapMatchRow(m),
+      homeTeam: mapTeamRowFull(m.home_team),
+      awayTeam: mapTeamRowFull(m.away_team),
+    })))
+    for (const m of mapped) {
+      if (!weekMap.has(m.weekNumber)) weekMap.set(m.weekNumber, [])
+      weekMap.get(m.weekNumber)!.push(m)
     }
 
     return Array.from(weekMap.entries())

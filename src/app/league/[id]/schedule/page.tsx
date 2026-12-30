@@ -10,6 +10,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { Trophy, CalendarDays, Filter, User } from 'lucide-react'
 import { weekLabel } from '@/lib/league-schedule-view'
+import { matchScore } from '@/lib/league-standings'
 import type { League, Match, Team } from '@/types'
 import { getTeamColor } from '@/utils/team-colors'
 import { createLogger } from '@/lib/logger'
@@ -302,9 +303,9 @@ export default function SchedulePage() {
                               {match.winnerTeamId === match.homeTeamId && (
                                 <Trophy className="h-3 w-3 text-yellow-500 mr-1" aria-label="Winner" />
                               )}
-                              <span className="text-lg font-bold tabular-nums">{match.homeScore}</span>
+                              <span className="text-lg font-bold tabular-nums">{matchScore(match)[0]}</span>
                               <span className="text-xs text-muted-foreground">-</span>
-                              <span className="text-lg font-bold tabular-nums">{match.awayScore}</span>
+                              <span className="text-lg font-bold tabular-nums">{matchScore(match)[1]}</span>
                               {match.winnerTeamId === match.awayTeamId && (
                                 <Trophy className="h-3 w-3 text-yellow-500 ml-1" aria-label="Winner" />
                               )}

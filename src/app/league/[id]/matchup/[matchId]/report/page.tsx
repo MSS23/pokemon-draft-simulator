@@ -17,6 +17,7 @@ import { parseYouTubeUrl } from '@/lib/match-video'
 import { vodKey } from '@/lib/prep/vod-bookmarks'
 import { bestOf, bracketMatchId } from '@/lib/playoffs'
 import { computeCanonicalScore, type GameResultInput } from '@/lib/match-score'
+import { sentSeries } from '@/lib/scouting'
 import { buildSubmittedReport, type ReportGame, type RosterMon, type SubmittedReport, type TeamSide } from '@/lib/match-report'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { friendlyError } from '@/lib/friendly-error'
@@ -236,13 +237,14 @@ export default function MatchReportPage() {
           <div className="mt-2 grid gap-3 md:grid-cols-2">
             {(['home', 'away'] as const).map(side => {
               const sub = subs[side]
+              const series = sentSeries(sub)
               return (
                 <div key={side} className="rounded-lg border p-3 text-sm">
                   <p className="font-semibold">{names[side]}</p>
                   {!sub ? <p className="text-muted-foreground">Not submitted yet.</p> : (
                     <>
                       <p className="tabular-nums">
-                        KOs {home.name} {sub.homeScore}–{sub.awayScore} {away.name} · {sub.winnerTeamId === home.id ? home.name : sub.winnerTeamId === away.id ? away.name : 'no winner'} won
+                        {Array.isArray(series) && `Series ${series.join('–')} · `}KOs {home.name} {sub.homeScore}–{sub.awayScore} {away.name} · {sub.winnerTeamId === home.id ? home.name : sub.winnerTeamId === away.id ? away.name : 'no winner'} won
                       </p>
                       {sub.report?.games.map(g => (
                         <p key={g.gameNumber} className="text-xs text-muted-foreground">

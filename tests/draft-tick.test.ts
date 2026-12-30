@@ -434,12 +434,12 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     dbConfig.tables.drafts = [{ data: activeSnake({ settings: { timeLimit: 60, timeoutAction: 'wishlist_then_skip' } }) }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
     dbConfig.tables.participants = [{ data: [{ id: 'part-1' }] }]
-    dbConfig.tables.wishlist_items = [{ data: [{ pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
+    dbConfig.tables.wishlist_items = [{ data: [{ participant_id: 'part-1', pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
     dbConfig.tables.picks = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
     dbConfig.rpc.system_make_pick = { data: { success: true } }
     const res = await processDraftTick('draft-1')
-    expect(res).toMatchObject({ action: 'auto_picked', detail: 'Pikachu' })
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Pikachu', participantId: 'part-1', publicAction: 'none' })
     expect(dbConfig.rpcCalls).not.toContain('system_timeout_skip')
   })
 
@@ -491,19 +491,22 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     expect((await processDraftTick('draft-1')).action).toBe('not_expired')
   })
 
-  it('auto-draft picks the first valid queued mon at turn start, before the timer', async () => {
-    dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date().toISOString() }) }]
+  it.each([
+    ['timed', { timeLimit: 60 }, 'not_expired'],
+    ['untimed', {}, 'none'],
+  ])('auto-draft picks the first valid queued mon at turn start (%s) and says what outsiders may see', async (_label, settings, publicAction) => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings, turn_started_at: new Date().toISOString() }) }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
     dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: true }, { id: 'part-2', auto_draft: false }] }]
     dbConfig.tables.wishlist_items = [{ data: [
       { pokemon_id: '6', pokemon_name: 'Charizard', cost: 30, priority: 1 },
-      { pokemon_id: '10034', pokemon_name: 'Charizard-Mega-X', cost: 40, priority: 2 },
+      { participant_id: 'part-1', pokemon_id: '10034', pokemon_name: 'Charizard-Mega-X', cost: 40, priority: 2 },
     ] }]
     dbConfig.tables.picks = [{ data: [{ pokemon_id: '6' }] }] // first queued already drafted
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
     dbConfig.rpc.system_make_pick = { data: { success: true } }
     const res = await processDraftTick('draft-1')
-    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X' })
+    expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', detail: 'Charizard-Mega-X', participantId: 'part-1', publicAction })
     expect(dbConfig.rpcArgs?.system_make_pick).toMatchObject({ p_pokemon_id: '10034', p_expected_turn: 3 })
   })
 

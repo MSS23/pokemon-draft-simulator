@@ -384,6 +384,7 @@ const arePropsEqual = (
   nextProps: Readonly<PokemonCardProps>
 ): boolean => {
   if (prevProps.pokemon.id !== nextProps.pokemon.id) return false
+  if (prevProps.pokemon.cost !== nextProps.pokemon.cost) return false
   if (prevProps.isDrafted !== nextProps.isDrafted) return false
   if (prevProps.isDisabled !== nextProps.isDisabled) return false
   if (prevProps.isInWishlist !== nextProps.isInWishlist) return false

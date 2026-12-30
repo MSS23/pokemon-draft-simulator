@@ -10,9 +10,9 @@ const pool: MockPokemon[] = [
   ...Array.from({ length: 40 }, (_, i) => ({ id: String(i + 3), name: `Mon${i}`, types: ['water'], cost: 4, bst: 300, speed: 50, abilities: [] })),
 ]
 
-function Harness({ onQuit }: { onQuit?: () => void }) {
+function Harness({ onQuit, budget = 100 }: { onQuit?: () => void; budget?: number }) {
   const [state, setState] = useState<MockDraftState>(() =>
-    createMockDraft({ formatId: 'x', draftType: 'points', teams: 4, rosterSize: 6, budget: 100, userSeat: 0, seed: 2 }, pool))
+    createMockDraft({ formatId: 'x', draftType: 'points', teams: 4, rosterSize: 6, budget, userSeat: 0, seed: 2 }, pool))
   return <MockBoard state={state} onStateChange={setState} onQuit={onQuit} />
 }
 
@@ -56,6 +56,31 @@ describe('mock board practice controls', () => {
     expect(within(queue).getAllByRole('listitem').map(li => li.textContent)).toEqual([expect.stringContaining('Torkoal'), expect.stringContaining('Garchomp')])
     fireEvent.click(within(queue).getByRole('button', { name: 'Move Garchomp up' }))
     expect(within(queue).getAllByRole('listitem')[0]).toHaveTextContent('Garchomp')
+  })
+
+  it('says why Pokémon are greyed out, puts affordable ones first, and offers a way out when filters leave none', () => {
+    // Budget 35, 6 slots: Garchomp (30) would not leave enough for 5 more picks.
+    render(<Harness budget={35} />)
+    const rows = () => screen.getAllByRole('button', { name: /^Draft / })
+    expect(screen.getByTestId('pick-limit')).toHaveTextContent('Max 7 pts (keeping points for 5 more picks).')
+    expect(rows()[0]).toBeEnabled()
+    expect(rows().at(-1)).toHaveAccessibleName('Draft Garchomp')
+    expect(screen.queryByText('Nothing affordable here')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+    fireEvent.change(screen.getByLabelText('Filter by role'), { target: { value: 'physical' } })
+    fireEvent.change(screen.getByLabelText('Sort Pokémon'), { target: { value: 'cost' } })
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toBeDisabled()
+    expect(screen.getByText('Nothing affordable here')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(rows()).toHaveLength(42)
+    expect(screen.queryByText('Nothing affordable here')).toBeNull()
+  })
+
+  it('shows no limit while every Pokémon is affordable', () => {
+    render(<Harness />)
+    expect(screen.queryByTestId('pick-limit')).toBeNull()
   })
 
   it('drafts from the keyboard, and Enter never skips the confirm step', () => {

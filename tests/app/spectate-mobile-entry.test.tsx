@@ -13,9 +13,11 @@ vi.mock('@/lib/supabase', () => {
     eq: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
+    gte: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: async () => ({ data: [{
-      id: 'draft-id', room_code: 'OPEN01', name: 'Open room', status: 'active', updated_at: '2001-01-01',
+      id: 'draft-id', room_code: 'OPEN01', name: 'Open room', status: 'active', // A day without a pick, but its 24-hour turn is still running.
+      updated_at: new Date(Date.now() - 25 * 3_600_000).toISOString(), turn_started_at: new Date().toISOString(), time_limit: 86_400,
       format: 'snake', teams: [{ count: 2 }], max_teams: 4, current_round: 1,
     }] }),
   }

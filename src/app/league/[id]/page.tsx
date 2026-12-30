@@ -1,5 +1,5 @@
 'use client'
-import { reportedSeries } from '@/lib/league-standings'
+import { matchScore } from '@/lib/league-standings'
 import { FixtureClock } from '@/components/league/FixtureClock'
 
 /**
@@ -757,9 +757,9 @@ export default function LeaguePage() {
                           <div className="px-2 sm:px-4 text-center shrink-0">
                             {match.status === 'completed' ? (
                               <div className="flex items-center gap-2">
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{reportedSeries(match)?.[0] ?? match.homeScore}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{matchScore(match)[0]}</span>
                                 <span className="text-muted-foreground">—</span>
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{reportedSeries(match)?.[1] ?? match.awayScore}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{matchScore(match)[1]}</span>
                               </div>
                             ) : match.status === 'cancelled' ? (
                               <Badge variant="outline" size="sm">Cancelled</Badge>
@@ -925,7 +925,7 @@ export default function LeaguePage() {
                             </span>
                             <span className="px-3 text-center shrink-0 tabular-nums text-xs">
                               {match.status === 'completed'
-                                ? <span className="font-bold">{reportedSeries(match)?.join(' – ') ?? (match.homeScore + ' - ' + match.awayScore)}</span>
+                                ? <span className="font-bold">{matchScore(match).join(' – ')}</span>
                                 : <span className="text-muted-foreground">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                               }
                             </span>
@@ -1035,7 +1035,7 @@ export default function LeaguePage() {
                     <span className="min-w-0 font-medium break-words sm:truncate flex-1">{match.homeTeam.name}</span>
                     <span className="px-3 text-center shrink-0">
                       {match.status === 'completed'
-                        ? <span className="font-bold tabular-nums">{reportedSeries(match)?.join(' – ') ?? (match.homeScore + ' - ' + match.awayScore)}</span>
+                        ? <span className="font-bold tabular-nums">{matchScore(match).join(' – ')}</span>
                         : <span className="text-xs text-muted-foreground">vs</span>
                       }
                     </span>

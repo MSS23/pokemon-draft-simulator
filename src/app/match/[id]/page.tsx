@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService, type MatchConfirmationStatus } from '@/lib/league-service'
 import { UserSessionService } from '@/lib/user-session'
+import { matchScore } from '@/lib/league-standings'
 import type { Match, League, Team, Standing, Pick } from '@/types'
 import { format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
@@ -185,7 +186,7 @@ export default function MatchDetailPage() {
                 {match.status === 'completed' ? (
                   <>
                     <div className="text-2xl sm:text-5xl font-bold text-foreground">
-                      {match.homeScore} - {match.awayScore}
+                      {matchScore(match).join(' - ')}
                     </div>
                   </>
                 ) : (

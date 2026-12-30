@@ -30,7 +30,7 @@ import type { ExtendedLeagueSettings, League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 import { overrideWinnerId } from '@/lib/league-schedule-view'
-import { STANDINGS_TIEBREAK_OPTIONS, isPlayoffMatch, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
+import { STANDINGS_TIEBREAK_OPTIONS, isPlayoffMatch, matchScore, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
 import { fixtureDate, parseScheduleImport, planScheduleReplacement } from '@/lib/league-schedule-import'
 import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
@@ -407,7 +407,7 @@ export default function CommissionerPage() {
                     <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
                       <span className="text-xs text-muted-foreground shrink-0">Wk {match.weekNumber}</span>
                       <span className="text-sm font-medium min-w-0 break-words sm:truncate">{match.homeTeamName}</span>
-                      <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.status === 'completed' ? `${match.homeScore} - ${match.awayScore}` : 'vs'}</span>
+                      <span className="text-sm tabular-nums font-bold shrink-0 whitespace-nowrap">{match.status === 'completed' ? matchScore(match).join(' - ') : 'vs'}</span>
                       <span className="text-sm font-medium min-w-0 break-words sm:truncate">{match.awayTeamName}</span>
                     </div>
                     <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">

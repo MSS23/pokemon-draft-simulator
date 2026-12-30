@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { LoadingScreen } from "@/components/ui/loading-states";
 import { initialFormatId } from "./format-param";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ import type { LucideIcon } from "lucide-react";
 import { notify } from "@/lib/notifications";
 import { validateName } from "@/lib/profanity";
 import {
-  POKEMON_FORMATS,
+  OFFERED_FORMATS,
   getFormatById,
   getPopularFormats,
   DEFAULT_FORMAT,
@@ -612,6 +613,8 @@ function CreateDraftForm() {
   }
 
   if (!user) {
+    const search = searchParams.toString();
+    const authQuery = `?redirect_url=${encodeURIComponent(`/create-draft${search && `?${search}`}`)}`;
     return (
       <SidebarLayout>
         <div className="min-h-[65dvh] bg-background flex items-center justify-center p-4">
@@ -619,12 +622,12 @@ function CreateDraftForm() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Shield className="h-6 w-6 text-yellow-500" />
-                Sign In to Create a Draft
+                Create a draft with a free account
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                You need an account to create and manage draft rooms. Signing in lets you:
+                You need an account to create and manage draft rooms. It lets you:
               </p>
               <ul className="text-sm text-muted-foreground space-y-1.5 list-disc list-inside">
                 <li>Host drafts and control the room</li>
@@ -632,12 +635,15 @@ function CreateDraftForm() {
                 <li>Manage league seasons after drafting</li>
               </ul>
             </CardContent>
-            <CardFooter className="flex gap-3 [&>button]:min-h-11">
-              <Button variant="outline" onClick={() => router.push("/")} className="flex-1">
-                Go Back
+            <CardFooter className="flex flex-col gap-3 [&>a]:min-h-11 [&>a]:w-full">
+              <Button asChild>
+                <Link href={`/sign-up${authQuery}`}>Create free account</Link>
               </Button>
-              <Button onClick={() => router.push(`/sign-in?redirect_url=${encodeURIComponent("/create-draft" + window.location.search)}`)} className="flex-1">
-                Sign In
+              <Button asChild variant="outline">
+                <Link href={`/sign-in${authQuery}`}>Sign in</Link>
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href="/mock-draft">Try a mock draft</Link>
               </Button>
             </CardFooter>
           </Card>
@@ -890,7 +896,7 @@ function CreateDraftForm() {
             <SelectSeparator />
             <SelectGroup>
               <SelectLabel>All Formats</SelectLabel>
-              {POKEMON_FORMATS.filter((f) => !popularFormats.some((p) => p.id === f.id)).map((f) => (
+              {OFFERED_FORMATS.filter((f) => !popularFormats.some((p) => p.id === f.id)).map((f) => (
                 <SelectItem key={f.id} value={f.id}>
                   {getCategoryIcon(f.category)} {f.shortName}
                   {f.meta.isOfficial && " ⭐"}

@@ -281,6 +281,8 @@ export interface Match {
   status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
   homeScore: number
   awayScore: number
+  /** Games won [home, away] from match_games; only loaded for a result with a winner and no other score. */
+  gameWins?: [number, number]
   winnerTeamId: string | null
   battleFormat: string
   youtubeUrl?: string | null

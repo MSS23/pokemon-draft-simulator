@@ -52,6 +52,8 @@ export async function POST(
   }
 
   try {
+    // Signed-in callers only: a guest cookie never proves who owns a queue.
+    let callerParticipantId: string | null = null
     if (!hasCronSecret(request)) {
       const { userId } = await auth()
       const callerId = userId ?? request.cookies.get(GUEST_COOKIE_NAME)?.value
@@ -69,6 +71,7 @@ export async function POST(
       if (!participant) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
+      if (userId) callerParticipantId = participant.id
     }
 
     const result = await processDraftTick(id)
@@ -76,10 +79,13 @@ export async function POST(
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
     }
     // detail can carry raw RPC error text; only the auto-picked species name
-    // is meant for the client toast.
-    const body = result.action === 'auto_picked'
-      ? result
-      : { draftId: result.draftId, action: result.action }
+    // is meant for the client toast. A pick that proves a private queue exists
+    // (publicAction) is reported only to the participant whose queue it was,
+    // not to a co-owner of the same team.
+    const own = callerParticipantId !== null && callerParticipantId === result.participantId
+    const body = result.action === 'auto_picked' && (own || !result.publicAction)
+      ? { draftId: result.draftId, action: result.action, detail: result.detail }
+      : { draftId: result.draftId, action: result.publicAction ?? result.action }
     return NextResponse.json(body, {
       status: 200,
       headers: { 'Cache-Control': 'no-store' },

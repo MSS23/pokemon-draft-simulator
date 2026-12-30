@@ -1030,7 +1030,12 @@ export default function DraftRoomPage() {
     const key = `${draftUuid}:${roomCurrentTurn}`
     if (autoTickKeyRef.current === key) return
     autoTickKeyRef.current = key
-    fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' }).catch(() => { /* cron backstop */ })
+    fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' })
+      .then(res => (res.ok ? res.json() : null))
+      .then((result: { action?: string; detail?: string } | null) => {
+        if (result?.action === 'auto_picked' && result.detail) notify.info('Auto-Pick', `${result.detail} was picked from your queue`)
+      })
+      .catch(() => { /* cron backstop */ })
   }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
 
   // --- Mobile queue sheet: store-backed list + mutations (WishlistManager owns the realtime channel) ---
@@ -1310,21 +1315,26 @@ export default function DraftRoomPage() {
             {!draftState.userTeamId && !isSpectator && draftState.teams.length < draftState.draftSettings.maxTeams && (
               <div className="mt-3 pt-3 border-t border-blue-200 dark:border-blue-800">
                 {authUser ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Input
+                      aria-label="Your team name"
                       placeholder="Your team name"
                       value={actions.joinTeamName}
                       onChange={(e) => actions.setJoinTeamName(e.target.value)}
-                      className="h-8 text-sm flex-1"
+                      className="h-11 basis-full text-base sm:h-8 sm:basis-0 sm:flex-1 sm:text-sm"
                       onKeyDown={(e) => e.key === 'Enter' && actions.handleJoinFromLink()}
                     />
                     <Button
                       size="sm"
                       onClick={actions.handleJoinFromLink}
                       disabled={actions.isStarting || !actions.joinTeamName.trim()}
-                      className="h-8 shrink-0"
+                      className="h-11 flex-1 sm:h-8 sm:flex-none"
                     >
                       Join Draft
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-11 flex-1 sm:h-8 sm:flex-none" onClick={() => router.push(`/draft/${roomCode}?spectator=true`)}>
+                      <Eye className="h-3.5 w-3.5 mr-1" />
+                      Spectate
                     </Button>
                   </div>
                 ) : (

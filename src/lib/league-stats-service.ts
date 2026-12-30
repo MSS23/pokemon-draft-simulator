@@ -14,6 +14,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase, type Database } from './supabase'
 import { createLogger } from '@/lib/logger'
 import type { TeamPokemonStatusRow } from '@/types/supabase-helpers'
+import { LeagueService } from './league-service'
+import { matchScore } from './league-standings'
 
 const log = createLogger('LeagueStatsService')
 
@@ -362,7 +364,8 @@ export class LeagueStatsService {
           home_score,
           away_score,
           winner_team_id,
-          status
+          status,
+          notes
         `)
         .or(`and(home_team_id.eq.${teamAId},away_team_id.eq.${teamBId}),and(home_team_id.eq.${teamBId},away_team_id.eq.${teamAId})`)
         .eq('status', 'completed')
@@ -394,7 +397,13 @@ export class LeagueStatsService {
       let pointsFor = 0
       let pointsAgainst = 0
 
-      const matchHistory = matches.map((match) => {
+      const scored = await LeagueService.addGameWins(matches.map((m) => ({
+        id: m.id, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, homeScore: m.home_score, awayScore: m.away_score,
+        winnerTeamId: m.winner_team_id, status: m.status, notes: m.notes,
+      })))
+
+      const matchHistory = matches.map((match, i) => {
+        const [homeScore, awayScore] = matchScore(scored[i])
         const isTeamAHome = match.home_team_id === teamAId
         const teamAScore = isTeamAHome ? match.home_score : match.away_score
         const teamBScore = isTeamAHome ? match.away_score : match.home_score
@@ -419,8 +428,8 @@ export class LeagueStatsService {
           date: match.scheduled_date || '',
           homeTeam: isTeamAHome ? teamA.name : teamB.name,
           awayTeam: isTeamAHome ? teamB.name : teamA.name,
-          homeScore: match.home_score || 0,
-          awayScore: match.away_score || 0,
+          homeScore,
+          awayScore,
           winner
         }
       })

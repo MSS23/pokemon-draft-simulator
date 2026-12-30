@@ -11,9 +11,11 @@ standings, trades, waivers, playoffs) or a tournament. Live at
   auction (nominate + live bidding).
 - **Formats** — Pokémon Champions Regulation **M-D** (default, current
   official pool, 254 species, Dec 2 2026 – Mar 3 2027), M-C, M-B and M-A; VGC Regulations A, C, E, F,
-  G, H, I; Smogon Gen 9 OU / Gen 6 OU / Gen 6 RU; Budget Balanced;
+  G, I; Budget Balanced;
   Unrestricted; or a custom CSV price list (optionally from usage-based
-  pricing templates). Defined in `src/lib/formats.ts`, Champions allowlists in
+  pricing templates). Regulation H and Smogon Gen 9 OU / Gen 6 OU / Gen 6 RU
+  are hidden from new drafts until their prices are fixed; existing drafts
+  keep them. Defined in `src/lib/formats.ts`, Champions allowlists in
   `src/data/champions-regulations.ts`.
 - **Server-authoritative engine** — picks, budgets, tier caps, auction
   resolution and turn timeouts are enforced in Postgres RPCs

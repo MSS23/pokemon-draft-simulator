@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo, useEffect } from "react";
 import { teamOnClock } from "@/components/draft/room/room-logic";
 import { fetchMakeupQueue } from "@/lib/draft-picks-service";
 import { formatPokemonName } from "@/utils/pokemon";
-import { auctionNominatorTeamId } from "@/utils/draft";
+import { auctionNominatorTeamId, isDraftLive } from "@/utils/draft";
 import { parseDraftClockSettings, remainingTurnSeconds } from "@/lib/draft-clock";
 import { getServerClockOffsetMs } from "@/lib/server-clock";
 import { useParams, useRouter } from "next/navigation";
@@ -19,6 +19,7 @@ import SpectatorMode from "@/components/draft/SpectatorMode";
 import TeamRoster from "@/components/team/TeamRoster";
 import DraftProgress from "@/components/team/DraftProgress";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
+import type { TierDefinition } from "@/types";
 import type { DraftEvent } from "@/lib/draft-realtime";
 
 export default function SpectateRoomPage() {
@@ -204,7 +205,8 @@ export default function SpectateRoomPage() {
             ? "paused"
             : "completed";
 
-  const { teams, draft } = draftState;
+  const { teams, draft, participants } = draftState;
+  const live = isDraftLive(draft.status, draft.updated_at);
   const makeupQueue = owed && owed.draftId === draftId && owed.turn === currentTurn ? owed.teams : [];
   const lot = currentPhase === "auction" ? draftState.auctions?.find(a => a.status === "active") : undefined;
   const nominator = currentPhase === "auction" ? auctionNominatorTeamId(currentTurn,
@@ -238,12 +240,11 @@ export default function SpectateRoomPage() {
             </div>
             <div className="mt-2 flex flex-wrap gap-2 sm:justify-center">
               <Badge
-                variant={
-                  draftState.draft.status === "active" ? "default" : "secondary"
-                }
+                variant={live ? "default" : "secondary"}
               >
-                {draftState.draft.status.charAt(0).toUpperCase() +
-                  draftState.draft.status.slice(1)}
+                {draft.status === "active" && !live
+                  ? "Idle"
+                  : draft.status.charAt(0).toUpperCase() + draft.status.slice(1)}
               </Badge>
               <Badge variant="outline">
                 {draftState.draft.format === "auction"
@@ -281,7 +282,7 @@ export default function SpectateRoomPage() {
           <div className="mb-6">
             <SpectatorMode
               currentPhase={currentPhase}
-              participantCount={draftState.participants.length}
+              participantCount={teams.filter(t => participants.some(p => p.team_id === t.id)).length}
               currentAction={
                 draftState.draft.status === "active" && currentTeam
                   ? {
@@ -332,9 +333,7 @@ export default function SpectateRoomPage() {
               const participant = draftState.participants.find(
                 (p) => p.team_id === team.id,
               );
-              const teamPicks = draftState.picks
-                .filter((pick) => pick.team_id === team.id)
-                .map((pick) => pick.pokemon_id);
+              const teamPicks = draftState.picks.filter((pick) => pick.team_id === team.id);
 
               return (
                 <TeamRoster
@@ -344,8 +343,12 @@ export default function SpectateRoomPage() {
                     name: team.name,
                     userName: participant?.display_name || "No trainer listed",
                     draftOrder: team.draft_order,
-                    picks: teamPicks,
+                    picks: teamPicks.map((pick) => pick.pokemon_id),
+                    pickCosts: teamPicks.map((pick) => pick.cost),
+                    pickTiers: teamPicks.map((pick) => pick.tier_name),
                   }}
+                  scoringSystem={draft.settings?.scoringSystem as "budget" | "tiered" | undefined}
+                  tierConfig={draft.settings?.tierConfig as { tiers: TierDefinition[] } | undefined}
                   isCurrentTeam={currentTeam?.id === team.id}
                   isUserTeam={false}
                   showTurnIndicator={draftState.draft.status === "active"}
@@ -360,7 +363,7 @@ export default function SpectateRoomPage() {
             <SpectatorDraftGrid
               draftData={{
                 id: draftState.draft.id,
-                format: draftState.draft.ruleset || "vgc-reg-h",
+                customFormatId: draftState.draft.custom_format_id,
                 settings: draftState.draft.settings || {},
                 picks: draftState.picks,
                 teams: draftState.teams,

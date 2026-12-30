@@ -11,7 +11,7 @@ import { usePrepData } from '@/hooks/usePrepData'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { analytics } from '@/lib/analytics'
-import { DEFAULT_FORMAT } from '@/lib/formats'
+import { DEFAULT_FORMAT, isFormatOffered } from '@/lib/formats'
 import {
   createMockDraft,
   MOCK_LIMITS,
@@ -150,7 +150,7 @@ export default function MockDraftPage() {
         window.history.replaceState(window.history.state, '', url.href)
       }
       if (!draft || draft !== savedRef.current) commit(draft)
-      if (draft) setSetupFormat(draft.setup.formatId)
+      if (draft && isFormatOffered(draft.setup.formatId)) setSetupFormat(draft.setup.formatId)
       setReady(true)
     }
 
@@ -208,6 +208,12 @@ export default function MockDraftPage() {
 
   const tryAgain = () => {
     if (!saved) return
+    // Hidden formats: a saved mock stays playable, a new one starts from setup.
+    if (!isFormatOffered(saved.setup.formatId)) {
+      commit(null)
+      setError('This format is no longer offered for new drafts. Choose another one.')
+      return
+    }
     try {
       begin({ ...saved.setup, seed: newSeed() }, saved.state.pool)
     } catch (err) {

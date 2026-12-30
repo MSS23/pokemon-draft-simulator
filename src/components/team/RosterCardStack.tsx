@@ -58,7 +58,8 @@ function getPastelBg(typeName: string, isDark: boolean) {
 }
 
 interface RosterCardStackProps {
-  pokemon: Pokemon[]
+  /** paid: null = nothing recorded the price. */
+  pokemon: (Pokemon & { paid: number | null })[]
   className?: string
 }
 
@@ -164,10 +165,10 @@ const RosterCardStack = memo(function RosterCardStack({ pokemon, className }: Ro
                 {/* Cost badge top-right */}
                 <div className="absolute top-2 right-2 z-10">
                   <span
-                    className="inline-flex items-center justify-center min-w-[22px] h-[22px] rounded-full text-[10px] font-bold px-1.5 shadow-sm"
+                    className="inline-flex items-center justify-center min-w-[22px] h-[22px] whitespace-nowrap rounded-full text-[10px] font-bold px-1.5 shadow-sm"
                     style={{ backgroundColor: typeColor, color: getTypeTextColor(primaryType) }}
                   >
-                    {mon.cost}
+                    {mon.paid ?? 'price unavailable'}
                   </span>
                 </div>
 

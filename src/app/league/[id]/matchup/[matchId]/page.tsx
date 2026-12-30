@@ -191,7 +191,7 @@ export default function MatchupPreviewPage() {
         ])
         if (!homeTeam || !awayTeam) { router.push(`/league/${leagueId}`); return }
 
-        const fullMatch = {
+        const [fullMatch] = await LeagueService.addGameWins([{
           id: matchData.id,
           leagueId: matchData.league_id,
           weekNumber: matchData.week_number,
@@ -211,7 +211,7 @@ export default function MatchupPreviewPage() {
           completedAt: matchData.completed_at,
           homeTeam,
           awayTeam,
-        }
+        }])
         setMatch(fullMatch)
 
         // Season records for the share card, best-effort (a cross-conference opponent may have none here).

@@ -60,6 +60,14 @@ export interface TickResult {
   draftId: string
   action: 'none' | 'auction_resolved' | 'auto_picked' | 'skipped' | 'nomination_skipped' | 'not_expired' | 'not_active'
   detail?: string
+  /** A pick from a queue only: the participant whose queue it was (co-owners each have their own). */
+  participantId?: string
+  /**
+   * auto_picked only, when the pick itself proves the team has a private queue:
+   * the action a tick that made no pick would report. The tick route sends it
+   * to everyone but the participant whose queue it was.
+   */
+  publicAction?: 'none' | 'not_expired'
 }
 
 /**
@@ -196,7 +204,9 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     const team = await resolveTeam()
     if ('teamId' in team) {
       const auto = await tryAutoDraftPick(db, draft.id, team.teamId, expectedTurn)
-      if (auto) return { draftId, action: 'auto_picked', detail: auto }
+      if (auto) {
+        return { draftId, action: 'auto_picked', detail: auto.name, participantId: auto.participantId, publicAction: timeLimit ? 'not_expired' : 'none' }
+      }
     }
     return timeLimit
       ? { draftId, action: 'not_expired' }
@@ -210,7 +220,9 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   // Try to auto-pick the highest-priority affordable, un-drafted wishlist mon.
   const autoPick = await tryWishlistAutoPick(db, draft.id, currentTeamId, expectedTurn)
   if (autoPick.kind === 'picked') {
-    return { draftId, action: 'auto_picked', detail: autoPick.name }
+    const picked: TickResult = { draftId, action: 'auto_picked', detail: autoPick.name, participantId: autoPick.participantId }
+    // With 'autopick' the cheapest pick looks the same; here only a queue can pick.
+    return clock.timeoutAction === 'wishlist_then_skip' ? { ...picked, publicAction: 'none' } : picked
   }
   // A transient query/RPC failure must not cost the team its pick: leave the
   // turn for the next tick to retry. After the grace window, skip anyway so a
@@ -265,7 +277,7 @@ type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data:
 const AUTO_PICK_ERROR_GRACE_SEC = 60
 
 type AutoPickResult =
-  | { kind: 'picked'; name: string }
+  | { kind: 'picked'; name: string; participantId?: string }
   | { kind: 'empty' }
   | { kind: 'error'; message: string }
 
@@ -298,7 +310,7 @@ async function tryWishlistAutoPick(
 
   const { data: wishlist, error: wishErr } = await db
     .from('wishlist_items')
-    .select('pokemon_id, pokemon_name, cost, priority')
+    .select('participant_id, pokemon_id, pokemon_name, cost, priority')
     .eq('draft_id', draftId)
     .in('participant_id', participantIds)
     .eq('is_available', true)
@@ -340,7 +352,7 @@ async function tryWishlistAutoPick(
     }
     const pickResult = result as { success?: boolean; error?: string } | null
     if (pickResult?.success) {
-      return { kind: 'picked', name: item.pokemon_name }
+      return { kind: 'picked', name: item.pokemon_name, participantId: item.participant_id }
     }
     // A full tier or stale wishlist row should not block lower-priority legal
     // choices. Stop only when another tick already moved this turn.
@@ -353,10 +365,10 @@ async function tryWishlistAutoPick(
  * Auto-draft: when a participant of the team on the clock turned on
  * participants.auto_draft (set_auto_draft), pick the first valid queued
  * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
- * caps; refused items are passed over in queue order. Returns the picked name,
+ * caps; refused items are passed over in queue order. Returns the pick,
  * or null (nothing valid, or any error: the normal timer path still applies).
  */
-async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, expectedTurn: number): Promise<string | null> {
+async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, expectedTurn: number): Promise<{ name: string; participantId?: string } | null> {
   const { data, error } = await db
     .from('participants')
     .select('id, auto_draft')
@@ -369,7 +381,7 @@ async function tryAutoDraftPick(db: ServiceDb, draftId: string, teamId: string, 
     .map((p) => p.id)
   if (ids.length === 0) return null
   const result = await tryWishlistAutoPick(db, draftId, teamId, expectedTurn, ids)
-  return result.kind === 'picked' ? result.name : null
+  return result.kind === 'picked' ? result : null
 }
 
 async function readPenaltyPending(db: ServiceDb, teamId: string): Promise<boolean> {

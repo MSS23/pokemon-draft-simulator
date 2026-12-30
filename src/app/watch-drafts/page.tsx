@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
@@ -212,15 +213,6 @@ export default function WatchDraftsPage() {
     return draft.currentTeams < draft.maxTeams && draft.status === "setup";
   };
 
-  const canSpectateDraft = (draft: PublicDraft) => {
-    if (!user) return false;
-    return (
-      draft.currentTeams >= draft.maxTeams ||
-      draft.status === "active" ||
-      draft.status === "drafting"
-    );
-  };
-
   const formatTimeAgo = (dateString: string) => {
     const date = new Date(dateString);
     const now = new Date();
@@ -319,16 +311,25 @@ export default function WatchDraftsPage() {
                     <CardContent className="py-12 text-center">
                       <Eye className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                       <h3 className="text-lg font-semibold text-foreground mb-2">
-                        No Public Drafts Found
+                        {searchQuery
+                          ? "No Matching Drafts"
+                          : statusFilter === "setup"
+                            ? "No Drafts Waiting For Players"
+                            : "No Live Drafts Right Now"}
                       </h3>
                       <p className="text-muted-foreground mb-4">
                         {searchQuery
                           ? "Try a different search term"
-                          : "No public drafts available right now"}
+                          : "Public drafts show here while they are active and for 24 hours after the last move."}
                       </p>
                       {searchQuery && (
                         <Button onClick={() => setSearchQuery("")} variant="outline">
                           Clear Search
+                        </Button>
+                      )}
+                      {!searchQuery && (
+                        <Button asChild variant="outline">
+                          <Link href="/mock-draft">Try a mock draft</Link>
                         </Button>
                       )}
                     </CardContent>
@@ -381,20 +382,18 @@ export default function WatchDraftsPage() {
                                     Join
                                   </Button>
                                 )}
-                                {canSpectateDraft(draft) && (
-                                  <Button
-                                    size="sm"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleWatchDraft(draft.roomCode);
-                                    }}
-                                    variant="outline"
-                                    className="border-info/40 text-info hover:bg-info/10"
-                                  >
-                                    <Eye className="h-3 w-3 mr-1" />
-                                    Spectate
-                                  </Button>
-                                )}
+                                <Button
+                                  size="sm"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleWatchDraft(draft.roomCode);
+                                  }}
+                                  variant="outline"
+                                  className="border-info/40 text-info hover:bg-info/10"
+                                >
+                                  <Eye className="h-3 w-3 mr-1" />
+                                  Spectate
+                                </Button>
                               </div>
                             </div>
                           </div>

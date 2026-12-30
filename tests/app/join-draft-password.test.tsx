@@ -26,12 +26,12 @@ vi.mock('@/lib/draft-access', () => ({ grantDraftAccess }))
 
 import JoinDraftPage from '@/app/join-draft/page'
 
-async function openSpectatorJoin() {
+async function openSpectatorJoin(password = 'hunter2') {
   render(<JoinDraftPage />)
   await screen.findByText('Draft Found!')
-  await userEvent.type(screen.getByPlaceholderText('Enter draft password'), 'hunter2')
+  if (password) await userEvent.type(screen.getByPlaceholderText('Enter draft password'), password)
+  // Spectate alone opens the room: no team name and no second Join Draft step.
   await userEvent.click(screen.getByRole('button', { name: /spectate/i }))
-  await userEvent.click(screen.getByRole('button', { name: /join draft/i }))
 }
 
 describe('JoinDraftPage password handling', () => {
@@ -48,6 +48,12 @@ describe('JoinDraftPage password handling', () => {
     expect(await screen.findByText('Incorrect password.')).toBeTruthy()
     expect(grantDraftAccess).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('asks for the password before spectating a protected room', async () => {
+    await openSpectatorJoin('')
+    expect(await screen.findByText('This draft requires a password')).toBeTruthy()
+    expect(joinAsSpectator).not.toHaveBeenCalled()
   })
 
   it('grants access only after a successful join', async () => {
