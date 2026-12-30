@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from 'react'
 import { CalendarClock, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { matchTimeLabel } from '@/lib/league-schedule-view'
 import { LeagueService } from '@/lib/league-service'
 import { notify } from '@/lib/notifications'
 import {
@@ -18,10 +19,6 @@ export function toDatetimeLocal(iso: string | null): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
-
-/** A match time in the viewer's zone, with the zone named. */
-export const matchTimeLabel = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
 type Side = { id: string; name: string; ownerId: string | null }
 

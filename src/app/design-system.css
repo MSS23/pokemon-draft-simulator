@@ -10,21 +10,21 @@
   --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
   --font-ui: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
-  /* Light: cool paper, white cards, clear muted step */
-  --background: 220 20% 97%;
-  --foreground: 224 28% 9%;
+  /* Light: warm off-white frame (#FAF9F6), white cards, navy ink (#161B2E) */
+  --background: 45 28.6% 97.3%;
+  --foreground: 227.5 35.3% 13.3%;
   --card: 0 0% 100%;
-  --card-foreground: 224 28% 9%;
+  --card-foreground: 227.5 35.3% 13.3%;
   --popover: 0 0% 100%;
-  --popover-foreground: 224 28% 9%;
-  --secondary: 220 16% 93%;
-  --secondary-foreground: 224 28% 12%;
-  --muted: 220 16% 94%;
-  --muted-foreground: 222 10% 38%;
-  --accent: 220 16% 93%;
-  --accent-foreground: 224 28% 12%;
-  --border: 220 14% 87%;
-  --input: 220 14% 84%;
+  --popover-foreground: 227.5 35.3% 13.3%;
+  --secondary: 45 23.5% 93.3%;
+  --secondary-foreground: 227.5 35.3% 13.3%;
+  --muted: 45 23.5% 93.3%;
+  --muted-foreground: 220 12.2% 38.4%;
+  --accent: 45 23.5% 93.3%;
+  --accent-foreground: 227.5 35.3% 13.3%;
+  --border: 45 18.2% 87.1%;
+  --input: 45 17% 81.6%;
   --radius: 0.625rem;
 
   --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 0 0 1px rgb(15 23 42 / 0.02);
@@ -36,22 +36,22 @@
 }
 
 .dark {
-  /* Dark: three distinct steps instead of ~4% apart */
-  --background: 228 22% 5%;
-  --foreground: 220 25% 96%;
-  --card: 228 18% 8.5%;
-  --card-foreground: 220 25% 96%;
-  --popover: 228 18% 10%;
-  --popover-foreground: 220 25% 96%;
-  --secondary: 228 14% 13%;
-  --secondary-foreground: 220 25% 96%;
-  --muted: 228 14% 13%;
-  /* 64% lightness keeps 11-12px helper text above 4.5:1 on cards */
-  --muted-foreground: 222 12% 64%;
-  --accent: 228 14% 14%;
-  --accent-foreground: 220 25% 96%;
-  --border: 228 13% 16%;
-  --input: 228 13% 19%;
+  /* Dark: canvas #0B0D12, surface #121622, raised #1A1F2D, line #242A38 */
+  --background: 222.9 24.1% 5.7%;
+  --foreground: 220 30% 96.1%;
+  --card: 225 30.8% 10.2%;
+  --card-foreground: 220 30% 96.1%;
+  --popover: 224.2 26.8% 13.9%;
+  --popover-foreground: 220 30% 96.1%;
+  --secondary: 224.2 26.8% 13.9%;
+  --secondary-foreground: 220 30% 96.1%;
+  --muted: 224.2 26.8% 13.9%;
+  /* #9AA3B5 keeps 11-12px helper text above 4.5:1 on cards and on muted surfaces */
+  --muted-foreground: 220 15.4% 65.7%;
+  --accent: 224.2 26.8% 13.9%;
+  --accent-foreground: 220 30% 96.1%;
+  --border: 222 21.7% 18%;
+  --input: 223.2 21.4% 22.9%;
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.4);
   --shadow-md: 0 8px 20px -8px rgb(0 0 0 / 0.6), 0 2px 4px -2px rgb(0 0 0 / 0.4);
@@ -144,11 +144,6 @@ header.sticky {
   background: none;
   color: hsl(var(--primary));
   -webkit-text-fill-color: currentColor;
-}
-
-/* Header: drop the gradient hairline above the bar */
-header.sticky > .bg-gradient-to-r {
-  display: none;
 }
 
 /* Home hero: plain background, decoration layers removed, the slot board carries it */

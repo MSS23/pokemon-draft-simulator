@@ -548,7 +548,7 @@ export default function TradesPage() {
         totalWeeks={league?.totalWeeks}
         teamCount={league?.teams?.length}
         isCommissioner={isCommissioner}
-        isMember={!!userTeamId}
+        myTeamId={userTeamId}
       />
       <div className="page-wide">
         <h1 className="sr-only">Trades</h1>

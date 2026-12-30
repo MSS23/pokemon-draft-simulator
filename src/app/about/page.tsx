@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   return (
-    <SidebarLayout>
+    <SidebarLayout marketing>
       <div className="page-reading space-y-8">
         {/* Hero */}
         <div className="space-y-4">

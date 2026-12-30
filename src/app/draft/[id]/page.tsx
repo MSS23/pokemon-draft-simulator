@@ -1537,12 +1537,12 @@ export default function DraftRoomPage() {
           <>
             <div ref={mobileViews} />
             {/* Phones: fixed, above every dialog, sheet and pick reveal. Overlays keep below `--pinned-top` (globals.css). */}
-            <div ref={measureClock} id="tour-draft-progress" data-draft-clock className={cn('bg-background py-1 md:sticky md:top-[var(--app-header-height,51px)] md:z-30 md:py-2',
-              'max-md:fixed max-md:inset-x-0 max-md:top-[max(var(--app-header-height,51px),var(--vv-top,0px))] max-md:z-[90] max-md:px-2')}>
+            <div ref={measureClock} id="tour-draft-progress" data-draft-clock className={cn('bg-background py-1 md:sticky md:top-[var(--app-header-height,56px)] md:z-30 md:py-2',
+              'max-md:fixed max-md:inset-x-0 max-md:top-[max(var(--app-header-height,56px),var(--vv-top,0px))] max-md:z-[90] max-md:px-2')}>
               <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />
             </div>
             {/* One slot, one height: the banner replaces the presence row and stays under the clock while scrolling. */}
-            <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[var(--pinned-top)] z-20 bg-background md:top-[calc(var(--app-header-height,51px)+var(--draft-clock-height,5rem))]')}>
+            <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[var(--pinned-top)] z-20 bg-background md:top-[calc(var(--app-header-height,56px)+var(--draft-clock-height,5rem))]')}>
               {roomDown
                 ? <ReconnectingBanner state={connection} picksWait={needsSnapshot} onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }} />
                 : <PresenceRow className="h-full px-1" rows={presence} />}
@@ -1903,8 +1903,8 @@ export default function DraftRoomPage() {
         {isLive && draftState && (
           <aside className="hidden min-w-0 self-stretch md:block">
             <div className={cn('sticky overflow-y-auto space-y-4 pr-1', roomDown
-              ? 'top-[calc(var(--app-header-height,51px)+8.75rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-9.25rem)]'
-              : 'top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)]')}>
+              ? 'top-[calc(var(--app-header-height,56px)+8.75rem)] max-h-[calc(100dvh-var(--app-header-height,56px)-9.25rem)]'
+              : 'top-[calc(var(--app-header-height,56px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,56px)-7rem)]')}>
               {pickAlerts}
               {userTeam && !isSpectator && (
                 <TeamNeeds variant="card" roster={needsRoster} prepData={prepData} formatId={formatId} />

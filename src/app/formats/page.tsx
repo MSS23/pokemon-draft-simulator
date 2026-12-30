@@ -26,7 +26,7 @@ const GROUPS: Array<{ label: string; match: (id: string, category: string) => bo
 export default function FormatsIndexPage() {
   const formats = listedFormats()
   return (
-    <SidebarLayout>
+    <SidebarLayout marketing>
       <div className="page-reading space-y-8">
         <header className="space-y-3">
           <h1 className="page-title">Pokémon draft league formats</h1>

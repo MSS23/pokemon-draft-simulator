@@ -81,7 +81,7 @@ const CHIP = 'inline-flex min-w-0 items-center gap-1 rounded-full border bg-back
 export const HQ_CHIP = CHIP
 
 /** App header height: 2px accent + h-12 row + 1px border (src/components/layout/Header.tsx). Sticky bars sit below it. */
-export const APP_HEADER_PX = 51
+export const APP_HEADER_PX = 56
 /** Height of a sticky section nav under the app header (h-11). */
 export const SECTION_NAV_PX = 44
 

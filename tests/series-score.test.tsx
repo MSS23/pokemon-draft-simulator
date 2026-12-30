@@ -98,7 +98,7 @@ describe('the pages', () => {
 
   it.each([
     ['match detail', { id: 'm1' }, MatchDetailPage, '2 - 0'],
-    ['matchup', { id: 'L', matchId: 'm1' }, MatchupPage, 'Series · 0–0 KOs'],
+    ['matchup', { id: 'L', matchId: 'm1' }, MatchupPage, /^0–0 KOs/],
     ['team history', { id: 'L', teamId: 't1' }, TeamPage, /2–0/],
   ] as [string, Record<string, string>, ComponentType, string | RegExp][])('%s prints a 2-0 that only match_games knows', async (_page, route, Page, score) => {
     Object.assign(params, route)

@@ -162,7 +162,7 @@ export function PbBoard({ state, pool, seat, onCommand, busy = false, locked = f
 
   return (
     <div data-pb-board className="space-y-3">
-      <div className="sticky top-[var(--app-header-height,51px)] z-20 bg-background py-2">
+      <div className="sticky top-[var(--app-header-height,56px)] z-20 bg-background py-2">
         <div role="status" aria-live="polite" data-your-turn={yourTurn || undefined}
           className={cn('flex items-center justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4', yourTurn && 'border-primary ring-2 ring-primary')}>
           <div className="min-w-0">

@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase', () => ({
     },
   },
 }))
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router }))
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router, useSearchParams: () => new URLSearchParams() }))
 const router = { push: vi.fn() }
 const auth = { user: { id: 'boss' } }
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))

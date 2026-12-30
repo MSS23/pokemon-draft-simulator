@@ -62,7 +62,7 @@ export function KOMatrix({ game, names, rosters, bringSize, onChange }: {
 
   return (
     <div className="space-y-3">
-      <HQCard className="sticky top-[51px] z-10 md:static">
+      <HQCard className="sticky top-[var(--app-header-height)] z-10 md:static">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-lg font-bold tabular-nums sm:text-xl" aria-live="polite">
             <span className="sr-only">Pokémon left: </span>

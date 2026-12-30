@@ -43,6 +43,8 @@ function mapClerkUser(clerkUser: NonNullable<ReturnType<typeof useUser>['user']>
         clerkUser.username ||
         undefined,
       avatar_url: clerkUser.imageUrl || undefined,
+      // imageUrl is always set; without an own photo it is Clerk's generated picture.
+      has_photo: clerkUser.hasImage,
       // Raw name parts for deriveDisplayName (src/lib/display-name.ts).
       username: clerkUser.username || undefined,
       first_name: clerkUser.firstName || undefined,

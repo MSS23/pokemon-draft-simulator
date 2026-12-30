@@ -15,11 +15,12 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { ArrowLeft, Crosshair, Undo2, Check, Trophy, Loader2, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, Crosshair, Undo2, Check, Loader2, AlertTriangle } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
@@ -30,6 +31,8 @@ import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { getTeamColor } from '@/lib/team-colors'
+import { buildTeamColorMap } from '@/utils/team-colors'
+import { VsBanner } from '@/components/league/VsBanner'
 import type { League, Match, Team, Pick } from '@/types'
 import { createLogger } from '@/lib/logger'
 
@@ -365,106 +368,49 @@ export default function MatchScorePage() {
   // A match can be finalized by the commissioner without a KO log.
   const finished = match.status === 'completed'
   const displayed = finished ? { home: match.homeScore, away: match.awayScore } : score
+  const colors = buildTeamColorMap(league.teams.map(t => t.id))
+  const bannerSide = (team: Team) => ({ name: team.name, color: colors.get(team.id)?.hex ?? '#3b82f6' })
   const myKOs = events.filter(e => e.scorerTeamId === userTeamId).length
   const oppKOs = events.length - myKOs - events.filter(e => e.scorerTeamId === null).length
 
   return (
     <div className="min-h-screen bg-background">
       <div className="page-wide">
-        {/* Header */}
-        <div className="flex items-center gap-2 mb-4">
-          <Button variant="ghost" size="icon" aria-label="Back to matchup" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}`)}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div className="flex-1 min-w-0">
-            <h1 className="page-title truncate">{finished ? 'Final Score' : 'Live Score'} · Week {match.weekNumber}</h1>
-            <p className="text-xs sm:text-sm text-muted-foreground break-words">
-              {league.name}
-              {canEdit && match.status !== 'completed' && (
-                <span className="block">Tap the scorer, then the opponent it KO&apos;d.</span>
-              )}
-            </p>
-          </div>
-        </div>
-
-        {/* Live score banner */}
-        <Card
-          className="mb-4 overflow-hidden border-2"
-          style={{ borderColor: `rgb(${homeColor.rgb} / 0.4)` }}
-        >
-          <CardContent className="p-[var(--card-pad)]">
-            <div className="grid grid-cols-[1fr_auto_1fr] sm:grid-cols-3 items-center gap-3">
-              <div className="text-center min-w-0">
-                <div
-                  className="inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider"
-                  style={{ background: `rgb(${homeColor.rgb} / 0.15)`, color: homeColor.base }}
-                >
-                  Home
-                </div>
-                <div className="font-bold text-sm sm:text-base mt-1 break-words sm:truncate">{match.homeTeam.name}</div>
-                <div
-                  className="font-mono font-black text-4xl sm:text-6xl tabular-nums"
-                  style={{ color: homeColor.base }}
-                >
-                  {displayed.home}
-                </div>
-              </div>
-              <div className="text-center text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                <div>{finished ? 'Score' : 'KOs'}</div>
-                <Trophy className="h-5 w-5 mx-auto my-1 opacity-60" />
-                {match.status !== 'completed' && <div className="text-xs">Live</div>}
-              </div>
-              <div className="text-center min-w-0">
-                <div
-                  className="inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider"
-                  style={{ background: `rgb(${awayColor.rgb} / 0.15)`, color: awayColor.base }}
-                >
-                  Away
-                </div>
-                <div className="font-bold text-sm sm:text-base mt-1 break-words sm:truncate">{match.awayTeam.name}</div>
-                <div
-                  className="font-mono font-black text-4xl sm:text-6xl tabular-nums"
-                  style={{ color: awayColor.base }}
-                >
-                  {displayed.away}
-                </div>
-              </div>
+        <Link href={`/league/${leagueId}/matchup/${matchId}`} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="h-4 w-4" />Match preview
+        </Link>
+        <VsBanner
+          as="h1"
+          className="mb-4"
+          eyebrow={`${finished ? 'Final score' : 'Live score'} · Week ${match.weekNumber}`}
+          home={bannerSide(match.homeTeam)}
+          away={bannerSide(match.awayTeam)}
+          you={userTeamId === match.homeTeamId ? 'home' : userTeamId === match.awayTeamId ? 'away' : null}
+          score={[displayed.home, displayed.away]}
+          scoreLabel="KOs"
+          winner={!finished ? null : match.winnerTeamId === match.homeTeamId ? 'home' : match.winnerTeamId === match.awayTeamId ? 'away' : null}
+          meta={[league.name, finished ? 'Final' : canEdit ? "Tap the scorer, then the opponent it KO'd" : 'Scores update live']}
+          primary={canEdit && !finished && (
+            <Button
+              onClick={handleSubmitFinal}
+              disabled={submitting || events.length === 0}
+            >
+              {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Check className="h-4 w-4 mr-2" />}
+              Submit Final Score
+            </Button>
+          )}
+          actions={canEdit && !finished && activeScorerPickId && (
+            <div className="flex items-center gap-2 text-sm text-foreground px-3 rounded-md border">
+              <Crosshair className="h-3.5 w-3.5 text-primary animate-pulse" />
+              <span className="min-w-0">
+                Now tap the opponent Pokémon they KO&apos;d
+              </span>
+              <Button variant="ghost" size="sm" className="px-2" onClick={() => setActiveScorerPickId(null)}>
+                Cancel
+              </Button>
             </div>
-
-            {match.status === 'completed' ? (
-              <div className="mt-3 text-center text-xs uppercase tracking-[0.25em] text-muted-foreground">
-                Match Completed
-              </div>
-            ) : canEdit ? (
-              <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 justify-end">
-                {activeScorerPickId && (
-                  <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md border bg-muted/40">
-                    <Crosshair className="h-3.5 w-3.5 text-primary animate-pulse" />
-                    <span className="min-w-0">
-                      Now tap the opponent Pokémon they KO&apos;d
-                    </span>
-                    <Button variant="ghost" size="sm" className="h-11 sm:h-6 px-2" onClick={() => setActiveScorerPickId(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                )}
-                <Button
-                  size="sm"
-                  onClick={handleSubmitFinal}
-                  disabled={submitting || events.length === 0}
-                  className="font-bold min-h-11 sm:min-h-0"
-                >
-                  {submitting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Check className="h-4 w-4 mr-2" />}
-                  Submit Final Score
-                </Button>
-              </div>
-            ) : (
-              <div className="mt-3 text-center text-xs text-muted-foreground">
-                Spectator view — scores update live
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          )}
+        />
 
         {/* Roster columns */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">

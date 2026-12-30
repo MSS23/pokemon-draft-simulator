@@ -243,7 +243,7 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
         </div>
       </div>
 
-      <HQCard className="sticky bottom-0 z-10 md:static">
+      <HQCard className="sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 md:static">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-semibold tabular-nums">Series: {names.home} {homeWins}–{awayWins} {names.away}</p>

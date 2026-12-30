@@ -27,11 +27,11 @@ describe('commissioner check on a league whose draft is gone', () => {
 })
 
 describe('icon-only buttons have an accessible name', () => {
-  it('league back button and watch-drafts refresh are labelled', async () => {
+  it('commissioner menu and watch-drafts refresh are labelled', async () => {
     const { readFileSync } = await import('node:fs')
     const path = await import('node:path')
     const read = (f: string) => readFileSync(path.join(__dirname, '..', f), 'utf8')
-    expect(read('src/components/league/LeagueNav.tsx')).toContain('aria-label="Back to dashboard"')
+    expect(read('src/components/league/LeagueNav.tsx')).toContain('aria-label="Commissioner menu"')
     expect(read('src/app/watch-drafts/page.tsx')).toContain('aria-label="Refresh drafts"')
   })
 })

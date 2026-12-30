@@ -154,7 +154,7 @@ export default function SchedulePage() {
         currentWeek={league.currentWeek || 1}
         totalWeeks={league.totalWeeks}
         teamCount={league.teams.length}
-        isMember={!!userTeamId}
+        myTeamId={userTeamId}
       />
       <div className="page-wide">
         {/* Filters Bar */}

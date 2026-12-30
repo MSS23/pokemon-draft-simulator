@@ -176,7 +176,7 @@ describe('MatchupDoc section nav', () => {
   it('every nav chip points at a section that exists, sits under the app header and marks one chip current', () => {
     render(<MatchupDoc {...props()} />)
     const nav = screen.getByRole('navigation', { name: 'Matchup doc sections' })
-    expect(nav.style.top).toBe('51px')
+    expect(nav.style.top).toBe('56px')
     expect(nav.className).toContain('bg-background')
     const links = within(nav).getAllByRole('link')
     for (const a of links) {
@@ -197,7 +197,7 @@ describe('MatchupDoc section nav', () => {
     document.body.appendChild(leagueNav)
     try {
       render(<MatchupDoc {...props()} />)
-      expect(screen.getByRole('navigation', { name: 'Matchup doc sections' }).style.top).toBe('96px')
+      expect(screen.getByRole('navigation', { name: 'Matchup doc sections' }).style.top).toBe('101px')
     } finally {
       leagueNav.remove()
     }

@@ -120,7 +120,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
 
     const bar = page.locator('[data-league-nav]')
     const scrollTo = (top: number) => page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), top)
-    const strip = (y: number, height: number, x = 0, width = 1280) => page.screenshot({ clip: { x, y, width, height }, animations: 'disabled' })
+    const strip = (y: number, height: number, x: number, width: number) => page.screenshot({ clip: { x, y, width, height }, animations: 'disabled' })
 
     let clean: Buffer | undefined
     // Sub-tabs, tags, cards and Accept buttons each pass behind the bar somewhere in this range.
@@ -134,12 +134,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
         )))
         let opacity = 1
         for (let e: Element | null = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)
-        return { alpha: rgba[3] ?? 1, opacity, covered: covered.every(Boolean), top, bottom, header: document.querySelector('header')!.getBoundingClientRect().bottom, scrolled: window.scrollY }
+        return { alpha: rgba[3] ?? 1, opacity, covered: covered.every(Boolean), left, width: right - left, top, bottom, header: document.querySelector('header')!.getBoundingClientRect().bottom, scrolled: window.scrollY }
       })
       expect(look).toMatchObject({ alpha: 1, opacity: 1, covered: true, scrolled: top })
       expect(Math.abs(look.top - look.header)).toBeLessThan(1) // stuck under the app header, no gap
 
-      const pixels = await strip(look.top, look.bottom - look.top)
+      const pixels = await strip(look.top, look.bottom - look.top, look.left, look.width)
       clean ??= pixels
       expect(pixels.equals(clean), `the bar looks different at scroll ${top}`).toBe(true)
     }

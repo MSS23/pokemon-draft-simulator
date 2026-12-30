@@ -4,11 +4,10 @@ import { useEffect, useState } from 'react'
 import type { Match, Pick, Team } from '@/types'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import { formatPokemonName } from '@/utils/pokemon'
-import { reportedSeries } from '@/lib/league-standings'
+import { bestOf } from '@/lib/playoffs'
 import { mergeSeriesTotals } from '@/lib/season-baseline'
 import { supabase } from '@/lib/supabase'
 
-type Game = { gameNumber: number; winnerTeamId: string | null }
 type Event = { game_number: number; scorer_pick_id: string | null; pick_id: string | null; ko_count: number }
 type Fixture = Match & { homeTeam: Team; awayTeam: Team }
 
@@ -22,8 +21,9 @@ function Roster({ picks }: { picks: Pick[] }) {
   </ul>
 }
 
-export function SpectatorMatch({ match, home, away, games, settings }: {
-  match: Fixture; home: Pick[]; away: Pick[]; games: Game[]; settings: unknown
+/** Both rosters, then who was seen in the games. The page's banner already says who plays whom and the result. */
+export function SpectatorMatch({ match, home, away, settings }: {
+  match: Fixture; home: Pick[]; away: Pick[]; settings: unknown
 }) {
   const [events, setEvents] = useState<Event[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -41,13 +41,7 @@ export function SpectatorMatch({ match, home, away, games, settings }: {
   }, [match.id])
 
   const sides = [{ team: match.homeTeam, picks: home }, { team: match.awayTeam, picks: away }]
-  const bestOf = Number(match.battleFormat.match(/(1|3|5)$/)?.[1] || 3)
-  const wins = sides.map(s => games.filter(g => g.winnerTeamId === s.team.id).length)
   const complete = match.status === 'completed'
-  const result = reportedSeries(match) ?? (wins.some(n => n > bestOf / 2) ? wins :
-    complete && bestOf === 1 && match.winnerTeamId ? sides.map(s => Number(s.team.id === match.winnerTeamId)) : null)
-  const count = result ? result[0] + result[1] : games.filter(g => g.winnerTeamId).length
-  const winner = sides.find(s => s.team.id === match.winnerTeamId)?.team
   const groups = new Map<number, Set<string>>()
   for (const row of events ?? []) {
     if (!(row.ko_count > 0)) continue
@@ -73,18 +67,11 @@ export function SpectatorMatch({ match, home, away, games, settings }: {
         <Roster picks={picks} />
       </section>)}
     </div>
-    <section aria-label="Result" className="my-5 border-y bg-muted/40 py-4 text-center">
-      <p className="text-sm text-muted-foreground">Best of {bestOf}{count > 0 && ' · ' + count + (count === 1 ? ' game' : ' games')}</p>
-      {result && <p className="text-3xl font-bold tracking-tight tabular-nums">{result.join(' – ')}</p>}
-      <p className="font-semibold">{complete ? winner ? (winner.coachDisplayName || winner.name) + ' won' : 'Match complete' :
-        match.status === 'cancelled' ? 'Cancelled' : match.status === 'in_progress' ? 'In progress' : 'Upcoming'}</p>
-      {complete && !result && <p className="text-sm text-muted-foreground">Series score unavailable</p>}
-    </section>
-    {match.status !== 'cancelled' && (complete || groups.size > 0 || match.status === 'in_progress') && <section>
+    {match.status !== 'cancelled' && (complete || groups.size > 0 || match.status === 'in_progress') && <section className="mt-5">
       <h2 className="section-heading">Pokémon brought</h2>
       {!groups.size && <p className="text-sm text-muted-foreground">{failed ? 'Could not load lineups.' : events ? 'No lineups recorded.' : 'Loading lineups…'}</p>}
       {[...groups].sort(([a],[b]) => a-b).map(([game, ids]) => <section key={game} className="mt-3">
-        <h3 className="text-sm text-muted-foreground">{game ? 'Game ' + game : bestOf === 1 ? 'Game 1' : 'Across the series'} · Confirmed by KOs or faints</h3>
+        <h3 className="text-sm text-muted-foreground">{game ? 'Game ' + game : bestOf(match) === 1 ? 'Game 1' : 'Across the series'} · Confirmed by KOs or faints</h3>
         <div className="grid grid-cols-2 divide-x mt-3">
           {sides.map(({ team, picks }) => <div key={team.id} className="first:pr-2 last:pl-2 sm:first:pr-6 sm:last:pl-6">
             <h4 className="text-sm font-semibold mb-2">{team.coachDisplayName || team.name}</h4>

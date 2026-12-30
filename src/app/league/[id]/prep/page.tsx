@@ -139,7 +139,7 @@ export default function PrepPage() {
         currentWeek={league.currentWeek || 1}
         totalWeeks={league.totalWeeks}
         teamCount={league.teams.length}
-        isMember={!!myTeam}
+        myTeamId={myTeam?.id}
       />
       <PrepWorkspace
         formatId={formatId}

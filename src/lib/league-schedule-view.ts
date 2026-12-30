@@ -1,5 +1,5 @@
-import { matchScore } from '@/lib/league-standings'
-import { playoffRound } from '@/lib/playoffs'
+import { matchScore, reportedSeries } from '@/lib/league-standings'
+import { bestOf, playoffRound } from '@/lib/playoffs'
 import type { Match, Team } from '@/types'
 
 type ScheduledMatch = Pick<Match, 'id' | 'homeTeamId' | 'awayTeamId' | 'homeScore' | 'awayScore' | 'winnerTeamId' | 'status' | 'notes'>
@@ -114,4 +114,28 @@ export function overrideWinnerId(
   winner: 'home' | 'away' | 'draw',
 ): string | null {
   return winner === 'home' ? match.homeTeamId : winner === 'away' ? match.awayTeamId : null
+}
+
+/** "Tue, 1 Dec, 7:30 PM GMT" in the viewer's zone. */
+export const matchTimeLabel = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+
+const STATUS_LABEL: Record<Match['status'], string> = { scheduled: 'Scheduled', in_progress: 'In progress', completed: 'Final', cancelled: 'Cancelled' }
+
+/** The banner's one-line facts: series length, agreed time while it is still to be played, status. */
+export function matchFacts(match: Pick<Match, 'battleFormat' | 'scheduledDate' | 'status'>): string[] {
+  const start = Date.parse(match.scheduledDate ?? '')
+  // Midnight UTC only marks the week (see FixtureClock): the coaches still have to agree a time.
+  const time = Number.isFinite(start) && start % 86_400_000 !== 0 ? matchTimeLabel(match.scheduledDate!) : 'Time to be agreed'
+  return [`Best of ${bestOf(match)}`, ...(match.status === 'scheduled' ? [time] : []), STATUS_LABEL[match.status]]
+}
+
+/** Games won [home, away] in a finished match: the reported series, else the saved games. Null when nobody recorded it. */
+export function matchSeries(match: Match, games: { winnerTeamId: string | null }[]): [number, number] | null {
+  const reported = reportedSeries(match)
+  if (reported || match.status !== 'completed') return reported
+  const length = bestOf(match)
+  const wins = [match.homeTeamId, match.awayTeamId].map(id => games.filter(g => g.winnerTeamId === id).length) as [number, number]
+  if (wins.some(n => n > length / 2)) return wins
+  return length === 1 && match.winnerTeamId ? [Number(match.winnerTeamId === match.homeTeamId), Number(match.winnerTeamId === match.awayTeamId)] : null
 }

@@ -15,6 +15,7 @@ import { calcAfterImport, defaultSide, PrepCalcTab, readCalc, type CalcState } f
 import { TurnPractice } from './TurnPractice'
 import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
+import { VsBanner } from '@/components/league/VsBanner'
 import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
 import { MyTeamCard } from '@/components/prep/MyTeamCard'
 import { CalcHandoff } from '@/components/prep/CalcHandoff'
@@ -35,7 +36,9 @@ import { importTeamSets, matchMon, type ImportResult, buildToPokemonSet, pastedI
 import { pinsFor } from '@/lib/prep/threat-matrix'
 import { EMPTY_TRAINER, readTrainer, trainerKey, type TrainerInfo } from '@/lib/prep/trainer-info'
 import type { PrepMon } from '@/lib/prep/types'
+import { bestOf as bestOfFormat } from '@/lib/playoffs'
 import { formatPokemonName } from '@/utils/pokemon'
+import { getTeamColor } from '@/utils/team-colors'
 
 const log = createLogger('PrepWorkspace')
 
@@ -269,19 +272,34 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
     return { rules: leagueRules, captainNames: picks.filter(p => captains.includes(p.id)).map(p => p.pokemonName) }
   }, [leagueRules, teamId, picks])
 
+  const meetings = fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.home === opponentId && f.away === teamId))
+  const fixture = meetings.find(f => f.status === 'scheduled' || f.status === 'in_progress') ?? meetings.at(-1)
+  const bannerSide = (id: string) => ({
+    name: teamName(id),
+    color: getTeamColor(teams.findIndex(t => t.id === id)).hex,
+    mons: picks.filter(p => p.teamId === id),
+  })
+
   return (
     <PrepRulesProvider value={rules}>
     <LeagueRulesProvider value={leagueValue}>
     <div className="page-wide space-y-3 sm:space-y-4">
+      {teamId && opponentId && (
+        <VsBanner
+          eyebrow={fixture ? `Match prep · Week ${fixture.week}` : 'Match prep'}
+          home={bannerSide(teamId)}
+          away={bannerSide(opponentId)}
+          you={teamId === myTeamId ? 'home' : null}
+          meta={[fixture && `Best of ${bestOfFormat({ battleFormat: fixture.format })}`]}
+          privateNote="Only you can see your prep"
+        />
+      )}
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">
         <WorkspaceSyncStatus sections={[['Your team', syncTeamChoice], ['Opponent', syncOpponentChoice], ['Imported sets', syncSets], ['Build', syncBuild], ['Damage', syncCalc], ['Threat matrix', threats.sync], ['Trainer info', syncTrainer]]} />
         <details className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <span className="min-w-0">
-              <span className="block break-words text-base font-bold tracking-tight sm:text-lg">
-                {teamId && opponentId ? <>{teamName(teamId)} <span className="font-normal text-muted-foreground">vs</span> {teamName(opponentId)}</> : 'Choose teams'}
-              </span>
-              <span className="text-xs text-muted-foreground"><span className="sr-only">Format</span> <span data-prep-format={rules.formatId}>{rules.label}</span></span>
+              <span className="text-sm font-medium"><span className="sr-only">Format</span> <span data-prep-format={rules.formatId}>{rules.label}</span></span>
             </span>
             <span className="flex shrink-0 items-center gap-1 text-sm font-medium">Change<span className="sr-only"> teams</span><ChevronDown aria-hidden className="size-4 group-open:rotate-180" /></span>
           </summary>

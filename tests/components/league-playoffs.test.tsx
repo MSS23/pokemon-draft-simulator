@@ -174,7 +174,7 @@ describe('LeaguePlayoffs', () => {
       expect(screen.getByText('Loading match reports…')).toBeVisible()
       await act(async () => arrive(all))
       await waitFor(() => expect(controls()).toEqual([false, false]))
-      expect(screen.getByRole('img', { name: /Pelipper/ })).toBeVisible()
+      expect(screen.getByRole('img', { name: /Playoffs MVP: Pelipper/ })).toBeVisible()
     })
 
     it('a failed load still allows the export, without an MVP', async () => {

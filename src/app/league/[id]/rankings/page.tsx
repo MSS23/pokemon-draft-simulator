@@ -115,7 +115,7 @@ export default function PowerRankingsPage() {
         } catch { /* guest, no membership */ }
       }
       if (userId) {
-        const rawTeams = teamsResponse.data as unknown as Array<{ id: string; owner_id: string | null }>
+        const rawTeams = teams as unknown as Array<{ id: string; owner_id: string | null }>
         const myTeam = rawTeams.find(t => t.owner_id === userId)
         setUserTeamId(myTeam?.id || null)
       }
@@ -350,7 +350,7 @@ export default function PowerRankingsPage() {
         leagueName={leagueName}
         currentWeek={currentWeek}
         totalWeeks={totalWeeks}
-        isMember={!!userTeamId}
+        myTeamId={userTeamId}
       />
       <div className="page-wide">
         {/* Page-specific header */}

@@ -13,7 +13,8 @@ const SIZES = {
   lg: 'w-10 h-10 text-sm',
 } as const
 
-function getInitials(name: string): string {
+/** "Lagoon Lancers" -> "LL", "Moss" -> "MO". */
+export function teamInitials(name: string): string {
   const words = name.trim().split(/\s+/)
   if (words.length >= 2) {
     return (words[0][0] + words[1][0]).toUpperCase()
@@ -23,7 +24,7 @@ function getInitials(name: string): string {
 
 export const TeamIcon = memo(function TeamIcon({ teamName, teamIndex, size = 'md' }: TeamIconProps) {
   const color = TEAM_COLORS[teamIndex % TEAM_COLORS.length]
-  const initials = getInitials(teamName)
+  const initials = teamInitials(teamName)
 
   return (
     <div

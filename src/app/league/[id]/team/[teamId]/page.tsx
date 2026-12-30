@@ -15,6 +15,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useParams, useRouter } from 'next/navigation'
 import { reportedSeries } from '@/lib/league-standings'
+import { LeagueNav } from '@/components/league/LeagueNav'
 import { TeamBrings, type Fixture } from '@/components/league/TeamBrings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ import { AIAccessControl } from '@/lib/ai-access-control'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuth } from '@/contexts/AuthContext'
+import { useViewerId } from '@/hooks/useViewerId'
 // UserSessionService used for guest ID fallback
 import { RosterCard } from '@/components/pokemon/RosterCard'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
@@ -68,6 +70,7 @@ export default function TeamDetailPage() {
   const leagueId = params.id as string
   const teamId = params.teamId as string
   const { user: authUser } = useAuth()
+  const viewerId = useViewerId()
 
   const [team, setTeam] = useState<Team | null>(null)
   const [picks, setPicks] = useState<Pick[]>([])
@@ -100,6 +103,14 @@ export default function TeamDetailPage() {
     theirScore: number
     result: 'W' | 'L' | 'D'
   }>>([])
+
+  // Only for the league header and tabs: the team page still works when this read fails.
+  const [league, setLeague] = useState<Awaited<ReturnType<typeof LeagueService.getLeague>>>(null)
+  useEffect(() => {
+    let cancelled = false
+    LeagueService.getLeague(leagueId).then(found => { if (!cancelled) setLeague(found) }).catch(err => log.error('Failed to load the league header:', err))
+    return () => { cancelled = true }
+  }, [leagueId])
 
   const loadTeamData = useCallback(async () => {
     try {
@@ -336,12 +347,13 @@ export default function TeamDetailPage() {
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
+      {league && (
+        <LeagueNav settings={league.settings} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
+          teamCount={league.teams.length} myTeamId={league.teams.find(t => !!viewerId && t.ownerId === viewerId)?.id} />
+      )}
       <div className="page-wide">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
           {/* Team logo */}
           {team.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -354,7 +366,7 @@ export default function TeamDetailPage() {
           ) : null}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="page-title break-words sm:truncate">{team.name}</h1>
+              <h2 className="page-title break-words sm:truncate">{team.name}</h2>
               {team.abbreviation && (
                 <Badge variant="outline" className="font-mono text-xs">
                   {team.abbreviation}

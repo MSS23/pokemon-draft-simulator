@@ -142,7 +142,7 @@ export function TradeBuilder({ me, them, rules, offer, onChange, onSubmit, submi
         </div>
       )}
       {/* On phones this stays in view while the rosters scroll. */}
-      <div ref={phone ? measureBar : undefined} data-trade-bar className="sticky bottom-0 z-10 -mx-3 space-y-1.5 border-t bg-card px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0">
+      <div ref={phone ? measureBar : undefined} data-trade-bar className="sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 -mx-3 space-y-1.5 border-t bg-card px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:p-0">
         {started && (
           <>
             <div role="group" aria-label="Selected for this trade" className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">

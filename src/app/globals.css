@@ -19,7 +19,7 @@
 
   :root {
     /* Defaults; useMeasuredHeight publishes the rendered heights. */
-    --app-header-height: 51px;
+    --app-header-height: 56px;
     --league-nav-height: 0px;
     --action-bar-height: 0px;
     /* Bottom of a clock that nothing may cover; overlays stay below it (phones in a live draft, see the end of this file). */
@@ -80,25 +80,35 @@
     --shadow-glow: 0 0 0 3px hsl(347 77% 50% / 0.12);
     --shadow-energy: 0 0 20px -4px hsl(347 77% 50% / 0.25);
 
-    /* Pokemon type colors */
-    --type-normal: 60 5% 57%;
-    --type-fire: 17 88% 56%;
-    --type-water: 222 61% 55%;
-    --type-electric: 48 98% 50%;
-    --type-grass: 100 38% 45%;
-    --type-ice: 186 53% 65%;
-    --type-fighting: 2 61% 46%;
-    --type-poison: 280 47% 44%;
-    --type-ground: 36 50% 55%;
-    --type-flying: 255 50% 65%;
-    --type-psychic: 328 61% 55%;
-    --type-bug: 80 55% 38%;
-    --type-rock: 41 31% 47%;
-    --type-ghost: 263 27% 48%;
-    --type-dragon: 262 70% 55%;
-    --type-dark: 24 15% 30%;
-    --type-steel: 213 18% 62%;
-    --type-fairy: 330 56% 68%;
+    /* Pokemon type colors: TYPE_COLORS (src/utils/pokemon.ts) as HSL, the same in both themes. tests/pokemon-type-colors.test.ts compares them. */
+    --type-normal: 60.0 21.6% 56.5%;
+    --type-fire: 25.0 86.5% 56.5%;
+    --type-water: 222.4 81.9% 67.5%;
+    --type-electric: 48.0 93.5% 58.0%;
+    --type-grass: 100.0 52.2% 54.9%;
+    --type-ice: 180.0 45.1% 72.2%;
+    --type-fighting: 3.2 65.5% 45.5%;
+    --type-poison: 300.0 42.9% 43.9%;
+    --type-ground: 44.0 65.9% 64.3%;
+    --type-flying: 255.0 76.2% 75.3%;
+    --type-psychic: 342.0 92.0% 65.9%;
+    --type-bug: 66.3 70.4% 42.4%;
+    --type-rock: 48.8 53.3% 47.1%;
+    --type-ghost: 262.5 26.7% 47.1%;
+    --type-dragon: 257.5 93.2% 59.6%;
+    --type-dark: 24.0 21.7% 36.1%;
+    --type-steel: 240.0 20.3% 76.9%;
+    --type-fairy: 346.6 71.4% 76.7%;
+
+    /* Match banners: navy in both themes, so text on them never changes with the theme. */
+    --broadcast-bg: #0E1730;
+    --broadcast-bg-2: #16224A;
+    --broadcast-panel: #1B2748;
+    --broadcast-line: #34406A;
+    --broadcast-gold: #F2B632;
+    --broadcast-muted: #C3CCE6;
+    --side-you: #2F6BFF;
+    --side-opponent: #E5484D;
   }
 
   .dark {
@@ -108,8 +118,8 @@
     --card-foreground: 214 41% 97%;
     --popover: 214 35% 19%;
     --popover-foreground: 214 41% 97%;
-    --primary: 346 100% 73%;
-    --primary-foreground: 334 64% 9%;
+    --primary: 345 100% 71%;
+    --primary-foreground: 328.6 67.7% 6.1%;
     --secondary: 225 12% 14%;
     --secondary-foreground: 214 41% 97%;
     --muted: 225 12% 14%;
@@ -149,24 +159,6 @@
     --shadow-glow: 0 0 0 3px hsl(347 77% 56% / 0.15);
     --shadow-energy: 0 0 24px -4px hsl(347 77% 56% / 0.3);
 
-    --type-normal: 60 5% 67%;
-    --type-fire: 17 88% 66%;
-    --type-water: 222 61% 68%;
-    --type-electric: 48 98% 60%;
-    --type-grass: 100 38% 55%;
-    --type-ice: 186 53% 75%;
-    --type-fighting: 2 61% 56%;
-    --type-poison: 280 47% 54%;
-    --type-ground: 36 50% 65%;
-    --type-flying: 255 50% 75%;
-    --type-psychic: 328 61% 65%;
-    --type-bug: 80 55% 48%;
-    --type-rock: 41 31% 57%;
-    --type-ghost: 263 27% 58%;
-    --type-dragon: 262 70% 65%;
-    --type-dark: 24 15% 40%;
-    --type-steel: 213 18% 72%;
-    --type-fairy: 330 56% 78%;
   }
 }
 
@@ -245,7 +237,7 @@
 
   /* The one page title and the one section heading */
   .page-title {
-    @apply text-xl sm:text-2xl font-bold tracking-tight;
+    @apply text-xl sm:text-2xl font-extrabold tracking-tight;
   }
   .section-heading {
     @apply text-lg font-semibold tracking-tight;
@@ -802,4 +794,104 @@ html {
 
 @media (max-width: 767px) {
   input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; }
+}
+
+/* ---------- Slanted two-tone type panels (SlantedTypePanel) ----------
+   Type 1 above the diagonal, type 2 below it; the text sits on the lower band. In a strip the
+   panels lean and the frame colour shows between them; the outer edges stay straight. */
+.slant-strip {
+  --slant: 10%;
+  --slant-gap: 5px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.slant-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(157deg, var(--slant-upper) 0 44%, var(--slant-lower) calc(44% + 0.5px) 100%);
+  color: var(--slant-text);
+}
+
+.slant-strip > li {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  clip-path: polygon(var(--slant) 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+}
+
+/* Each panel slides under its neighbour's slant; what is left over is the divider. */
+.slant-strip > li + li {
+  margin-left: calc(var(--slant) / var(--slant-count, 6) * -1 + var(--slant-gap));
+}
+
+.slant-strip > li:first-child {
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+}
+
+.slant-strip > li:last-child {
+  clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.slant-strip > li:only-child {
+  clip-path: none;
+}
+
+.slant-strip > li > .slant-panel {
+  flex: 1;
+  border-radius: 0;
+}
+
+/* The type colours are the backdrop here, not the grey sprite tile. */
+.slant-panel .sprite-tile {
+  background: none;
+}
+
+/* ---------- Match banner (VsBanner) ---------- */
+.vs-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background:
+    repeating-linear-gradient(115deg, rgb(255 255 255 / 0.035) 0 14px, transparent 14px 28px),
+    linear-gradient(100deg, var(--broadcast-bg), var(--broadcast-bg-2));
+  color: #ffffff;
+}
+
+/* Button and field borders: 3:1 or better on the navy. Two classes, to win over .dark in design-system.css. */
+.vs-banner.dark {
+  --input: 225 27% 56%;
+}
+
+.dark .vs-banner {
+  border-color: #242A38;
+}
+
+/* Slanted colour edge of each side. */
+.vs-banner::before,
+.vs-banner::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  width: 10px;
+}
+
+.vs-banner::before {
+  left: 0;
+  background: var(--vs-home);
+  clip-path: polygon(0 0, 100% 0, 35% 100%, 0 100%);
+}
+
+.vs-banner::after {
+  right: 0;
+  background: var(--vs-away);
+  clip-path: polygon(65% 0, 100% 0, 100% 100%, 0 100%);
 }

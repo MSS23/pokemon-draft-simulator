@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }))
 vi.mock('@/lib/league-service', () => ({
-  LeagueService: { getLeague: async () => ({ id: 'L', name: 'Rage', settings: {}, teams }), isLeagueCommissioner: async () => true, getPlayoffState: async () => playoff.current }, mapTeamRowFull: vi.fn(),
+  LeagueService: { getLeague: async () => ({ id: 'L', name: 'Rage', settings: {}, teams }), addGameWins: async (rows: unknown[]) => rows, isLeagueCommissioner: async () => true, getPlayoffState: async () => playoff.current }, mapTeamRowFull: vi.fn(),
 }))
 vi.mock('@/components/league/report/MatchReportWorkspace', () => ({ MatchReportWorkspace: (p: { playoffBestOf?: number }) => <p>series {p.playoffBestOf ?? 'free'}</p> }))
 

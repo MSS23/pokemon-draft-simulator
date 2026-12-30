@@ -40,7 +40,7 @@ export default async function FormatPage({ params }: Props) {
   if (!format) notFound()
   if (!isFormatOffered(id)) {
     return (
-      <SidebarLayout>
+      <SidebarLayout marketing>
         <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
           <h1 className="text-3xl font-bold">{format.name} is unavailable</h1>
           <p className="text-muted-foreground leading-relaxed">
@@ -93,7 +93,7 @@ export default async function FormatPage({ params }: Props) {
   ]
 
   return (
-    <SidebarLayout>
+    <SidebarLayout marketing>
       <div className="page-container space-y-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }} />
 

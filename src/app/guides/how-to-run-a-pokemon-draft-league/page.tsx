@@ -38,7 +38,7 @@ export default function DraftLeagueGuidePage() {
   }
 
   return (
-    <SidebarLayout>
+    <SidebarLayout marketing>
       <div className="page-reading">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(article) }} />
         <article className="space-y-6 leading-relaxed">

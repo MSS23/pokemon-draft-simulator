@@ -9,7 +9,7 @@ import { DEMO_PATH } from '@/lib/demo-league'
 
 export default function Home() {
   return (
-    <SidebarLayout>
+    <SidebarLayout marketing>
       <HomeAuthRedirect />
       <div className="mx-auto w-full max-w-[1280px] px-4 pt-3 pb-4 sm:px-8 sm:py-6 lg:px-12 lg:pt-12">
         <div className="mx-auto grid max-w-xl items-center gap-3 pb-4 sm:gap-5 sm:pb-8 lg:max-w-none lg:grid-cols-[5fr_6fr] lg:gap-x-12 lg:pb-16">

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 vi.mock('@/lib/supabase', () => ({ supabase: null }))
 const router = { push: vi.fn() }
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router }))
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router, useSearchParams: () => new URLSearchParams() }))
 const auth = { user: { id: 'boss' } }
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/components/league/LeagueNav', () => ({ LeagueNav: () => null }))

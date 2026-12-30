@@ -1,5 +1,5 @@
 'use client'
-import { matchScore } from '@/lib/league-standings'
+import { matchScore, reportedSeries } from '@/lib/league-standings'
 import { FixtureClock } from '@/components/league/FixtureClock'
 
 /**
@@ -30,7 +30,7 @@ import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsR
 import { SectionHeader } from '@/components/team-hq/ui'
 import { TiebreakersInfo } from '@/components/league/TiebreakersInfo'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
-import { teamFixtures } from '@/lib/league-schedule-view'
+import { matchFacts, teamFixtures } from '@/lib/league-schedule-view'
 import {
   groupByDivision,
   rankStandings,
@@ -43,6 +43,7 @@ import {
 import type { Tournament } from '@/lib/tournament-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
+import { VsBanner } from '@/components/league/VsBanner'
 import { KillLeadersCard } from '@/components/league/KillLeadersCard'
 import {
   ArrowLeft, Trophy, TrendingUp, Loader2,
@@ -82,11 +83,15 @@ export default function LeaguePage() {
   const [userTeamId, setUserTeamId] = useState<string | null>(null)
   const [showSchedule, setShowSchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  // The settings gear on the other league pages links here with ?settings=1.
+  // The commissioner menu on the other league pages links here with ?settings=1.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('settings') === '1') setSettingsOpen(true)
   }, [])
   const [isLoading, setIsLoading] = useState(true)
+  // The page shows a loader first, so the browser cannot find the part a link names (#playoffs) by itself.
+  useEffect(() => {
+    if (!isLoading && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+  }, [isLoading])
   const [error, setError] = useState<string | null>(null)
   const [canAdvance, setCanAdvance] = useState(false)
   const [isAdvancing, setIsAdvancing] = useState(false)
@@ -463,8 +468,16 @@ export default function LeaguePage() {
   const openFixtures = fullSchedule.flatMap(w => w.matches).filter(m =>
     (m.status === 'scheduled' || m.status === 'in_progress') && (userTeamId === m.homeTeamId || userTeamId === m.awayTeamId))
   const videos = fullSchedule.flatMap(w => w.matches).filter(m => m.youtubeUrl)
+  // My match first; a viewer without one sees the week's next match.
   const featured = upcoming ?? mine.find(m => m.status === 'completed') ?? mine[0]
-  const roster = featured && fixtureRosters[featured.id]?.[featured.homeTeamId === userTeamId ? 'home' : 'away']
+    ?? weekFixtures.find(m => m.status === 'in_progress') ?? weekFixtures.find(m => m.status === 'scheduled') ?? weekFixtures[0]
+  const featuredSide = !featured || !userTeamId ? null : featured.homeTeamId === userTeamId ? 'home' : featured.awayTeamId === userTeamId ? 'away' : null
+  // `upcoming` is always a match I play in, and it is the featured one.
+  const myPrep = upcoming && `team=${userTeamId}&opponent=${upcoming.homeTeamId === userTeamId ? upcoming.awayTeamId : upcoming.homeTeamId}`
+  const bannerSide = (team: Team, side: 'home' | 'away') => {
+    const standing = standings.find(s => s.teamId === team.id)
+    return { name: team.name, color: teamHex(team.id), detail: standing && seasonRecord(standing), mons: fixtureRosters[featured!.id]?.[side] }
+  }
   const base = '/league/' + leagueId
   const completedThisWeek = weekFixtures.filter(m => m.status === 'completed').length
 
@@ -477,45 +490,43 @@ export default function LeaguePage() {
         totalWeeks={league.totalWeeks}
         teamCount={league.teams.length}
         isCommissioner={isCommissioner}
-        isMember={!!userTeamId}
-        hasMatchResults={standings.some(s => s.wins > 0 || s.losses > 0 || s.draws > 0)}
+        myTeamId={userTeamId}
         onSettingsClick={() => setSettingsOpen(true)}
       />
 
       <div className="page-wide">
 
         {playoffTournament && league.leagueType !== 'knockout' && (
-          <div className="mb-6">
+          <div id="playoffs" className="mb-6 scroll-mt-32">
             <LeaguePlayoffs leagueId={leagueId} leagueName={league.name} tournament={playoffTournament} matches={seasonMatches} teams={mvpTeams}
               colorOf={teamHex} isCommissioner={isCommissioner} myTeamId={userTeamId} onChange={onPlayoffsChange} onReseed={() => setShowStartPlayoffs(true)} />
           </div>
         )}
         <div className="grid gap-4 mb-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">
-            <div className="flex flex-wrap gap-x-5 text-sm font-semibold text-primary">
-              <Link className="py-3" href={base + '/prep'}>Prep next matchup →</Link>
-              <Link className="py-3" href={base + '/prep?tab=games' + (myTeam && upcoming ? '&team=' + myTeam.id + '&opponent=' + (upcoming.homeTeamId === myTeam.id ? upcoming.awayTeamId : upcoming.homeTeamId) : '')}>Game notes</Link>
-              <Link className="py-3" href={base + '/stats'}>Season leaders</Link>
-              <Link className="py-3" href={base + '/weekly-results'}>Weekly results</Link>
-              {isCommissioner && <a className="py-3" href="#record-week">Record results</a>}
-            </div>
-            <section className="rounded-xl bg-[#102239] text-white p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-sm text-slate-300">
-                  Week {currentViewWeek} {featured && <span className="capitalize"> / {featured.status.replace('_', ' ')}</span>}
-                </p>
-                <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight break-words">
-                  {featured ? featured.homeTeam.name + ' vs ' + featured.awayTeam.name
-                    : myTeam ? 'No fixture scheduled for your team' : league.teams.length + ' teams'}
-                </h2>
-                <Link className="inline-flex items-center min-h-11 text-sm underline underline-offset-4" href={base + '/schedule'}>Full schedule</Link>
-              </div>
-              {upcoming ? (
-                <Button className="h-11 shrink-0 bg-[#fc6b90] text-[#24101d] hover:bg-pink-200" onClick={() => handleRecordMatch(upcoming)}>Enter score</Button>
-              ) : featured && featured.status !== 'cancelled' ? (
-                <Link className="shrink-0 rounded-lg bg-white text-slate-900 px-4 py-3 text-center text-sm font-semibold" href={base + '/matchup/' + featured.id}>View matchup</Link>
-              ) : null}
-            </section>
+            {featured ? (
+              <VsBanner
+                eyebrow={`${featuredSide ? 'Your match' : 'Featured match'} · Week ${featured.weekNumber}`}
+                home={bannerSide(featured.homeTeam, 'home')}
+                away={bannerSide(featured.awayTeam, 'away')}
+                you={featuredSide}
+                score={featured.status === 'completed' ? matchScore(featured) : null}
+                scoreLabel={reportedSeries(featured) ? 'Series' : 'KOs'}
+                winner={featured.status !== 'completed' ? null : featured.winnerTeamId === featured.homeTeamId ? 'home' : featured.winnerTeamId === featured.awayTeamId ? 'away' : null}
+                meta={matchFacts(featured)}
+                primary={myPrep
+                  ? <Button asChild><Link href={`${base}/prep?${myPrep}`}>Prep this match</Link></Button>
+                  : featured.status !== 'cancelled' && <Button asChild><Link href={base + '/matchup/' + featured.id}>{featured.status === 'completed' ? 'View result' : 'Match preview'}</Link></Button>}
+                actions={myPrep && upcoming && <>
+                  <Button asChild variant="outline"><Link href={base + '/matchup/' + upcoming.id}>Match preview</Link></Button>
+                  <Button variant="outline" onClick={() => handleRecordMatch(upcoming)}>Record result</Button>
+                  <Button asChild variant="outline"><Link href={`${base}/prep?tab=games&${myPrep}`}>Game notes</Link></Button>
+                </>}
+              />
+            ) : (
+              <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No fixtures in week {currentViewWeek} yet. The commissioner can generate the schedule from the league menu.</p>
+            )}
+            {isCommissioner && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href="#record-week">Record this week&apos;s results</a>}
         {openFixtures.length > 0 && <section className="rounded-xl border bg-card px-4">
           <h2 className="py-3 section-heading">My open matches</h2>
           {openFixtures.map(m => <div key={m.id} className="border-t py-3">
@@ -649,34 +660,6 @@ export default function LeaguePage() {
 
           </div>
           <aside className="space-y-4 min-w-0">
-            {myTeam && (
-              <section className="rounded-xl bg-card border p-4">
-                <h2 className="section-heading break-words">{myTeam.name}</h2>
-                <div className="flex gap-4 text-sm text-primary font-semibold">
-                  <Link className="inline-flex items-center min-h-11" href={base + '/team/' + myTeam.id}>My roster</Link>
-                  <Link className="inline-flex items-center min-h-11" href={base + '/prep'}>Prep matchup</Link>
-                </div>
-                {roster && roster.length > 0 && (
-                  <ul className="grid grid-cols-2 gap-2 border-t pt-3">
-                    {roster.map(pick => (
-                      <li key={pick.id} className="flex gap-1 items-center text-sm min-w-0">
-                        <PokemonSprite pokemonId={pick.pokemonId} pokemonName={pick.pokemonName} className="w-8 h-8 object-contain shrink-0" lazy />
-                        <span className="break-words min-w-0">{formatPokemonName(pick.pokemonName)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
-            {(myTeam || isCommissioner) && leagueSettings.enableTrades !== false && (
-              <section className="rounded-xl border bg-card px-4 pt-4">
-                <h2 className="section-heading pb-2">Roster moves</h2>
-                <Link href={base + '/trades'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Review trades <span aria-hidden>&rarr;</span></Link>
-                {leagueSettings.enableWaivers !== false && (
-                  <Link href={base + '/free-agents'} className="flex items-center justify-between text-sm min-h-12 border-t font-medium hover:text-primary">Free agency <span aria-hidden>&rarr;</span></Link>
-                )}
-              </section>
-            )}
             <section className="rounded-xl bg-card border px-4 pt-4">
               <h2 className="section-heading pb-2">Week {currentViewWeek}</h2>
               {weekFixtures.length === 0 && <p className="pb-4 text-sm text-muted-foreground">No fixtures scheduled.</p>}
@@ -948,28 +931,8 @@ export default function LeaguePage() {
           </div>
         )}
 
-        {/* Kill Leaders + Weekly Results CTA */}
         {standings.length > 0 && league && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-            <div className="lg:col-span-2">
-              <Card>
-                <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-semibold mb-1">Weekly Results</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Full team × week grid with per-Pokémon K/D drilldown — the league&apos;s scoreboard at a glance.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => router.push(`/league/${leagueId}/weekly-results`)}
-                  >
-                    Open grid
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
+          <div className="mb-6">
             <KillLeadersCard
               leagueId={leagueId}
               teams={(league.teams ?? []).map(t => ({
@@ -1050,7 +1013,7 @@ export default function LeaguePage() {
         )}
 
         {!playoffTournament && isCommissioner && league.leagueType !== 'knockout' && (
-          <div className="mt-6">
+          <div id="playoffs" className="mt-6 scroll-mt-32">
             <button
               onClick={() => setShowStartPlayoffs(true)}
               className="w-full flex items-center justify-center gap-2 p-3 border border-dashed rounded-lg text-sm text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors"

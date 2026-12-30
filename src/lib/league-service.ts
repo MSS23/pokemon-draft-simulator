@@ -2182,20 +2182,6 @@ export class LeagueService {
   }
 
   /**
-   * Check if all matches for current week are completed
-   */
-  /** True once any match in the league has a result (drives the Rankings and Stats tabs). */
-  static async hasCompletedMatch(leagueId: string): Promise<boolean> {
-    if (!supabase) return false
-    const { count } = await supabase
-      .from('matches')
-      .select('id', { count: 'exact', head: true })
-      .eq('league_id', leagueId)
-      .eq('status', 'completed')
-    return (count ?? 0) > 0
-  }
-
-  /**
    * What scouting reads for one team: its completed matches (report JSON in
    * notes, observed play only), legacy KO totals for matches without a report,
    * and the picks those games name. RLS decides what the viewer may read.

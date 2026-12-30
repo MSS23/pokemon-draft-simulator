@@ -12,6 +12,9 @@ import { useVodBook } from '@/components/prep/useVodBook'
 import { MatchReportWorkspace, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
+import { matchFacts, matchSeries } from '@/lib/league-schedule-view'
+import { VsBanner } from '@/components/league/VsBanner'
+import { buildTeamColorMap } from '@/utils/team-colors'
 import { MatchKOService } from '@/lib/match-ko-service'
 import { parseYouTubeUrl } from '@/lib/match-video'
 import { vodKey } from '@/lib/prep/vod-bookmarks'
@@ -24,7 +27,7 @@ import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
-import type { ExtendedLeagueSettings, Pick as DraftPick, Team } from '@/types'
+import type { ExtendedLeagueSettings, Match, Pick as DraftPick, Team } from '@/types'
 
 const log = createLogger('MatchReport')
 
@@ -39,6 +42,9 @@ interface Submission {
 
 interface Loaded {
   leagueName: string
+  teamIds: string[]
+  /** The match as the banner reads it, saved games included. */
+  match: Match
   matchLeagueId: string
   settings: ExtendedLeagueSettings
   formatId: string | null
@@ -82,7 +88,7 @@ export default function MatchReportPage() {
       if (!supabase) throw new Error('Supabase not available')
       const league = await LeagueService.getLeague(leagueId)
       if (!league) { setLoadError('League not found.'); return }
-      const { data: m, error } = await supabase.from('matches').select('id, league_id, home_team_id, away_team_id, status, battle_format, notes').eq('id', matchId).single()
+      const { data: m, error } = await supabase.from('matches').select('*').eq('id', matchId).single()
       if (error || !m) { setLoadError('Match not found.'); return }
       const team = async (id: string) => league.teams.find(t => t.id === id)
         ?? await supabase!.from('teams').select('*').eq('id', id).single().then(r => (r.data ? mapTeamRowFull(r.data) : null))
@@ -99,7 +105,13 @@ export default function MatchReportPage() {
         : { data: null }
       const formatId = (draft?.settings as { formatId?: string } | null)?.formatId || draft?.ruleset || null
       const playoff = !!bracketMatchId(m.notes) && !!(await LeagueService.getPlayoffState(m.league_id))
+      const [match] = await LeagueService.addGameWins<Match>([{
+        id: m.id, leagueId: m.league_id, weekNumber: m.week_number, matchNumber: m.match_number, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
+        scheduledDate: m.scheduled_date, status: m.status, homeScore: m.home_score, awayScore: m.away_score, winnerTeamId: m.winner_team_id,
+        battleFormat: m.battle_format, notes: m.notes, completedAt: m.completed_at, createdAt: m.created_at, updatedAt: m.updated_at,
+      }])
       setData({
+        match, teamIds: league.teams.map(t => t.id),
         playoffBestOf: playoff ? bestOf({ battleFormat: m.battle_format }) : undefined,
         leagueName: league.name,
         matchLeagueId: m.league_id,
@@ -218,18 +230,35 @@ export default function MatchReportPage() {
     confirmed: <StatusPill tone="good">Confirmed</StatusPill>,
   }[done ? 'confirmed' : confirmation] ?? null
 
+  const { match } = data
+  const series = matchSeries(match, [])
+  const colors = buildTeamColorMap(data.teamIds)
+  const bannerSide = (side: TeamSide) => ({
+    name: names[side],
+    color: colors.get(data[side].id)?.hex ?? '#3b82f6',
+    detail: data[side].coachDisplayName,
+    mons: rosters[side].map(m => ({ pokemonId: m.pokemonId, pokemonName: m.name })),
+  })
+
   return (
     <div className="page-wide space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="icon" className="h-11 w-11 shrink-0 sm:h-8 sm:w-8" aria-label="Back to the matchup">
-          <Link href={`/league/${leagueId}/matchup/${matchId}`}><ArrowLeft className="h-4 w-4" /></Link>
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="page-title">Report result</h1>
-          <p className="break-words text-sm text-muted-foreground">{data.leagueName} · {home.name} vs {away.name}</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href={`/league/${leagueId}/matchup/${matchId}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="h-4 w-4" />Match preview
+        </Link>
         {statusPill}
       </div>
+      <VsBanner
+        as="h1"
+        eyebrow={`Report result · Week ${match.weekNumber}`}
+        home={bannerSide('home')}
+        away={bannerSide('away')}
+        you={mySide}
+        score={match.status === 'completed' ? series ?? [match.homeScore, match.awayScore] : null}
+        scoreLabel={series ? 'Series' : 'KOs'}
+        winner={match.status !== 'completed' ? null : match.winnerTeamId === home.id ? 'home' : match.winnerTeamId === away.id ? 'away' : null}
+        meta={[data.leagueName, ...matchFacts(match)]}
+      />
 
       {(subs.home || subs.away) && (
         <HQCard>

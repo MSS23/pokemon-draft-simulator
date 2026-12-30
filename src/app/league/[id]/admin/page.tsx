@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -90,6 +90,7 @@ export default function CommissionerPage() {
     void supabase.from('drafts').select('settings').eq('id', draftId).maybeSingle().then(({ data }) => setDraftSettings(data?.settings ?? null))
   }, [draftId])
 
+  const tab = useSearchParams()?.get('tab') ?? 'matches'
   const teamNameOf = useCallback(
     (id: string) => league?.teams.find(t => t.id === id)?.name ?? 'Unknown team',
     [league]
@@ -377,10 +378,11 @@ export default function CommissionerPage() {
         currentWeek={league.currentWeek}
         totalWeeks={league.totalWeeks}
         isCommissioner={true}
-        isMember={true}
+        myTeamId={league.teams.find(t => t.ownerId === user?.id)?.id}
       />
       <div className="page-wide">
-        <Tabs defaultValue="matches" className="space-y-4">
+        {/* Keyed by ?tab=: the commissioner menu can open another tab while this page is showing. */}
+        <Tabs key={tab} defaultValue={tab} className="space-y-4">
           <TabsList className="grid grid-cols-3 md:flex md:justify-start w-full h-auto md:overflow-x-auto max-md:[&>button]:min-h-11 max-md:[&>button]:px-1">
             <TabsTrigger value="matches" className="flex-1 text-xs sm:text-sm">Matches</TabsTrigger>
             <TabsTrigger value="trades" className="flex-1 text-xs sm:text-sm">Trades{pendingTrades.length > 0 && <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1 text-xs">{pendingTrades.length}</Badge>}</TabsTrigger>

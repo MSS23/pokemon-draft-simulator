@@ -71,6 +71,10 @@ const FOOTER_SECTIONS: { title: string; links: { href: string; label: string }[]
   },
 ];
 
+/** The row app pages show instead of the site map: public pages the app's own navigation does not hold. */
+const APP_FOOTER_LINKS = FOOTER_SECTIONS.flatMap((section) => section.links).filter(({ href }) =>
+  ["/create-tournament", "/join-tournament", "/watch-drafts", "/vgc-draft", "/formats", "/about", "/feedback", "/terms", "/privacy"].includes(href));
+
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
@@ -162,9 +166,9 @@ export default async function RootLayout({
                       <Header />
                       <TourProvider />
                       <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)] md:[body:has([data-feedback-fab])_&]:pb-20">{children}</main>
-                      <footer className="border-t border-border/60 bg-card/40 px-4 pt-10 pb-8 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-24 text-sm">
+                      <footer className="border-t bg-card/40 px-4 pt-10 pb-8 [body:has([data-app-shell],[data-draft-clock])_&]:pt-4 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-24 text-sm">
                         <div className="mx-auto max-w-5xl">
-                          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4">
+                          <nav aria-label="Footer" className="[body:has([data-app-shell],[data-draft-clock])_&]:hidden grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4">
                             {FOOTER_SECTIONS.map((section) => (
                               <div key={section.title}>
                                 <h2 className="font-sans text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
@@ -185,7 +189,16 @@ export default async function RootLayout({
                               </div>
                             ))}
                           </nav>
-                          <div className="mt-10 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                          <nav aria-label="More pages" className="hidden [body:has([data-app-shell],[data-draft-clock])_&]:block">
+                            <ul className="flex flex-wrap gap-x-5 text-xs">
+                              {APP_FOOTER_LINKS.map((link) => (
+                                <li key={link.href}>
+                                  <Link href={link.href} className="inline-flex min-h-11 items-center text-muted-foreground hover:text-foreground">{link.label}</Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </nav>
+                          <div className="mt-10 flex flex-col gap-2 border-t pt-6 [body:has([data-app-shell],[data-draft-clock])_&]:mt-0 [body:has([data-app-shell],[data-draft-clock])_&]:border-t-0 [body:has([data-app-shell],[data-draft-clock])_&]:pt-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                             <span className="font-display font-semibold text-foreground">
                               Draft<span className="text-primary">Pokemon</span>
                               <span className="ml-2 font-sans font-normal text-muted-foreground">&copy; {new Date().getFullYear()}</span>

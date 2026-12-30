@@ -17,7 +17,7 @@ export function MobileSidebar() {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="md:hidden h-11 w-11 -ml-2 mr-1" aria-label="Open menu">
+        <Button variant="ghost" size="icon" className="lg:hidden h-11 w-11 -ml-2 mr-1" aria-label="Open menu">
           <Menu className="h-5 w-5" aria-hidden="true" />
         </Button>
       </SheetTrigger>

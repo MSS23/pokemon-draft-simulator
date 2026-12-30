@@ -1,14 +1,17 @@
 'use client'
-import { reportedSeries, seasonRecord } from '@/lib/league-standings'
+import { seasonRecord } from '@/lib/league-standings'
+import { matchFacts, matchSeries } from '@/lib/league-schedule-view'
+import { VsBanner } from '@/components/league/VsBanner'
 import { ShareCard } from '@/components/league/ShareCard'
 import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { FixtureClock } from '@/components/league/FixtureClock'
-import { RescheduleProposals, matchTimeLabel } from '@/components/league/RescheduleProposals'
+import { RescheduleProposals } from '@/components/league/RescheduleProposals'
 import { matchVideo } from '@/lib/match-video'
 
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -18,7 +21,7 @@ import { MatchKOService } from '@/lib/match-ko-service'
 import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
-import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap, Crosshair } from 'lucide-react'
+import { ArrowLeft, Trophy, Swords, TrendingUp, Shield, Zap } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
 import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import type { HeadToHeadRecord, TeamFormIndicator } from '@/lib/league-stats-service'
@@ -359,10 +362,17 @@ export default function MatchupPreviewPage() {
     home: { name: match.homeTeam.name, badge: homeColors?.badge || homeBadge },
     away: { name: match.awayTeam.name, badge: awayColors?.badge || awayBadge },
   }
-  const series = reportedSeries(match)
-  const winner = match.status === 'completed'
-    ? [match.homeTeam, match.awayTeam].find(team => team.id === match.winnerTeamId)
-    : undefined
+  const series = matchSeries(match, matchGames)
+  const mySide = currentUserTeamId === match.homeTeamId ? 'home' : currentUserTeamId === match.awayTeamId ? 'away' : null
+  const winner = match.status !== 'completed' ? null : match.winnerTeamId === match.homeTeamId ? 'home' : match.winnerTeamId === match.awayTeamId ? 'away' : null
+  const prepHref = `/league/${leagueId}/prep?team=${currentUserTeamId}&opponent=${mySide === 'home' ? match.awayTeamId : match.homeTeamId}`
+  const matchPath = `/league/${leagueId}/matchup/${matchId}`
+  const bannerSide = (team: Team, picks: Pick[]) => ({
+    name: team.name,
+    color: teamColorMap.get(team.id)?.hex ?? '#3b82f6',
+    detail: [team.coachDisplayName, records.get(team.id)].filter(Boolean).join(' · '),
+    mons: picks,
+  })
   const scheduleControls = (
     <RescheduleProposals
       match={match}
@@ -385,59 +395,44 @@ export default function MatchupPreviewPage() {
   return (
     <div className="min-h-screen bg-background">
       <div className="page-container">
-        {/* Header */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-4 sm:mb-6 max-sm:[&>button]:min-h-11">
-          <Button variant="ghost" size="icon" aria-label="Back to league" className="shrink-0 h-11 w-11 sm:h-8 sm:w-8" onClick={() => router.push(`/league/${leagueId}`)}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div className="flex-1 min-w-[12rem] break-words">
-            <h1 className="page-title">{match.status === 'completed' ? 'Matchup Recap' : match.status === 'cancelled' ? 'Matchup' : 'Matchup Preview'}</h1>
-            <p className="text-sm text-muted-foreground">
-              {league.name} &middot; Week {match.weekNumber}
+        <Link href={`/league/${leagueId}`} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="h-4 w-4" />{league.name}
+        </Link>
+        <VsBanner
+          as="h1"
+          className="mb-4"
+          eyebrow={`${match.status === 'completed' ? 'Match recap' : match.status === 'cancelled' ? 'Match' : 'Match preview'} · Week ${match.weekNumber}`}
+          home={bannerSide(match.homeTeam, homePicks)}
+          away={bannerSide(match.awayTeam, awayPicks)}
+          you={mySide}
+          score={match.status === 'completed' ? series ?? [match.homeScore, match.awayScore] : null}
+          scoreLabel={series ? 'Series' : 'KOs'}
+          winner={winner}
+          meta={matchFacts(match)}
+          primary={mySide && match.status === 'scheduled'
+            ? <Button asChild><Link href={prepHref}>Prep this match</Link></Button>
+            : canRecord && <Button asChild><Link href={matchPath + '/score'}>Score live</Link></Button>}
+          actions={(canRecord || mySide || match.youtubeUrl || match.status === 'in_progress') && <>
+            {mySide && match.status !== 'scheduled' && <Button asChild variant="outline"><Link href={prepHref}>Prep this match</Link></Button>}
+            {canRecord ? <>
+              {mySide && match.status === 'scheduled' && <Button asChild variant="outline"><Link href={matchPath + '/score'}>Score live</Link></Button>}
+              <Button asChild variant="outline"><Link href={matchPath + '/report'}>Report result</Link></Button>
+              <Button variant="outline" onClick={() => setShowRecorder(true)}>Record final</Button>
+            </> : match.status === 'in_progress' && <Button asChild variant="outline"><Link href={matchPath + '/score'}>Watch live</Link></Button>}
+            {mySide && <Button asChild variant="outline"><Link href={prepHref + '&tab=games'}>Game notes</Link></Button>}
+            {match.youtubeUrl && <Button asChild variant="outline"><a target="_blank" rel="noopener noreferrer" href={match.youtubeUrl}>Watch on YouTube</a></Button>}
+          </>}
+        >
+          {match.status === 'completed' && (series || matchGames.length > 0) && (
+            <p className="tabular-nums">
+              {[series && `${match.homeScore}–${match.awayScore} KOs`, ...matchGames.map(g => `Game ${g.gameNumber}: ${g.homeTeamScore}–${g.awayTeamScore}`)].filter(Boolean).join(' · ')}
             </p>
-          </div>
-          {match.youtubeUrl && <a className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold text-primary" target="_blank" rel="noopener noreferrer" href={match.youtubeUrl}>Watch on YouTube ↗</a>}
-          {canRecord && (
-            <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-11">
-              <Button
-                variant="default"
-                onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
-              >
-                <Swords className="h-4 w-4 mr-2" />
-                Score Live
-              </Button>
-              <Button variant="outline" onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/report`)}>
-                Report result
-              </Button>
-              <Button variant="outline" onClick={() => setShowRecorder(true)}>
-                Record Final
-              </Button>
-            </div>
           )}
-          {currentUserTeamId && (
-            <Button
-              variant="outline"
-              className="min-h-11 flex-1 sm:flex-none"
-              onClick={() => {
-                const team = currentUserTeamId
-                const opponent = team === match.homeTeamId ? match.awayTeamId : match.homeTeamId
-                router.push(`/league/${leagueId}/prep?team=${team}&opponent=${opponent}`)
-              }}
-            >
-              <Crosshair className="h-4 w-4 mr-2" />
-              Prep this matchup
-            </Button>
-          )}
-          {currentUserTeamId && <Button variant="outline" className="min-h-11" onClick={() => router.push('/league/' + leagueId + '/prep?tab=games&team=' + currentUserTeamId + '&opponent=' + (currentUserTeamId === match.homeTeamId ? match.awayTeamId : match.homeTeamId))}>Game notes</Button>}
-          {!canRecord && match.status === 'in_progress' && (
-            <Button
-              variant="outline"
-              onClick={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
-            >
-              <Swords className="h-4 w-4 mr-2" />
-              Watch Live
-            </Button>
-          )}
+        </VsBanner>
+
+        <div className="mb-4 text-center">
+          {mySide && <FixtureClock match={match} />}
+          {scheduleControls}
         </div>
 
         <div className="mb-4">
@@ -446,60 +441,8 @@ export default function MatchupPreviewPage() {
         </div>
 
         {!currentUserTeamId ? <>
-          <SpectatorMatch key={match.id} match={match} home={homePicks} away={awayPicks} games={matchGames} settings={league.settings} />
-          {scheduleControls}
+          <SpectatorMatch key={match.id} match={match} home={homePicks} away={awayPicks} settings={league.settings} />
         </> : <>
-        {/* Main Matchup Header */}
-        <Card className="mb-4 sm:mb-6">
-          <CardContent className="p-[var(--card-pad)]">
-            {/* Phones: teams side by side, score block on its own row below. */}
-            <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2 sm:flex sm:items-center sm:justify-between sm:gap-0">
-              <div className="flex-1 min-w-0 text-center">
-                <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${homeColors?.badge || ''}`}>
-                  Home
-                </div>
-                <h2 className="text-base sm:text-xl font-bold break-words">{match.homeTeam.name}</h2>
-              </div>
-
-              <div className="col-span-2 order-last sm:order-none text-center sm:px-6">
-                {match.status === 'completed' ? (
-                  <div className="text-4xl font-bold tracking-tight tabular-nums">
-                    {series ? series.join(' – ') : match.homeScore + ' – ' + match.awayScore}
-                    <p className="text-xs font-medium text-muted-foreground">{series ? 'Series · ' + match.homeScore + '–' + match.awayScore + ' KOs' : 'KOs'}</p>
-                  </div>
-                ) : (
-                  <div className="text-xl font-bold tracking-wider text-muted-foreground">VS</div>
-                )}
-                <Badge
-                  variant={match.status === 'completed' ? 'default' : match.status === 'scheduled' ? 'outline' : 'secondary'}
-                  className="mt-2 max-w-full whitespace-normal break-words"
-                >
-                  {winner ? winner.name + ' won' : match.status.replace('_', ' ')}
-                </Badge>
-                {match.status === 'completed' && matchGames.length > 0 && (
-                  <div className="mt-2 text-xs text-muted-foreground tabular-nums">
-                    {matchGames.map(g => `G${g.gameNumber} ${g.homeTeamScore}-${g.awayTeamScore}`).join(' · ')}
-                  </div>
-                )}
-                <FixtureClock match={match} />
-                {match.status !== 'completed' && (
-                  <div className="mt-2 text-xs text-muted-foreground">
-                    {match.scheduledDate ? matchTimeLabel(match.scheduledDate) : 'No date set'}
-                  </div>
-                )}
-                {scheduleControls}
-              </div>
-
-              <div className="flex-1 min-w-0 text-center">
-                <div className={`inline-block px-3 py-1 rounded-full text-sm font-medium mb-2 ${awayColors?.badge || ''}`}>
-                  Away
-                </div>
-                <h2 className="text-base sm:text-xl font-bold break-words">{match.awayTeam.name}</h2>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
         {/* Team Rosters Side by Side */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 sm:gap-4 sm:mb-6">
           {/* Home Roster */}

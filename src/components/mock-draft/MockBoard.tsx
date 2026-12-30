@@ -281,7 +281,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
         />
       )}
 
-      <div className="sticky top-[var(--app-header-height,51px)] z-20 space-y-2 bg-background py-2">
+      <div className="sticky top-[var(--app-header-height,56px)] z-20 space-y-2 bg-background py-2">
         <div
           role="status"
           aria-live="polite"

@@ -18,17 +18,15 @@ describe('icon-only nav controls', () => {
     expect(screen.getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('offers Leagues when signed in and Browse when not, with one current page', () => {
+  it.each([[true, '/dashboard', '/profile'], [false, '/', '/sign-in']])('has the same five places signed in or out (%s)', (signedIn, home, you) => {
     nav.query = 'view=leagues'
-    const { unmount } = render(<MobileBottomNav signedIn />)
+    const { unmount } = render(<MobileBottomNav signedIn={signedIn} />)
     const links = screen.getAllByRole('link')
-    expect(links.map(l => l.textContent)).toEqual(['Home', 'Leagues', 'New', 'Join', 'History'])
-    expect(links[1]).toHaveAttribute('href', '/dashboard?view=leagues')
+    expect(links.map(l => l.textContent)).toEqual(['Home', 'Browse', 'New', 'Leagues', 'You'])
+    expect(links.map(l => l.getAttribute('href'))).toEqual([home, '/lobby', '/start-league', '/dashboard?view=leagues', you])
     expect(links.filter(l => l.getAttribute('aria-current') === 'page').map(l => l.textContent)).toEqual(['Leagues'])
     unmount()
     nav.query = ''
-    render(<MobileBottomNav signedIn={false} />)
-    expect(screen.getAllByRole('link').map(l => l.textContent)).toEqual(['Home', 'Browse', 'New', 'Join', 'History'])
   })
 
   it('names the hamburger trigger', () => {

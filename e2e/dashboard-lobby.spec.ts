@@ -25,12 +25,13 @@ test('a returning player can open the dashboard and find public rooms on desktop
       if (width < 768) {
         const nav = page.getByRole('navigation', { name: 'Mobile navigation' })
         await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
-        await expect(nav.getByRole('link', { name: 'New' })).toHaveAttribute('href', '/create-draft')
-        await expect(nav.getByRole('link', { name: 'Join' })).toHaveAttribute('href', '/join-draft')
+        await expect(nav.getByRole('link', { name: 'New' })).toHaveAttribute('href', '/start-league')
+        await expect(nav.getByRole('link', { name: 'Leagues' })).toHaveAttribute('href', '/dashboard?view=leagues')
         await page.getByRole('button', { name: 'Open menu' }).click()
         const menu = page.getByRole('dialog', { name: 'Menu' })
-        await menu.getByRole('link', { name: 'Settings' }).click()
+        await menu.getByRole('link', { name: 'Profile & settings' }).click()
         await expect(menu).toBeHidden()
+        await page.goto('/settings')
         for (const name of ['Account', 'Alerts', 'Privacy', 'Profile']) {
           const tab = page.getByRole('tab', { name, exact: true })
           await tab.click()

@@ -351,7 +351,7 @@ export default function FreeAgentsPage() {
         currentWeek={league?.currentWeek}
         totalWeeks={league?.totalWeeks}
         teamCount={league?.teams?.length}
-        isMember={!!userTeamId}
+        myTeamId={userTeamId}
       />
       <div className="page-wide">
         {claimsOff && (
