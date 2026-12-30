@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@te
 const { notify } = vi.hoisted(() => ({ notify: { info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/notifications', () => ({ notify }))
 vi.mock('@/lib/draft-sounds', () => ({ draftSounds: { play: vi.fn() } }))
-vi.mock('@/lib/server-clock', () => ({ getServerClockOffsetMs: () => 0, syncServerClockOffset: async () => 0, SERVER_CLOCK_MAX_AGE_MS: 300000 }))
+vi.mock('@/lib/server-clock', () => ({ getServerClockOffsetMs: () => 0, isServerClockSynced: () => true, syncServerClockOffset: async () => 0, SERVER_CLOCK_MAX_AGE_MS: 300000 }))
 
 import { PresenceRow } from '@/components/draft/room/PresenceRow'
 import { ReconnectingBanner } from '@/components/draft/room/ReconnectingBanner'
@@ -114,14 +114,14 @@ describe('tab title', () => {
     const { rerender, unmount } = renderHook(({ on }) => useTurnTitleFlash(on), { initialProps: { on: false } })
     expect(document.title).toBe('Draft ABC123')
     rerender({ on: true })
-    expect(document.title).toBe('● Your pick! Draft ABC123')
+    expect(document.title).toBe('(!) Your pick – DraftPokemon')
     act(() => { vi.advanceTimersByTime(1000) })
     expect(document.title).toBe('Draft ABC123')
     act(() => { vi.advanceTimersByTime(1000) })
-    expect(document.title).toContain('Your pick!')
+    expect(document.title).toContain('Your pick')
     focus.mockReturnValue(true)
     act(() => { vi.advanceTimersByTime(3000) })
-    expect(document.title).toContain('Your pick!')
+    expect(document.title).toContain('Your pick')
     rerender({ on: false })
     expect(document.title).toBe('Draft ABC123')
     rerender({ on: true })

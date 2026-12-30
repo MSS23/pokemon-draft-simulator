@@ -121,7 +121,7 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
       {/* Backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40"
+          className="fixed inset-x-0 bottom-0 top-[var(--pinned-top,0px)] bg-black/40 backdrop-blur-sm z-40"
           onClick={onClose}
         />
       )}
@@ -134,7 +134,7 @@ const DraftActivitySidebar = memo(function DraftActivitySidebar({
         // React 18 and 19 disagree on inert props. Keep the closed drawer out of the tab order.
         ref={node => { node?.toggleAttribute('inert', !isOpen) }}
         className={cn(
-          'fixed top-0 right-0 h-full w-full sm:w-[380px] bg-background border-l shadow-2xl z-50 transition-transform duration-300 ease-in-out',
+          'fixed bottom-0 right-0 top-[var(--pinned-top,0px)] w-full sm:w-[380px] bg-background border-l shadow-2xl z-50 transition-transform duration-300 ease-in-out',
           isOpen ? 'translate-x-0' : 'translate-x-full'
         )}
       >

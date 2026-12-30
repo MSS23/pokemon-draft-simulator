@@ -218,7 +218,7 @@ export function DraftChatDock({ isOpen, onClose, children }: { isOpen: boolean; 
       data-testid="draft-chat-dock"
       className={cn(
         'fixed z-50 flex flex-col bg-background shadow-2xl transition-transform duration-300 ease-out',
-        'inset-x-0 bottom-0 h-[60vh] rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] md:pb-0',
+        'inset-x-0 bottom-0 h-[min(60vh,calc(100dvh-var(--pinned-top,0px)))] rounded-t-xl border-t pb-[env(safe-area-inset-bottom)] md:pb-0',
         'md:inset-x-auto md:right-4 md:bottom-4 md:h-[min(65vh,520px)] md:w-96 md:rounded-xl md:border',
         isOpen ? 'translate-y-0' : 'translate-y-[110%] pointer-events-none',
       )}

@@ -10,7 +10,8 @@
  *    (last 10 minutes of a long timer, last 30 s of a short one)
  *  - State badges: paused by host, night pause, penalty timer, make-up round
  *  - "Next up: A, then B" + on-deck strip (make-up queue aware)
- *  - `compact`: one-row sticky bar for phones
+ *  - `compact`: the bar pinned under the header. Your own turn turns it green and says so in words;
+ *    the last 10 seconds turn the whole bar amber, the last 5 red.
  *
  * Pure presentational; receives all timing from props (server-derived).
  */
@@ -64,6 +65,14 @@ const TONE: Record<ReturnType<typeof clockUrgency>, string> = {
   warn: 'text-amber-300',
   urgent: 'text-orange-300',
   critical: 'text-red-400',
+}
+
+/** Compact bar colours: text on each is at least 4.5:1, at the 80% opacity of the small lines too. */
+const BAR = {
+  calm: 'bg-[#102239] text-white',
+  yours: 'bg-emerald-800 text-white',
+  amber: 'bg-amber-400 text-slate-950',
+  red: 'bg-red-800 text-white',
 }
 
 export function OnTheClockHero({
@@ -164,23 +173,32 @@ export function OnTheClockHero({
   )
 
   if (compact) {
+    const mine = isUserTurn && !frozen
+    const lastSeconds = isUntimed || frozen || timeRemaining > 10 ? null : timeRemaining > 5 ? 'amber' : 'red'
+    const tone = lastSeconds ?? (mine ? 'yours' : 'calm')
+    const slot = auctionRoom ? 'Auction' : makeupLabel ? `Make-up ${makeupLabel}` : `R${round} ${round % 2 ? '→' : '←'} · P${pickInRound}`
+    const yours = auctionRoom ? 'Your nomination' : makeupLabel ? 'Your make-up pick' : 'Your pick'
     return (
       <div
-        className={cn('relative w-full overflow-hidden rounded-xl border-l-4 bg-[#102239] px-4 py-2', (urgency === 'urgent' || urgency === 'critical') && 'ring-2 ring-red-500/60', className)}
+        className={cn('relative w-full overflow-hidden rounded-xl border-l-4 px-4 py-2', BAR[tone], mine && 'ring-2 ring-inset ring-white', className)}
         style={{ borderColor: `rgb(${teamColor.rgb} / 0.7)` }}
         data-testid="on-the-clock-compact"
+        data-tone={tone}
+        data-yours={mine || undefined}
       >
         {liveRegion}
         <div className="flex items-center gap-2 min-w-0">
           <span className="h-2.5 w-2.5 rounded-full shrink-0 motion-safe:animate-pulse" style={{ background: teamColor.accent }} aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="text-xs uppercase tracking-wider text-white/70 font-bold truncate">
-              {auctionRoom ? 'Auction' : makeupLabel ? `Make-up ${makeupLabel}` : `R${round} ${round % 2 ? '→' : '←'} · P${pickInRound}`}{isUserTurn ? ' · You' : ''}
+            <div className="text-xs uppercase tracking-wider opacity-80 font-bold truncate">
+              {slot}{isUserTurn ? ` · ${currentTeam?.name ?? 'You'}` : ''}
               {!isUserTurn && viewerTurn && <span className="normal-case tracking-normal md:hidden"> · {viewerTurn}</span>}
             </div>
-            <div className="text-sm font-black text-white truncate">{currentTeam?.name ?? '—'}</div>
+            <div className={cn('truncate font-black', mine ? 'text-lg uppercase leading-5 tracking-wide' : 'text-sm')}>
+              {isUserTurn ? yours : currentTeam?.name ?? '—'}
+            </div>
           </div>
-          <div className={cn('font-mono tabular-nums font-bold text-2xl md:text-3xl leading-none shrink-0 inline-flex items-center gap-1', clockTone)}>
+          <div role="timer" className={cn('font-mono tabular-nums font-bold text-2xl md:text-3xl leading-none shrink-0 inline-flex items-center gap-1', tone === 'calm' && clockTone)}>
             {frozen && !isUntimed && (isQuietPaused && !isPaused
               ? <Moon className="h-4 w-4" aria-hidden="true" />
               : <Pause className="h-4 w-4" aria-hidden="true" />)}
@@ -188,9 +206,9 @@ export function OnTheClockHero({
           </div>
         </div>
         {(isPaused || isQuietPaused || isPenaltyTurn || makeupLabel || nextUpText) && (
-          <div className="mt-1 flex items-center gap-1.5 overflow-x-auto text-[11px] text-white/70 whitespace-nowrap">
+          <div className="mt-1 flex items-center gap-1.5 overflow-x-auto text-[11px] whitespace-nowrap">
             {badges}
-            {nextUpText && <span>{nextUpText}</span>}
+            {nextUpText && <span className="opacity-80">{nextUpText}</span>}
           </div>
         )}
       </div>

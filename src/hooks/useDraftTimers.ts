@@ -16,6 +16,7 @@ import {
 } from '@/lib/draft-clock'
 import {
   getServerClockOffsetMs,
+  isServerClockSynced,
   syncServerClockOffset,
   SERVER_CLOCK_MAX_AGE_MS,
 } from '@/lib/server-clock'
@@ -29,6 +30,8 @@ const TICK_RETRY_MS = 2000
 // five-minute cron) so one unlucky server error never leaves the clock at 0:00.
 const TICK_SLOW_ATTEMPTS = 36
 const TICK_SLOW_RETRY_MS = 15000
+// Without a trusted server time the countdown runs on the device clock (or an old estimate): ask again soon.
+const CLOCK_RETRY_MS = 15000
 
 export interface DraftTimersResult {
   pickTimeRemaining: number
@@ -134,10 +137,28 @@ export function useDraftTimers({
       setQuiet(prev => (prev.isQuiet === status.isQuiet && prev.resumesAt === resumesAt ? prev : { isQuiet: status.isQuiet, resumesAt }))
     }
 
-    tick()
-    const interval = setInterval(tick, 1000)
+    // Each timeout aims at the next whole second before the deadline, so the clock turns over with
+    // everyone else's instead of up to a second late. Browsers stop timers in a hidden page or a
+    // locked phone: the two listeners correct the clock the moment it is looked at again.
+    const deadline = turnDeadlineWithClock(turnStartedAt, turnLimit, quietHours, turnClock)?.getTime() ?? 0
+    let timeout: ReturnType<typeof setTimeout>
+    const run = () => {
+      clearTimeout(timeout)
+      tick()
+      const left = deadline - Date.now() - serverClockOffsetMs
+      timeout = setTimeout(run, left > 0 ? (left % 1000) + 10 : 1000)
+    }
+    const wake = () => { if (document.visibilityState === 'visible') run() }
 
-    return () => clearInterval(interval)
+    run()
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('pageshow', wake)
+
+    return () => {
+      clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', wake)
+      window.removeEventListener('pageshow', wake)
+    }
   }, [turnStartedAt, turnLimit, isDrafting, pausedRemainingSeconds, serverClockOffsetMs, quietHours, turnClock])
 
   const turnDeadlineAt = useMemo(() => {
@@ -190,17 +211,27 @@ export function useDraftTimers({
   useEffect(() => {
     if (!roomCode) return
     let cancelled = false
+    let retry: ReturnType<typeof setTimeout> | undefined
 
-    const syncTime = async () => {
-      const offset = await syncServerClockOffset()
-      if (!cancelled) setServerClockOffsetMs(offset)
+    const syncTime = async (force = false) => {
+      const offset = await syncServerClockOffset({ force })
+      if (cancelled) return
+      setServerClockOffsetMs(offset)
+      clearTimeout(retry)
+      if (!isServerClockSynced()) retry = setTimeout(() => void syncTime(true), CLOCK_RETRY_MS)
     }
 
-    syncTime()
-    const interval = setInterval(syncTime, SERVER_CLOCK_MAX_AGE_MS)
+    // The device clock may have been corrected while the page was hidden or the phone locked.
+    const wake = () => { if (document.visibilityState === 'visible') void syncTime(true) }
+
+    void syncTime()
+    const interval = setInterval(() => void syncTime(), SERVER_CLOCK_MAX_AGE_MS)
+    document.addEventListener('visibilitychange', wake)
     return () => {
       cancelled = true
+      clearTimeout(retry)
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', wake)
     }
   }, [roomCode])
 

@@ -11,15 +11,30 @@ const HOST = 'http://127.0.0.1:9'
 const NAMES = ['Lagoon Lancers', 'Ember Knights of Vermilion', 'Moss Giants', 'Volt Riders']
 const POOL = [['445', 'Garchomp'], ['700', 'Sylveon'], ['94', 'Gengar'], ['149', 'Dragonite'], ['248', 'Tyranitar'], ['59', 'Arcanine'], ['130', 'Gyarados'], ['143', 'Snorlax']]
 
+/** True when nothing is painted over any part of the clock bar. */
+export const clockIsClear = (page: Page) => page.getByTestId('on-the-clock-compact').evaluate((el) => {
+  const { left, top, width, height } = el.getBoundingClientRect()
+  // A modal sets pointer-events: none on the body, and hit testing skips such elements even when they are painted on top.
+  const { style } = el as HTMLElement
+  const before = style.pointerEvents
+  style.pointerEvents = 'auto'
+  const clear = getComputedStyle(el).visibility === 'visible' && [0.05, 0.3, 0.5, 0.7, 0.95].every((x) => [0.15, 0.5, 0.85].every((y) => {
+    const hit = document.elementsFromPoint(left + width * x, top + height * y)
+    return el.contains(hit[0]) || hit[0]?.contains(el)
+  }))
+  style.pointerEvents = before
+  return clear
+})
+
 /** Call after blockRemote: the route added last wins. */
-export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsLeft = timeLimit }: { timeLimit?: number; turn?: number; secondsLeft?: number } = {}) {
+export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsLeft = timeLimit, status = 'active', teamCount = NAMES.length }: { timeLimit?: number; turn?: number; secondsLeft?: number; status?: 'setup' | 'active'; teamCount?: number } = {}) {
   const startedAt = (left: number) => new Date(Date.now() - (timeLimit - left) * 1000).toISOString()
-  const teams = NAMES.map((name, i) => ({
-    id: `team-${i}`, draft_id: DRAFT_ID, name, owner_id: i === VIEWER_TEAM ? VIEWER : `owner-${i}`, budget_remaining: 200,
+  const teams = Array.from({ length: teamCount }, (_, i) => ({
+    id: `team-${i}`, draft_id: DRAFT_ID, name: NAMES[i] ?? `Team ${i + 1}`, owner_id: i === VIEWER_TEAM ? VIEWER : `owner-${i}`, budget_remaining: 200,
     draft_order: i + 1, timeout_penalty_pending: false, created_at: AT, updated_at: AT,
   }))
   const draft = {
-    id: DRAFT_ID, name: 'Gate draft', room_code: ROOM.toLowerCase(), host_id: 'owner-0', format: 'snake', status: 'active', max_teams: 4,
+    id: DRAFT_ID, name: 'Gate draft', room_code: ROOM.toLowerCase(), host_id: 'owner-0', format: 'snake', status, max_teams: teamCount,
     budget_per_team: 200, current_turn: turn, current_round: 1, turn_started_at: startedAt(secondsLeft), is_public: true, allow_undos: true,
     custom_format_id: null, deleted_at: null, created_at: AT, updated_at: AT,
     settings: { timeLimit, pokemonPerTeam: 6, maxPokemonPerTeam: 6, scoringSystem: 'budget', draftType: 'points', formatId: 'vgc-reg-md', timeoutAction: 'autopick' },
@@ -32,10 +47,10 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
 
   let live: WebSocketRoute[] = []
   let refuse = false
-  /** Team on the clock: snake order over four teams. */
+  /** Team on the clock, in snake order. */
   const onClock = () => {
-    const i = (draft.current_turn - 1) % 4
-    return Math.floor((draft.current_turn - 1) / 4) % 2 ? 3 - i : i
+    const i = (draft.current_turn - 1) % teamCount
+    return Math.floor((draft.current_turn - 1) / teamCount) % 2 ? teamCount - 1 - i : i
   }
   const changed = () => {
     draft.updated_at = new Date().toISOString()
@@ -49,7 +64,7 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
     const team = onClock()
     const row = {
       id: `pick-${picks.length + 1}`, draft_id: DRAFT_ID, team_id: `team-${team}`, pokemon_id: pokemon[0], pokemon_name: pokemon[1], cost: 10, tier_name: null,
-      round: Math.floor((draft.current_turn - 1) / 4) + 1, pick_order: draft.current_turn, created_at: new Date().toISOString(),
+      round: Math.floor((draft.current_turn - 1) / teamCount) + 1, pick_order: draft.current_turn, created_at: new Date().toISOString(),
     }
     picks.push(row)
     teams[team].budget_remaining -= 10
@@ -99,8 +114,12 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
   })
 
   return {
+    /** The host starts a draft made with status 'setup'. */
+    start: () => { draft.status = 'active'; draft.turn_started_at = startedAt(timeLimit); changed() },
     /** The team on the clock picks (or the server does it for them), and every client hears of it. */
-    advance: () => { pick(); changed() },
+    advance: () => { const row = pick(); changed(); return row },
+    /** Seconds left on this turn, for every client. */
+    setLeft: (seconds: number) => { draft.turn_started_at = startedAt(seconds); changed() },
     /** The live channel goes down and stays down until restore(). */
     drop: async () => {
       refuse = true

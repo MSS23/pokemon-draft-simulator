@@ -225,7 +225,7 @@ function SpotlightOverlay({ targetId }: { targetId: string | null }) {
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 150, pointerEvents: 'none' }}>
       <svg
-        style={{ position: 'fixed', left: 0, top: 0, width: '100%', height: '100%' }}
+        style={{ position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', clipPath: 'inset(var(--pinned-top, 0px) 0 0 0)' }}
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
@@ -357,20 +357,22 @@ function PokemonConfirm({
   onBack: () => void
 }) {
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--pinned-top,0px)] z-[200] flex items-center justify-center p-4 pb-[calc(1rem+var(--vv-bottom,0px))]">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div className="relative bg-card border-2 border-primary/20 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden tour-slide-up">
-        <div className="bg-gradient-to-br from-primary/15 to-primary/5 pt-10 pb-6 flex flex-col items-center">
-          <div className="tour-pop">
-            <PokemonSprite pokemon={pokemon} size={120} />
+      <div className="relative flex max-h-full flex-col bg-card border-2 border-primary/20 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden tour-slide-up">
+        <div className="min-h-0 overflow-y-auto">
+          <div className="bg-gradient-to-br from-primary/15 to-primary/5 pt-10 pb-6 flex flex-col items-center">
+            <div className="tour-pop">
+              <PokemonSprite pokemon={pokemon} size={120} />
+            </div>
+            <h2 className="text-2xl font-bold mt-3 capitalize">{formatPokemonName(pokemon.name)}</h2>
+            <p className="text-sm text-muted-foreground mt-1">is ready to guide you!</p>
           </div>
-          <h2 className="text-2xl font-bold mt-3 capitalize">{formatPokemonName(pokemon.name)}</h2>
-          <p className="text-sm text-muted-foreground mt-1">is ready to guide you!</p>
-        </div>
-        <div className="p-6 flex flex-col gap-3">
-          <p className="text-center text-sm text-muted-foreground">
+          <p className="px-6 pt-6 text-center text-sm text-muted-foreground">
             {formatPokemonName(pokemon.name)} will walk you through all the features of DraftPokemon.
           </p>
+        </div>
+        <div className="shrink-0 px-6 pb-6 pt-3 flex flex-col gap-3">
           <Button onClick={onConfirm} size="lg" className="w-full gap-2">
             <Sparkles className="h-4 w-4" />
             Start the Tour!
@@ -439,12 +441,12 @@ function PokemonPicker({
   const displayList = showApiResult ? apiPokemon : localMatches
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--pinned-top,0px)] z-[200] flex items-center justify-center p-4 pb-[calc(1rem+var(--vv-bottom,0px))]">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
 
-      <div className="relative bg-card border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden tour-slide-up">
+      <div data-testid="tour-guide-picker" className="relative flex max-h-full flex-col bg-card border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden tour-slide-up">
         {/* Header */}
-        <div className="bg-gradient-to-br from-primary/15 to-transparent px-6 pt-6 pb-4 text-center">
+        <div className="shrink-0 bg-gradient-to-br from-primary/15 to-transparent px-6 pt-6 pb-4 text-center">
           <div className="flex items-center justify-center gap-2 mb-1">
             <Sparkles className="h-5 w-5 text-primary" />
             <h2 className="text-xl font-bold">Choose Your Guide</h2>
@@ -456,7 +458,7 @@ function PokemonPicker({
         </div>
 
         {/* Search */}
-        <div className="px-6 pb-3">
+        <div className="shrink-0 px-6 pb-3">
           <div className="relative">
             {searching ? (
               <Loader2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground animate-spin" />
@@ -481,7 +483,7 @@ function PokemonPicker({
         </div>
 
         {/* Grid */}
-        <div className="px-4 pb-4 max-h-72 overflow-y-auto">
+        <div className="px-4 pb-4 min-h-0 max-h-72 overflow-y-auto">
           {searching && localMatches.length === 0 ? (
             <div className="flex items-center justify-center py-10 gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -513,7 +515,7 @@ function PokemonPicker({
         </div>
 
         {/* Footer */}
-        <div className="px-6 pb-5 flex justify-center border-t border-border/40 pt-3">
+        <div className="shrink-0 px-6 pb-5 flex justify-center border-t border-border/40 pt-3">
           <button
             onClick={onSkip}
             className="text-xs text-muted-foreground hover:text-foreground transition-colors"

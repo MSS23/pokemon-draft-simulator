@@ -22,6 +22,8 @@
     --app-header-height: 51px;
     --league-nav-height: 0px;
     --action-bar-height: 0px;
+    /* Bottom of a clock that nothing may cover; overlays stay below it (phones in a live draft, see the end of this file). */
+    --pinned-top: 0px;
     --toast-bottom: calc(1rem + var(--action-bar-height) + env(safe-area-inset-bottom, 0px));
     /* Card padding, one step up from sm (below). */
     --card-pad: 1rem;
@@ -760,6 +762,16 @@ html {
 }
 
 @media (max-width: 767px) {
+  html:has([data-draft-clock]) {
+    --pinned-top: calc(max(var(--app-header-height), var(--vv-top, 0px)) + var(--draft-clock-height, 5rem));
+    scroll-padding-top: calc(var(--pinned-top) + 0.75rem);
+  }
+
+  /* Dialogs set their own max height; none may reach under the clock. */
+  html:has([data-draft-clock]) :is([role="dialog"], [role="alertdialog"])[data-state] {
+    max-height: calc(100dvh - var(--pinned-top) - 0.5rem) !important;
+  }
+
   html:has([data-mobile-bottom-bar]):not(:has([data-mock-board])) {
     scroll-padding-bottom: calc(var(--mobile-nav-height) + var(--action-bar-height) + 0.75rem);
     --toast-bottom: calc(var(--mobile-nav-height) + var(--action-bar-height) + 0.75rem);

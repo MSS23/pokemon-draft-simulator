@@ -98,7 +98,7 @@ export default function MobileWishlistSheet({
   return (
     <>
       {isOpen && (
-        <div className="fixed inset-0 z-40 bg-black/40" onClick={onToggle} aria-hidden />
+        <div className="fixed inset-x-0 bottom-0 top-[var(--pinned-top,0px)] z-40 bg-black/40" onClick={onToggle} aria-hidden />
       )}
       <section
         className={cn(
@@ -140,7 +140,7 @@ export default function MobileWishlistSheet({
         </button>
 
         {isOpen && (
-          <div className="max-h-[70vh] space-y-3 overflow-y-auto overscroll-contain border-t px-3 pb-4 pt-3">
+          <div className="max-h-[min(70vh,calc(100dvh-var(--pinned-top,0px)-6rem))] space-y-3 overflow-y-auto overscroll-contain border-t px-3 pb-4 pt-3">
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 {evaluation.validCount} valid · {evaluation.openCost} pts queued

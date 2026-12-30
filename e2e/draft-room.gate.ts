@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { blockRemote } from './gate-page'
-import { mockDraft, ROOM } from './draft-fixture'
+import { clockIsClear, mockDraft, ROOM } from './draft-fixture'
 
 const openRoom = async (page: Page, baseURL: string | undefined, width: number, height: number) => {
   await page.setViewportSize({ width, height })
@@ -10,14 +10,6 @@ const openRoom = async (page: Page, baseURL: string | undefined, width: number, 
   await expect(page.locator('[data-connection="live"]')).toHaveText('Live', { timeout: 20_000 })
   return room
 }
-
-/** True when nothing is painted over any part of the clock bar. */
-const clockIsClear = (page: Page) => page.getByTestId('on-the-clock-compact').evaluate((el) => {
-  const { left, top, width, height } = el.getBoundingClientRect()
-  return getComputedStyle(el).visibility === 'visible' && [0.05, 0.3, 0.5, 0.7, 0.95].every((x) => [0.15, 0.5, 0.85].every((y) => (
-    el.contains(document.elementFromPoint(left + width * x, top + height * y))
-  )))
-})
 
 for (const [width, height] of [[390, 844], [1280, 800]]) {
   test(`draft room at ${width}: the reconnect banner covers nothing, moves nothing and there is one pill`, async ({ page, baseURL }) => {

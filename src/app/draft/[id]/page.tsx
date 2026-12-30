@@ -43,6 +43,7 @@ import { DraftBoard } from '@/components/draft/DraftBoard'
 import { ConnectionPill } from '@/components/draft/ConnectionStatus'
 import { useRoomConnection } from '@/hooks/useRoomConnection'
 import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
+import { useVisualViewportTop } from '@/hooks/useVisualViewportTop'
 import { getMaxAffordableCost, openSlotCosts, unsafeFormes, unsafePicks } from '@/utils/budget-feasibility'
 import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
@@ -60,7 +61,9 @@ import DraftActivitySidebar from '@/components/draft/DraftActivitySidebar'
 import { AuthModal } from '@/components/auth/AuthModal'
 import SoundToggle from '@/components/draft/SoundToggle'
 import { DraftTour } from '@/components/draft/DraftTour'
+import { usePickAlerts, usePickAlertSetting } from '@/hooks/usePickAlerts'
 import { NotificationPrompt } from '@/components/draft/NotificationPrompt'
+import { PickAlertsSwitch } from '@/components/draft/PickAlertsSwitch'
 import { createLogger } from '@/lib/logger'
 import { isFeatureEnabled } from '@/lib/env'
 import { getChatAccess, isChatWritable } from '@/lib/draft-chat'
@@ -656,9 +659,13 @@ export default function DraftRoomPage() {
     if (!navigator.onLine) offline()
     window.addEventListener('offline', offline)
     window.addEventListener('online', online)
+    // Back from another app or a locked phone: turns may have passed without this page hearing of them.
+    const wake = () => { if (document.visibilityState === 'visible') void realtimeRefresh() }
+    document.addEventListener('visibilitychange', wake)
     return () => {
       window.removeEventListener('offline', offline)
       window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', wake)
     }
   }, [realtimeRefresh])
 
@@ -678,8 +685,10 @@ export default function DraftRoomPage() {
 
   const connection = useRoomConnection(realtimeConnectionStatus.status, needsSnapshot)
   const measureClock = useMeasuredHeight('--draft-clock-height')
+  useVisualViewportTop()
 
   // --- Turn notifications ---
+  const [alertsOn, setAlertsOn] = usePickAlertSetting(userId)
   const turnNotifications = useTurnNotifications({
     isUserTurn: isUserTurn || false,
     pickTimeRemaining,
@@ -691,7 +700,7 @@ export default function DraftRoomPage() {
     onAutoSkip: handleAutoSkip,
     draftName: `Draft ${roomCode}`,
     roomCode,
-    muted: isQuietPaused || needsSnapshot || isAuctionDraft || isSpectator,
+    muted: isQuietPaused || needsSnapshot || isAuctionDraft || isSpectator || !alertsOn,
     timeLimit: turnLimitSec
   })
 
@@ -824,22 +833,18 @@ export default function DraftRoomPage() {
         lastNotifiedTurnRef.current = draftState.currentTurn
         lastTurnNotificationTime.current = Date.now()
 
-        if (draftState.userTeamId === draftState.currentTeam) {
-          draftSounds.play('your-turn')
-          notify.yourTurn(pickTimeRemaining > 0 ? pickTimeRemaining : undefined)
-
-          if (actions.preDraftPokemonId) {
-            const preDraftedPokemon = pokemon.find(p => p.id === actions.preDraftPokemonId)
-            if (preDraftedPokemon && !allDraftedIds.includes(actions.preDraftPokemonId)) {
-              actions.handleInitiateDraft(preDraftedPokemon)
-            }
+        // The alert itself comes from usePickAlerts.
+        if (draftState.userTeamId === draftState.currentTeam && actions.preDraftPokemonId) {
+          const preDraftedPokemon = pokemon.find(p => p.id === actions.preDraftPokemonId)
+          if (preDraftedPokemon && !allDraftedIds.includes(actions.preDraftPokemonId)) {
+            actions.handleInitiateDraft(preDraftedPokemon)
           }
         }
       }
     }
 
     prevDraftStateRef.current = draftState
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- pickTimeRemaining read from closure is intentional
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pre-draft actions are read from the closure on purpose
   }, [draftState, pokemon, isAuctionDraft])
 
   // --- Lobby: tell people already here when a team joins ---
@@ -869,8 +874,8 @@ export default function DraftRoomPage() {
 
   // Declared after the lobby title above, so it captures and restores that title.
   useTurnTitleFlash(
-    !!isUserTurn && draftState?.status === 'drafting' && !isSpectator,
-    isAuctionDraft ? 'Your nomination!' : 'Your pick!',
+    alertsOn && !!isUserTurn && draftState?.status === 'drafting' && !isSpectator,
+    isAuctionDraft ? 'Your nomination' : 'Your pick',
   )
 
   // --- Listen for incoming pings ---
@@ -936,6 +941,12 @@ export default function DraftRoomPage() {
     () => (isLive && !isAuctionDraft ? picksUntilTeam(turnCtx, draftState?.userTeamId) : null),
     [turnCtx, isLive, isAuctionDraft, draftState?.userTeamId]
   )
+  usePickAlerts({
+    on: alertsOn && !isSpectator,
+    live: draftState ? draftState.status === 'drafting' : undefined,
+    turn: roomCurrentTurn,
+    picksUntilViewer,
+  })
   const feedEntries = useMemo(
     () => buildFeed({
       teams: roomTeams,
@@ -1295,7 +1306,12 @@ export default function DraftRoomPage() {
   )
 
   const roomDown = connection === 'reconnecting' || connection === 'offline'
-  const notificationPrompt = draftState?.status === 'drafting' && !isSpectator && !!draftState.userTeamId && <NotificationPrompt />
+  const pickAlerts = draftState?.status === 'drafting' && !isSpectator && !!draftState.userTeamId && (
+    <div className="space-y-2">
+      <PickAlertsSwitch on={alertsOn} onChange={setAlertsOn} />
+      {alertsOn && <NotificationPrompt />}
+    </div>
+  )
 
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
@@ -1303,7 +1319,7 @@ export default function DraftRoomPage() {
       className="min-h-screen bg-background transition-colors duration-500 draft-room-mobile overflow-x-clip max-w-[100vw]"
       data-turn-state={isUserTurn ? 'active' : 'waiting'}
     >
-      <div className={cn('container mx-auto px-2 sm:px-4 py-2 sm:py-4 max-w-screen-2xl', isLive && 'pb-24 md:pb-4')}>
+      <div className={cn('container mx-auto px-2 sm:px-4 max-w-screen-2xl', isLive ? 'pb-24 pt-[calc(var(--draft-clock-height,5rem)+0.25rem)] md:py-4' : 'py-2 sm:py-4')}>
         {/* Screen-reader pick announcements (turn changes are announced by OnTheClockHero) */}
         <div role="status" aria-live="polite" className="sr-only">{pickAnnouncement}</div>
         {/* Header */}
@@ -1514,12 +1530,14 @@ export default function DraftRoomPage() {
 
         {isLive && draftState && (
           <>
-            <div ref={mobileViews} className="scroll-mt-[var(--app-header-height,51px)]" />
-            <div ref={measureClock} id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-1 md:py-2">
+            <div ref={mobileViews} />
+            {/* Phones: fixed, above every dialog, sheet and pick reveal. Overlays keep below `--pinned-top` (globals.css). */}
+            <div ref={measureClock} id="tour-draft-progress" data-draft-clock className={cn('bg-background py-1 md:sticky md:top-[var(--app-header-height,51px)] md:z-30 md:py-2',
+              'max-md:fixed max-md:inset-x-0 max-md:top-[max(var(--app-header-height,51px),var(--vv-top,0px))] max-md:z-[90] max-md:px-2')}>
               <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />
             </div>
             {/* One slot, one height: the banner replaces the presence row and stays under the clock while scrolling. */}
-            <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[calc(var(--app-header-height,51px)+var(--draft-clock-height,5rem))] z-20 bg-background')}>
+            <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[var(--pinned-top)] z-20 bg-background md:top-[calc(var(--app-header-height,51px)+var(--draft-clock-height,5rem))]')}>
               {roomDown
                 ? <ReconnectingBanner state={connection} picksWait={needsSnapshot} onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }} />
                 : <PresenceRow className="h-full px-1" rows={presence} />}
@@ -1762,7 +1780,7 @@ export default function DraftRoomPage() {
             Open chat {chat.unreadCount > 0 && '(' + chat.unreadCount + ' unread)'}
           </button>
         )}
-        {isLive && activeTab === 'feed' && notificationPrompt && <div className="mb-3 md:hidden">{notificationPrompt}</div>}
+        {isLive && activeTab === 'feed' && pickAlerts && <div className="mb-3 md:hidden">{pickAlerts}</div>}
         {isLive && activeTab === 'feed' && (
           <PickFeed
             className="md:hidden mb-4"
@@ -1882,7 +1900,7 @@ export default function DraftRoomPage() {
             <div className={cn('sticky overflow-y-auto space-y-4 pr-1', roomDown
               ? 'top-[calc(var(--app-header-height,51px)+8.75rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-9.25rem)]'
               : 'top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)]')}>
-              {notificationPrompt}
+              {pickAlerts}
               {userTeam && !isSpectator && (
                 <TeamNeeds variant="card" roster={needsRoster} prepData={prepData} formatId={formatId} />
               )}

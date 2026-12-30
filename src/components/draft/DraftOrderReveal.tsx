@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
 import { Crown, Sparkles } from 'lucide-react'
@@ -21,9 +21,19 @@ interface DraftOrderRevealProps {
 export default function DraftOrderReveal({ teams, userTeamId, onComplete }: DraftOrderRevealProps) {
   const [phase, setPhase] = useState<'shuffling' | 'revealing' | 'done'>('shuffling')
   const [revealedCount, setRevealedCount] = useState(0)
-  const [shuffleDisplay, setShuffleDisplay] = useState<Team[]>([])
+  const [shuffleDisplay, setShuffleDisplay] = useState<Team[]>(teams) // never an empty card that then jumps to full size
 
   const sortedTeams = [...teams].sort((a, b) => a.draftOrder - b.draftOrder)
+
+  // The room passes a new callback on every countdown second; the dismiss timer must not restart for it.
+  const completeRef = useRef(onComplete)
+  useEffect(() => { completeRef.current = onComplete }, [onComplete])
+
+  // A long list scrolls: keep the row just revealed in view.
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (revealedCount > 0) listRef.current?.children[revealedCount - 1]?.scrollIntoView?.({ block: 'nearest' })
+  }, [revealedCount])
 
   // Shuffling animation - rapidly swap displayed names
   useEffect(() => {
@@ -71,22 +81,18 @@ export default function DraftOrderReveal({ teams, userTeamId, onComplete }: Draf
   // Auto-dismiss after done
   useEffect(() => {
     if (phase === 'done') {
-      const timer = setTimeout(onComplete, 1500)
+      const timer = setTimeout(() => completeRef.current(), 1500)
       return () => clearTimeout(timer)
     }
-  }, [phase, onComplete])
-
-  const handleSkip = useCallback(() => {
-    onComplete()
-  }, [onComplete])
+  }, [phase])
 
   const displayTeams = phase === 'shuffling' ? shuffleDisplay : sortedTeams
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="w-full max-w-md mx-4 bg-card border rounded-xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-x-0 bottom-0 top-[var(--pinned-top,0px)] z-50 flex items-center justify-center bg-black/80 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+      <div className="flex max-h-full w-full max-w-md flex-col bg-card border rounded-xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b bg-muted/30 text-center">
+        <div className="shrink-0 px-6 py-4 border-b bg-muted/30 text-center">
           <div className="flex items-center justify-center gap-2 mb-1">
             <Sparkles className="h-5 w-5 text-yellow-500" />
             <h2 className="text-lg font-bold">Draft Order</h2>
@@ -98,7 +104,7 @@ export default function DraftOrderReveal({ teams, userTeamId, onComplete }: Draf
         </div>
 
         {/* Order List */}
-        <div className="p-4 space-y-1.5">
+        <div ref={listRef} data-testid="draft-order-list" className="min-h-0 overflow-y-auto overscroll-contain p-4 space-y-1.5">
           {displayTeams.map((team, idx) => {
             const isRevealed = phase !== 'shuffling' && idx < revealedCount
             const isDone = phase === 'done'
@@ -162,9 +168,9 @@ export default function DraftOrderReveal({ teams, userTeamId, onComplete }: Draf
         </div>
 
         {/* Footer */}
-        <div className="px-4 pb-4">
+        <div className="shrink-0 px-4 py-2">
           <button
-            onClick={handleSkip}
+            onClick={onComplete}
             className="w-full text-xs text-muted-foreground hover:text-foreground py-2 transition-colors"
           >
             {phase === 'done' ? 'Continue to draft' : 'Skip'}
