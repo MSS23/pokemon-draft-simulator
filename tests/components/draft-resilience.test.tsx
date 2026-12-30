@@ -368,7 +368,7 @@ describe('mock draft timer', () => {
   const start = (queue: string[]) => {
     const state = createMockDraft({ formatId: 'vgc-reg-md', draftType: 'points', teams: 4, rosterSize: 6, budget: 100, timerSeconds: 5, userSeat: 0, difficulty: 'normal', seed: 1 } as Parameters<typeof createMockDraft>[0], pool)
     const onStateChange = vi.fn()
-    render(<MockBoard state={{ ...state, queue }} onStateChange={onStateChange} />)
+    render(<MockBoard state={{ ...state, queue, clock: { turn: 1, deadline: Date.now() + 5000 } }} onStateChange={onStateChange} />)
     act(() => { vi.advanceTimersByTime(5500) })
     return onStateChange.mock.calls[0][0].picks[0].pokemonId
   }

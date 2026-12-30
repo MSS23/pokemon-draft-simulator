@@ -80,7 +80,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   const userTurn = seat === userSeat
   const done = isComplete(state)
   const timer = state.config.timerSeconds ?? 0
-  const [secondsLeft, setSecondsLeft] = useState(timer)
+  const [now, setNow] = useState(Date.now)
   const queue = useMemo(() => state.queue ?? [], [state.queue])
 
   const byId = useMemo(() => new Map(state.pool.map((p) => [p.id, p])), [state.pool])
@@ -101,15 +101,23 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   useTurnTitleFlash(userTurn && !done)
 
   // Optional pick timer: on expiry the first legal queued Pokemon is drafted, else the highest-priced legal one, as in a real draft.
+  // The deadline is saved with the draft, so queueing and reloading never give time back.
+  const deadline = userTurn && timer > 0 && state.clock?.turn === state.currentTurn ? state.clock.deadline : null
+  const secondsLeft = deadline == null ? timer : Math.min(timer, Math.max(0, Math.ceil((deadline - now) / 1000)))
+  const latest = useRef(state)
+  useEffect(() => { latest.current = state }, [state])
   useEffect(() => {
     if (!userTurn || timer <= 0) return
-    setSecondsLeft(timer)
-    const started = Date.now()
+    // No deadline for this pick yet, or one further away than the timer allows (the device clock was set back).
+    if (deadline == null || deadline - Date.now() > timer * 1000) {
+      onStateChange({ ...latest.current, clock: { turn: latest.current.currentTurn, deadline: Date.now() + timer * 1000 } })
+      return
+    }
     const id = setInterval(() => {
-      const left = timer - Math.floor((Date.now() - started) / 1000)
-      setSecondsLeft(Math.max(0, left))
-      if (left <= 0) {
+      setNow(Date.now())
+      if (Date.now() >= deadline) {
         clearInterval(id)
+        const state = latest.current
         const legal = legalPicks(state, userSeat)
         const queued = (state.queue ?? []).map((q) => legal.find((p) => p.id === q)).find(Boolean)
         const pick = queued ?? [...legal].sort((a, b) => b.cost - a.cost || b.bst - a.bst)[0]
@@ -120,7 +128,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
       }
     }, 250)
     return () => clearInterval(id)
-  }, [userTurn, timer, state, userSeat, onStateChange])
+  }, [userTurn, timer, deadline, userSeat, onStateChange])
 
   // A pending pick that is no longer legal (or no longer this user's turn) is dropped.
   useEffect(() => {
@@ -169,6 +177,19 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   }, [state.currentTurn, state.teams.length, totalRounds])
   const filterCount = [maxCost, tier, speed, role, sort !== 'best' ? sort : ''].filter(Boolean).length
   const filtered = !!(query || type || filterCount)
+  // Why rows are greyed out. Legality is by price, so the dearest legal Pokemon is the most this pick can cost.
+  const limitNote = useMemo(() => {
+    if (slotsLeft === 0) return 'Your team is full.'
+    const legal = state.pool.filter((p) => legalIds.has(p.id))
+    if (legal.length === state.pool.length - drafted.size) return null
+    if (state.tiers) {
+      const open = new Set(legal.map((p) => getPokemonTier(p.cost, state.tiers!)?.name))
+      return `Open tiers: ${state.tiers.filter((t) => open.has(t.name)).map((t) => t.name).join(', ')}. Your other tier slots are full.`
+    }
+    if (slotsLeft === 1) return `Max ${userTeam.budgetRemaining} pts for your last pick.`
+    return `Max ${Math.max(...legal.map((p) => p.cost))} pts (keeping points for ${slotsLeft - 1} more pick${slotsLeft === 2 ? '' : 's'}).`
+  }, [state.pool, state.tiers, legalIds, drafted, slotsLeft, userTeam.budgetRemaining])
+  const noneLegal = slotsLeft > 0 && visible.length > 0 && !visible.some((p) => legalIds.has(p.id))
 
   const resetFilters = () => {
     setQuery(''); setType(''); setMaxCost(''); setTier(''); setSpeed(''); setRole(''); setSort('best'); setLimit(PAGE)
@@ -422,6 +443,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
         <Card className={cn('min-w-0 lg:order-1', panel !== 'pool' && 'hidden lg:block')}>
           <CardHeader className="pb-2 space-y-2">
             <CardTitle className="text-base">Available Pokémon</CardTitle>
+            {limitNote && <p data-testid="pick-limit" className="text-xs text-muted-foreground">{limitNote}</p>}
             <div className="flex gap-2">
               <Input id="mock-pool-search" name="q" autoComplete="off" aria-label="Search Pokémon" placeholder="Name or ability" className="h-11 md:h-11 min-w-0 flex-1 text-base md:text-sm" value={query}
                 onChange={(e) => { setQuery(e.target.value); setLimit(PAGE) }} />
@@ -469,6 +491,12 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
             {/* Fixed height: bot picks remove rows inside this box, so the page never jumps. */}
             <span aria-live="polite" className="sr-only">{highlightedMon ? `${formatPokemonName(highlightedMon.name)}, ${priceLabel(highlightedMon.cost)}` : ''}</span>
             <div ref={poolScroll} data-pool-scroll tabIndex={-1} className="focus-visible:outline-none focus-visible:ring-0 h-[52dvh] min-h-72 overflow-y-auto overscroll-contain lg:h-[min(68vh,680px)]">
+              {noneLegal && (
+                <div className="mb-2 rounded-lg border bg-muted/50 px-3 py-3 text-center text-sm">
+                  <p className="font-semibold">{state.tiers ? 'Nothing here fits your open tiers' : 'Nothing affordable here'}</p>
+                  <Button variant="outline" size="sm" className="mt-2 h-11" onClick={resetFilters}>Clear filters</Button>
+                </div>
+              )}
               <ul className="divide-y">
                 {shown.map((p, row) => {
                   const legal = legalIds.has(p.id)

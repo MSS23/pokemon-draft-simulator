@@ -80,6 +80,8 @@ export interface MockDraftState {
   currentTurn: number
   /** The user's queue, in priority order; drafted Pokemon leave it. */
   queue?: string[]
+  /** The user's pick clock: when `turn` runs out (epoch ms). Only counts while `turn` is the current turn. */
+  clock?: { turn: number; deadline: number }
 }
 
 export const MOCK_LIMITS = {
@@ -358,7 +360,10 @@ export function restoreMockDraft(value: unknown): MockDraftState | null {
     const queue = Array.isArray(value.queue) ? [...new Set(value.queue.filter((id): id is string => typeof id === 'string' && ids.has(id)))] : undefined
     let state: MockDraftState = { ...createMockDraft(config, value.pool), ...(queue && { queue }) }
     for (const pick of value.picks as Array<{ pokemonId: string }>) state = applyPick(state, pick.pokemonId)
-    return state
+    const { clock } = value
+    return isObject(clock) && clock.turn === state.currentTurn && typeof clock.deadline === 'number'
+      ? { ...state, clock: { turn: clock.turn, deadline: clock.deadline } }
+      : state
   } catch {
     return null
   }

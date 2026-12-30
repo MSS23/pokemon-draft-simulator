@@ -77,21 +77,21 @@ function TurnTrack({ state, viewer, byId }: { state: SeriesState; viewer: Seat |
       {track.map((group, gi) => (
         <div key={gi} className={cn('rounded-lg border p-1.5', group.turns.some((t) => t.current) && 'border-primary')}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{labels[gi]}</p>
+          {/* Each row holds only that player's turns, so both rows share the same columns; the numbers keep the order. */}
           {[top, other(top)].map((rowSeat) => (
-            <div key={rowSeat} className="mt-1 flex items-center gap-0.5">
-              <span className="w-8 shrink-0 truncate text-[10px] font-medium" title={playerLabel(state, rowSeat)}>
+            <div key={rowSeat} className="mt-1 grid auto-cols-fr grid-flow-col grid-cols-[3.5rem] items-center gap-0.5">
+              <span className="break-words pr-1 text-[11px] font-medium leading-tight">
                 {rowSeat === viewer ? 'You' : playerLabel(state, rowSeat)}
               </span>
-              {group.turns.map((t) => {
-                if (t.seat !== rowSeat) return <span key={t.index} aria-hidden="true" className="h-7 min-w-0 flex-1" />
+              {group.turns.filter((t) => t.seat === rowSeat).map((t) => {
                 const mon = t.action ? byId.get(t.action.pokemonId) : undefined
                 const label = `Turn ${t.index + 1}: ${playerLabel(state, t.seat)} ${group.phase}${mon ? ` ${formatPokemonName(mon.name)}` : ''}${t.current ? ' (now)' : ''}`
                 return (
                   <span key={t.index} role="img" aria-label={label} title={label}
-                    className={cn('relative grid h-7 min-w-0 flex-1 place-items-center rounded border bg-muted/40',
+                    className={cn('grid h-7 min-w-0 place-items-center rounded border bg-muted/40 text-[11px] tabular-nums text-muted-foreground',
                       t.current && 'ring-2 ring-primary',
                       group.phase === 'ban' && t.action && 'bg-destructive/15')}>
-                    {mon && (
+                    {!mon ? t.index + 1 : (
                       <PokemonSprite pokemonId={mon.id} pokemonName={mon.name} lazy={false}
                         className={cn('h-5 w-5 object-contain sm:h-6 sm:w-6', group.phase === 'ban' && 'grayscale')} />
                     )}

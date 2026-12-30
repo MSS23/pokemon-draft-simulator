@@ -31,6 +31,7 @@ Preconditions: `V doctor` exits 0.
 - **Practice tools.** Rows read `Spe N · BST N`. Open `Filters`, choose `Fast (100+)` and sort `Fastest`: speeds are 100+ and descending; `Maximum points` 20 leaves rows of 20 pts or less. Queue two rows and move the second up in `Queue`.
 - **Pick.** Type part of the first enabled row's name, choose the row, then `Confirm pick` in the `Confirm pick` bar. `Your team (1/6)` appears, the search clears, the budget falls by that row's price, and `#1` in the pick feed names it.
 - **Resume.** Reload. The same Pokemon is still in the team.
+- **Clock.** Start with a 30s `Pick timer`, wait for `26s`, queue a Pokemon and reload: `Seconds left` keeps counting down.
 - **Finish.** Pick on each `Your pick` until the sixth. The recap appears with `<spent> of <budget> points spent` and a `Team HQ` region.
 - **Paste.** Choose `Copy Showdown paste`. The message `Showdown paste copied` appears and the clipboard holds six Pokemon.
 - **Undo.** On the next `Your pick`, pick and confirm, then `Undo my last pick`: the team is back to 1/6 at Pick 8.
