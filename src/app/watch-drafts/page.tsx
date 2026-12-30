@@ -212,15 +212,6 @@ export default function WatchDraftsPage() {
     return draft.currentTeams < draft.maxTeams && draft.status === "setup";
   };
 
-  const canSpectateDraft = (draft: PublicDraft) => {
-    if (!user) return false;
-    return (
-      draft.currentTeams >= draft.maxTeams ||
-      draft.status === "active" ||
-      draft.status === "drafting"
-    );
-  };
-
   const formatTimeAgo = (dateString: string) => {
     const date = new Date(dateString);
     const now = new Date();
@@ -381,20 +372,18 @@ export default function WatchDraftsPage() {
                                     Join
                                   </Button>
                                 )}
-                                {canSpectateDraft(draft) && (
-                                  <Button
-                                    size="sm"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleWatchDraft(draft.roomCode);
-                                    }}
-                                    variant="outline"
-                                    className="border-info/40 text-info hover:bg-info/10"
-                                  >
-                                    <Eye className="h-3 w-3 mr-1" />
-                                    Spectate
-                                  </Button>
-                                )}
+                                <Button
+                                  size="sm"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleWatchDraft(draft.roomCode);
+                                  }}
+                                  variant="outline"
+                                  className="border-info/40 text-info hover:bg-info/10"
+                                >
+                                  <Eye className="h-3 w-3 mr-1" />
+                                  Spectate
+                                </Button>
                               </div>
                             </div>
                           </div>

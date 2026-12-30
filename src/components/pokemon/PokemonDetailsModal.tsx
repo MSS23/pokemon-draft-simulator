@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React from 'react'
 import Image from 'next/image'
 import { Pokemon } from '@/types'
 import {
@@ -13,7 +13,8 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { formatPokemonName, getStatColor, getPokemonImageChain } from '@/utils/pokemon'
+import { formatPokemonName, getStatColor } from '@/utils/pokemon'
+import { usePokemonImage } from '@/hooks/usePokemonImage'
 import { cn } from '@/lib/utils'
 
 interface PokemonDetailsModalProps {
@@ -42,38 +43,10 @@ export default function PokemonDetailsModal({
   currentPicks,
   maxPicks,
 }: PokemonDetailsModalProps) {
-  const [imageError, setImageError] = useState(false)
-  const [fallbackAttempt, setFallbackAttempt] = useState(0)
-  const [isLoading, setIsLoading] = useState(true)
-
-  // Reset the fallback chain when a different Pokemon is shown — the modal is
-  // a single long-lived instance, so stale error state bled between Pokemon.
-  useEffect(() => {
-    setFallbackAttempt(0)
-    setImageError(false)
-    setIsLoading(true)
-  }, [pokemon?.id])
-
-  if (!pokemon) return null
-
-  // Showdown gif → PokeAPI gif → official artwork → static PNG → base species (forms)
-  const imageChain = getPokemonImageChain(pokemon.id, pokemon.name)
-  const getImageUrl = () => imageChain[Math.min(fallbackAttempt, imageChain.length - 1)]
-
-  const handleImageError = () => {
-    if (fallbackAttempt < imageChain.length - 1) {
-      setFallbackAttempt(prev => prev + 1)
-      setImageError(false)
-    } else {
-      setImageError(true)
-      setIsLoading(false)
-    }
-  }
-
-  const handleImageLoad = () => {
-    setIsLoading(false)
-    setImageError(false)
-  }
+  const { imageUrl, isLoading, hasError, handleImageError, handleImageLoad } = usePokemonImage({
+    pokemonId: pokemon?.id ?? '',
+    pokemonName: pokemon?.name ?? '',
+  })
 
   const statMax = 255
 
@@ -119,7 +92,7 @@ export default function PokemonDetailsModal({
           <div className="space-y-4">
             {/* Pokemon Image */}
             <div className="flex justify-center relative min-h-[200px]">
-              {!imageError ? (
+              {!hasError ? (
                 <>
                   {isLoading && (
                     <div className="absolute inset-0 flex items-center justify-center">
@@ -127,7 +100,7 @@ export default function PokemonDetailsModal({
                     </div>
                   )}
                   <Image
-                    src={getImageUrl()}
+                    src={imageUrl}
                     alt={pokemon.name}
                     width={200}
                     height={200}

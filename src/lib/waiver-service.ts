@@ -58,7 +58,7 @@ export class WaiverService {
   }
 
   /** Saved prices of the Pokemon that may be claimed (Pokemon id to points). Empty = the draft saved none. */
-  private static async readSavedPrices(draftId: string): Promise<Record<string, number>> {
+  static async readSavedPrices(draftId: string): Promise<Record<string, number>> {
     if (!supabase) throw new Error('Supabase not available')
     const prices: Record<string, number> = {}
     for (let from = 0; ; from += PRICE_PAGE) {

@@ -27,7 +27,13 @@ export const clockIsClear = (page: Page) => page.getByTestId('on-the-clock-compa
 })
 
 /** Call after blockRemote: the route added last wins. */
-export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsLeft = timeLimit, status = 'active', teamCount = NAMES.length }: { timeLimit?: number; turn?: number; secondsLeft?: number; status?: 'setup' | 'active'; teamCount?: number } = {}) {
+export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsLeft = timeLimit, status = 'active', teamCount = NAMES.length, formatId = 'vgc-reg-md', drafted = [], savedPrices = [] }: {
+  timeLimit?: number; turn?: number; secondsLeft?: number; status?: 'setup' | 'active'; teamCount?: number; formatId?: string
+  /** Picks already made, one per turn from turn 1. */
+  drafted?: { id: string; name: string; cost: number }[]
+  /** pokemon_tiers rows; none = a draft from before prices were saved. */
+  savedPrices?: { pokemon_id: string; cost: number }[]
+} = {}) {
   const startedAt = (left: number) => new Date(Date.now() - (timeLimit - left) * 1000).toISOString()
   const teams = Array.from({ length: teamCount }, (_, i) => ({
     id: `team-${i}`, draft_id: DRAFT_ID, name: NAMES[i] ?? `Team ${i + 1}`, owner_id: i === VIEWER_TEAM ? VIEWER : `owner-${i}`, budget_remaining: 200,
@@ -37,13 +43,15 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
     id: DRAFT_ID, name: 'Gate draft', room_code: ROOM.toLowerCase(), host_id: 'owner-0', format: 'snake', status, max_teams: teamCount,
     budget_per_team: 200, current_turn: turn, current_round: 1, turn_started_at: startedAt(secondsLeft), is_public: true, allow_undos: true,
     custom_format_id: null, deleted_at: null, created_at: AT, updated_at: AT,
-    settings: { timeLimit, pokemonPerTeam: 6, maxPokemonPerTeam: 6, scoringSystem: 'budget', draftType: 'points', formatId: 'vgc-reg-md', timeoutAction: 'autopick' },
+    settings: { timeLimit, pokemonPerTeam: 6, maxPokemonPerTeam: 6, scoringSystem: 'budget', draftType: 'points', formatId, timeoutAction: 'autopick' },
   }
   const participants = teams.map((team, i) => ({
     id: `participant-${i}`, draft_id: DRAFT_ID, user_id: team.owner_id, team_id: team.id, display_name: `Coach ${i + 1}`,
     is_host: i === 0, is_admin: false, auto_draft: false, last_seen: AT, created_at: AT,
   }))
-  const picks: Record<string, unknown>[] = []
+  const picks: Record<string, unknown>[] = drafted.map(({ id, name, cost }, i) => ({
+    id: `pick-${i + 1}`, draft_id: DRAFT_ID, team_id: `team-${i % teamCount}`, pokemon_id: id, pokemon_name: name, cost, tier_name: null, round: 1, pick_order: i + 1, created_at: AT,
+  }))
 
   let live: WebSocketRoute[] = []
   let refuse = false
@@ -91,7 +99,7 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
       return route.fulfill({ headers, json: { success: true, pickId: row.id, newBudget: teams[VIEWER_TEAM].budget_remaining, nextTurn: draft.current_turn, isComplete: false } })
     }
     if (!['GET', 'HEAD'].includes(request.method())) return route.abort()
-    const rows: Record<string, unknown>[] = name === 'drafts' ? [{ ...draft, teams, participants, picks, auctions: [] }] : ({ teams, participants, picks } as Record<string, Record<string, unknown>[]>)[name] ?? []
+    const rows: Record<string, unknown>[] = name === 'drafts' ? [{ ...draft, teams, participants, picks, auctions: [] }] : ({ teams, participants, picks, pokemon_tiers: savedPrices } as Record<string, Record<string, unknown>[]>)[name] ?? []
     const single = request.headers().accept?.includes('vnd.pgrst.object')
     return route.fulfill({ headers, json: single ? rows[0] ?? null : rows })
   })

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -10,8 +11,7 @@ import PokemonDetailsModal from '@/components/pokemon/PokemonDetailsModal'
 import { Search, Filter, Eye, Users } from 'lucide-react'
 import { Pokemon } from '@/types'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
-import { getFormatById } from '@/lib/formats'
-import { FormatRulesEngine } from '@/domain/rules/format-rules-engine'
+import { WaiverService } from '@/lib/waiver-service'
 
 interface DraftSettings {
   formatId?: string
@@ -32,7 +32,7 @@ interface DraftTeam {
 interface SpectatorDraftGridProps {
   draftData: {
     id: string
-    format: string
+    customFormatId?: string | null
     settings: DraftSettings
     picks: DraftPick[]
     teams: DraftTeam[]
@@ -47,52 +47,26 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
   const [detailsPokemon, setDetailsPokemon] = useState<Pokemon | null>(null)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
 
-  // Static per-format catalogue; the old usePokemonList fired ~800 requests and stopped at dex 400.
-  const { data: allPokemon, isLoading } = usePokemonListByFormat(draftData.settings?.formatId || 'vgc-reg-h')
-
-  // Get format rules for filtering
-  const [format, setFormat] = useState(() => getFormatById(draftData.settings?.formatId || 'vgc-reg-h'))
-  const [rulesEngine, setRulesEngine] = useState<FormatRulesEngine | null>(() =>
-    format ? new FormatRulesEngine(draftData.settings?.formatId || 'vgc-reg-h') : null
+  // Legal and priced already, custom pools included.
+  const { data: pool, isLoading: poolLoading } = usePokemonListByFormat(
+    draftData.settings?.formatId === 'custom' ? undefined : draftData.settings?.formatId || 'vgc-reg-h',
+    draftData.customFormatId ?? undefined,
   )
-  const [filteredPokemon, setFilteredPokemon] = useState<(Pokemon & { isLegal: boolean; cost: number; isDrafted: boolean })[]>([])
+  // What this draft charges. Older drafts saved nothing, so they keep the format's price.
+  const { data: savedPrices, isLoading: pricesLoading } = useQuery({
+    queryKey: ['saved-draft-prices', draftData.id],
+    queryFn: () => WaiverService.readSavedPrices(draftData.id),
+    retry: 1,
+    staleTime: Infinity,
+  })
+  const isLoading = poolLoading || pricesLoading
 
-  // Update format and rules engine when draftData changes
-  useEffect(() => {
-    const formatId = draftData.settings?.formatId || 'vgc-reg-h'
-    const newFormat = getFormatById(formatId)
-    setFormat(newFormat)
-    setRulesEngine(newFormat ? new FormatRulesEngine(formatId) : null)
-  }, [draftData.settings?.formatId])
-
-  // Filter Pokemon based on format legality and draft picks (synchronous)
-  useEffect(() => {
-    if (!allPokemon || !rulesEngine) {
-      setFilteredPokemon([])
-      return
-    }
-
-    // Initialize the rules engine (synchronous no-op)
-    rulesEngine.initialize()
-
+  const filteredPokemon = useMemo(() => {
     const draftedPokemonIds = new Set(draftData.picks?.map(pick => pick.pokemon_id) || [])
 
-    // Process all Pokemon synchronously
-    const validatedPokemon = allPokemon.map(pokemon => {
-      const legalityResult = rulesEngine.validatePokemon(pokemon)
-      return {
-        ...pokemon,
-        isLegal: legalityResult.isLegal,
-        cost: legalityResult.cost,
-        isDrafted: draftedPokemonIds.has(pokemon.id)
-      }
-    })
-
-    const filtered = validatedPokemon
+    return (pool ?? [])
+      .map(pokemon => ({ ...pokemon, cost: savedPrices?.[pokemon.id] ?? pokemon.cost, isDrafted: draftedPokemonIds.has(pokemon.id) }))
       .filter(pokemon => {
-        // Filter by format legality
-        if (!pokemon.isLegal) return false
-
         // Filter by availability if enabled
         if (showAvailableOnly && pokemon.isDrafted) return false
 
@@ -118,9 +92,7 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
         }
         return a.name.localeCompare(b.name)
       })
-
-    setFilteredPokemon(filtered)
-  }, [allPokemon, rulesEngine, draftData.picks, showAvailableOnly, searchTerm, selectedType])
+  }, [pool, savedPrices, draftData.picks, showAvailableOnly, searchTerm, selectedType])
 
   const pokemonTypes = [
     'normal', 'fire', 'water', 'electric', 'grass', 'ice',
@@ -270,7 +242,6 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
         pokemon={detailsPokemon}
         isOpen={isDetailsOpen}
         onClose={() => setIsDetailsOpen(false)}
-        onSelect={() => {}} // No selection in spectator mode
         isDrafted={false}
       />
     </>

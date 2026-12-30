@@ -1436,6 +1436,10 @@ export default function DraftRoomPage() {
                     >
                       Join Draft
                     </Button>
+                    <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={() => router.push(`/draft/${roomCode}?spectator=true`)}>
+                      <Eye className="h-3.5 w-3.5 mr-1" />
+                      Spectate
+                    </Button>
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">

@@ -23,3 +23,13 @@ it('marks exactly one of Dashboard and Leagues as the current page', () => {
   expect(current('/dashboard', 'view=tournaments')).toEqual(['Dashboard'])
   expect(current('/history', 'view=leagues')).toEqual(['History'])
 })
+
+it('offers no Join Draft in a room you are spectating', () => {
+  Object.assign(nav, { path: '/spectate/abc123', query: '' })
+  render(<Sidebar />)
+  expect(screen.queryByRole('link', { name: 'Join Draft' })).toBeNull()
+  cleanup()
+  Object.assign(nav, { path: '/lobby' })
+  render(<Sidebar />)
+  expect(screen.getByRole('link', { name: 'Join Draft' })).toBeVisible()
+})

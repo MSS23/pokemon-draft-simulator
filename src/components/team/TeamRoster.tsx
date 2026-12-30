@@ -60,11 +60,12 @@ const TeamRoster = memo(function TeamRoster({
     return team.picks
       .map((pickId, i) => {
         const p = pokemonById.get(pickId) ?? formsById?.get(pickId)
-        // The index carries no format cost; show what the team actually paid.
-        return p && { ...p, cost: team.pickCosts?.[i] ?? 0 }
+        // The index carries no format cost; show what the team actually paid. Unknown is never 0.
+        const paid = team.pickCosts?.[i] ?? null
+        return p && { ...p, cost: paid ?? 0, paid, tierName: team.pickTiers?.[i] }
       })
-      .filter((p): p is Pokemon => !!p)
-  }, [pokemonById, formsById, team.picks, team.pickCosts])
+      .filter((p): p is Pokemon & { paid: number | null; tierName: string | null | undefined } => !!p)
+  }, [pokemonById, formsById, team.picks, team.pickCosts, team.pickTiers])
 
   return (
     <Card className={cn(
@@ -151,10 +152,9 @@ const TeamRoster = memo(function TeamRoster({
         ) : (
           /* Grid view (default) */
           <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${maxPokemonPerTeam > 8 ? '56px' : '68px'}, 1fr))` }}>
-            {teamPokemon.map((pokemon, index) => {
-              const persistedTierName = team.pickTiers?.[index]
+            {teamPokemon.map((pokemon) => {
               const tier = isTiered && tierConfig
-                ? tierConfig.tiers.find(item => item.name.toUpperCase() === persistedTierName?.toUpperCase()) || getPokemonTier(pokemon.cost, tierConfig.tiers)
+                ? tierConfig.tiers.find(item => item.name.toUpperCase() === pokemon.tierName?.toUpperCase()) || getPokemonTier(pokemon.cost, tierConfig.tiers)
                 : null
               const primaryColor = getTypeColor(pokemon.types[0]?.name || 'normal')
               const secondaryColor = pokemon.types[1] ? getTypeColor(pokemon.types[1].name) : primaryColor
@@ -166,7 +166,7 @@ const TeamRoster = memo(function TeamRoster({
                     background: `linear-gradient(135deg, ${primaryColor}18, ${secondaryColor}18)`,
                     border: `1.5px solid ${primaryColor}30`,
                   }}
-                  title={tier ? `${formatPokemonName(pokemon.name)} [${tier.name}]` : `${formatPokemonName(pokemon.name)} (${pokemon.cost}pts)`}
+                  title={tier ? `${formatPokemonName(pokemon.name)} [${tier.name}]` : `${formatPokemonName(pokemon.name)} (${pokemon.paid === null ? 'price unavailable' : `${pokemon.paid}pts`})`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -200,12 +200,12 @@ const TeamRoster = memo(function TeamRoster({
                     </span>
                   )}
                   {/* Cost badge */}
-                  {!tier && (
+                  {!tier && pokemon.paid !== null && (
                     <span
                       className="absolute -top-1 -right-1 text-[7px] font-bold px-1 py-0.5 rounded-full text-white shadow-sm leading-none"
                       style={{ backgroundColor: primaryColor }}
                     >
-                      {pokemon.cost}
+                      {pokemon.paid}
                     </span>
                   )}
                 </div>
@@ -231,6 +231,7 @@ const TeamRoster = memo(function TeamRoster({
     prevProps.team.picks.length === nextProps.team.picks.length &&
     prevProps.team.picks.join(',') === nextProps.team.picks.join(',') &&
     prevProps.team.budgetRemaining === nextProps.team.budgetRemaining &&
+    prevProps.team.pickCosts?.join(',') === nextProps.team.pickCosts?.join(',') &&
     prevProps.team.pickTiers?.join(',') === nextProps.team.pickTiers?.join(',') &&
     prevProps.isCurrentTeam === nextProps.isCurrentTeam &&
     prevProps.isUserTeam === nextProps.isUserTeam
