@@ -36,6 +36,21 @@ describe('patterns that must not come back', () => {
 
   it('the sticky league bar ends in a fade on desktop that takes no clicks', () => {
     const bar = source('components/league/LeagueNav.tsx').match(/<div data-league-nav[^>]*>/)?.[0] ?? ''
-    for (const c of ['md:after:absolute', 'md:after:top-full', 'md:after:bg-gradient-to-b', 'md:after:from-background', 'md:after:pointer-events-none']) expect(bar).toContain(c)
+    for (const c of ['md:after:absolute', 'md:after:top-full', 'md:after:bg-gradient-to-b', 'md:after:from-background', 'md:after:from-25%', 'md:after:h-4', 'md:after:pointer-events-none', 'bg-background']) expect(bar.split(/[\s"]+/)).toContain(c)
+  })
+
+  it('no full-width sticky or fixed bar lets the page show through', () => {
+    const seeThrough = files.flatMap(f => [...f.text.matchAll(/(["'`])([^"'`\n]*)\1/g)].map(m => m[2]).filter(c =>
+      /\b(?:sticky|fixed)\b/.test(c) && /\b(?:inset-x-0|w-full)\b/.test(c) && /\bbg-(?:background|card|muted|popover)\/\d/.test(c)).map(() => f.path))
+    expect(seeThrough).toEqual([])
+  })
+
+  it('the reconnect banner lies over the draft room and the clock keeps its place', () => {
+    expect(source('components/draft/room/ReconnectingBanner.tsx')).toMatch(/role="alert" className=\{cn\('absolute /)
+    expect(source('app/draft/[id]/page.tsx')).not.toMatch(/needsSnapshot && <OnTheClockHero/)
+  })
+
+  it('no chevron lies on a scrolling row without a solid strip behind it', () => {
+    expect(offenders(/<Chevron(?:Right|Left)[^>]*\bpeer-data-/)).toEqual([])
   })
 })

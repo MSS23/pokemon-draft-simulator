@@ -4,9 +4,9 @@ import { BID_TIMER_PRESETS, PICK_TIMER_PRESETS } from '@/lib/draft-clock'
 import { getPrepRules } from '@/lib/prep/format-rules'
 
 export const WIZARD_FORMATS = [
-  { id: DEFAULT_FORMAT, title: 'Pokémon Champions', text: 'Regulation M-D. Doubles, level 50, Megas.' },
-  { id: 'vgc-reg-h', title: 'VGC', text: 'Regulation H. Doubles, Tera, no legendaries.' },
-  { id: 'gen9-ou', title: 'Singles', text: 'Gen 9 OU. Smogon rules, level 100, Tera.' },
+  { id: DEFAULT_FORMAT, title: 'Pokémon Champions', text: 'Reg M-D doubles, level 50, Megas.' },
+  { id: 'vgc-reg-h', title: 'VGC', text: 'Reg H doubles, Tera, no legendaries.' },
+  { id: 'gen9-ou', title: 'Singles', text: 'Gen 9 OU singles, level 100, Tera.' },
 ] as const
 export const WIZARD_PLATFORMS = [
   { id: 'showdown', title: 'Pokémon Showdown', text: 'Replay links fill in results.' },

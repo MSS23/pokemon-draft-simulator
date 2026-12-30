@@ -12,12 +12,14 @@ export const AUTO_PICK_CHECKS_MS = [1_000, 5_000, 15_000] as const
  * or while this one was offline. Only the server's private record decides (`/api/draft/[id]/auto-picks`),
  * never this client's clock. The notice itself shows once per pick id.
  */
-export function useOwnAutoPicks({ picks, teamId, draftId }: {
+export function useOwnAutoPicks({ picks, teamId, draftId, connected }: {
   /** The recorded rows, never optimistic ones; undefined = not loaded or nothing to watch. */
   picks: readonly PickRow[] | undefined
   teamId: string | null | undefined
   /** The draft uuid; undefined when the viewer is not signed in, because the record has no reader then. */
   draftId: string | undefined
+  /** A change restarts the checks still owed: the reconnect can bring the same `picks` array back. */
+  connected: boolean
 }) {
   /** The team's picks when the room opened: history, not news. A later, emptier snapshot never changes it. */
   const opened = useRef<{ teamId: string; ids: Set<string> } | null>(null)
@@ -48,9 +50,9 @@ export function useOwnAutoPicks({ picks, teamId, draftId }: {
             checks.current.set(p.id, record ? AUTO_PICK_CHECKS_MS.length : (checks.current.get(p.id) ?? 0) + 1)
             if (record) announceAutoPick({ ...record, teamId, name: p.pokemon_name }, { viewerTeamId: teamId })
           }
-        } catch { /* offline: the refresh after the reconnect asks again */ }
+        } catch { /* offline: the reconnect asks again */ }
       }
     })()
     return () => { cancelled = true }
-  }, [picks, teamId, draftId])
+  }, [picks, teamId, draftId, connected])
 }

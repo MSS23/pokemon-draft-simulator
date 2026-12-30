@@ -55,3 +55,30 @@ for (const { name, path, heading } of SCREENS) {
     })
   }
 }
+
+test('the first wizard step keeps its button clear of the phone nav, signed out', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await blockRemote(page, baseURL)
+  await page.goto('/start-league', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Set up now, sign in at the end.')).toBeVisible()
+  const bar = page.locator('[data-mobile-bottom-bar]')
+  await expect(bar).toHaveCount(1) // While the page hydrates, the bar and its fallback are both there.
+  const next = await page.getByRole('button', { name: 'Next: Draft' }).boundingBox()
+  const nav = await bar.boundingBox()
+  expect(nav!.y - (next!.y + next!.height)).toBeGreaterThanOrEqual(8)
+})
+
+test('the last demo tab in view is not under the chevron', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await blockRemote(page, baseURL)
+  await page.goto('/demo/pallet-town/teams', { waitUntil: 'domcontentloaded' })
+  const more = page.getByTestId('more-tabs')
+  await expect(more).toBeVisible()
+  const { strip, icon, opaqueFrom } = await more.evaluate((el) => ({
+    strip: el.getBoundingClientRect().toJSON(),
+    icon: el.querySelector('svg')!.getBoundingClientRect().toJSON(),
+    opaqueFrom: Number(/(\d+)%/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? 0),
+  }))
+  // The gradient runs right to left: solid page colour up to `opaqueFrom` percent.
+  expect(icon.left).toBeGreaterThanOrEqual(strip.right - (strip.width * opaqueFrom) / 100)
+})

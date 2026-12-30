@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Check } from 'lucide-react'
+import { ArrowLeft, Check, Info } from 'lucide-react'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
 import { HQCard, HQ_SELECT, LoadingLine } from '@/components/team-hq/ui'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,7 @@ import {
 } from '@/lib/league-wizard'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { validateName } from '@/lib/profanity'
-import { suggestedBudget } from '@/lib/seo/format-content'
+import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
 import { cn } from '@/lib/utils'
 import { claimWizard, savedWizardOwner, saveWizard, WIZARD_KEY } from '@/lib/wizard-storage'
 
@@ -40,7 +40,7 @@ function Choices<T extends string>({ legend, options, value, onChange, className
       <legend className="mb-2 text-sm font-medium">{legend}</legend>
       <div className={cn('grid gap-2', className)}>
         {options.map(o => (
-          <label key={o.id} className={cn('relative flex min-h-16 cursor-pointer items-start gap-3 rounded-lg border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring', o.id === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50')}>
+          <label key={o.id} className={cn('relative flex min-h-14 cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 sm:min-h-16 sm:py-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring', o.id === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50')}>
             <input type="radio" name={legend} value={o.id} checked={o.id === value} onChange={() => onChange(o.id)} className="mt-1 h-4 w-4 shrink-0 accent-[hsl(var(--primary))] dark:[color-scheme:dark]" />
             <span className="min-w-0">
               <span className="block text-sm font-semibold">{o.title}</span>
@@ -58,9 +58,21 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
     <div className="min-w-0 space-y-1.5">
       <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
       {children}
-      {error ? <p id={`${id}-note`} role="alert" className="text-sm text-destructive">{error}</p>
-        : hint && <p id={`${id}-note`} className="text-xs text-muted-foreground">{hint}</p>}
+      {(error || hint) && (
+        <div id={`${id}-note`} className="space-y-1">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </div>
+      )}
     </div>
+  )
+}
+
+function Notice({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <p className={cn('flex w-fit items-center gap-2 rounded-2xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm', className)}>
+      <Info className="h-4 w-4 shrink-0 text-primary" aria-hidden />{children}
+    </p>
   )
 }
 
@@ -236,10 +248,13 @@ function Wizard() {
   const budget = state.budget ?? suggested ?? 100
   const rosterProblem = rosterFits ? null : `Use ${WIZARD_ROSTER.min} to ${WIZARD_ROSTER.max} Pokémon.`
   const isCustomRoster = customRoster || !WIZARD_ROSTERS.some(n => n === roster)
+  /** Snake prices are fixed, so the last coach may find only dearer Pokémon left. An auction has no such floor. */
+  const fill = costs && rosterFits && state.draftType === 'points' ? minimumFillBudget(costs, state.teams, roster) : 0
   const setupProblem = budget < WIZARD_BUDGET.min || budget > WIZARD_BUDGET.max
     ? `Use ${WIZARD_BUDGET.min} to ${WIZARD_BUDGET.max} points.`
     : costs && rosterFits
-      ? checkDraftFeasibility({ draftType: state.draftType, maxTeams: state.teams, rosterSize: roster, budgetPerTeam: budget, poolCosts: costs }).issues[0]?.message ?? null
+      ? checkDraftFeasibility({ draftType: state.draftType, maxTeams: state.teams, rosterSize: roster, budgetPerTeam: budget, poolCosts: costs }).issues[0]?.message
+        ?? (budget < fill ? `${budget} points may not fill ${roster} slots for every coach. Use ${fill} or more.` : null)
       : null
   const webhookProblem = state.webhook.trim() ? (r => (r.ok ? null : r.error))(validateDiscordWebhookUrl(state.webhook)) : null
   const format = getFormatById(state.formatId)
@@ -273,7 +288,7 @@ function Wizard() {
       <div>
         <h1 className="page-title">Start a league</h1>
         <p className="text-sm text-muted-foreground">Three steps to an invite link.</p>
-        {!state.room && state.step === 1 && !user && <p className="text-xs text-muted-foreground">Set up now; sign in at the end to get your invite link.</p>}
+        {!state.room && state.step === 1 && !user && <Notice className="mt-2">Set up now, sign in at the end.</Notice>}
       </div>
 
       <ol aria-label="Progress" className="flex items-center gap-2">
@@ -365,7 +380,7 @@ function Wizard() {
                       </select>
                     </Field>
                     {isCustomRoster && (
-                      <Field id="roster-custom" label="Custom size" error={rosterProblem} hint={`${WIZARD_ROSTER.min} to ${WIZARD_ROSTER.max} Pokémon`}>
+                      <Field id="roster-custom" label="Custom size" error={rosterProblem} hint={rosterProblem ? undefined : `${WIZARD_ROSTER.min} to ${WIZARD_ROSTER.max} Pokémon`}>
                         <Input id="roster-custom" type="number" inputMode="numeric" min={WIZARD_ROSTER.min} max={WIZARD_ROSTER.max} className={FIELD} aria-invalid={!!rosterProblem} aria-describedby="roster-custom-note"
                           value={rosterText ?? roster} onBlur={() => setRosterText(null)}
                           onChange={e => {
@@ -380,7 +395,7 @@ function Wizard() {
                       </select>
                     </Field>
                   </div>
-                  <Field id="budget" label="Points per team" error={setupProblem} hint={suggested !== null ? `${suggested} is enough for every coach to fill ${roster} slots.` : undefined}>
+                  <Field id="budget" label="Points per team" error={setupProblem} hint={suggested !== null ? `Suggested: ${suggested}${budget === suggested ? '' : ` · Yours: ${budget}`}` : undefined}>
                     <Input id="budget" type="number" inputMode="numeric" min={WIZARD_BUDGET.min} max={WIZARD_BUDGET.max} className={FIELD} aria-invalid={!!setupProblem} aria-describedby="budget-note"
                       value={budgetText ?? state.budget ?? suggested ?? ''} onBlur={() => setBudgetText(null)}
                       onChange={e => {
@@ -410,7 +425,7 @@ function Wizard() {
                       ? <Button type="submit" disabled={pricing} className="min-h-11 flex-1 sm:flex-none sm:px-8">{busy ? 'Creating…' : pricing ? 'Checking prices…' : 'Get invite link'}</Button>
                       : <Button asChild className="min-h-11 flex-1 sm:flex-none sm:px-8" aria-disabled={authLoading}><Link href="/sign-in?redirect_url=%2Fstart-league">Sign in to get the link</Link></Button>}
                   </div>
-                  {!user && <p className="text-xs text-muted-foreground">A free account owns the room. Your choices are kept while you sign in.</p>}
+                  {!user && <Notice>A free account owns the room. Your choices are kept while you sign in.</Notice>}
                 </>
               )}
             </fieldset>

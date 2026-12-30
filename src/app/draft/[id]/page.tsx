@@ -1065,6 +1065,7 @@ export default function DraftRoomPage() {
     picks: isAuctionDraft ? undefined : draftState?.recordedPicks,
     teamId: draftState?.userTeamId,
     draftId: authUser?.id ? draftUuid : undefined,
+    connected: !needsSnapshot && !realtimeDown,
   })
 
   const presence = useMemo(() => presenceRows({
@@ -1527,13 +1528,14 @@ export default function DraftRoomPage() {
           <>
             <div ref={mobileViews} className="scroll-mt-[var(--app-header-height,51px)]" />
             <div id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-1 md:py-2">
-              <div className="space-y-2">
+              <div className="relative">
                 <ReconnectingBanner
                   offline={needsSnapshot}
                   connected={!realtimeDown}
                   onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }}
                 />
-                {!needsSnapshot && <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />}
+                {/* Hidden, not removed, so the room keeps its place. */}
+                <div className={cn(needsSnapshot && 'invisible')}><OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} /></div>
               </div>
             </div>
             <PresenceRow className="mb-1 px-1 md:mb-2" rows={presence} />

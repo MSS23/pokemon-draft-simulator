@@ -189,7 +189,7 @@ describe('auto-pick notices when ticks race', () => {
       { viewerTeamId, teamName: names.find(t => t.id === p.teamId)!.name })
     records = [one, two].filter(p => p.teamId === viewerTeamId).map(p => ({ pickId: p.pickId, reason: 'timeout', source: 'queue' }))
     serveRecords()
-    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: viewerTeamId, draftId: 'd1' }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
+    const room = renderHook(({ picks }) => useOwnAutoPicks({ picks, teamId: viewerTeamId, draftId: 'd1', connected: true }), { initialProps: { picks: [] as ReturnType<typeof row>[] } })
 
     reply(two) // the later pick's reply lands first
     room.rerender({ picks: [row(one), row(two)] }) // then the refreshed draft, with both
@@ -218,7 +218,7 @@ describe('auto-pick notices when ticks race', () => {
   })
 
   type Row = ReturnType<typeof row>
-  const watch = (picks: Row[], draftId: string | undefined = 'd1') => renderHook((p: { picks: Row[] }) => useOwnAutoPicks({ ...p, teamId: 'a', draftId }), { initialProps: { picks } })
+  const watch = (picks: Row[], draftId: string | undefined = 'd1') => renderHook((p: { picks: Row[]; connected?: boolean }) => useOwnAutoPicks({ connected: true, ...p, teamId: 'a', draftId }), { initialProps: { picks } as { picks: Row[]; connected?: boolean } })
   const made = (pickId: string, detail = 'garchomp') => row({ ...first, pickId, detail })
 
   it('calls a pick an auto-pick only when the server recorded it, whatever this clock says', async () => {
@@ -259,9 +259,29 @@ describe('auto-pick notices when ticks race', () => {
     expect(personal()).toHaveLength(1)
   })
 
+  it('finishes the checks after a reconnect that brings the same picks back', async () => {
+    records = null // offline: every request fails
+    const fetchMock = serveRecords()
+    const picks = [made('same-1')]
+    const room = watch([])
+    room.rerender({ picks, connected: false })
+    await wait(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(AUTO_PICK_CHECKS_MS.length)
+    records = [{ pickId: 'same-1', reason: 'timeout' }]
+    room.rerender({ picks, connected: true })
+    await wait(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(AUTO_PICK_CHECKS_MS.length + 1)
+    expect(personal()).toEqual(['Garchomp was auto-picked for you'])
+    // Answered: later drops ask nothing.
+    room.rerender({ picks, connected: false })
+    room.rerender({ picks, connected: true })
+    await wait(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(AUTO_PICK_CHECKS_MS.length + 1)
+  })
+
   it('asks nothing for a guest, whose record has no reader, or about a rival\'s pick', async () => {
     const fetchMock = serveRecords()
-    renderHook((p: { picks: Row[] }) => useOwnAutoPicks({ ...p, teamId: 'a', draftId: undefined }), { initialProps: { picks: [] as Row[] } }).rerender({ picks: [made('guest-1')] })
+    renderHook((p: { picks: Row[] }) => useOwnAutoPicks({ ...p, teamId: 'a', draftId: undefined, connected: true }), { initialProps: { picks: [] as Row[] } }).rerender({ picks: [made('guest-1')] })
     watch([]).rerender({ picks: [row({ ...second, pickId: 'rival-1' })] })
     await wait(60_000)
     expect(fetchMock).not.toHaveBeenCalled()

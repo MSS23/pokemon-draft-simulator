@@ -233,7 +233,10 @@ export function DemoLeague({ section }: { section: DemoSection }) {
               </Link>
             ))}
           </ScrollStrip>
-          <ChevronRight aria-hidden data-testid="more-tabs" className="pointer-events-none absolute right-1 top-1/2 hidden h-5 w-5 -translate-y-1/2 text-foreground peer-data-[more-right]:block" />
+          {/* Solid behind the chevron, so it never sits on a cut-off label; the rest fades. */}
+          <div aria-hidden data-testid="more-tabs" className="pointer-events-none absolute inset-y-0 right-0 hidden w-16 items-center justify-end bg-gradient-to-l from-background from-50% to-transparent pr-1 peer-data-[more-right]:flex">
+            <ChevronRight className="h-5 w-5" />
+          </div>
         </div>
         {section === 'standings' && <Standings />}
         {section === 'schedule' && <Schedule />}

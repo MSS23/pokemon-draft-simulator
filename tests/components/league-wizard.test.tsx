@@ -66,7 +66,7 @@ describe('Start a league wizard', () => {
   it('sets the roster size: the budget follows it, and Back, a refresh and signing in keep it', async () => {
     const { unmount } = render(<LeagueWizard />)
     await screen.findByRole('radio', { name: /^Singles/ })
-    expect(screen.getByText('Set up now; sign in at the end to get your invite link.')).toBeInTheDocument()
+    expect(screen.getByText('Set up now, sign in at the end.')).toBeInTheDocument()
     click('Next: Draft')
     const size = screen.getByLabelText<HTMLSelectElement>('Pokémon per team')
     expect(size).toHaveValue('8')
@@ -75,7 +75,7 @@ describe('Start a league wizard', () => {
     await waitFor(() => expect(points).toHaveValue(90))
     fireEvent.change(size, { target: { value: '12' } })
     expect(points).toHaveValue(150) // 12 slots at 10 points, plus 10%, rounded up
-    expect(screen.getByText('150 is enough for every coach to fill 12 slots.')).toBeInTheDocument()
+    expect(screen.getByText('Suggested: 150')).toBeInTheDocument()
     fireEvent.change(points, { target: { value: '110' } })
     expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
 
@@ -112,7 +112,7 @@ describe('Start a league wizard', () => {
     fireEvent.blur(points())
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: '12' } })
     expect(points()).toHaveValue(180)
-    expect(screen.getByText('150 is enough for every coach to fill 12 slots.')).toBeInTheDocument()
+    expect(screen.getByText('Suggested: 150 · Yours: 180')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: 'custom' } })
     fireEvent.change(screen.getByLabelText('Custom size'), { target: { value: '9' } })
     fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '6' } })
@@ -126,7 +126,7 @@ describe('Start a league wizard', () => {
   it('says sign-in comes at the end while the session is still loading, and not to an account', async () => {
     auth.loading = true
     const view = render(<LeagueWizard />)
-    expect(await screen.findByText('Set up now; sign in at the end to get your invite link.')).toBeInTheDocument()
+    expect(await screen.findByText('Set up now, sign in at the end.')).toBeInTheDocument()
     auth.loading = false
     auth.user = { id: me, user_metadata: { display_name: 'Ash' } }
     view.rerender(<LeagueWizard />)
@@ -141,6 +141,28 @@ describe('Start a league wizard', () => {
     fireEvent.change(screen.getByLabelText('Points per team'), { target: { value: '20' } })
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
+  })
+
+  it('refuses a snake budget that can leave the last coach short, beside the suggestion, and lets an auction have it', async () => {
+    // 60 cheap Pokémon: ten of them fit in 180, but the last two of eight coaches find only the 30s.
+    prices.load.mockImplementation(async () => Array.from({ length: 300 }, (_, i) => ({ cost: i < 60 ? 10 : 30 })))
+    render(<LeagueWizard />)
+    await screen.findByRole('radio', { name: /^Singles/ })
+    click('Next: Draft')
+    fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: '10' } })
+    const points = screen.getByLabelText('Points per team')
+    await waitFor(() => expect(points).toHaveValue(350))
+    fireEvent.change(points, { target: { value: '180' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('180 points may not fill 10 slots for every coach. Use 300 or more.')
+    expect(points).toBeInvalid()
+    expect(points).toHaveAccessibleDescription(/Suggested: 350 · Yours: 180/)
+    expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
+    fireEvent.change(points, { target: { value: '300' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeEnabled()
+    fireEvent.change(points, { target: { value: '180' } })
+    fireEvent.click(screen.getByRole('radio', { name: /^Auction/ }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('lets the budget be cleared and retyped, and falls back to the suggestion on blur', async () => {

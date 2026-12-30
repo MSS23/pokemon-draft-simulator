@@ -33,6 +33,6 @@ it('points to the tabs past the edge while there are some', () => {
   const strip = screen.getByRole('navigation', { name: 'Demo league' })
   expect(strip).toHaveAttribute('data-more-right')
   expect(strip.className).toMatch(/\bpeer\b/)
-  expect(screen.getByTestId('more-tabs').getAttribute('class')).toContain('peer-data-[more-right]:block')
+  expect(screen.getByTestId('more-tabs').getAttribute('class')).toContain('peer-data-[more-right]:flex')
   expect(strip.nextElementSibling).toBe(screen.getByTestId('more-tabs'))
 })
