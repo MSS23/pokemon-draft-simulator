@@ -10,7 +10,7 @@ vi.mock('@/hooks/useDraftRealtime', () => ({
   useDraftStateWithRealtime: () => ({ draftState: null, isLoading: true, loadError: null, connectionStatus: 'disconnected' }),
 }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
-vi.mock('@/components/draft/ConnectionStatus', () => ({ DraftConnectionStatusBadge: () => null }))
+vi.mock('@/components/draft/ConnectionStatus', () => ({ ConnectionPill: () => null }))
 vi.mock('@/components/spectator/SpectatorDraftGrid', () => ({ default: () => null }))
 vi.mock('@/components/draft/SpectatorMode', () => ({ default: () => null }))
 vi.mock('@/components/team/TeamRoster', () => ({ default: () => null }))

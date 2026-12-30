@@ -1,0 +1,65 @@
+import { test, expect, type Page } from '@playwright/test'
+import { blockRemote } from './gate-page'
+import { mockDraft, ROOM } from './draft-fixture'
+
+const openRoom = async (page: Page, baseURL: string | undefined, width: number, height: number) => {
+  await page.setViewportSize({ width, height })
+  await blockRemote(page, baseURL)
+  const room = await mockDraft(page)
+  await page.goto(`/draft/${ROOM}`, { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-connection="live"]')).toHaveText('Live', { timeout: 20_000 })
+  return room
+}
+
+/** True when nothing is painted over any part of the clock bar. */
+const clockIsClear = (page: Page) => page.getByTestId('on-the-clock-compact').evaluate((el) => {
+  const { left, top, width, height } = el.getBoundingClientRect()
+  return getComputedStyle(el).visibility === 'visible' && [0.05, 0.3, 0.5, 0.7, 0.95].every((x) => [0.15, 0.5, 0.85].every((y) => (
+    el.contains(document.elementFromPoint(left + width * x, top + height * y))
+  )))
+})
+
+for (const [width, height] of [[390, 844], [1280, 800]]) {
+  test(`draft room at ${width}: the reconnect banner covers nothing, moves nothing and there is one pill`, async ({ page, baseURL }) => {
+    const room = await openRoom(page, baseURL, width, height)
+    const pills = page.locator('[data-connection]')
+    const banner = page.locator('[data-connection-slot] [role="alert"]')
+    const slot = page.locator('[data-connection-slot]')
+    const below = () => slot.evaluate((el) => {
+      const next = el.nextElementSibling!.getBoundingClientRect()
+      return { slot: el.getBoundingClientRect().height, y: next.top }
+    })
+    await expect(pills).toHaveCount(1)
+    const before = await below()
+
+    await room.drop()
+    await expect(banner).toContainText('Reconnecting…')
+    await expect(pills).toHaveText(['Reconnecting…'])
+    expect(await below()).toEqual(before)
+    expect(await clockIsClear(page)).toBe(true)
+    const clock = (await page.getByTestId('on-the-clock-compact').boundingBox())!
+    const box = (await banner.boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(clock.y + clock.height)
+    expect(await banner.evaluate((el) => { const p = el.querySelector('p')!; return p.scrollWidth <= p.clientWidth })).toBe(true)
+
+    // Scrolled, both stay under the header, the banner still below the clock.
+    await page.evaluate(() => window.scrollTo({ top: 500, behavior: 'instant' }))
+    await expect(banner).toBeInViewport({ ratio: 1 })
+    expect(await clockIsClear(page)).toBe(true)
+    expect((await banner.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByTestId('on-the-clock-compact').boundingBox())!.y + clock.height)
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+
+    room.restore()
+    await page.getByRole('button', { name: 'Retry now' }).click()
+    await expect(pills).toHaveText(['Live'])
+    await expect(banner).toHaveCount(0)
+
+    await page.context().setOffline(true)
+    await expect(pills).toHaveText(['Offline'])
+    await expect(banner).toContainText('Picks wait for a refresh.')
+    expect(await clockIsClear(page)).toBe(true)
+    expect(await below()).toEqual(before)
+    await page.context().setOffline(false)
+    await expect(pills).toHaveText(['Live'], { timeout: 15_000 })
+  })
+}

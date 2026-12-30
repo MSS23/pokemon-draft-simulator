@@ -45,12 +45,26 @@ describe('patterns that must not come back', () => {
     expect(seeThrough).toEqual([])
   })
 
-  it('the reconnect banner lies over the draft room and the clock keeps its place', () => {
-    expect(source('components/draft/room/ReconnectingBanner.tsx')).toMatch(/role="alert" className=\{cn\('absolute /)
-    expect(source('app/draft/[id]/page.tsx')).not.toMatch(/needsSnapshot && <OnTheClockHero/)
+  it('the reconnect banner is in the page flow, in one slot with the presence row, and never hides the clock', () => {
+    expect(source('components/draft/room/ReconnectingBanner.tsx')).not.toMatch(/['"\s](?:absolute|fixed)\s(?!after)(?:inset|top)/)
+    const page = source('app/draft/[id]/page.tsx')
+    expect(page).toMatch(/<div data-connection-slot className=\{cn\('mb-1 h-9 [^>]*>\s*\{roomDown\s*\? <ReconnectingBanner[^\n]*\n\s*: <PresenceRow className="h-full/)
+    expect(page).not.toMatch(/needsSnapshot && ['"]invisible|needsSnapshot && <OnTheClockHero/)
+  })
+
+  it('one connection pill: nothing else turns the channel status into words or colours', () => {
+    expect(offenders(/DraftConnectionStatusBadge|ConnectionIndicator|isConnected \? ['"](?:Live|bg-green)/)).toEqual([])
+    expect(source('app/draft/[id]/page.tsx')).toMatch(/draftState\.status !== 'drafting' && \(\s*<Badge[^\n]*draftStatusBadgeLabel/)
   })
 
   it('no chevron lies on a scrolling row without a solid strip behind it', () => {
     expect(offenders(/<Chevron(?:Right|Left)[^>]*\bpeer-data-/)).toEqual([])
+    const demo = source('components/demo/DemoLeague.tsx')
+    expect(demo).toMatch(/w-6 bg-gradient-to-l from-background to-transparent" \/>\s*<div data-solid className="[^"]*\bw-8\b[^"]*\bbg-background\b[^"]*"><Chevron/)
+    expect(demo).toMatch(/activeKey=\{section\}[^>]*\bscroll-pr-16\b/)
+  })
+
+  it('the wizard budget is one line, never two numbers in two sentences', () => {
+    expect(offenders(/Use \$\{fill\} or more|Suggested: \$\{|Yours: \$\{/)).toEqual([])
   })
 })

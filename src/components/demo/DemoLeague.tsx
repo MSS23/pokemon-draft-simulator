@@ -220,7 +220,7 @@ export function DemoLeague({ section }: { section: DemoSection }) {
           <p className="text-sm text-muted-foreground">{DEMO_LEAGUE.formatName} · {DEMO_TEAMS.length} teams · season complete · you are viewing as {demoTeam(DEMO_MY_TEAM).name}</p>
         </div>
         <div className="relative mt-3">
-          <ScrollStrip as="nav" activeKey={section} aria-label="Demo league" className="peer gap-1 rounded-xl bg-muted/60 p-1">
+          <ScrollStrip as="nav" activeKey={section} aria-label="Demo league" className="peer gap-1 rounded-xl bg-muted/60 p-1 scroll-pr-16">
             {DEMO_SECTIONS.map(s => (
               <Link
                 key={s}
@@ -233,9 +233,10 @@ export function DemoLeague({ section }: { section: DemoSection }) {
               </Link>
             ))}
           </ScrollStrip>
-          {/* Solid behind the chevron, so it never sits on a cut-off label; the rest fades. */}
-          <div aria-hidden data-testid="more-tabs" className="pointer-events-none absolute inset-y-0 right-0 hidden w-16 items-center justify-end bg-gradient-to-l from-background from-50% to-transparent pr-1 peer-data-[more-right]:flex">
-            <ChevronRight className="h-5 w-5" />
+          {/* A 24 px fade, then a solid 32 px strip: labels go out before they reach the chevron. */}
+          <div aria-hidden data-testid="more-tabs" className="pointer-events-none absolute inset-y-0 right-0 hidden peer-data-[more-right]:flex">
+            <div className="w-6 bg-gradient-to-l from-background to-transparent" />
+            <div data-solid className="grid w-8 place-items-center bg-background"><ChevronRight className="h-5 w-5" /></div>
           </div>
         </div>
         {section === 'standings' && <Standings />}

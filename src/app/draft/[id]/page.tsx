@@ -40,7 +40,9 @@ import { OnTheClockHero } from '@/components/draft/OnTheClockHero'
 import { PausedDraftBanner } from '@/components/draft/PausedDraftBanner'
 import { PickRevealOverlay } from '@/components/draft/PickRevealOverlay'
 import { DraftBoard } from '@/components/draft/DraftBoard'
-import { DraftConnectionStatusBadge } from '@/components/draft/ConnectionStatus'
+import { ConnectionPill } from '@/components/draft/ConnectionStatus'
+import { useRoomConnection } from '@/hooks/useRoomConnection'
+import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
 import { getMaxAffordableCost, openSlotCosts, unsafeFormes, unsafePicks } from '@/utils/budget-feasibility'
 import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
@@ -674,12 +676,8 @@ export default function DraftRoomPage() {
     return () => clearInterval(id)
   }, [needsSnapshot, realtimeDown, roomStatus, realtimeRefresh])
 
-  const connectionStatus = useMemo(() => {
-    if (realtimeConnectionStatus.status === 'connected') return 'online'
-    if (realtimeConnectionStatus.status === 'reconnecting') return 'reconnecting'
-    if (realtimeConnectionStatus.status === 'connecting') return 'reconnecting'
-    return 'offline'
-  }, [realtimeConnectionStatus.status])
+  const connection = useRoomConnection(realtimeConnectionStatus.status, needsSnapshot)
+  const measureClock = useMeasuredHeight('--draft-clock-height')
 
   // --- Turn notifications ---
   const turnNotifications = useTurnNotifications({
@@ -688,7 +686,7 @@ export default function DraftRoomPage() {
     draftStatus: draftState?.status || 'waiting',
     enableBrowserNotifications: true,
     warningThreshold: 10,
-    isConnected: connectionStatus === 'online',
+    isConnected: connection === 'live',
     currentTurn: draftState?.currentTurn,
     onAutoSkip: handleAutoSkip,
     draftName: `Draft ${roomCode}`,
@@ -1296,6 +1294,7 @@ export default function DraftRoomPage() {
     </div>
   )
 
+  const roomDown = connection === 'reconnecting' || connection === 'offline'
   const notificationPrompt = draftState?.status === 'drafting' && !isSpectator && !!draftState.userTeamId && <NotificationPrompt />
 
   return (
@@ -1313,22 +1312,11 @@ export default function DraftRoomPage() {
             <h1 className="text-lg sm:text-xl font-bold font-mono slashed-zero tracking-wider shrink-0">
               {roomCode}
             </h1>
-            <Badge
-              variant={draftState?.status === 'drafting' ? 'default' : 'secondary'}
-              className={cn(
-                'flex-shrink-0 text-xs',
-                draftState?.status === 'drafting' && 'animate-pulse'
-              )}
-            >
-              {draftStatusBadgeLabel(draftState?.status)}
-            </Badge>
-            <DraftConnectionStatusBadge
-              status={realtimeConnectionStatus}
-              connectedLabel="Connected"
-              // The banner below already says "Reconnecting…".
-              showLabel={realtimeConnectionStatus.status !== 'reconnecting'}
-              onReconnect={realtimeReconnect}
-            />
+            {/* While drafting the connection pill is the status: "Live" beside "Offline" said both. */}
+            {draftState && draftState.status !== 'drafting' && (
+              <Badge variant="secondary" className="flex-shrink-0 text-xs">{draftStatusBadgeLabel(draftState.status)}</Badge>
+            )}
+            {(draftState?.status === 'drafting' || connection !== 'live') && <ConnectionPill state={connection} />}
           </div>
           <div className="flex items-center gap-1.5">
             {isLive && <HotkeyHelp open={hotkeyHelpOpen} onOpenChange={setHotkeyHelpOpen} />}
@@ -1527,18 +1515,15 @@ export default function DraftRoomPage() {
         {isLive && draftState && (
           <>
             <div ref={mobileViews} className="scroll-mt-[var(--app-header-height,51px)]" />
-            <div id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-1 md:py-2">
-              <div className="relative">
-                <ReconnectingBanner
-                  offline={needsSnapshot}
-                  connected={!realtimeDown}
-                  onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }}
-                />
-                {/* Hidden, not removed, so the room keeps its place. */}
-                <div className={cn(needsSnapshot && 'invisible')}><OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} /></div>
-              </div>
+            <div ref={measureClock} id="tour-draft-progress" className="sticky top-[var(--app-header-height,51px)] z-30 bg-background py-1 md:py-2">
+              <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />
             </div>
-            <PresenceRow className="mb-1 px-1 md:mb-2" rows={presence} />
+            {/* One slot, one height: the banner replaces the presence row and stays under the clock while scrolling. */}
+            <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[calc(var(--app-header-height,51px)+var(--draft-clock-height,5rem))] z-20 bg-background')}>
+              {roomDown
+                ? <ReconnectingBanner state={connection} picksWait={needsSnapshot} onRetry={() => { void realtimeReconnect(); void realtimeRefresh() }} />
+                : <PresenceRow className="h-full px-1" rows={presence} />}
+            </div>
           </>
         )}
 
@@ -1894,7 +1879,9 @@ export default function DraftRoomPage() {
         {/* Desktop sidebar: teams panel + pick feed, sticky */}
         {isLive && draftState && (
           <aside className="hidden min-w-0 self-stretch md:block">
-            <div className="sticky top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)] overflow-y-auto space-y-4 pr-1">
+            <div className={cn('sticky overflow-y-auto space-y-4 pr-1', roomDown
+              ? 'top-[calc(var(--app-header-height,51px)+8.75rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-9.25rem)]'
+              : 'top-[calc(var(--app-header-height,51px)+6.5rem)] max-h-[calc(100dvh-var(--app-header-height,51px)-7rem)]')}>
               {notificationPrompt}
               {userTeam && !isSpectator && (
                 <TeamNeeds variant="card" roster={needsRoster} prepData={prepData} formatId={formatId} />
@@ -1935,7 +1922,6 @@ export default function DraftRoomPage() {
         <div className="md:hidden">
           <MobileWishlistSheet
             wishlist={queueSync.userWishlist}
-            isConnected={connectionStatus === 'online'}
             currentBudget={userTeam?.budgetRemaining ?? 0}
             isOpen
             onToggle={() => setIsQueueSheetOpen(false)}

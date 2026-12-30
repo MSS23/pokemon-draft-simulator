@@ -250,12 +250,15 @@ function Wizard() {
   const isCustomRoster = customRoster || !WIZARD_ROSTERS.some(n => n === roster)
   /** Snake prices are fixed, so the last coach may find only dearer Pokémon left. An auction has no such floor. */
   const fill = costs && rosterFits && state.draftType === 'points' ? minimumFillBudget(costs, state.teams, roster) : 0
-  const setupProblem = budget < WIZARD_BUDGET.min || budget > WIZARD_BUDGET.max
-    ? `Use ${WIZARD_BUDGET.min} to ${WIZARD_BUDGET.max} points.`
-    : costs && rosterFits
-      ? checkDraftFeasibility({ draftType: state.draftType, maxTeams: state.teams, rosterSize: roster, budgetPerTeam: budget, poolCosts: costs }).issues[0]?.message
-        ?? (budget < fill ? `${budget} points may not fill ${roster} slots for every coach. Use ${fill} or more.` : null)
-      : null
+  const budgetLine = [fill > 0 && Number.isFinite(fill) && `Minimum ${fill}`, suggested !== null && `Suggested ${suggested}`, budget !== suggested && `Yours ${budget}`].filter(Boolean).join(' · ')
+  const issue = costs && rosterFits
+    ? checkDraftFeasibility({ draftType: state.draftType, maxTeams: state.teams, rosterSize: roster, budgetPerTeam: budget, poolCosts: costs }).issues[0]
+    : undefined
+  const setupProblem = budget > WIZARD_BUDGET.max ? `Use ${WIZARD_BUDGET.min} to ${WIZARD_BUDGET.max} points.`
+    : issue?.field === 'pool' ? issue.message
+      : budget < fill ? budgetLine
+        : budget < WIZARD_BUDGET.min ? `Use ${WIZARD_BUDGET.min} to ${WIZARD_BUDGET.max} points.`
+          : issue?.message ?? null
   const webhookProblem = state.webhook.trim() ? (r => (r.ok ? null : r.error))(validateDiscordWebhookUrl(state.webhook)) : null
   const format = getFormatById(state.formatId)
 
@@ -267,7 +270,7 @@ function Wizard() {
     ].find(r => !r.ok)
     if (problem && !problem.ok) return setError(problem.reason ?? 'Check the names.')
     const setup = rosterProblem ?? setupProblem
-    if (setup) return setError(`${setup} Go back to Draft to change it.`)
+    if (setup) return setError(`${setup.replace(/\.?$/, '.')} Go back to Draft to change it.`)
     if (webhookProblem) return setError(webhookProblem)
     creation = { owner: userId!, sent: state, room: requestRoom(state, budget), follower: null }
     void follow(creation)
@@ -395,7 +398,7 @@ function Wizard() {
                       </select>
                     </Field>
                   </div>
-                  <Field id="budget" label="Points per team" error={setupProblem} hint={suggested !== null ? `Suggested: ${suggested}${budget === suggested ? '' : ` · Yours: ${budget}`}` : undefined}>
+                  <Field id="budget" label="Points per team" error={setupProblem} hint={suggested !== null && setupProblem !== budgetLine ? budgetLine : undefined}>
                     <Input id="budget" type="number" inputMode="numeric" min={WIZARD_BUDGET.min} max={WIZARD_BUDGET.max} className={FIELD} aria-invalid={!!setupProblem} aria-describedby="budget-note"
                       value={budgetText ?? state.budget ?? suggested ?? ''} onBlur={() => setBudgetText(null)}
                       onChange={e => {

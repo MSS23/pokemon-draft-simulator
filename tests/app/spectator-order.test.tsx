@@ -29,9 +29,13 @@ function room(status: string, format: string, currentTurn: number, bidding = fal
 describe('spectator view', () => {
   it('separates connection health from the phase of the room', () => {
     room('setup', 'snake', 1)
-    expect(screen.getByText('Connected')).toBeVisible()
     expect(screen.getByText('Setting Up')).toBeVisible()
     expect(screen.queryByText('Live')).toBeNull()
+  })
+
+  it('shows one connection pill while the draft runs', () => {
+    room('active', 'snake', 1)
+    expect(screen.getAllByText(/^(Live|Reconnecting…|Offline)$/)).toHaveLength(1)
   })
 
   it('reverses at the start of round two', () => {

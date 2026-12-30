@@ -75,13 +75,36 @@ test('the last demo tab in view is not under the chevron', async ({ page, baseUR
   await page.goto('/demo/pallet-town/teams', { waitUntil: 'domcontentloaded' })
   const more = page.getByTestId('more-tabs')
   await expect(more).toBeVisible()
-  const { strip, icon, opaqueFrom } = await more.evaluate((el) => ({
-    strip: el.getBoundingClientRect().toJSON(),
-    icon: el.querySelector('svg')!.getBoundingClientRect().toJSON(),
-    opaqueFrom: Number(/(\d+)%/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? 0),
-  }))
-  // The gradient runs right to left: solid page colour up to `opaqueFrom` percent.
-  expect(icon.left).toBeGreaterThanOrEqual(strip.right - (strip.width * opaqueFrom) / 100)
+  const solid = (await more.locator('[data-solid]').boundingBox())!
+  expect(solid.width).toBeGreaterThanOrEqual(32)
+
+  // Swipe the row a little at a time: the strip must look the same whatever label is behind it.
+  const row = page.getByRole('navigation', { name: 'Demo league' })
+  await row.evaluate((el) => { el.style.scrollSnapType = 'none' })
+  const end = await row.evaluate((el) => el.scrollWidth - el.clientWidth)
+  let clean: Buffer | undefined
+  for (let left = 0; left < end - 2; left += 8) {
+    await row.evaluate((el, x) => { el.scrollLeft = x }, left)
+    const pixels = await page.screenshot({ clip: solid, animations: 'disabled' })
+    clean ??= pixels
+    expect(pixels.equals(clean), `a label shows under the chevron at ${left}px`).toBe(true)
+  }
+  await row.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+  await expect(more).toBeHidden()
+})
+
+test('the active demo tab is never under the chevron', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await blockRemote(page, baseURL)
+  for (const section of ['', '/schedule', '/teams', '/prep', '/bracket', '/recap']) {
+    await page.goto(`/demo/pallet-town${section}`, { waitUntil: 'domcontentloaded' })
+    const row = page.getByRole('navigation', { name: 'Demo league' })
+    await expect(row.and(page.locator('[data-more-left], [data-more-right]'))).toBeVisible() // Hydrated and scrolled to the active tab.
+    const tab = (await row.locator('[aria-current="page"]').boundingBox())!
+    const more = page.getByTestId('more-tabs')
+    const edge = await more.isVisible() ? (await more.boundingBox())!.x : 390
+    expect(tab.x + tab.width, section).toBeLessThanOrEqual(edge)
+  }
 })
 
 for (const colorScheme of ['dark', 'light'] as const) {

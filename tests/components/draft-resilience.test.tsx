@@ -12,7 +12,9 @@ import { ReconnectingBanner } from '@/components/draft/room/ReconnectingBanner'
 import { TeamsStrip } from '@/components/draft/room/TeamsStrip'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
 import { createMockDraft, type MockPokemon } from '@/lib/mock-draft/engine'
+import { ConnectionPill } from '@/components/draft/ConnectionStatus'
 import { useDraftTimers } from '@/hooks/useDraftTimers'
+import { useRoomConnection } from '@/hooks/useRoomConnection'
 import { AUTO_PICK_CHECKS_MS, useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
 import { announceAutoPick, autoPickNotice, autoPickToastId, claimAutoPickNotice, pickFromTick } from '@/lib/auto-pick-notice'
@@ -46,25 +48,62 @@ describe('presence', () => {
   })
 })
 
-describe('reconnecting banner', () => {
-  it('stays quiet on the first connection, shows on a drop and clears on rejoin', () => {
-    const onRetry = vi.fn()
-    const view = render(<ReconnectingBanner offline={false} connected={false} onRetry={onRetry} />)
-    act(() => { vi.advanceTimersByTime(5000) })
-    expect(screen.queryByRole('alert')).toBeNull()
-    view.rerender(<ReconnectingBanner offline={false} connected onRetry={onRetry} />)
-    view.rerender(<ReconnectingBanner offline={false} connected={false} onRetry={onRetry} />)
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(screen.getByRole('alert')).toHaveTextContent('Reconnecting…')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry now' }))
-    expect(onRetry).toHaveBeenCalledTimes(1)
-    view.rerender(<ReconnectingBanner offline={false} connected onRetry={onRetry} />)
-    expect(screen.queryByRole('alert')).toBeNull()
+describe('room connection', () => {
+  type Channel = Parameters<typeof useRoomConnection>[0]
+  const start = (channel: Channel) => renderHook(({ channel, stale }) => useRoomConnection(channel, stale), { initialProps: { channel, stale: false } })
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+
+  it('says connecting on the first connection, waits a second on a drop, and is live again on rejoin', () => {
+    const { result, rerender } = start('disconnected')
+    wait(5000)
+    expect(result.current).toBe('connecting')
+    rerender({ channel: 'connected', stale: false })
+    expect(result.current).toBe('live')
+    rerender({ channel: 'reconnecting', stale: false })
+    wait(900)
+    expect(result.current).toBe('live')
+    wait(100)
+    expect(result.current).toBe('reconnecting')
+    rerender({ channel: 'failed', stale: false })
+    expect(result.current).toBe('reconnecting')
+    rerender({ channel: 'connected', stale: false })
+    expect(result.current).toBe('live')
   })
 
-  it('shows at once when the browser is offline', () => {
-    render(<ReconnectingBanner offline connected onRetry={() => {}} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('You can pick again once the draft has refreshed')
+  it('a first connection that failed is not "connecting" for ever', () => {
+    expect(start('failed').result.current).toBe('reconnecting')
+  })
+
+  it('is offline at once without a network, and reconnecting until the room has refetched', () => {
+    const { result, rerender } = start('connected')
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    expect(result.current).toBe('offline')
+    rerender({ channel: 'connected', stale: true })
+    online.mockReturnValue(true)
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(result.current).toBe('reconnecting')
+    rerender({ channel: 'connected', stale: false })
+    expect(result.current).toBe('live')
+  })
+
+  it('the banner says whether picks wait, and retries', () => {
+    const onRetry = vi.fn()
+    const view = render(<ReconnectingBanner state="reconnecting" picksWait={false} onRetry={onRetry} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Reconnecting… You can still pick.')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry now' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    view.rerender(<ReconnectingBanner state="offline" picksWait onRetry={onRetry} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Offline. Picks wait for a refresh.')
+  })
+
+  it('the pill has one label per state', () => {
+    const states = { live: 'Live', connecting: 'Connecting…', reconnecting: 'Reconnecting…', offline: 'Offline' } as const
+    for (const [state, label] of Object.entries(states)) {
+      const { container, unmount } = render(<ConnectionPill state={state as keyof typeof states} />)
+      expect(container).toHaveTextContent(new RegExp(`^${label}$`))
+      unmount()
+    }
   })
 })
 

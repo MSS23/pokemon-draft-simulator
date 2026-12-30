@@ -14,7 +14,8 @@ import { LoadingScreen } from "@/components/ui/loading-states";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Eye, RefreshCw, Monitor } from "lucide-react";
 import { useDraftStateWithRealtime } from "@/hooks/useDraftRealtime";
-import { DraftConnectionStatusBadge } from "@/components/draft/ConnectionStatus";
+import { ConnectionPill } from "@/components/draft/ConnectionStatus";
+import { useRoomConnection } from "@/hooks/useRoomConnection";
 import SpectatorDraftGrid from "@/components/spectator/SpectatorDraftGrid";
 import SpectatorMode from "@/components/draft/SpectatorMode";
 import TeamRoster from "@/components/team/TeamRoster";
@@ -92,6 +93,7 @@ export default function SpectateRoomPage() {
     onPickEvent: handlePickEvent,
     onDraftDeleted: handleDraftDeleted,
   });
+  const connection = useRoomConnection(connectionStatus.status);
 
   // Live turn clock (same rules as the draft room: quiet hours, pauses).
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(0);
@@ -241,7 +243,7 @@ export default function SpectateRoomPage() {
                   ? "Tiered Draft"
                   : "Points Draft"}
               </Badge>
-              <DraftConnectionStatusBadge status={connectionStatus} connectedLabel="Connected" onReconnect={reconnect} />
+              {(draftState.draft.status === "active" || connection !== "live") && <ConnectionPill state={connection} onReconnect={reconnect} />}
             </div>
             {/* Broadcast View Link */}
             <div className="mt-3 flex flex-col items-start gap-1 sm:items-center">

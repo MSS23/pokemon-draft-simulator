@@ -75,7 +75,7 @@ describe('Start a league wizard', () => {
     await waitFor(() => expect(points).toHaveValue(90))
     fireEvent.change(size, { target: { value: '12' } })
     expect(points).toHaveValue(150) // 12 slots at 10 points, plus 10%, rounded up
-    expect(screen.getByText('Suggested: 150')).toBeInTheDocument()
+    expect(screen.getByText('Minimum 120 · Suggested 150')).toBeInTheDocument()
     fireEvent.change(points, { target: { value: '110' } })
     expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
 
@@ -112,7 +112,7 @@ describe('Start a league wizard', () => {
     fireEvent.blur(points())
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: '12' } })
     expect(points()).toHaveValue(180)
-    expect(screen.getByText('Suggested: 150 · Yours: 180')).toBeInTheDocument()
+    expect(screen.getByText('Minimum 120 · Suggested 150 · Yours 180')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: 'custom' } })
     fireEvent.change(screen.getByLabelText('Custom size'), { target: { value: '9' } })
     fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '6' } })
@@ -153,9 +153,9 @@ describe('Start a league wizard', () => {
     const points = screen.getByLabelText('Points per team')
     await waitFor(() => expect(points).toHaveValue(350))
     fireEvent.change(points, { target: { value: '180' } })
-    expect(screen.getByRole('alert')).toHaveTextContent('180 points may not fill 10 slots for every coach. Use 300 or more.')
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Minimum 300 · Suggested 350 · Yours 180$/)
     expect(points).toBeInvalid()
-    expect(points).toHaveAccessibleDescription(/Suggested: 350 · Yours: 180/)
+    expect(points).toHaveAccessibleDescription('Minimum 300 · Suggested 350 · Yours 180') // once, not again as a hint
     expect(screen.getByRole('button', { name: 'Next: Invite' })).toBeDisabled()
     fireEvent.change(points, { target: { value: '300' } })
     expect(screen.queryByRole('alert')).toBeNull()

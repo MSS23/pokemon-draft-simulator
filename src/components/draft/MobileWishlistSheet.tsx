@@ -19,7 +19,6 @@ import {
 
 interface MobileWishlistSheetProps extends QueueValidityProps {
   wishlist: WishlistItem[]
-  isConnected: boolean
   /** @deprecated the sheet sums the queue itself. */
   totalCost?: number
   /** Budget left; used when budgetRemaining is not passed. */
@@ -47,7 +46,6 @@ interface MobileWishlistSheetProps extends QueueValidityProps {
  */
 export default function MobileWishlistSheet({
   wishlist,
-  isConnected,
   currentBudget,
   isOpen,
   onToggle,
@@ -127,11 +125,6 @@ export default function MobileWishlistSheet({
             <ListOrdered className="h-5 w-5 flex-shrink-0 text-primary" aria-hidden />
             <span className="font-semibold">Queue</span>
             <Badge variant="secondary" className="h-5 px-1.5 text-xs tabular-nums">{wishlist.length}</Badge>
-            <span
-              className={cn('h-2 w-2 flex-shrink-0 rounded-full', isConnected ? 'bg-green-500' : 'bg-red-500')}
-              title={isConnected ? 'Live' : 'Offline'}
-              aria-label={isConnected ? 'Live' : 'Offline'}
-            />
             <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">
               {nextPick ? (
                 <>
