@@ -183,8 +183,9 @@ export function LeagueNav({
       </div>
 
       {/* Only the tabs stick, under the app header. data-league-nav: the Matchup doc's section nav sticks below this bar.
-          The fade below it (md+) softens rows scrolling under the bar; it takes no space and no clicks. */}
-      <div data-league-nav ref={measureRef} className="sticky top-[var(--app-header-height)] z-30 border-b bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-full md:after:h-4 md:after:bg-gradient-to-b md:after:from-background md:after:from-25% md:after:to-transparent md:after:content-['']">
+          The fade below it (md+) softens rows scrolling under the bar; it takes no space and no clicks.
+          It starts below the 1px border: over the border it hid the bar's edge, and faded rows looked like they were behind the tabs. */}
+      <div data-league-nav ref={measureRef} className="sticky top-[var(--app-header-height)] z-30 border-b bg-background md:after:pointer-events-none md:after:absolute md:after:inset-x-0 md:after:top-[calc(100%+1px)] md:after:h-4 md:after:bg-gradient-to-b md:after:from-background md:after:from-25% md:after:to-transparent md:after:content-['']">
         <nav aria-label="League" className="mx-auto max-w-[1216px] px-2 sm:px-6 flex items-stretch gap-0.5 overflow-x-auto">
           {allTabs.map((tab) => (
             <button

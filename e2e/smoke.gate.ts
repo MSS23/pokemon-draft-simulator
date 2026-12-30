@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { blockRemote } from './gate-page'
+import { LEAGUE_ID, mockLeague } from './league-fixture'
 
 // Screens that render signed out and without a database.
 const SCREENS = [
@@ -82,3 +83,58 @@ test('the last demo tab in view is not under the chevron', async ({ page, baseUR
   // The gradient runs right to left: solid page colour up to `opaqueFrom` percent.
   expect(icon.left).toBeGreaterThanOrEqual(strip.right - (strip.width * opaqueFrom) / 100)
 })
+
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`League Trades: nothing shows through the sticky league bar at 1280, ${colorScheme}`, async ({ page, baseURL }) => {
+    await page.emulateMedia({ colorScheme })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await blockRemote(page, baseURL)
+    await mockLeague(page)
+    await page.goto(`/league/${LEAGUE_ID}/trades`, { waitUntil: 'domcontentloaded' })
+    // The app waits up to 5 s for Clerk, which is blocked here, before its first database read.
+    await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(3, { timeout: 15_000 })
+    await page.mouse.move(5, 5) // off the tabs: hover changes their colour
+
+    const bar = page.locator('[data-league-nav]')
+    const scrollTo = (top: number) => page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), top)
+    const strip = (y: number, height: number, x = 0, width = 1280) => page.screenshot({ clip: { x, y, width, height }, animations: 'disabled' })
+
+    let clean: Buffer | undefined
+    // Sub-tabs, tags, cards and Accept buttons each pass behind the bar somewhere in this range.
+    for (let top = 100; top <= 500; top += 25) {
+      await scrollTo(top)
+      const look = await bar.evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect()
+        const rgba = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)!.map(Number)
+        const covered = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].flatMap((x) => [0.1, 0.5, 0.9].map((y) => (
+          el.contains(document.elementFromPoint(left + (right - left) * x, top + (bottom - top) * y))
+        )))
+        let opacity = 1
+        for (let e: Element | null = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity)
+        return { alpha: rgba[3] ?? 1, opacity, covered: covered.every(Boolean), top, bottom, header: document.querySelector('header')!.getBoundingClientRect().bottom, scrolled: window.scrollY }
+      })
+      expect(look).toMatchObject({ alpha: 1, opacity: 1, covered: true, scrolled: top })
+      expect(Math.abs(look.top - look.header)).toBeLessThan(1) // stuck under the app header, no gap
+
+      const pixels = await strip(look.top, look.bottom - look.top)
+      clean ??= pixels
+      expect(pixels.equals(clean), `the bar looks different at scroll ${top}`).toBe(true)
+    }
+
+    // The bar needs a visible bottom edge. Without it, rows half hidden by the fade look like they are behind the tabs.
+    const { y, height } = (await bar.boundingBox())!
+    const row = (await strip(y + height - 1, 1, 1000, 100)).toString('base64')
+    const { painted, border } = await bar.evaluate(async (el, png) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      const context = document.createElement('canvas').getContext('2d')!
+      context.drawImage(image, 0, 0)
+      return {
+        painted: [...context.getImageData(50, 0, 1, 1).data.slice(0, 3)],
+        border: getComputedStyle(el).borderBottomColor.match(/[\d.]+/g)!.slice(0, 3).map(Number),
+      }
+    }, row)
+    expect(painted, 'the bottom border of the bar is covered').toEqual(border)
+  })
+}

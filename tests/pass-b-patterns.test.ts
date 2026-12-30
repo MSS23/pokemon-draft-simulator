@@ -36,7 +36,7 @@ describe('patterns that must not come back', () => {
 
   it('the sticky league bar ends in a fade on desktop that takes no clicks', () => {
     const bar = source('components/league/LeagueNav.tsx').match(/<div data-league-nav[^>]*>/)?.[0] ?? ''
-    for (const c of ['md:after:absolute', 'md:after:top-full', 'md:after:bg-gradient-to-b', 'md:after:from-background', 'md:after:from-25%', 'md:after:h-4', 'md:after:pointer-events-none', 'bg-background']) expect(bar.split(/[\s"]+/)).toContain(c)
+    for (const c of ['md:after:absolute', 'md:after:top-[calc(100%+1px)]', 'md:after:bg-gradient-to-b', 'md:after:from-background', 'md:after:from-25%', 'md:after:h-4', 'md:after:pointer-events-none', 'bg-background']) expect(bar.split(/[\s"]+/)).toContain(c)
   })
 
   it('no full-width sticky or fixed bar lets the page show through', () => {
