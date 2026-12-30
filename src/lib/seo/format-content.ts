@@ -1,4 +1,4 @@
-import { POKEMON_FORMATS, type PokemonFormat } from '@/lib/formats'
+import { OFFERED_FORMATS, type PokemonFormat } from '@/lib/formats'
 
 export const SITE_NAME = 'DraftPokemon'
 export const FAN_DISCLAIMER =
@@ -17,13 +17,13 @@ const FORMAT_ORDER = [
   'budget-balanced', 'unrestricted',
 ]
 
-/** Every format in formats.ts (none carry a deprecated flag), in SEO listing order. */
+/** Every format a new draft can use, in SEO listing order. */
 export function listedFormats(): PokemonFormat[] {
   const rank = (id: string) => {
     const i = FORMAT_ORDER.indexOf(id)
     return i === -1 ? FORMAT_ORDER.length : i
   }
-  return [...POKEMON_FORMATS].sort((a, b) => rank(a.id) - rank(b.id))
+  return [...OFFERED_FORMATS].sort((a, b) => rank(a.id) - rank(b.id))
 }
 
 export interface FormatContent {
@@ -148,6 +148,21 @@ export function suggestedBudget(costs: number[], teams: number, rosterSize: numb
   return Number.isFinite(min) ? niceBudget(min * 1.1) : null
 }
 
+/** Share of the priciest rosters a coach can pay for: stars cost something, and every roster still fits. */
+const TOP_ROSTER_SHARE = 0.65
+
+/**
+ * The budget a format page recommends. suggestedBudget only covers the cheapest full draft, which in a pool
+ * with plenty of cheap Pokemon is less than one star costs, so this also takes a share of what each coach
+ * would pay if the league drafted its most expensive Pokemon. Copy only: no draft or mock draft reads it.
+ */
+function pageBudget(costs: number[], teams: number, rosterSize: number): number | null {
+  const min = suggestedBudget(costs, teams, rosterSize)
+  if (min == null) return null
+  const top = [...costs].sort((a, b) => b - a).slice(0, teams * rosterSize).reduce((s, c) => s + c, 0) / teams
+  return Math.max(min, niceBudget(top * TOP_ROSTER_SHARE))
+}
+
 /** Typical league size the format pages size their budget for. */
 export function typicalSetup(format: PokemonFormat, poolSize: number): { teams: number; rosterSize: number } {
   const rosterSize = format.gameType === 'singles' ? 10 : 8
@@ -160,7 +175,7 @@ export function getFormatContent(format: PokemonFormat, poolCosts: number[] = []
   const singles = format.gameType === 'singles'
   const rosterSize = singles ? '10-12 Pokémon per coach' : '8-10 Pokémon per coach'
   const setup = typicalSetup(format, poolCosts.length)
-  const points = suggestedBudget(poolCosts, setup.teams, setup.rosterSize)
+  const points = pageBudget(poolCosts, setup.teams, setup.rosterSize)
   const budget = points == null
     ? 'Depends on your pool'
     : `${points} points per coach (${setup.teams} coaches, ${setup.rosterSize} Pokémon each)`

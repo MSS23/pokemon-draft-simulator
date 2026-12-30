@@ -53,6 +53,7 @@ export async function POST(
 
   try {
     let callerTeamId: string | null = null
+    let callerParticipantId: string | null = null
     if (!hasCronSecret(request)) {
       const { userId } = await auth()
       const callerId = userId ?? request.cookies.get(GUEST_COOKIE_NAME)?.value
@@ -72,7 +73,10 @@ export async function POST(
       }
       // The guest cookie is not proof of who this is, and participant ids are public in the
       // room, so a guest may tick but is never treated as a team's owner.
-      callerTeamId = userId ? participant.team_id : null
+      if (userId) {
+        callerTeamId = participant.team_id
+        callerParticipantId = participant.id
+      }
     }
 
     const result = await processDraftTick(id)
@@ -80,11 +84,13 @@ export async function POST(
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
     }
     // detail can carry raw RPC error text; only the committed pick, which the whole
-    // room sees anyway, is meant for the client toast. `source` and `reason` say whether it was
-    // queued, which only the picking team, signed in, may know. `publicAction` means that calling it
-    // automatic at all would say so: everyone else then hears what an idle tick answers.
-    const own = callerTeamId !== null && callerTeamId === result.teamId
-    const body = result.action === 'auto_picked' && (own || !result.publicAction)
+    // room sees anyway, is meant for the client toast. `reason` is for the picking team, signed in.
+    // `source` says whether it was queued, and a queue is private even from a co-owner, so a queued
+    // pick names its source only to the participant whose queue it was. `publicAction` means that calling
+    // it automatic at all would say so: everyone else then hears what an idle tick answers.
+    const ownTeam = callerTeamId !== null && callerTeamId === result.teamId
+    const maySeeSource = ownTeam && (result.source !== 'queue' || callerParticipantId === result.participantId)
+    const body = result.action === 'auto_picked' && (maySeeSource || !result.publicAction)
       ? {
           draftId: result.draftId,
           action: result.action,
@@ -93,7 +99,8 @@ export async function POST(
           pickId: result.pickId,
           teamId: result.teamId,
           pokemonId: result.pokemonId,
-          ...(own && { source: result.source, reason: result.reason }),
+          ...(ownTeam && { reason: result.reason }),
+          ...(maySeeSource && { source: result.source }),
         }
       : { draftId: result.draftId, action: result.publicAction ?? result.action }
     return NextResponse.json(body, {

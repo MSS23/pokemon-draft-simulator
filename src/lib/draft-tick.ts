@@ -65,15 +65,17 @@ export interface TickResult {
   draftId: string
   action: 'none' | 'auction_resolved' | 'auto_picked' | 'skipped' | 'nomination_skipped' | 'not_expired' | 'not_active'
   detail?: string
-  /** auto_picked only: where the Pokemon came from. Private to the picking team (their queue is). */
+  /** auto_picked only: where the Pokemon came from. 'queue' is private to the participant whose queue it was. */
   source?: AutoPickSource
   /** auto_picked only: why the server picked. Private like `source`: 'auto_draft' always means the queue. */
   reason?: AutoPickReason
   /**
-   * auto_picked only, when nothing but the queue could have made this pick: what a caller outside the
-   * picking team must be told instead, which is what this tick answers when nobody picked.
+   * auto_picked only, when nothing but a queue could have made this pick: what everyone but the owner of
+   * that queue must be told instead, which is what this tick answers when nobody picked.
    */
   publicAction?: 'none' | 'not_expired'
+  /** A pick from a queue only: the participant whose queue it was (co-owners each have their own). */
+  participantId?: string
   /** auto_picked only: the pick number, which is the turn it was made for. */
   turn?: number
   /** auto_picked only: the team that got the Pokemon. */
@@ -288,7 +290,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 type ServiceDb = ReturnType<typeof createServiceRoleClient>
 
 async function pickedResult(db: ServiceDb, draftId: string, turn: number, reason: AutoPickReason, { name, ...pick }: CommittedPick, publicAction?: TickResult['publicAction']): Promise<TickResult> {
-  await recordAutoPick(db, draftId, pick, reason)
+  await recordAutoPick(db, draftId, pick, reason, publicAction)
   return { draftId, action: 'auto_picked', detail: name, turn, reason, ...pick, ...(publicAction && { publicAction }) }
 }
 
@@ -296,17 +298,24 @@ async function pickedResult(db: ServiceDb, draftId: string, turn: number, reason
  * Tells the picking team's own accounts, and nobody else, that the server made this pick (see
  * auto-pick-reason.ts). The pick stands whatever happens here; without the record, only the caller of
  * this tick hears about it. One new row per pick, so ticks and host saves cannot undo each other.
+ * A co-owner never learns that it came from another owner's queue: their record leaves the source out,
+ * and there is none when only a queue can have made the pick (`publicAction`).
  */
-async function recordAutoPick(db: ServiceDb, draftId: string, { pickId, teamId, source }: Omit<CommittedPick, 'name'>, reason: AutoPickReason): Promise<void> {
+async function recordAutoPick(db: ServiceDb, draftId: string, { pickId, teamId, source, participantId }: Omit<CommittedPick, 'name'>, reason: AutoPickReason, publicAction?: TickResult['publicAction']): Promise<void> {
   if (!pickId || !teamId) return
   try {
-    const { data, error } = await db.from('participants').select('user_id').eq('draft_id', draftId).eq('team_id', teamId)
+    const { data, error } = await db.from('participants').select('id, user_id').eq('draft_id', draftId).eq('team_id', teamId)
     if (error) throw new Error(error.message)
     // A guest cannot prove who they are, so a guest's record would have no reader.
-    const owners = [...new Set((data ?? []).map(p => p.user_id))].filter((id): id is string => !!id && !id.startsWith('guest-'))
-    if (!owners.length) return
+    const rows = (data ?? []).flatMap(({ id, user_id }) => {
+      if (!user_id || user_id.startsWith('guest-')) return []
+      const maySeeSource = source !== 'queue' || id === participantId
+      if (publicAction && !maySeeSource) return []
+      return [{ user_id, notebook_key: autoPickKeyPrefix(draftId) + pickId, version: 1, book: { reason, ...(source && maySeeSource && { source }) } }]
+    })
+    if (!rows.length) return
     const { error: saveError } = await db.from('private_game_notes').upsert(
-      owners.map(user_id => ({ user_id, notebook_key: autoPickKeyPrefix(draftId) + pickId, version: 1, book: { reason, ...(source && { source }) } })),
+      rows,
       { onConflict: 'user_id,notebook_key', ignoreDuplicates: true },
     )
     if (saveError) throw new Error(saveError.message)
@@ -321,7 +330,7 @@ type UntypedRpc = (fn: string, args: Record<string, unknown>) => Promise<{ data:
 const AUTO_PICK_ERROR_GRACE_SEC = 60
 
 /** What the committing RPC returned about its pick. */
-type CommittedPick = { name: string } & Pick<TickResult, 'pickId' | 'pokemonId' | 'teamId' | 'source'>
+type CommittedPick = { name: string } & Pick<TickResult, 'pickId' | 'pokemonId' | 'teamId' | 'source' | 'participantId'>
 type AutoPickResult =
   | { kind: 'picked'; pick: CommittedPick }
   | { kind: 'empty' }
@@ -357,7 +366,7 @@ async function tryWishlistAutoPick(
 
   const { data: wishlist, error: wishErr } = await db
     .from('wishlist_items')
-    .select('pokemon_id, pokemon_name, cost, priority')
+    .select('participant_id, pokemon_id, pokemon_name, cost, priority')
     .eq('draft_id', draftId)
     .in('participant_id', participantIds)
     .eq('is_available', true)
@@ -415,7 +424,7 @@ async function tryWishlistAutoPick(
     }
     const pickResult = result as { success?: boolean; error?: string; pickId?: string } | null
     if (pickResult?.success) {
-      return { kind: 'picked', pick: { pickId: pickResult.pickId, teamId, pokemonId: item.pokemon_id, name, source: 'queue' } }
+      return { kind: 'picked', pick: { pickId: pickResult.pickId, teamId, pokemonId: item.pokemon_id, name, source: 'queue', participantId: item.participant_id } }
     }
     // A full tier or stale wishlist row should not block lower-priority legal
     // choices. Stop only when another tick already moved this turn.

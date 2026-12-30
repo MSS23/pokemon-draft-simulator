@@ -10,6 +10,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { LeagueService } from '@/lib/league-service'
+import { matchScore } from '@/lib/league-standings'
 import { supabase, type Database } from '@/lib/supabase'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
@@ -527,9 +528,9 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
               <div className="text-center">
                 {isCompleted ? (
                   <div className="text-3xl font-bold tracking-tight tabular-nums">
-                    {match.isUserHome ? match.homeScore : match.awayScore}
+                    {matchScore(match)[match.isUserHome ? 0 : 1]}
                     {' - '}
-                    {match.isUserHome ? match.awayScore : match.homeScore}
+                    {matchScore(match)[match.isUserHome ? 1 : 0]}
                   </div>
                 ) : (
                   <div className="text-xl font-semibold text-slate-500">VS</div>

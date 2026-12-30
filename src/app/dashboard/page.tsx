@@ -7,6 +7,7 @@ import type { Database } from '@/lib/supabase'
 import type { DraftSettings } from '@/types/supabase-helpers'
 import type { League, Match, Team } from '@/types'
 import { LeagueService } from '@/lib/league-service'
+import { matchScore } from '@/lib/league-standings'
 import { getFormatById } from '@/lib/formats'
 import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
@@ -916,8 +917,8 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {upcomingMatches.map(matchup => {
                     const isHome = matchup.match.homeTeamId === matchup.userTeamId
-                    const userScore = isHome ? matchup.match.homeScore : matchup.match.awayScore
-                    const opponentScore = isHome ? matchup.match.awayScore : matchup.match.homeScore
+                    const userScore = matchScore(matchup.match)[isHome ? 0 : 1]
+                    const opponentScore = matchScore(matchup.match)[isHome ? 1 : 0]
 
                     return (
                       <Card

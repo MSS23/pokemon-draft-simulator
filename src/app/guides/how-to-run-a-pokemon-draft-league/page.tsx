@@ -54,8 +54,8 @@ export default function DraftLeagueGuidePage() {
           <h2 className="section-heading pt-4">1. Choose a format</h2>
           <p>
             The format decides which Pokémon are legal and what each one costs. Doubles leagues usually follow the
-            current Pokémon Champions or VGC regulation, while singles leagues tend to use a Smogon tier such as
-            Gen 9 OU. If your group is new, pick a format with a balanced pool, such as Regulation H, where no single
+            current Pokémon Champions or VGC regulation, while singles leagues tend to import a custom points list.
+            If your group is new, pick a format with a balanced pool, such as Champions M-D, where no single
             legendary dominates the board. You can browse every option, with point values and legal Pokémon, on
             the <Link href="/formats" className={linkClass}>formats page</Link>.
           </p>

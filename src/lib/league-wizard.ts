@@ -1,13 +1,14 @@
 /** "Start a league" wizard (/start-league): its choices, what is kept across a refresh, and the create request. Pure. */
-import { DEFAULT_FORMAT } from '@/lib/formats'
+import { DEFAULT_FORMAT, isFormatOffered } from '@/lib/formats'
 import { BID_TIMER_PRESETS, PICK_TIMER_PRESETS } from '@/lib/draft-clock'
 import { getPrepRules } from '@/lib/prep/format-rules'
 
+/** A hidden format (HIDDEN_FORMAT_IDS) is never offered here either; its tile returns once its prices are fixed. */
 export const WIZARD_FORMATS = [
   { id: DEFAULT_FORMAT, title: 'Pokémon Champions', text: 'Reg M-D doubles, level 50, Megas.' },
   { id: 'vgc-reg-h', title: 'VGC', text: 'Reg H doubles, Tera, no legendaries.' },
   { id: 'gen9-ou', title: 'Singles', text: 'Gen 9 OU singles, level 100, Tera.' },
-] as const
+].filter(f => isFormatOffered(f.id))
 export const WIZARD_PLATFORMS = [
   { id: 'showdown', title: 'Pokémon Showdown', text: 'Replay links fill in results.' },
   { id: 'switch', title: 'Nintendo Switch', text: 'Tap in KOs, add a YouTube VOD.' },

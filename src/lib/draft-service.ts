@@ -134,6 +134,9 @@ import { syncServerClockOffset } from '@/lib/server-clock'
 // ─── Logger ────────────────────────────────────────────────────────────────
 const log = createLogger('DraftService')
 
+/** Everyone in the room reads these rows, so auto_draft (which hints at a private queue) is left out. */
+const PARTICIPANT_COLUMNS = 'id, created_at, draft_id, user_id, display_name, team_id, is_host, is_admin, last_seen'
+
 // ─── Type aliases (kept here as the canonical location) ────────────────────
 type Draft = DraftRow
 type Team = TeamRow
@@ -538,7 +541,7 @@ export class DraftService {
 
     const { data: draft, error: draftError } = await supabase
       .from('drafts')
-      .select('*, teams(*), participants(*)')
+      .select(`*, teams(*), participants(${PARTICIPANT_COLUMNS})`)
       .eq('room_code', draftId)
       .single()
 
@@ -737,7 +740,7 @@ export class DraftService {
 
     const { data: draft, error: draftError } = await supabase
       .from('drafts')
-      .select('*, participants(*)')
+      .select(`*, participants(${PARTICIPANT_COLUMNS})`)
       .eq('room_code', draftId)
       .single()
 
@@ -858,7 +861,7 @@ export class DraftService {
         .select(`
           *,
           teams(*),
-          participants(*),
+          participants(${PARTICIPANT_COLUMNS}),
           picks(*),
           auctions(*)
         `)

@@ -3,7 +3,8 @@
 /**
  * Public player profile: display name, nationality flag, career record,
  * titles won, and season-by-season history with each drafted team.
- * World-readable data only (display fields + league history).
+ * World-readable data only: display fields and the seasons of public leagues. Players
+ * see their own private leagues here too.
  */
 
 import { useState, useEffect } from 'react'
@@ -14,6 +15,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
+import { useAuth } from '@/contexts/AuthContext'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { countryFlag, countryName } from '@/lib/countries'
 import { ArrowLeft, Trophy, Swords, Medal } from 'lucide-react'
@@ -22,18 +24,20 @@ export default function PlayerProfilePage() {
   const params = useParams()
   const router = useRouter()
   const userId = params.userId as string
+  const { user, loading: authLoading } = useAuth()
+  const publicOnly = user?.id !== userId
 
   const [career, setCareer] = useState<PlayerCareer | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!userId) return
-    PlayerProfileService.getCareer(userId)
+    if (!userId || authLoading) return
+    PlayerProfileService.getCareer(userId, { publicOnly })
       .then(setCareer)
       .catch(err => setError(err instanceof Error ? err.message : 'Failed to load player'))
       .finally(() => setLoading(false))
-  }, [userId])
+  }, [userId, publicOnly, authLoading])
 
   if (loading) {
     return (

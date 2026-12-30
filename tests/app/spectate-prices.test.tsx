@@ -63,6 +63,13 @@ it('normal draft: the pool shows the prices the draft saved, not the current for
   expect(await garchomp()).toHaveAccessibleName('Garchomp, 77 points')
 })
 
+it('a format hidden from new drafts still shows the price its draft room charges', async () => {
+  spectate({ formatId: 'vgc-reg-h' }, { id: '6', name: 'Charizard', cost: 10 })
+  expect(await roster('Charizard (10pts)')).toBeVisible()
+  const charged = (await getServerFormatPool('vgc-reg-h')).entries.find(e => e.id === '445')!.cost
+  expect(await garchomp()).toHaveAccessibleName(`Garchomp, ${charged} points`)
+})
+
 it('custom pool: the pool and its own prices show', async () => {
   mocks.tables.custom_formats = [{ pokemon_pricing: { garchomp: 13 } }]
   spectate({ formatId: 'custom' }, { id: '6', name: 'Charizard', cost: 25 }, 'custom-1')
@@ -72,6 +79,14 @@ it('custom pool: the pool and its own prices show', async () => {
 it('tiered draft: the roster shows the tier, not points', async () => {
   spectate({ formatId: 'vgc-reg-mc', scoringSystem: 'tiered', tierConfig: { tiers: [{ name: 'S', cost: 60, minCost: 20, slotsPerTeam: 1, color: '#f00' }] } }, { id: '6', name: 'Charizard', cost: 60, tier: 'S' })
   expect(await roster('Charizard [S]')).toBeVisible()
+})
+
+it('tiered draft: a pick with no saved tier and no price says so instead of taking the lowest tier', async () => {
+  const tiers = [{ name: 'S', cost: 60, minCost: 20, slotsPerTeam: 1, color: '#f00' }, { name: 'E', cost: 2, minCost: 0, slotsPerTeam: 1, color: '#00f' }]
+  spectate({ formatId: 'vgc-reg-mc', scoringSystem: 'tiered', tierConfig: { tiers } }, { id: '6', name: 'Charizard', cost: null })
+  const tile = await roster('Charizard (price unavailable)')
+  expect(tile).toHaveTextContent('price unavailable')
+  expect(tile).not.toHaveTextContent(/\bE\b/)
 })
 
 it('says the price is unavailable when nothing recorded it, never 0', async () => {

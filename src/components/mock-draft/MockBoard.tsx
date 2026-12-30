@@ -114,7 +114,8 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
       return
     }
     const id = setInterval(() => {
-      setNow(Date.now())
+      // One render per second shown, not one per check.
+      setNow((prev) => (Math.ceil((deadline - prev) / 1000) === Math.ceil((deadline - Date.now()) / 1000) ? prev : Date.now()))
       if (Date.now() >= deadline) {
         clearInterval(id)
         const state = latest.current

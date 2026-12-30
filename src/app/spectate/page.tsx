@@ -18,6 +18,8 @@ import { supabase } from "@/lib/supabase";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from '@/lib/logger'
 import { isDraftLive } from '@/utils/draft'
+import { forPublicList } from '@/lib/draft-history-service'
+import { ACTIVE_FETCH_LIMIT, TURN_COLUMNS, activeSince } from '@/lib/public-listing'
 import { isValidRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from '@/lib/room-utils'
 import { useAuth } from '@/contexts/AuthContext'
 
@@ -61,19 +63,20 @@ export default function SpectatePage() {
     try {
       const { data, error } = await supabase
         .from("drafts")
-        .select("*, teams(count)")
+        .select(`*, teams(count), ${TURN_COLUMNS}`)
         .eq("is_public", true)
         .in("status", ["setup", "active"])
         .is("deleted_at", null)
+        .gte("updated_at", activeSince())
         .order("updated_at", { ascending: false })
-        .limit(20);
+        .limit(ACTIVE_FETCH_LIMIT);
 
       if (error) {
         setLoadFailed(true);
         log.error("Error loading public drafts:", error);
       } else {
         // teams_joined is not a column: the card showed "/4 teams".
-        const publicDrafts = (data || []).map((d) => ({
+        const publicDrafts = (await forPublicList(data ?? [], 20)).map((d) => ({
           ...d,
           teams_joined: (d as unknown as { teams?: { count: number }[] }).teams?.[0]?.count ?? 0,
         })) as unknown as PublicDraft[];
@@ -217,7 +220,7 @@ export default function SpectatePage() {
           ) : filteredDrafts.length === 0 ? (
             !loadFailed && (
               <div className="col-span-full rounded-xl border border-dashed px-4 py-8 text-center">
-                <p className="font-semibold">{term ? "No matching drafts" : "No public drafts right now"}</p>
+                <p className="font-semibold">{term ? "No matching drafts" : "No live public drafts right now"}</p>
                 {term ? (
                   <Button variant="link" className="min-h-11" onClick={() => setSearchFilter("")}>Clear search</Button>
                 ) : (

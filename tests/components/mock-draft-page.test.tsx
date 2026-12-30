@@ -18,12 +18,12 @@ vi.mock('@/components/ui/select', () => ({
   SelectItem: ({ value, children }: { value: string; children: ReactNode }) => <option value={value}>{children}</option>,
 }))
 
-// Reg M-D pool costs 20 each, Reg H pool costs 5 each: different suggested budgets.
+// Reg M-D pool costs 20 each, Reg I pool costs 5 each: different suggested budgets.
 const poolFor = (formatId: string) => Array.from({ length: 100 }, (_, i) => ({
   id: String(i + 1),
   name: `Mon${i + 1}`,
   types: [{ name: 'fire', color: '#000' }],
-  cost: formatId === 'vgc-reg-h' ? 5 : 20,
+  cost: formatId === 'vgc-reg-i' || formatId === 'vgc-reg-h' ? 5 : 20,
   stats: { total: 400 + i },
 }))
 vi.mock('@/lib/pokemon-api', () => ({
@@ -55,15 +55,15 @@ describe('/mock-draft page', () => {
     render(<MockDraftPage />)
     await waitFor(() => expect(budgetInput().value).toBe(String(suggestedBudget(costsFor('vgc-reg-md'), 8, 8))))
 
-    fireEvent.change(formatSelect(), { target: { value: 'vgc-reg-h' } })
-    const hBudget = String(suggestedBudget(costsFor('vgc-reg-h'), 8, 8))
+    fireEvent.change(formatSelect(), { target: { value: 'vgc-reg-i' } })
+    const hBudget = String(suggestedBudget(costsFor('vgc-reg-i'), 8, 8))
     await waitFor(() => expect(budgetInput().value).toBe(hBudget))
 
     fireEvent.click(screen.getByRole('button', { name: 'Start mock draft' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Quit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Quit draft' }))
 
-    expect(formatSelect().value).toBe('vgc-reg-h')
+    expect(formatSelect().value).toBe('vgc-reg-i')
     await waitFor(() => expect(budgetInput().value).toBe(hBudget))
     expect(window.localStorage.getItem(KEY)).toBeNull()
   })
@@ -75,12 +75,16 @@ describe('/mock-draft page', () => {
     expect(window.localStorage.getItem(KEY)).toBeNull()
   })
 
-  it('a save with a malformed setup resumes, and Try again uses the validated settings', async () => {
-    const pool = poolFor('vgc-reg-h').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
-    let state = createMockDraft({ formatId: 'vgc-reg-h', draftType: 'points', teams: 4, rosterSize: 6, budget: 100, userSeat: 2, seed: 8 }, pool)
+  const finishedMock = (formatId: string) => {
+    const pool = poolFor(formatId).map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
+    let state = createMockDraft({ formatId, draftType: 'points', teams: 4, rosterSize: 6, budget: 100, userSeat: 2, seed: 8 }, pool)
     while (currentSeat(state) != null) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id)
-    const brokenSetup = { formatId: 'vgc-reg-h', draftType: 'points', teams: 4, rosterSize: 6, budget: 'lots' } // no userSeat
+    const brokenSetup = { formatId, draftType: 'points', teams: 4, rosterSize: 6, budget: 'lots' } // no userSeat
     window.localStorage.setItem(KEY, JSON.stringify({ setup: brokenSetup, state, startedAt: Date.now(), notice: null, completedTracked: true }))
+  }
+
+  it('a save with a malformed setup resumes, and Try again uses the validated settings', async () => {
+    finishedMock('vgc-reg-i')
     render(<MockDraftPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     const status = await screen.findByRole('status')
@@ -89,6 +93,16 @@ describe('/mock-draft page', () => {
     expect(saved.state.config).toMatchObject({ teams: 4, rosterSize: 6, budget: 100, userSeat: 2 })
     expect(saved.state.picks).toEqual([])
     expect(saved.state.config.seed).not.toBe(8)
+  })
+
+  it('Try again on a hidden format goes back to setup with the default format', async () => {
+    finishedMock('vgc-reg-h')
+    render(<MockDraftPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: 'Start mock draft' })).toBeTruthy()
+    expect(screen.getByText(/no longer offered/)).toBeTruthy()
+    expect(formatSelect().value).toBe('vgc-reg-md')
+    expect(window.localStorage.getItem(KEY)).toBeNull()
   })
 
   it('resumes a valid save on the board', async () => {

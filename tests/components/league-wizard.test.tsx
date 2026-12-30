@@ -46,14 +46,14 @@ describe('Start a league wizard', () => {
 
   it('keeps every choice through Back and a refresh', async () => {
     const { unmount } = render(<LeagueWizard />)
-    fireEvent.click(await screen.findByRole('radio', { name: /^Singles/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /^Pokémon Champions/ }))
     fireEvent.click(screen.getByRole('radio', { name: /Nintendo Switch/ }))
     click('Next: Draft')
     fireEvent.click(screen.getByRole('radio', { name: /^Auction/ }))
     fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '6' } })
     fireEvent.change(screen.getByLabelText('Points per team'), { target: { value: '150' } })
     click('Back')
-    expect(screen.getByRole('radio', { name: /^Singles/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /^Pokémon Champions/ })).toBeChecked()
     click('Next: Draft')
     unmount()
 
@@ -65,7 +65,7 @@ describe('Start a league wizard', () => {
 
   it('sets the roster size: the budget follows it, and Back, a refresh and signing in keep it', async () => {
     const { unmount } = render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     expect(screen.getByText('Set up now, sign in at the end.')).toBeInTheDocument()
     click('Next: Draft')
     const size = screen.getByLabelText<HTMLSelectElement>('Pokémon per team')
@@ -102,9 +102,9 @@ describe('Start a league wizard', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).settings.pokemonPerTeam).toBe(9)
   })
 
-  it('keeps a typed budget when the roster size, teams or format change, and the suggestion still follows them', async () => {
+  it('keeps a typed budget when the roster size or teams change, and the suggestion still follows them', async () => {
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     const points = () => screen.getByLabelText('Points per team')
     await waitFor(() => expect(points()).toHaveValue(90))
@@ -116,10 +116,6 @@ describe('Start a league wizard', () => {
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: 'custom' } })
     fireEvent.change(screen.getByLabelText('Custom size'), { target: { value: '9' } })
     fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '6' } })
-    expect(points()).toHaveValue(180)
-    click('Back')
-    fireEvent.click(screen.getByRole('radio', { name: /^Singles/ }))
-    click('Next: Draft')
     expect(points()).toHaveValue(180)
   })
 
@@ -135,7 +131,7 @@ describe('Start a league wizard', () => {
 
   it('suggests a budget that fills every roster and refuses one that cannot', async () => {
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     await waitFor(() => expect(screen.getByLabelText('Points per team')).toHaveValue(90))
     fireEvent.change(screen.getByLabelText('Points per team'), { target: { value: '20' } })
@@ -147,7 +143,7 @@ describe('Start a league wizard', () => {
     // 60 cheap Pokémon: ten of them fit in 180, but the last two of eight coaches find only the 30s.
     prices.load.mockImplementation(async () => Array.from({ length: 300 }, (_, i) => ({ cost: i < 60 ? 10 : 30 })))
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     fireEvent.change(screen.getByLabelText('Pokémon per team'), { target: { value: '10' } })
     const points = screen.getByLabelText('Points per team')
@@ -167,7 +163,7 @@ describe('Start a league wizard', () => {
 
   it('lets the budget be cleared and retyped, and falls back to the suggestion on blur', async () => {
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     const field = screen.getByLabelText('Points per team')
     await waitFor(() => expect(field).toHaveValue(90))
@@ -187,7 +183,7 @@ describe('Start a league wizard', () => {
     auth.user = { id: me, user_metadata: { display_name: 'Ash' } }
     fetchMock.mockResolvedValue(Response.json({ roomCode: 'ABC123', draftUuid: 'uuid-1' }))
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     fireEvent.change(screen.getByLabelText('Pick timer'), { target: { value: '86400' } })
     fireEvent.click(screen.getByRole('radio', { name: /^Auction/ }))
@@ -213,7 +209,7 @@ describe('Start a league wizard', () => {
 
   it('asks for an account only at the last step, and comes back to it', async () => {
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     click('Next: Invite')
     expect(screen.getByRole('link', { name: 'Sign in to get the link' })).toHaveAttribute('href', '/sign-in?redirect_url=%2Fstart-league')
@@ -225,7 +221,7 @@ describe('Start a league wizard', () => {
       ? Response.json({ roomCode: 'ABC123', draftId: 'abc123', draftUuid: 'uuid-1' })
       : Response.json({ ok: true })))
     render(<LeagueWizard />)
-    await screen.findByRole('radio', { name: /^Singles/ })
+    await screen.findByRole('radio', { name: /^Pokémon Champions/ })
     click('Next: Draft')
     click('Next: Invite')
     expect(screen.getByLabelText('Your name')).toHaveValue('Ash')

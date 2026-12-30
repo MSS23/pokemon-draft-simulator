@@ -10,6 +10,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { Trophy, CalendarDays, Filter, User } from 'lucide-react'
 import { weekLabel } from '@/lib/league-schedule-view'
+import { matchScore } from '@/lib/league-standings'
 import type { League, Match, Team } from '@/types'
 import { getTeamColor } from '@/utils/team-colors'
 import { createLogger } from '@/lib/logger'
@@ -292,7 +293,7 @@ export default function SchedulePage() {
                       >
                         <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
                           <div className={`w-1 h-8 shrink-0 rounded-full ${homeColors.bg}`} />
-                          <span className="font-medium text-sm leading-tight line-clamp-2 break-words min-w-0">{match.homeTeam.name}</span>
+                          <span className="font-medium text-sm leading-tight break-words min-w-0">{match.homeTeam.name}</span>
                         </div>
 
                         <div className="px-2 sm:px-3 text-center shrink-0">
@@ -302,9 +303,9 @@ export default function SchedulePage() {
                               {match.winnerTeamId === match.homeTeamId && (
                                 <Trophy className="h-3 w-3 text-yellow-500 mr-1" aria-label="Winner" />
                               )}
-                              <span className="text-lg font-bold tabular-nums">{match.homeScore}</span>
+                              <span className="text-lg font-bold tabular-nums">{matchScore(match)[0]}</span>
                               <span className="text-xs text-muted-foreground">-</span>
-                              <span className="text-lg font-bold tabular-nums">{match.awayScore}</span>
+                              <span className="text-lg font-bold tabular-nums">{matchScore(match)[1]}</span>
                               {match.winnerTeamId === match.awayTeamId && (
                                 <Trophy className="h-3 w-3 text-yellow-500 ml-1" aria-label="Winner" />
                               )}
@@ -315,7 +316,7 @@ export default function SchedulePage() {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 justify-end">
-                          <span className="font-medium text-sm leading-tight line-clamp-2 break-words min-w-0 text-right">{match.awayTeam.name}</span>
+                          <span className="font-medium text-sm leading-tight break-words min-w-0 text-right">{match.awayTeam.name}</span>
                           <div className={`w-1 h-8 shrink-0 rounded-full ${awayColors.bg}`} />
                         </div>
                       </div>

@@ -11,7 +11,7 @@ for (const [width, height] of [[390, 844], [1280, 720]]) {
     // No pokemon_tiers rows: a draft from before prices were saved.
     await mockDraft(page, { formatId: 'vgc-reg-mc', drafted: [{ id: '6', name: 'Charizard', cost: 25 }], turn: 2 })
     // Sprites come from here, so the check does not need the sprite hosts.
-    await page.route(/\.gif$/, (route) => route.fulfill({ contentType: 'image/gif', headers: { 'cache-control': 'max-age=3600' }, body: GIF }))
+    await page.route(/^https:.*\.(gif|png)$/, (route) => route.fulfill({ contentType: 'image/gif', headers: { 'cache-control': 'max-age=3600' }, body: GIF }))
 
     await page.goto('/watch-drafts')
     await page.getByRole('button', { name: 'Spectate' }).click()
@@ -31,9 +31,25 @@ for (const [width, height] of [[390, 844], [1280, 720]]) {
     await expect(pool).toHaveCount(0)
     await search.fill('')
     await expect(pool.first()).toBeVisible()
-    await expect.poll(() => pool.locator('img').evaluateAll((all) => {
-      const loaded = (all as HTMLImageElement[]).filter((i) => i.complete && i.naturalWidth > 0)
-      return { some: loaded.length > 0, hidden: loaded.filter((i) => getComputedStyle(i).opacity !== '1').length }
-    })).toEqual({ some: true, hidden: 0 })
+    // The whole pool, not the first screen: lazy images load as the list scrolls past them.
+    const images = pool.locator('img')
+    const cards = await pool.count()
+    expect(cards).toBeGreaterThan(200)
+    await images.evaluateAll(async (all) => {
+      for (let i = 0; i < all.length; i += 6) {
+        all[i].scrollIntoView({ block: 'center' })
+        await new Promise((done) => requestAnimationFrame(done))
+      }
+    })
+    // Loaded, with a size, not hidden, and no see-through wrapper up to the page.
+    await expect.poll(() => images.evaluateAll((all) => {
+      const shows = (i: HTMLImageElement) => {
+        const box = i.getBoundingClientRect()
+        if (!i.complete || !i.naturalWidth || box.width < 1 || box.height < 1 || getComputedStyle(i).visibility !== 'visible') return false
+        for (let el: Element | null = i; el; el = el.parentElement) if (!(Number(getComputedStyle(el).opacity) > 0)) return false
+        return true
+      }
+      return { images: all.length, bad: (all as HTMLImageElement[]).filter((i) => !shows(i)).map((i) => i.alt) }
+    }), { timeout: 15_000 }).toEqual({ images: cards, bad: [] })
   })
 }

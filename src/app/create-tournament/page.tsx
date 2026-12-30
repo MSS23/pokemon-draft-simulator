@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
-import { DEFAULT_FORMAT, POKEMON_FORMATS, getFormatById } from '@/lib/formats'
+import { DEFAULT_FORMAT, OFFERED_FORMATS, getFormatById } from '@/lib/formats'
 import { notify } from '@/lib/notifications'
 import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from '@/lib/profanity'
@@ -22,7 +22,7 @@ import {
 
 const log = createLogger('CreateTournamentPage')
 
-const VGC_FORMATS = POKEMON_FORMATS
+const VGC_FORMATS = OFFERED_FORMATS
   .filter(f => f.category === 'vgc')
   .sort((a, b) => b.meta.popularity - a.meta.popularity || b.meta.lastUpdated.localeCompare(a.meta.lastUpdated))
 

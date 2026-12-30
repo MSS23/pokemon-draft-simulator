@@ -45,7 +45,7 @@ it('clears the screen and the saved copy when the account signs out or changes',
     const { rerender, unmount } = render(as('user_a'))
     typeWebhook()
     await act(async () => rerender(as(next)))
-    expect(screen.getByRole('radio', { name: /^Singles/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^Pokémon Champions/ })).toBeInTheDocument()
     expect(sessionStorage.getItem(KEY)).not.toMatch(/webhooks|Kanto/)
     unmount()
   }

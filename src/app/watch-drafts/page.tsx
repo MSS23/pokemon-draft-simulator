@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
@@ -310,16 +311,25 @@ export default function WatchDraftsPage() {
                     <CardContent className="py-8 text-center">
                       <Eye className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
                       <h3 className="font-medium text-foreground mb-1">
-                        No Public Drafts Found
+                        {searchQuery
+                          ? "No Matching Drafts"
+                          : statusFilter === "setup"
+                            ? "No Drafts Waiting For Players"
+                            : "No Live Drafts Right Now"}
                       </h3>
                       <p className="text-sm text-muted-foreground mb-4">
                         {searchQuery
                           ? "Try a different search term"
-                          : "No public drafts available right now"}
+                          : "Public drafts show here while they are active and for 24 hours after the last move."}
                       </p>
                       {searchQuery && (
                         <Button onClick={() => setSearchQuery("")} variant="outline">
                           Clear Search
+                        </Button>
+                      )}
+                      {!searchQuery && (
+                        <Button asChild variant="outline">
+                          <Link href="/mock-draft">Try a mock draft</Link>
                         </Button>
                       )}
                     </CardContent>

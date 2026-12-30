@@ -17,11 +17,12 @@ import FormatsIndexPage from '@/app/formats/page'
 import FormatPage, { generateMetadata, generateStaticParams } from '@/app/formats/[id]/page'
 import GuidePage from '@/app/guides/how-to-run-a-pokemon-draft-league/page'
 import sitemap from '@/app/sitemap'
-import { POKEMON_FORMATS } from '@/lib/formats'
+import { isFormatOffered, OFFERED_FORMATS, POKEMON_FORMATS } from '@/lib/formats'
 import { FAN_DISCLAIMER, getFormatContent, minimumFillBudget, typicalSetup } from '@/lib/seo/format-content'
 import { getServerFormatPool } from '@/lib/server-format-pool'
 
-const ids = POKEMON_FORMATS.map((f) => f.id)
+const ids = OFFERED_FORMATS.map((f) => f.id)
+const hidden = POKEMON_FORMATS.map((f) => f.id).filter((id) => !isFormatOffered(id))
 const params = (id: string) => ({ params: Promise.resolve({ id }) })
 
 function ldBlocks(html: string): unknown[] {
@@ -30,18 +31,35 @@ function ldBlocks(html: string): unknown[] {
 
 describe('/formats index', () => {
   const html = renderToStaticMarkup(<FormatsIndexPage />)
-  it('links every format, Champions first', () => {
+  it('links every offered format, Champions first, and no hidden one', () => {
     for (const id of ids) expect(html).toContain(`href="/formats/${id}"`)
     expect(html.indexOf('/formats/vgc-reg-md')).toBeLessThan(html.indexOf('/formats/vgc-reg-mc'))
-    expect(html.indexOf('/formats/vgc-reg-mc')).toBeLessThan(html.indexOf('/formats/vgc-reg-h'))
-    expect(html.indexOf('/formats/vgc-reg-h')).toBeLessThan(html.indexOf('/formats/gen9-ou'))
+    expect(html.indexOf('/formats/vgc-reg-mc')).toBeLessThan(html.indexOf('/formats/vgc-reg-i'))
+    for (const id of hidden) expect(html).not.toContain(`/formats/${id}"`)
+    expect(html).not.toMatch(/Smogon/)
     expect(html).toContain(FAN_DISCLAIMER)
   })
 })
 
 describe('/formats/[id]', () => {
-  it('statically generates every format id', () => {
-    expect(generateStaticParams().map((p) => p.id).sort()).toEqual([...ids].sort())
+  it('statically generates every format id, hidden ones included', () => {
+    expect(generateStaticParams().map((p) => p.id).sort()).toEqual([...ids, ...hidden].sort())
+  })
+
+  it.each(hidden)('%s says it is unavailable, offers no draft and is not indexed', async (id) => {
+    const html = renderToStaticMarkup(await FormatPage(params(id)))
+    expect(html).toMatch(/<h1[^>]*>[^<]+ is unavailable</)
+    expect(html).not.toContain('/create-draft')
+    expect((await generateMetadata(params(id))).robots).toEqual({ index: false })
+  })
+
+  it('a suggested budget can pay for the priciest Pokemon and still fill the roster', async () => {
+    for (const format of OFFERED_FORMATS) {
+      const costs = (await getServerFormatPool(format.id)).entries.map((e) => e.cost).sort((a, b) => a - b)
+      const { rosterSize } = typicalSetup(format, costs.length)
+      const fill = costs.slice(0, rosterSize - 1).reduce((s, c) => s + c, 0)
+      expect(parseInt(getFormatContent(format, costs).budget), format.id).toBeGreaterThanOrEqual(costs.at(-1)! + fill)
+    }
   })
 
   it.each(ids)('%s renders an H1, a CTA, a pool and valid JSON-LD', async (id) => {
@@ -54,7 +72,7 @@ describe('/formats/[id]', () => {
     expect(types).toEqual(['FAQPage', 'BreadcrumbList'])
   })
 
-  it.each(['vgc-reg-md', 'vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma', 'gen6-ou'])('%s copy does not claim Megas are in the built-in list', async (id) => {
+  it.each(['vgc-reg-md', 'vgc-reg-mc', 'vgc-reg-mb', 'vgc-reg-ma'])('%s copy does not claim Megas are in the built-in list', async (id) => {
     const html = renderToStaticMarkup(await FormatPage(params(id)))
     const text = html.replace(/<[^>]+>/g, ' ')
     expect(text).not.toMatch(/Mega[^.]*(listed as separate entries|separate draftable entries|own entries)/i)
@@ -118,5 +136,6 @@ describe('sitemap', () => {
       const entry = entries.find((e) => e.url.endsWith(`/formats/${id}`))
       expect(entry).toMatchObject({ priority: 0.7, changeFrequency: 'weekly' })
     }
+    for (const id of hidden) expect(urls.some((u) => u.endsWith(`/formats/${id}`)), id).toBe(false)
   })
 })

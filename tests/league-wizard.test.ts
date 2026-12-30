@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { getFormatById } from '@/lib/formats'
+import { getFormatById, isFormatOffered } from '@/lib/formats'
 import { newWizard, readWizard, wizardRequest, wizardRoster, WIZARD_FORMATS } from '@/lib/league-wizard'
 import { createDraftRequestSchema } from '@/lib/schemas'
 
 describe('saved wizard state', () => {
   it('comes back exactly as it was saved', () => {
-    const state = { ...newWizard(), step: 3 as const, formatId: 'gen9-ou', platform: 'switch' as const, draftType: 'auction' as const, teams: 5, roster: 11, budget: 120, timer: 45, leagueName: 'Rage', coachName: 'Ash', teamName: 'Kanto', webhook: 'https://discord.com/api/webhooks/1/x', room: { code: 'ABC123', draftId: 'd1' } }
+    const state = { ...newWizard(), step: 3 as const, formatId: 'vgc-reg-md', platform: 'switch' as const, draftType: 'auction' as const, teams: 5, roster: 11, budget: 120, timer: 45, leagueName: 'Rage', coachName: 'Ash', teamName: 'Kanto', webhook: 'https://discord.com/api/webhooks/1/x', room: { code: 'ABC123', draftId: 'd1' } }
     expect(readWizard(JSON.stringify(state))).toEqual(state)
+  })
+  it('never offers a hidden format, nor keeps one saved earlier', () => {
+    expect(WIZARD_FORMATS.length).toBeGreaterThan(0)
+    expect(WIZARD_FORMATS.every(f => isFormatOffered(f.id))).toBe(true)
+    expect(readWizard(JSON.stringify({ formatId: 'gen9-ou' })).formatId).toBe('vgc-reg-md')
   })
   it('starts fresh from nothing or broken JSON', () => {
     for (const raw of [null, '', '{', '"text"', '[]', 'null']) expect(readWizard(raw)).toEqual(newWizard())

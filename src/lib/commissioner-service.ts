@@ -122,6 +122,7 @@ export class CommissionerService {
     awayTeamName: string
     homeScore: number
     awayScore: number
+    gameWins?: [number, number]
     winnerTeamId: string | null
     notes: string | null
   }>> {
@@ -149,7 +150,7 @@ export class CommissionerService {
 
     if (error) throw new Error(`Failed to get matches: ${error?.message || 'Unknown error'}`)
 
-    return ((data || []) as unknown as MatchWithTeams[]).map(m => ({
+    return LeagueService.addGameWins(((data || []) as unknown as MatchWithTeams[]).map(m => ({
       id: m.id,
       weekNumber: m.week_number,
       status: m.status,
@@ -161,6 +162,6 @@ export class CommissionerService {
       awayScore: m.away_score || 0,
       winnerTeamId: m.winner_team_id,
       notes: m.notes,
-    }))
+    })))
   }
 }

@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { DEFAULT_FORMAT, POKEMON_FORMATS } from '@/lib/formats'
+import { DEFAULT_FORMAT, OFFERED_FORMATS } from '@/lib/formats'
 import { MOCK_LIMITS, newSeed, type BotDifficulty, type MockDraftConfig, type MockDraftType } from '@/lib/mock-draft/engine'
 import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
 import { PRACTICE_TEAMS } from '@/lib/mock-draft/slot'
@@ -84,7 +84,7 @@ export function MockSetup({ initialSeat = 'random', onStart, poolCosts = null, f
   const [difficulty, setDifficulty] = useState<BotDifficulty>(MOCK_DEFAULTS.difficulty)
   const [seat, setSeat] = useState(initialSeat)
 
-  const formats = useMemo(() => POKEMON_FORMATS.filter((f) => f.category !== 'custom'), [])
+  const formats = useMemo(() => OFFERED_FORMATS.filter((f) => f.category !== 'custom'), [])
   const teamCount = clamp(Number(teams), MOCK_LIMITS.teams)
   const rosterCount = clamp(Number(rosterSize), MOCK_LIMITS.rosterSize)
   const selectedSeat = seat === 'random' ? seat : String(Math.min(Number(seat), teamCount))

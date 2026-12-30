@@ -1055,6 +1055,17 @@ export const POKEMON_FORMATS: PokemonFormat[] = [
   }
 ]
 
+/**
+ * Flat pricing: almost every Pokemon costs the same, so these are not offered for new drafts and not listed.
+ * They stay in POKEMON_FORMATS because existing drafts keep their pool and prices.
+ */
+const HIDDEN_FORMAT_IDS = new Set(['vgc-reg-h', 'gen9-ou', 'gen6-ou', 'gen6-ru'])
+
+/** Formats a new draft can use. */
+export const OFFERED_FORMATS = POKEMON_FORMATS.filter(format => !HIDDEN_FORMAT_IDS.has(format.id))
+
+export const isFormatOffered = (id: string): boolean => OFFERED_FORMATS.some(format => format.id === id)
+
 // Helper functions
 export function getFormatById(id: string): PokemonFormat | undefined {
   return POKEMON_FORMATS.find(format => format.id === id)
@@ -1077,7 +1088,7 @@ export function getOfficialFormats(): PokemonFormat[] {
 }
 
 export function getPopularFormats(): PokemonFormat[] {
-  return POKEMON_FORMATS.filter(format => format.meta.popularity >= 4)
+  return OFFERED_FORMATS.filter(format => format.meta.popularity >= 4)
     .sort((a, b) => b.meta.popularity - a.meta.popularity)
 }
 

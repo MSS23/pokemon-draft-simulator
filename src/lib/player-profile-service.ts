@@ -72,8 +72,29 @@ interface HistoryRow {
 }
 
 export class PlayerProfileService {
-  static async getCareer(userId: string): Promise<PlayerCareer> {
+  /**
+   * `publicOnly` is for anyone but the player: only seasons whose draft is public are asked for,
+   * so a private league never reaches the visitor's browser, not even in the totals.
+   */
+  static async getCareer(userId: string, { publicOnly = false } = {}): Promise<PlayerCareer> {
     if (!supabase) throw new Error('Supabase not configured')
+
+    let publicDrafts: string[] | null = null
+    if (publicOnly) {
+      const { data, error } = await supabase
+        .from('teams')
+        .select('draft_id, drafts!inner(is_public)')
+        .eq('owner_id', userId)
+        .eq('drafts.is_public', true)
+      if (error) throw new Error('Could not load this player right now. Please try again.')
+      publicDrafts = (data ?? []).map(t => t.draft_id)
+    }
+
+    let history = supabase
+      .from('user_league_history')
+      .select('league_id, league_name, league_status, end_date, team_id, team_name, final_placement, current_rank, total_teams, wins, losses, draws, points_for, points_against')
+      .eq('user_id', userId)
+    if (publicDrafts) history = history.in('draft_id', publicDrafts)
 
     const [profileRes, historyRes] = await Promise.all([
       supabase
@@ -81,12 +102,7 @@ export class PlayerProfileService {
         .select('user_id, display_name, username, avatar_url, bio, nationality, favorite_pokemon')
         .eq('user_id', userId)
         .maybeSingle(),
-      supabase
-        .from('user_league_history')
-        .select('league_id, league_name, league_status, end_date, team_id, team_name, final_placement, current_rank, total_teams, wins, losses, draws, points_for, points_against')
-        .eq('user_id', userId)
-        .order('end_date', { ascending: false, nullsFirst: false })
-        .limit(50),
+      history.order('end_date', { ascending: false, nullsFirst: false }).limit(50),
     ])
 
     // Pre-migration fallback: retry without the nationality column so the
@@ -155,12 +171,12 @@ export class PlayerProfileService {
         favoritePokemon: p.favorite_pokemon,
       } : null,
       record: {
-        wins: seasons.reduce((s, x) => s + x.wins, 0),
-        losses: seasons.reduce((s, x) => s + x.losses, 0),
-        draws: seasons.reduce((s, x) => s + x.draws, 0),
+        wins: rows.reduce((s, x) => s + x.wins, 0),
+        losses: rows.reduce((s, x) => s + x.losses, 0),
+        draws: rows.reduce((s, x) => s + x.draws, 0),
       },
-      titles: seasons.filter(s => s.isTitle).length,
-      leaguesPlayed: seasons.length,
+      titles: rows.filter(isLeagueTitle).length,
+      leaguesPlayed: rows.length,
       seasons,
     }
   }

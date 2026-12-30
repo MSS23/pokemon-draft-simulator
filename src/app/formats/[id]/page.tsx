@@ -2,9 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
-import { getFormatById } from '@/lib/formats'
+import { getFormatById, isFormatOffered, POKEMON_FORMATS } from '@/lib/formats'
 import { getServerFormatPool } from '@/lib/server-format-pool'
-import { FAN_DISCLAIMER, SITE_NAME, getFormatContent, jsonLd, listedFormats, ogImageUrl, siteUrl } from '@/lib/seo/format-content'
+import { FAN_DISCLAIMER, SITE_NAME, getFormatContent, jsonLd, ogImageUrl, siteUrl } from '@/lib/seo/format-content'
 import { formatPokemonName } from '@/utils/pokemon'
 import { FormatPoolSearch } from '@/components/formats/FormatPoolSearch'
 
@@ -16,13 +16,14 @@ interface Props {
 }
 
 export function generateStaticParams() {
-  return listedFormats().map((format) => ({ id: format.id }))
+  return POKEMON_FORMATS.map((format) => ({ id: format.id }))
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params
   const format = getFormatById(id)
   if (!format) notFound()
+  if (!isFormatOffered(id)) return { title: { absolute: `${format.name} is unavailable | ${SITE_NAME}` }, robots: { index: false } }
   const title = `${format.name} Draft League: Point Values & Legal Pokémon | ${SITE_NAME}`
   const description = `Run a ${format.name} draft league: every legal Pokémon with its point value, a suggested roster size and budget, and a one-click snake or auction draft.`
   return {
@@ -37,6 +38,22 @@ export default async function FormatPage({ params }: Props) {
   const { id } = await params
   const format = getFormatById(id)
   if (!format) notFound()
+  if (!isFormatOffered(id)) {
+    return (
+      <SidebarLayout>
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
+          <h1 className="text-3xl font-bold">{format.name} is unavailable</h1>
+          <p className="text-muted-foreground leading-relaxed">
+            New drafts cannot use this format right now because its point values need work. Drafts and leagues that
+            already use it are not affected.
+          </p>
+          <Link href="/formats" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">
+            See available formats
+          </Link>
+        </div>
+      </SidebarLayout>
+    )
+  }
 
   const pool = await getServerFormatPool(format.id)
   const content = getFormatContent(format, pool.entries.map((e) => e.cost))

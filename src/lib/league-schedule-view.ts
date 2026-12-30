@@ -1,3 +1,4 @@
+import { matchScore } from '@/lib/league-standings'
 import { playoffRound } from '@/lib/playoffs'
 import type { Match, Team } from '@/types'
 
@@ -63,6 +64,7 @@ export interface TeamFixture {
   opponentName: string
   isHome: boolean
   outcome: FixtureOutcome
+  /** matchScore() from this team's side. */
   scoreFor: number
   scoreAgainst: number
 }
@@ -70,7 +72,7 @@ export interface TeamFixture {
 /**
  * One team's season, week by week, for the schedule shown inside the
  * standings table. The winner comes from winnerTeamId, never from the score:
- * scores are KO totals and a best-of-3 winner can have the lower total.
+ * it can be a KO total, and a best-of-3 winner can have the lower one.
  */
 export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixture[] {
   const fixtures: TeamFixture[] = []
@@ -83,6 +85,7 @@ export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixt
           : match.status !== 'completed' ? 'upcoming'
             : !match.winnerTeamId ? 'D'
               : match.winnerTeamId === teamId ? 'W' : 'L'
+      const [home, away] = matchScore(match)
       fixtures.push({
         matchId: match.id,
         weekNumber: week.weekNumber,
@@ -91,8 +94,8 @@ export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixt
         opponentName: (isHome ? match.awayTeam : match.homeTeam).name,
         isHome,
         outcome,
-        scoreFor: isHome ? match.homeScore : match.awayScore,
-        scoreAgainst: isHome ? match.awayScore : match.homeScore,
+        scoreFor: isHome ? home : away,
+        scoreAgainst: isHome ? away : home,
       })
     }
   }

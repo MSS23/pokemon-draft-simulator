@@ -46,7 +46,7 @@ import type { LucideIcon } from "lucide-react";
 import { notify } from "@/lib/notifications";
 import { validateName } from "@/lib/profanity";
 import {
-  POKEMON_FORMATS,
+  OFFERED_FORMATS,
   getFormatById,
   getPopularFormats,
   DEFAULT_FORMAT,
@@ -891,7 +891,7 @@ function CreateDraftForm() {
             <SelectSeparator />
             <SelectGroup>
               <SelectLabel>All Formats</SelectLabel>
-              {POKEMON_FORMATS.filter((f) => !popularFormats.some((p) => p.id === f.id)).map((f) => (
+              {OFFERED_FORMATS.filter((f) => !popularFormats.some((p) => p.id === f.id)).map((f) => (
                 <SelectItem key={f.id} value={f.id}>
                   {getCategoryIcon(f.category)} {f.shortName}
                   {f.meta.isOfficial && " ⭐"}

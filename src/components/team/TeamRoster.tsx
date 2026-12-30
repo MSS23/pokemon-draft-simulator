@@ -154,7 +154,7 @@ const TeamRoster = memo(function TeamRoster({
           <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${maxPokemonPerTeam > 8 ? '56px' : '68px'}, 1fr))` }}>
             {teamPokemon.map((pokemon) => {
               const tier = isTiered && tierConfig
-                ? tierConfig.tiers.find(item => item.name.toUpperCase() === pokemon.tierName?.toUpperCase()) || getPokemonTier(pokemon.cost, tierConfig.tiers)
+                ? tierConfig.tiers.find(item => item.name.toUpperCase() === pokemon.tierName?.toUpperCase()) || (pokemon.paid === null ? null : getPokemonTier(pokemon.paid, tierConfig.tiers))
                 : null
               const primaryColor = getTypeColor(pokemon.types[0]?.name || 'normal')
               const secondaryColor = pokemon.types[1] ? getTypeColor(pokemon.types[1].name) : primaryColor
@@ -191,6 +191,9 @@ const TeamRoster = memo(function TeamRoster({
                   <span className="text-[9px] leading-tight font-medium text-foreground/70 line-clamp-2 break-words w-full text-center mt-0.5">
                     {formatPokemonName(pokemon.name)}
                   </span>
+                  {!tier && pokemon.paid === null && (
+                    <span className="text-[9px] leading-tight text-muted-foreground text-center">price unavailable</span>
+                  )}
                   {tier && (
                     <span
                       className="absolute -top-1 -right-1 text-[8px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shadow-sm"

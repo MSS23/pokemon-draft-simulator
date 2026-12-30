@@ -42,7 +42,7 @@ export async function mockDraft(page: Page, { timeLimit = 60, turn = 1, secondsL
   const draft = {
     id: DRAFT_ID, name: 'Gate draft', room_code: ROOM.toLowerCase(), host_id: 'owner-0', format: 'snake', status, max_teams: teamCount,
     budget_per_team: 200, current_turn: turn, current_round: 1, turn_started_at: startedAt(secondsLeft), is_public: true, allow_undos: true,
-    custom_format_id: null, deleted_at: null, created_at: AT, updated_at: AT,
+    custom_format_id: null, deleted_at: null, created_at: AT, updated_at: new Date().toISOString(),
     settings: { timeLimit, pokemonPerTeam: 6, maxPokemonPerTeam: 6, scoringSystem: 'budget', draftType: 'points', formatId, timeoutAction: 'autopick' },
   }
   const participants = teams.map((team, i) => ({
