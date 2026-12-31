@@ -13,6 +13,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { reportedSeries } from '@/lib/league-standings'
 import { LeagueNav } from '@/components/league/LeagueNav'
@@ -31,8 +32,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuth } from '@/contexts/AuthContext'
 import { useViewerId } from '@/hooks/useViewerId'
 // UserSessionService used for guest ID fallback
-import { RosterCard } from '@/components/pokemon/RosterCard'
-import { usePokemonIndexById } from '@/hooks/usePokemon'
+import { SlantedRoster } from '@/components/pokemon/SlantedTypePanel'
+import { useRosterNotes } from '@/components/draft/hq/useRosterNotes'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { getPrepRules } from '@/lib/prep/format-rules'
+import { matchupNotesKey, sanitizeNotes } from '@/lib/prep/matchup-doc'
+import { matchMon, readBuild } from '@/lib/prep/team-builder'
+import { pickPrice } from '@/lib/trade-rules'
 import {
   ArrowLeft,
   TrendingUp,
@@ -44,6 +50,9 @@ import {
   Activity,
   Brain,
   Lock,
+  ClipboardPaste,
+  Hammer,
+  NotebookPen,
 } from 'lucide-react'
 import type {
   AdvancedTeamStats,
@@ -86,13 +95,19 @@ export default function TeamDetailPage() {
   const [accessChecked, setAccessChecked] = useState(false)
   const [viewerRole, setViewerRole] = useState<ViewerRole>('spectator')
   const [identityModalOpen, setIdentityModalOpen] = useState(false)
-  const { data: pokemonById } = usePokemonIndexById()
 
   // Owner only: saved where Matchup Prep reads pasted sets, so an import survives a reload and seeds Build.
   const [importedSets, setImportedSets] = usePrepState<PokemonSet[]>(
     ownerSetsKey(leagueId, teamId, viewerRole === 'owner' ? authUser?.id : null), [])
 
   const [fixtures, setFixtures] = useState<Fixture[]>([])
+  // My next open match decides which of my builds the roster shows. All of this is my own private prep.
+  const [nextMatch, setNextMatch] = useState<Fixture | null>(null)
+  const isOwner = viewerRole === 'owner'
+  const prepStore = isOwner && authUser ? `prep:${leagueId}:${authUser.id}` : null
+  const [rawBuild] = usePrepState<unknown>(prepStore && nextMatch && `${prepStore}:build:${teamId}:${nextMatch.opponentId}`, null)
+  const [rawNotes] = usePrepState<unknown>(nextMatch && matchupNotesKey(prepStore, teamId, nextMatch.opponentId), null)
+  const { notes: draftNotes } = useRosterNotes(isOwner && team ? `teamhq:${team.draftId}:${teamId}` : null)
   const [matchHistory, setMatchHistory] = useState<Array<{
     matchId: string
     weekNumber: number
@@ -174,6 +189,7 @@ export default function TeamDetailPage() {
         pokemonId: p.pokemon_id,
         pokemonName: p.pokemon_name,
         cost: p.cost,
+        tierName: p.tier_name,
         pickOrder: p.pick_order,
         round: p.round,
         createdAt: p.created_at,
@@ -183,8 +199,8 @@ export default function TeamDetailPage() {
       const statsData = await LeagueStatsService.getAdvancedTeamStats(teamId)
       setStats(statsData)
 
-      // Load form
-      const formData = await LeagueStatsService.getTeamForm(teamId)
+      // Load form, best-effort: without it the card is left out
+      const formData = await LeagueStatsService.getTeamForm(teamId).catch(() => null)
       setForm(formData)
 
       // Load KO/death stats per Pokemon
@@ -210,6 +226,7 @@ export default function TeamDetailPage() {
 
       // Load match history
       setFixtures([])
+      setNextMatch(null)
       setMatchHistory([])
       try {
         const { data: matchRows } = await supabase
@@ -229,10 +246,14 @@ export default function TeamDetailPage() {
             .in('id', [...new Set(opponentIds)])
 
           const teamNameMap = new Map((oppTeams || []).map(t => [t.id, t.name]))
-          setFixtures(matchRows.filter(m => m.status !== "cancelled").map(m => {
+          const toFixture = (m: typeof matchRows[number]): Fixture => {
             const opponentId = m.home_team_id === teamId ? m.away_team_id : m.home_team_id
             return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || "Unknown" }
-          }))
+          }
+          setFixtures(matchRows.filter(m => m.status !== "cancelled").map(toFixture))
+          // Latest week first, so the last open one is next.
+          const next = matchRows.filter(m => m.status === 'scheduled' || m.status === 'in_progress').at(-1)
+          setNextMatch(next ? toFixture(next) : null)
           const completed = matchRows.filter(m => m.status === "completed")
           const scored = await LeagueService.addGameWins(completed.map(m => ({ id: m.id, notes: m.notes, status: m.status,
             homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
@@ -311,6 +332,18 @@ export default function TeamDetailPage() {
     return map
   }, [importedSets])
 
+  // Item and note of each of my Pokemon: the build for my next match first, then my pasted sets.
+  const mine = useMemo(() => {
+    const build = readBuild(rawBuild, getPrepRules(null)) // items read the same under every format
+    const names = picks.map(p => ({ id: p.id, name: p.pokemonName.toLowerCase() }))
+    const pasted = new Map(importedSets.map(set => [matchMon(set.name, names)?.id, set.item]))
+    const matchNotes = sanitizeNotes(rawNotes).mons
+    return new Map(picks.map(p => [p.id, {
+      item: build.sets[p.id]?.item || pasted.get(p.id) || '',
+      noted: !!(matchNotes[p.id]?.trim() || draftNotes[p.pokemonId]?.text?.trim()),
+    }]))
+  }, [rawBuild, rawNotes, draftNotes, importedSets, picks])
+
   if (isLoading) {
     return (
       <LoadingScreen
@@ -344,6 +377,118 @@ export default function TeamDetailPage() {
     if (formType === 'cold') return 'text-blue-500 dark:text-blue-400'
     return 'text-gray-500 dark:text-gray-400'
   }
+
+  const buildHref = `/league/${leagueId}/prep?tab=build&team=${teamId}${nextMatch ? `&opponent=${nextMatch.opponentId}` : ''}`
+  const exportProps = {
+    teamName: team.name,
+    pokemon: picks.map(p => ({ name: p.pokemonName, pokemonId: p.pokemonId })),
+    sets: importedSets.length > 0 ? importedSets : undefined,
+  }
+  // The one place for pastes on this page: copy, import, convert, and the saved sets.
+  const pokepaste = (
+    <Dialog>
+      <DialogTrigger asChild><Button variant="outline"><ClipboardPaste aria-hidden className="mr-2 h-4 w-4" />Import / copy Pokepaste</Button></DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Import / copy Pokepaste</DialogTitle>
+          <DialogDescription>Saved privately. Matchup Prep and Build use these sets.</DialogDescription>
+        </DialogHeader>
+        <div className="min-w-0 space-y-4">
+          <PokePasteExport embedded {...exportProps} />
+          <PokePasteImport embedded onImport={sets => setImportedSets(sets)} existingPokemonNames={picks.map(p => p.pokemonName)} />
+          <SpreadConverter initial={{}} unit="ev" />
+          {importedSets.length > 0 && (
+            <div className="pt-4 border-t space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setImportedSets([])}
+                  className="h-11 sm:h-7 text-xs text-muted-foreground"
+                >
+                  Clear
+                </Button>
+              </div>
+              <div className="grid gap-2">
+                {picks.map(pick => {
+                  const set = importedSetsMap.get(pick.pokemonName.toLowerCase())
+                  if (!set) return null
+                  return (
+                    <div key={pick.id} className="p-3 rounded-lg bg-muted/50 border text-xs">
+                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                        <span className="font-semibold text-sm">{pick.pokemonName}</span>
+                        {set.item && (
+                          <Badge variant="outline" className="text-[10px] h-4">
+                            {set.item}
+                          </Badge>
+                        )}
+                        {set.teraType && (
+                          <Badge variant="secondary" className="text-[10px] h-4">
+                            Tera: {set.teraType}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-muted-foreground space-y-0.5">
+                        {set.ability && <div>Ability: {set.ability}</div>}
+                        {Object.keys(set.evs).length > 0 && (
+                          <div>{formatSpread(set)}</div>
+                        )}
+                        {set.nature && <div>{set.nature} Nature</div>}
+                        {set.moves.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {set.moves.map((m, j) => (
+                              <Badge key={j} variant="secondary" className="text-[10px] h-4">
+                                {m}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <SpreadConverter initial={set.evs} unit={set.statSystem ?? 'ev'}
+                        onApply={(evs, unit) => setImportedSets(prev => prev.map(entry => entry === set
+                          ? { ...entry, evs: evs as Record<string, number>, statSystem: unit === 'sp' ? 'sp' : undefined }
+                          : entry))} />
+                    </div>
+                  )
+                })}
+                {/* Show unmatched imported sets */}
+                {importedSets
+                  .filter(set => !picks.some(p => p.pokemonName.toLowerCase() === set.name.toLowerCase()))
+                  .map((set, i) => (
+                    <div key={`unmatched-${i}`} className="p-3 rounded-lg bg-muted/30 border border-dashed text-xs opacity-70">
+                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                        <span className="font-semibold text-sm">{set.name}</span>
+                        <Badge variant="outline" className="text-[10px] h-4 text-amber-600 border-amber-300 dark:text-amber-400 dark:border-amber-700">
+                          Not on team
+                        </Badge>
+                        {set.item && (
+                          <Badge variant="outline" className="text-[10px] h-4">
+                            {set.item}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="text-muted-foreground space-y-0.5">
+                        {set.ability && <div>Ability: {set.ability}</div>}
+                        {set.moves.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {set.moves.map((m, j) => (
+                              <Badge key={j} variant="secondary" className="text-[10px] h-4">
+                                {m}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
@@ -409,154 +554,46 @@ export default function TeamDetailPage() {
 
           {/* Roster Tab */}
           <TabsContent value="roster" className="space-y-4">
+            <section aria-labelledby="roster-title" className="overflow-hidden rounded-xl border bg-card">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <h3 id="roster-title" className="section-heading">{isOwner ? 'My roster' : 'Full roster'}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 [&_a]:min-h-11 [&_button]:min-h-11 max-sm:w-full max-sm:[&>*]:flex-1">
+                  {isOwner ? <>
+                    <Button asChild><Link href={buildHref}><Hammer aria-hidden className="mr-2 h-4 w-4" />Build my team</Link></Button>
+                    {pokepaste}
+                  </> : <PokePasteExport {...exportProps} />}
+                </div>
+              </div>
+              {picks.length === 0 ? <p className="px-4 pb-4 text-sm text-muted-foreground">No Pokémon drafted yet.</p> : (
+                <SlantedRoster label={`${team.name} roster`} mons={picks.map(pick => {
+                  const ko = pokemonKOStats.get(pick.id)
+                  const own = isOwner ? mine.get(pick.id) : undefined
+                  return {
+                    id: pick.id, pokemonId: pick.pokemonId, pokemonName: pick.pokemonName,
+                    meta: <>
+                      <p>{pickPrice(pick)}</p>
+                      {own?.item && <p data-item className="[overflow-wrap:anywhere]"><span className="sr-only">Item: </span>{own.item}</p>}
+                      {!!ko && (ko.kills > 0 || ko.deaths > 0) && <p>{ko.kills} {ko.kills === 1 ? 'KO' : 'KOs'} · {ko.deaths} {ko.deaths === 1 ? 'faint' : 'faints'}</p>}
+                      <p className="text-xs font-medium">{pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}</p>
+                      {own?.noted && <p data-private-note className="mt-1 inline-flex items-center gap-1 text-xs"><NotebookPen aria-hidden className="h-4 w-4" />Private note</p>}
+                    </>,
+                  }
+                })} />
+              )}
+              {isOwner && picks.length > 0 && (
+                <p className="flex items-start gap-1.5 p-4 text-xs text-muted-foreground">
+                  <Lock aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                  {nextMatch ? `Items come from your build for Week ${nextMatch.weekNumber} vs ${nextMatch.opponentName}, then your pasted sets.` : 'Items come from your pasted sets.'} Only you see items and notes.
+                </p>
+              )}
+            </section>
+            <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={isOwner} />
             <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
-            <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={viewerRole === 'owner'} />
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle>Full roster</CardTitle>
-                    <CardDescription>
-                      {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
-                    </CardDescription>
-                  </div>
-                  <PokePasteExport
-                    teamName={team.name}
-                    pokemon={picks.map(p => ({ name: p.pokemonName, pokemonId: p.pokemonId }))}
-                    sets={importedSets.length > 0 ? importedSets : undefined}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                  {picks.map(pick => {
-                    const koStats = pokemonKOStats.get(pick.id)
-                    const pokemonData = pokemonById?.get(pick.pokemonId)
-                    return (
-                      <RosterCard
-                        key={pick.id}
-                        pokemonId={pick.pokemonId}
-                        pokemonName={pick.pokemonName}
-                        primaryType={pokemonData?.types[0]?.name}
-                        secondaryType={pokemonData?.types[1]?.name}
-                        cost={pick.cost}
-                        showCost={viewerRole !== 'spectator'}
-                        kills={koStats?.kills}
-                        deaths={koStats?.deaths}
-                        matchesPlayed={koStats?.matchesPlayed}
-                        subtitle={pick.round > 0 ? `Round ${pick.round} · Pick #${pick.pickOrder}` : 'Added after the draft'}
-                      />
-                    )
-                  })}
-                </div>
-
-                {/* PokePaste Import - owner only */}
-                {viewerRole === 'owner' && (
-                  <div className="mt-6 pt-4 border-t">
-                    <SpreadConverter initial={{}} unit="ev" />
-                    <PokePasteImport
-                      onImport={(sets) => setImportedSets(sets)}
-                      existingPokemonNames={picks.map(p => p.pokemonName)}
-                    />
-                  </div>
-                )}
-
-                {/* Imported Sets Display */}
-                {importedSets.length > 0 && (
-                  <div className="mt-6 pt-4 border-t space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-sm font-semibold">Imported Sets ({importedSets.length})</h3>
-                        <p className="text-xs text-muted-foreground">Saved privately. Matchup Prep and Build use these sets.</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setImportedSets([])}
-                        className="h-11 sm:h-7 text-xs text-muted-foreground"
-                      >
-                        Clear
-                      </Button>
-                    </div>
-                    <div className="grid gap-2">
-                      {picks.map(pick => {
-                        const set = importedSetsMap.get(pick.pokemonName.toLowerCase())
-                        if (!set) return null
-                        return (
-                          <div key={pick.id} className="p-3 rounded-lg bg-muted/50 border text-xs">
-                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <span className="font-semibold text-sm">{pick.pokemonName}</span>
-                              {set.item && (
-                                <Badge variant="outline" className="text-[10px] h-4">
-                                  {set.item}
-                                </Badge>
-                              )}
-                              {set.teraType && (
-                                <Badge variant="secondary" className="text-[10px] h-4">
-                                  Tera: {set.teraType}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-muted-foreground space-y-0.5">
-                              {set.ability && <div>Ability: {set.ability}</div>}
-                              {Object.keys(set.evs).length > 0 && (
-                                <div>{formatSpread(set)}</div>
-                              )}
-                              {set.nature && <div>{set.nature} Nature</div>}
-                              {set.moves.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {set.moves.map((m, j) => (
-                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
-                                      {m}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                            {viewerRole === 'owner' && (
-                              <SpreadConverter initial={set.evs} unit={set.statSystem ?? 'ev'}
-                                onApply={(evs, unit) => setImportedSets(prev => prev.map(entry => entry === set
-                                  ? { ...entry, evs: evs as Record<string, number>, statSystem: unit === 'sp' ? 'sp' : undefined }
-                                  : entry))} />
-                            )}
-                          </div>
-                        )
-                      })}
-                      {/* Show unmatched imported sets */}
-                      {importedSets
-                        .filter(set => !picks.some(p => p.pokemonName.toLowerCase() === set.name.toLowerCase()))
-                        .map((set, i) => (
-                          <div key={`unmatched-${i}`} className="p-3 rounded-lg bg-muted/30 border border-dashed text-xs opacity-70">
-                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <span className="font-semibold text-sm">{set.name}</span>
-                              <Badge variant="outline" className="text-[10px] h-4 text-amber-600 border-amber-300 dark:text-amber-400 dark:border-amber-700">
-                                Not on team
-                              </Badge>
-                              {set.item && (
-                                <Badge variant="outline" className="text-[10px] h-4">
-                                  {set.item}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="text-muted-foreground space-y-0.5">
-                              {set.ability && <div>Ability: {set.ability}</div>}
-                              {set.moves.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                  {set.moves.map((m, j) => (
-                                    <Badge key={j} variant="secondary" className="text-[10px] h-4">
-                                      {m}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
           </TabsContent>
 
           {/* Advanced Stats Tab */}

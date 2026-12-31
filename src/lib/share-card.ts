@@ -4,7 +4,7 @@
  * A sprite that cannot load is drawn as the Pokemon's initials.
  */
 import { oneLine } from '@/lib/one-line'
-import { formatPokemonName, getPokemonImageChain } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonImageChain, nameInitials } from '@/utils/pokemon'
 
 export const CARD_WIDTH = 1200
 export const CARD_HEIGHT = 675
@@ -60,11 +60,7 @@ export type Sprites = ReadonlyMap<string, Sprite | null>
 /** User text as one clean line for a card. */
 export const cardText = (value: string, max = 60): string => oneLine(value, max).replace(/\s+/g, ' ').trim()
 
-/** "Mega Charizard Y" -> "MC", "Garchomp" -> "GA". */
-export function initials(name: string): string {
-  const words = cardText(formatPokemonName(name)).split(/[\s-]+/).filter(Boolean)
-  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase()
-}
+export const initials = (name: string): string => nameInitials(cardText(formatPokemonName(name)))
 
 const teamLabel = (t: CardTeam) => cardText(t.name) + (t.record && ` (${t.record})`)
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)

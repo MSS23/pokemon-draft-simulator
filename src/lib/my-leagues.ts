@@ -1,3 +1,4 @@
+import { agreedStart } from '@/lib/league-schedule-view'
 import { supabase } from '@/lib/supabase'
 
 /** The parts of a league row and its open matches that decide the sidebar's status line. */
@@ -34,9 +35,8 @@ export function leagueEntry({ league, teamId, open, offers }: LeagueActivity, no
   if (result) return entry(`Week ${result.week_number} · Confirm the result`, true)
   if (league.status !== 'active') return entry('Season not started')
   const started = mine.find(m => {
-    const start = Date.parse(m.scheduled_date ?? '')
-    // Midnight UTC only marks the week (see FixtureClock), so it is no agreed time that can pass.
-    return m.status === 'in_progress' || (start < now && start % 86_400_000 !== 0)
+    const start = agreedStart(m.scheduled_date)
+    return m.status === 'in_progress' || (start !== null && start < now)
   })
   if (started) return entry(`Week ${started.week_number} · Report your result`, true)
   const older = mine.find(m => m.week_number < week)

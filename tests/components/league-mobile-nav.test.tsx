@@ -32,18 +32,18 @@ describe('League navigation', () => {
     cleanup()
     show('/schedule', { myTeamId: null })
     expect(names('League')).toEqual(['Home', 'Matches', 'Teams'])
-    expect(names('Matches')).toEqual(['Schedule', 'Results', 'Stats', 'Rankings'])
+    expect(names('Matches')).toEqual(['Schedule', 'Results'])
     expect(screen.getByText('Viewing only')).toBeVisible()
   })
 
-  // Every league page keeps a place: its tab, and its own link in that tab's row.
+  // Every league page keeps a place: its tab and its own link in that tab's row, or its pill in the header.
   it.each([
     ['', ['Home']],
     ['/schedule', ['Matches', 'Schedule']],
     ['/prep', ['Matches', 'Prep']],
     ['/weekly-results', ['Matches', 'Results']],
-    ['/rankings', ['Matches', 'Rankings']],
-    ['/stats', ['Matches', 'Stats']],
+    ['/rankings', ['Power Rankings']],
+    ['/stats', ['Stats']],
     ['/teams', ['Teams']],
     ['/team/other', ['Teams']],
     ['/team/mine', ['My team']],
@@ -58,12 +58,11 @@ describe('League navigation', () => {
   it.each([['a coach', { myTeamId: 'mine' }], ['a visitor', { myTeamId: null }], ['the commissioner', { isCommissioner: true }]])('shows Stats and Power Rankings on every page to %s', (_who, props) => {
     for (const path of ['', '/schedule', '/stats', '/teams', '/trades', '/admin']) {
       show(path, props)
-      // One link each: in the header, or in the second row of Matches.
+      // One link each, always in the header.
       expect(screen.getByRole('link', { name: 'Stats' })).toHaveAttribute('href', '/league/cup/stats')
       expect(screen.getByRole('link', { name: /Rankings$/ })).toHaveAttribute('href', '/league/cup/rankings')
       expect(names('League')).not.toContain('Stats')
-      if (['/schedule', '/stats'].includes(path)) expect(names('Matches')!.slice(-2)).toEqual(['Stats', 'Rankings'])
-      else expect(names('League stats')).toEqual(['Stats', 'Power Rankings'])
+      expect(names('League stats')).toEqual(['Stats', 'Power Rankings'])
       cleanup()
     }
   })

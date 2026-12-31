@@ -31,15 +31,15 @@ interface LeagueNavProps {
 
 type Section = 'home' | 'matches' | 'teams' | 'my-team' | 'moves'
 
-/** First path segment after /league/<id> -> the tab it belongs to. Commissioner pages belong to none. */
+/** First path segment after /league/<id> -> the tab it belongs to. Commissioner pages and the HEADER_LINKS pages belong to none. */
 const SECTION_OF: Record<string, Section> = {
   '': 'home',
-  schedule: 'matches', prep: 'matches', 'weekly-results': 'matches', stats: 'matches', rankings: 'matches',
+  schedule: 'matches', prep: 'matches', 'weekly-results': 'matches',
   teams: 'teams', team: 'teams',
   trades: 'moves', 'free-agents': 'moves',
 }
 
-/** For everyone who can open the league. In the header, except under Matches: there its second row lists them. */
+/** For everyone who can open the league, in the header of every league page: the only links to these two. */
 const HEADER_LINKS = [
   { label: 'Stats', path: 'stats', icon: BarChart3 },
   { label: 'Power Rankings', path: 'rankings', icon: ListOrdered },
@@ -107,8 +107,6 @@ export function LeagueNav({
     { label: 'Schedule', path: 'schedule' },
     ...(isParticipant ? [{ label: 'Prep', path: 'prep' }] : []),
     { label: 'Results', path: 'weekly-results' },
-    { label: 'Stats', path: 'stats' },
-    { label: 'Rankings', path: 'rankings' },
   ] : section === 'moves' && settings?.enableWaivers !== false ? [
     { label: 'Trades', path: 'trades' },
     { label: 'Free agency', path: 'free-agents' },
@@ -159,19 +157,19 @@ export function LeagueNav({
             )}
           </div>
           {/* Phones: a row of its own under the name. */}
-          {section !== 'matches' && (
-            <nav aria-label="League stats" className="flex gap-2 max-sm:order-last max-sm:w-full">
-              {HEADER_LINKS.map(({ label, path, icon: Icon }) => (
-                <Link
-                  key={path}
-                  href={`${base}/${path}`}
-                  className={cn('inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:flex-1', focusRing)}
-                >
-                  <Icon aria-hidden className="h-4 w-4" />{label}
-                </Link>
-              ))}
-            </nav>
-          )}
+          <nav aria-label="League stats" className="flex gap-2 max-sm:order-last max-sm:w-full">
+            {HEADER_LINKS.map(({ label, path, icon: Icon }) => (
+              <Link
+                key={path}
+                href={`${base}/${path}`}
+                aria-current={page === path ? 'page' : undefined}
+                className={cn('inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors hover:bg-muted hover:text-foreground max-sm:flex-1', focusRing,
+                  page === path ? 'border-primary bg-muted font-semibold text-foreground' : 'font-medium text-muted-foreground')}
+              >
+                <Icon aria-hidden className="h-4 w-4" />{label}
+              </Link>
+            ))}
+          </nav>
           <div className="flex items-center gap-1 shrink-0">
             {isCommissioner && (
               <DropdownMenu>

@@ -100,6 +100,9 @@ export function tierOf(pick: TieredPick, tiers: RosterTier[]): RosterTier | null
   return recorded ?? [...tiers].sort((a, b) => b.minCost - a.minCost).find(t => pick.cost >= t.minCost) ?? null
 }
 
+/** What a drafted Pokemon cost, for display: its tier in a tiered draft (only those save one), else its points. */
+export const pickPrice = (pick: TieredPick): string => (pick.tierName ? `Tier ${pick.tierName}` : `${pick.cost} pts`)
+
 /** Why a roster change overfills a tier. A tier that was already over is refused only when it grows. */
 export function tierError(team: string, before: TieredPick[], after: TieredPick[], tiers: RosterTier[] = []): string | null {
   const count = (picks: TieredPick[], t: RosterTier) => picks.filter(p => tierOf(p, tiers) === t).length

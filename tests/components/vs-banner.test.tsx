@@ -56,3 +56,9 @@ it('keeps the main button apart from the compact row', () => {
   expect([...row.children].map(b => b.textContent)).toEqual(['Match preview', 'Game notes'])
   expect(row).not.toContainElement(screen.getByRole('button', { name: 'Prep this match' }))
 })
+
+it('keeps the two sprite rows visibly apart on desktop', () => {
+  const mons = [{ pokemonId: '445', pokemonName: 'garchomp' }]
+  render(<VsBanner eyebrow="Your match" home={{ ...home, mons }} away={{ ...away, mons }} />)
+  expect(document.querySelector('[data-vs-strip-label]')!.parentElement!.parentElement).toHaveClass('md:grid-cols-2', 'md:gap-x-10', 'lg:gap-x-16')
+})

@@ -1,6 +1,6 @@
 /** League hub: the other conference failing to load, and the tiebreak explanations on the table. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const service = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>))
@@ -59,4 +59,63 @@ it('explains the seed order and marks what split the tied teams', async () => {
   const steps = (await screen.findAllByRole('listitem')).map(li => li.textContent)
   expect(steps.join(' ')).toMatch(/Points \(3 per win, 1 per draw\).*KO difference.*Match wins/)
   expect(screen.getByText(/Head-to-head is not used/)).toBeInTheDocument()
+})
+
+const fixture = (id: string, weekNumber: number, away: number) => ({
+  id, leagueId: 'A', weekNumber, matchNumber: 1, homeTeamId: 't0', awayTeamId: `t${away}`, homeTeam: teams[0], awayTeam: teams[away],
+  scheduledDate: null, status: 'scheduled', battleFormat: 'best_of_3', homeScore: 0, awayScore: 0, winnerTeamId: null, notes: null, youtubeUrl: null,
+})
+const myLeague = async (matches: ReturnType<typeof fixture>[]) => {
+  service.getLeague.mockResolvedValue({ ...(await service.getLeague()), teams: teams.map((t, i) => (i ? t : { ...t, ownerId: 'user_a' })) })
+  service.getWeekFixtures.mockResolvedValue(matches.filter(m => m.weekNumber === 1))
+  service.getFullSchedule.mockResolvedValue([1, 2, 3].map(weekNumber => ({ weekNumber, matches: matches.filter(m => m.weekNumber === weekNumber) })))
+}
+
+it('does not list the match in the banner again under my other open matches', async () => {
+  await myLeague([fixture('next', 1, 1), fixture('later', 2, 2)])
+  showPage()
+  const heading = await screen.findByRole('heading', { name: 'My other open matches' })
+  const list = heading.closest('section')!
+  expect(list).toHaveTextContent('Misty')
+  expect(list).not.toHaveTextContent('Ember Knights')
+  expect(document.querySelector('[data-vs-banner]')).toHaveTextContent('Ember Knights')
+  cleanup()
+  await myLeague([fixture('next', 1, 1)])
+  showPage()
+  await screen.findByRole('link', { name: 'Prep this match' })
+  expect(screen.queryByRole('heading', { name: /open matches/ })).toBeNull()
+})
+
+it('says once that open matches carry over, however many there are', async () => {
+  await myLeague([fixture('next', 1, 1), fixture('later', 2, 2), fixture('last', 3, 1)])
+  showPage()
+  const list = (await screen.findByRole('heading', { name: 'My other open matches' })).closest('section')!
+  expect(within(list).getAllByRole('link')).toHaveLength(2)
+  await within(list).findAllByText('Time to be agreed')
+  expect(screen.getAllByText('An open fixture carries over without a loss.')).toHaveLength(1)
+})
+
+it('puts a compact table beside the matches, in standings order, that opens the full one', async () => {
+  await myLeague([])
+  showPage()
+  const table = (await screen.findByRole('heading', { name: 'Table now' })).closest('section')!
+  await within(table).findByText(/\(you\)/)
+  expect(within(table).getAllByRole('listitem').map(li => li.textContent)).toEqual(['1Ash (you)2-1', '2Ember Knights2-1', '3Misty1-2'])
+  fireEvent.click(screen.getByRole('button', { name: 'MVP' }))
+  expect(document.querySelector('[data-standings-row]')).toBeNull()
+  fireEvent.click(within(table).getByRole('link', { name: 'Full table' }))
+  expect(document.querySelectorAll('[data-standings-row]')).toHaveLength(3)
+})
+
+it('leads with Prep before the match and with Record result once it is due', async () => {
+  const inRow = (name: string) => !!screen.getByText(name).closest('[data-vs-actions]')
+  await myLeague([fixture('next', 1, 1)])
+  showPage()
+  await screen.findByRole('link', { name: 'Prep this match' })
+  expect([inRow('Prep this match'), inRow('Record result')]).toEqual([false, true])
+  cleanup()
+  await myLeague([{ ...fixture('next', 1, 1), status: 'in_progress' }])
+  showPage()
+  await screen.findByRole('link', { name: 'Prep this match' })
+  expect([inRow('Prep this match'), inRow('Record result')]).toEqual([true, false])
 })

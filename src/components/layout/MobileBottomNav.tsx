@@ -34,6 +34,7 @@ function NavBar({ signedIn, view }: { signedIn: boolean; view: string | null }) 
   return (
     <nav
       data-mobile-bottom-bar
+      data-app-nav
       aria-label="Mobile navigation"
       className="fixed bottom-0 inset-x-0 z-40 flex md:hidden items-center border-t bg-card"
     >

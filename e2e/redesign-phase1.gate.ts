@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { blockRemote } from './gate-page'
-import { LEAGUE_ID, NEXT_MATCH, PLAYED_MATCH, mockLeague } from './league-fixture'
+import { blockRemote, stubClerk } from './gate-page'
+import { LEAGUE_ID, MY_TEAM, NEXT_MATCH, PLAYED_MATCH, mockLeague } from './league-fixture'
 
 const WIDTHS = [390, 768, 1024, 1280, 1440, 1920]
 const LEAGUE = `/league/${LEAGUE_ID}`
@@ -15,7 +15,7 @@ const SCREENS = [
   { name: 'league-home', path: LEAGUE, ready: banner },
   { name: 'league-schedule', path: `${LEAGUE}/schedule`, ready: (page: Page) => page.getByRole('button', { name: 'Lagoon Lancers vs Ember Knights' }) },
   { name: 'league-teams', path: `${LEAGUE}/teams`, ready: (page: Page) => page.locator('[data-slant-panel]').first() },
-  { name: 'league-my-team', path: `${LEAGUE}/team/team-0`, ready: (page: Page) => page.getByRole('heading', { name: 'Lagoon Lancers' }).first() },
+  { name: 'league-my-team', path: `${LEAGUE}/team/${MY_TEAM}`, ready: (page: Page) => page.getByRole('heading', { name: 'Lagoon Lancers' }).first() },
   { name: 'league-stats', path: `${LEAGUE}/stats`, ready: (page: Page) => page.getByRole('heading', { name: 'Season leaders' }) },
   { name: 'league-rankings', path: `${LEAGUE}/rankings`, ready: (page: Page) => page.getByRole('heading', { name: 'Power Rankings', exact: true }) },
   { name: 'match-preview', path: `${LEAGUE}/matchup/${NEXT_MATCH}`, ready: banner },
@@ -89,10 +89,12 @@ for (const { name, path, ready } of SCREENS) {
         expect(new Set(boxes.map((box) => box.top)).size, `tabs on one row at ${width}`).toBe(1)
         expect(boxes.every((box) => box.right <= width && !box.clipped), `no tab cut off at ${width}`).toBe(true)
         await expectTapTargets(page.locator('[data-league-nav]'), width)
-        // Stats and Rankings: pills in the header, or on one line in the second row of Matches.
-        const underMatches = /\/(schedule|prep|weekly-results|stats|rankings)$/.test(path)
-        const stats = page.getByRole('navigation', { name: underMatches ? 'Matches' : 'League stats', exact: true })
-        await expect(stats.getByRole('link')).toHaveText(underMatches ? ['Schedule', 'Prep', 'Results', 'Stats', 'Rankings'] : ['Stats', 'Power Rankings'])
+        // Stats and Rankings: pills in the header of every page, never repeated in the row of Matches.
+        const stats = page.getByRole('navigation', { name: 'League stats', exact: true })
+        await expect(stats.getByRole('link')).toHaveText(['Stats', 'Power Rankings'])
+        const matches = page.getByRole('navigation', { name: 'Matches', exact: true })
+        if (/\/(schedule|prep|weekly-results)$/.test(path)) await expect(matches.getByRole('link')).toHaveText(['Schedule', 'Prep', 'Results'])
+        else await expect(matches).toHaveCount(0)
         for (const link of await stats.getByRole('link').all()) await expect(link).toBeVisible()
         expect((await stats.boundingBox())!.height, `one line at ${width}`).toBeLessThan(60)
         await expectTapTargets(stats, width)
@@ -112,23 +114,6 @@ for (const { name, path, ready } of SCREENS) {
     expect(pageErrors).toEqual([])
   })
 }
-
-/** A stand-in for clerk-js, which is blocked here: enough for the header to know who is signed in. */
-const stubClerk = (page: Page, username: string | null) => page.addInitScript((name) => {
-  const user = name && { id: 'user_gate', username: name, imageUrl: '', hasImage: false, primaryEmailAddress: null, organizationMemberships: [] }
-  const session = user && { id: 'sess_gate', status: 'active', user, getToken: async () => null, lastActiveToken: null, checkAuthorization: () => false }
-  const client = { sessions: session ? [session] : [], signedInSessions: session ? [session] : [], signIn: {}, signUp: {} }
-  const state = { client, session, user, organization: null }
-  Object.assign(window, {
-    __internal_ClerkUICtor: class {},
-    Clerk: new Proxy({
-      ...state, __internal_lastEmittedResources: state, telemetry: undefined, loaded: true, status: 'ready', isSignedIn: !!user, load: async () => {},
-      addListener: (listener: (s: typeof state) => void) => { listener(state); return () => {} },
-      on: (_event: string, handler: (status: string) => void, options?: { notify?: boolean }) => { if (options?.notify) handler('ready') },
-      mountUserButton: (node: HTMLElement) => { node.innerHTML = '<button type="button" aria-label="Open user menu" style="width:32px;height:32px;border-radius:50%;background:#ddd"></button>' },
-    } as Record<string, unknown>, { get: (target, key) => key in target || typeof key === 'symbol' || key === 'then' ? target[key as string] : () => {} }),
-  })
-}, username)
 
 for (const [state, username] of [['clerk blocked', undefined], ['signed out', null], ['signed in', 'misty']] as const) {
   test(`redesign: the header account control, ${state}`, async ({ page, baseURL }) => {
@@ -189,11 +174,11 @@ for (const phone of [false, true]) {
     await expect(banner(page)).toBeVisible()
     await scroll()
 
-    const matches = page.getByRole('navigation', { name: 'Matches', exact: true })
-    for (const name of ['Stats', 'Rankings']) {
-      await matches.getByRole('link', { name }).click()
+    const stats = page.getByRole('navigation', { name: 'League stats', exact: true })
+    for (const name of ['Stats', 'Power Rankings']) {
+      await stats.getByRole('link', { name }).click()
       await expect(page).toHaveURL(name === 'Stats' ? /\/stats$/ : /\/rankings$/)
-      await expect(matches.getByRole('link', { name })).toHaveAttribute('aria-current', 'page', LOADED)
+      await expect(stats.getByRole('link', { name })).toHaveAttribute('aria-current', 'page', LOADED)
       await pause()
     }
 

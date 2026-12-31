@@ -11,6 +11,7 @@ interface SidebarLinkProps {
   label: string
   /** Overrides the path match, for links that differ only in their query. */
   active?: boolean
+  className?: string
 }
 
 /**
@@ -22,7 +23,7 @@ const PROTECTED_PREFIXES = ['/dashboard', '/settings', '/profile', '/admin', '/m
 export const noPrefetch = (href: string): false | undefined =>
   PROTECTED_PREFIXES.some(prefix => (href + '/').replace('?', '/').startsWith(prefix + '/')) ? false : undefined
 
-export function SidebarLink({ href, icon: Icon, label, active }: SidebarLinkProps) {
+export function SidebarLink({ href, icon: Icon, label, active, className }: SidebarLinkProps) {
   const pathname = usePathname() ?? ''
   const isActive = active ?? (pathname === href || pathname.startsWith(href + '/'))
   return (
@@ -34,7 +35,8 @@ export function SidebarLink({ href, icon: Icon, label, active }: SidebarLinkProp
         'flex min-h-11 items-center gap-2.5 rounded-[10px] px-3 text-sm transition-colors duration-150',
         isActive
           ? 'bg-primary/10 text-primary font-semibold'
-          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        className
       )}
     >
       <Icon aria-hidden className="h-4 w-4 shrink-0" />

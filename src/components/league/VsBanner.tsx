@@ -102,7 +102,7 @@ export function VsBanner({ eyebrow, home, away, you = null, score, scoreLabel = 
         </p>
       )}
       {strips.length > 0 && (
-        <div className={cn('mt-3 grid gap-2 sm:mt-4 md:gap-4', strips.length === 2 && 'md:grid-cols-2')}>
+        <div className={cn('mt-3 grid gap-2 sm:mt-4', strips.length === 2 && 'md:grid-cols-2 md:gap-x-10 lg:gap-x-16')}>
           {strips.map((side, i) => (
             <div key={i} className="min-w-0">
               {/* Whose Pokemon these are. The list itself is named for screen readers. */}

@@ -332,9 +332,9 @@ export class LeagueStatsService {
   }
 
   /**
-   * Get head-to-head record between two teams
+   * Get head-to-head record between two teams, of the weeks before `beforeWeek` when it is given
    */
-  static async getHeadToHeadRecord(teamAId: string, teamBId: string): Promise<HeadToHeadRecord | null> {
+  static async getHeadToHeadRecord(teamAId: string, teamBId: string, beforeWeek?: number): Promise<HeadToHeadRecord | null> {
     if (!supabase) {
       throw new Error('Supabase not available')
     }
@@ -344,6 +344,7 @@ export class LeagueStatsService {
         .from('teams')
         .select('id, name')
         .in('id', [teamAId, teamBId])
+      if (teamsResponse?.error) throw teamsResponse.error
 
       const teams = teamsResponse?.data
 
@@ -353,7 +354,7 @@ export class LeagueStatsService {
       const teamB = teams.find((t) => t.id === teamBId)!
 
       // Get all matches between these teams
-      const matchesResponse = await supabase
+      let completed = supabase
         .from('matches')
         .select(`
           id,
@@ -369,7 +370,10 @@ export class LeagueStatsService {
         `)
         .or(`and(home_team_id.eq.${teamAId},away_team_id.eq.${teamBId}),and(home_team_id.eq.${teamBId},away_team_id.eq.${teamAId})`)
         .eq('status', 'completed')
-        .order('week_number', { ascending: true })
+      if (beforeWeek !== undefined) completed = completed.lt('week_number', beforeWeek)
+      const matchesResponse = await completed.order('week_number', { ascending: true })
+      // A failed read is not "they never met".
+      if (matchesResponse?.error) throw matchesResponse.error
 
       const matches = matchesResponse?.data
 
@@ -464,10 +468,12 @@ export class LeagueStatsService {
   }
 
   /**
-   * Get team form indicator (last 5 matches)
+   * Get team form indicator (last 5 matches, of the weeks before `beforeWeek` when it is given).
+   * A failed read throws: it is not "no results yet".
    */
-  static async getTeamForm(teamId: string): Promise<TeamFormIndicator | null> {
-    const cached = this.getCache<TeamFormIndicator>(`form:${teamId}`)
+  static async getTeamForm(teamId: string, beforeWeek?: number): Promise<TeamFormIndicator | null> {
+    const cacheKey = `form:${teamId}:${beforeWeek ?? 'all'}`
+    const cached = this.getCache<TeamFormIndicator>(cacheKey)
     if (cached) return cached
 
     if (!supabase) {
@@ -475,21 +481,23 @@ export class LeagueStatsService {
     }
 
     try {
+      let completed = supabase
+        .from('matches')
+        .select('id, home_team_id, away_team_id, home_score, away_score, winner_team_id')
+        .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
+        .eq('status', 'completed')
+      if (beforeWeek !== undefined) completed = completed.lt('week_number', beforeWeek)
       // COST: team lookup and recent-matches lookup are independent — parallel.
       const [teamResponse, matchesResponse] = await Promise.all([
         supabase
           .from('teams')
           .select('id, name')
           .eq('id', teamId)
-          .single(),
-        supabase
-          .from('matches')
-          .select('id, home_team_id, away_team_id, home_score, away_score, winner_team_id')
-          .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
-          .eq('status', 'completed')
-          .order('week_number', { ascending: false })
-          .limit(5),
+          .maybeSingle(),
+        completed.order('week_number', { ascending: false }).limit(5),
       ])
+      const failed = teamResponse?.error ?? matchesResponse?.error
+      if (failed) throw failed
 
       const team = teamResponse?.data
       if (!team) return null
@@ -584,7 +592,7 @@ export class LeagueStatsService {
         last5PointsFor: pointsFor,
         last5PointsAgainst: pointsAgainst
       }
-      this.setCache(`form:${teamId}`, result)
+      this.setCache(cacheKey, result)
       return result
     } catch (error) {
       log.error('Error fetching team form:', error)

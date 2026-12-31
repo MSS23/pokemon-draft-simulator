@@ -1,6 +1,6 @@
 'use client'
 import { matchScore, reportedSeries } from '@/lib/league-standings'
-import { FixtureClock } from '@/components/league/FixtureClock'
+import { CARRY_OVER_NOTE, FixtureClock } from '@/components/league/FixtureClock'
 
 /**
  * League Hub Page
@@ -30,7 +30,7 @@ import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsR
 import { SectionHeader } from '@/components/team-hq/ui'
 import { TiebreakersInfo } from '@/components/league/TiebreakersInfo'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
-import { matchFacts, teamFixtures } from '@/lib/league-schedule-view'
+import { isMatchDue, matchFacts, teamFixtures } from '@/lib/league-schedule-view'
 import {
   groupByDivision,
   rankStandings,
@@ -472,8 +472,11 @@ export default function LeaguePage() {
   const featured = upcoming ?? mine.find(m => m.status === 'completed') ?? mine[0]
     ?? weekFixtures.find(m => m.status === 'in_progress') ?? weekFixtures.find(m => m.status === 'scheduled') ?? weekFixtures[0]
   const featuredSide = !featured || !userTeamId ? null : featured.homeTeamId === userTeamId ? 'home' : featured.awayTeamId === userTeamId ? 'away' : null
+  const otherOpen = openFixtures.filter(m => m.id !== featured?.id)
   // `upcoming` is always a match I play in, and it is the featured one.
   const myPrep = upcoming && `team=${userTeamId}&opponent=${upcoming.homeTeamId === userTeamId ? upcoming.awayTeamId : upcoming.homeTeamId}`
+  // Prep comes first until the match is due, then recording it does.
+  const due = !!upcoming && isMatchDue(upcoming, league.currentWeek || 1)
   const bannerSide = (team: Team, side: 'home' | 'away') => {
     const standing = standings.find(s => s.teamId === team.id)
     return { name: team.name, color: teamHex(team.id), detail: standing && seasonRecord(standing), mons: fixtureRosters[featured!.id]?.[side] }
@@ -514,12 +517,16 @@ export default function LeaguePage() {
                 scoreLabel={reportedSeries(featured) ? 'Series' : 'KOs'}
                 winner={featured.status !== 'completed' ? null : featured.winnerTeamId === featured.homeTeamId ? 'home' : featured.winnerTeamId === featured.awayTeamId ? 'away' : null}
                 meta={matchFacts(featured)}
-                primary={myPrep
-                  ? <Button asChild><Link href={`${base}/prep?${myPrep}`}>Prep this match</Link></Button>
+                primary={myPrep && upcoming
+                  ? due
+                    ? <Button onClick={() => handleRecordMatch(upcoming)}>Record result</Button>
+                    : <Button asChild><Link href={`${base}/prep?${myPrep}`}>Prep this match</Link></Button>
                   : featured.status !== 'cancelled' && <Button asChild><Link href={base + '/matchup/' + featured.id}>{featured.status === 'completed' ? 'View result' : 'Match preview'}</Link></Button>}
                 actions={myPrep && upcoming && <>
+                  {due
+                    ? <Button asChild variant="outline"><Link href={`${base}/prep?${myPrep}`}>Prep this match</Link></Button>
+                    : <Button variant="outline" onClick={() => handleRecordMatch(upcoming)}>Record result</Button>}
                   <Button asChild variant="outline"><Link href={base + '/matchup/' + upcoming.id}>Match preview</Link></Button>
-                  <Button variant="outline" onClick={() => handleRecordMatch(upcoming)}>Record result</Button>
                   <Button asChild variant="outline"><Link href={`${base}/prep?tab=games&${myPrep}`}>Game notes</Link></Button>
                 </>}
               />
@@ -527,11 +534,14 @@ export default function LeaguePage() {
               <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No fixtures in week {currentViewWeek} yet. The commissioner can generate the schedule from the league menu.</p>
             )}
             {isCommissioner && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href="#record-week">Record this week&apos;s results</a>}
-        {openFixtures.length > 0 && <section className="rounded-xl border bg-card px-4">
-          <h2 className="py-3 section-heading">My open matches</h2>
-          {openFixtures.map(m => <div key={m.id} className="border-t py-3">
-            <Link href={base + '/matchup/' + m.id} className="block py-1 font-semibold text-primary">Week {m.weekNumber} · {m.homeTeamId === userTeamId ? m.awayTeam.name : m.homeTeam.name} →</Link>
-            {m.status === 'in_progress' ? 'In progress' : <FixtureClock match={m} />}
+        {otherOpen.length > 0 && <section className="rounded-xl border bg-card px-4">
+          <div className="py-3">
+            <h2 className="section-heading">{myPrep ? 'My other open matches' : 'My open matches'}</h2>
+            <p className="text-xs text-muted-foreground">{CARRY_OVER_NOTE}</p>
+          </div>
+          {otherOpen.map(m => <div key={m.id} className="border-t py-3">
+            <Link href={base + '/matchup/' + m.id} className="block py-1 font-semibold text-foreground hover:underline">Week {m.weekNumber} · {m.homeTeamId === userTeamId ? m.awayTeam.name : m.homeTeam.name} →</Link>
+            {m.status === 'in_progress' ? 'In progress' : <FixtureClock match={m} carryNote={false} />}
           </div>)}
         </section>}
         {videos.length > 0 && (
@@ -545,7 +555,7 @@ export default function LeaguePage() {
           </details>
         )}
         {/* Standings and best performers share one place: two views of the season so far. */}
-        <div role="group" aria-label="League table" className="flex gap-0.5 rounded-lg border bg-muted p-0.5 text-sm">
+        <div id="standings" role="group" aria-label="League table" className="scroll-mt-32 flex gap-0.5 rounded-lg border bg-muted p-0.5 text-sm">
           {([['standings', 'Standings'], ['mvp', 'MVP']] as const).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={board === value} onClick={() => setBoard(value)}
               className={`min-h-11 flex-1 rounded-md px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-9 ${board === value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
@@ -670,6 +680,27 @@ export default function LeaguePage() {
                 </Link>
               ))}
             </section>
+            {/* Desktop only: in one column the full table is already next. */}
+            {rankedStandings.length > 0 && (
+              <section aria-labelledby="table-now" data-compact-standings className="hidden rounded-xl border bg-card px-4 pt-4 lg:block">
+                <div className="flex items-baseline justify-between gap-2 pb-2">
+                  <h2 id="table-now" className="section-heading">Table now</h2>
+                  <a href="#standings" onClick={() => setBoard('standings')} className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:underline">Full table</a>
+                </div>
+                <ol>
+                  {rankedStandings.map(({ row, record }, i) => (
+                    <li key={row.id} className="border-t">
+                      <Link href={`${base}/team/${row.teamId}`} className={`flex items-center gap-2.5 py-2 text-sm hover:underline ${row.teamId === userTeamId ? 'font-bold' : 'font-medium'}`}>
+                        <span className="w-5 shrink-0 text-right tabular-nums text-muted-foreground">{i + 1}</span>
+                        <span aria-hidden className="h-5 w-1 shrink-0 rounded-full" style={{ backgroundColor: teamHex(row.teamId) }} />
+                        <span className="min-w-0 flex-1 break-words">{row.team.name}{row.teamId === userTeamId && ' (you)'}</span>
+                        <span className="shrink-0 tabular-nums">{recordMode ? `${record.wins}-${record.losses}` : seasonRecord(row)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
             <LeagueTradeHistory leagueId={leagueId} />
           </aside>
         </div>

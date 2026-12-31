@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc, channel: () => channel, remo
   const q: Record<string, unknown> = {
     select: () => q, order: () => q, like: () => q, limit: () => q, or: () => q,
     eq: (c: string, v: unknown) => { tests.push(r => r[c] === v); return q },
+    lt: (c: string, v: number) => { tests.push(r => Number(r[c]) < v); return q },
     in: (c: string, v: unknown[]) => { tests.push(r => v.includes(r[c])); return q },
     single: () => { single = true; return q }, maybeSingle: () => { single = true; return q },
     update: (p: Row) => { patch = p; return q },

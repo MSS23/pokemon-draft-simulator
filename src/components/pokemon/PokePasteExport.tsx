@@ -21,9 +21,11 @@ interface PokePasteExportProps {
   pokemon: Array<{ name: string; pokemonId?: string }>
   /** Optional full PokemonSet data if available (e.g. from imported sets) */
   sets?: PokemonSet[]
+  /** The text and its buttons only, for use inside another dialog. */
+  embedded?: boolean
 }
 
-export function PokePasteExport({ teamName, pokemon, sets }: PokePasteExportProps) {
+export function PokePasteExport({ teamName, pokemon, sets, embedded = false }: PokePasteExportProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -69,6 +71,48 @@ export function PokePasteExport({ teamName, pokemon, sets }: PokePasteExportProp
 
   const hasFullSets = sets && sets.length > 0
 
+  const body = <>
+    {!hasFullSets && (
+      <div className="flex items-center gap-2">
+        <Badge variant="secondary" className="text-xs">
+          Basic Template
+        </Badge>
+        <span className="text-xs text-muted-foreground">
+          Paste into Showdown and fill in moves, abilities, and EVs.
+        </span>
+      </div>
+    )}
+
+    <Textarea
+      value={pokePasteText}
+      readOnly
+      rows={Math.min(20, pokePasteText.split('\n').length + 1)}
+      className="font-mono text-xs resize-none"
+      aria-label="PokePaste export text"
+    />
+
+    <DialogFooter className="gap-2 sm:gap-0">
+      <Button variant="outline" onClick={handleCopy} className="gap-1.5">
+        {copied ? (
+          <>
+            <Check className="h-4 w-4 text-green-500" />
+            Copied
+          </>
+        ) : (
+          <>
+            <Copy className="h-4 w-4" />
+            Copy to Clipboard
+          </>
+        )}
+      </Button>
+      <Button onClick={handleDownload} className="gap-1.5">
+        <Download className="h-4 w-4" />
+        Download .txt
+      </Button>
+    </DialogFooter>
+  </>
+  if (embedded) return <div className="space-y-3">{body}</div>
+
   return (
     <>
       <Button
@@ -90,44 +134,7 @@ export function PokePasteExport({ teamName, pokemon, sets }: PokePasteExportProp
             </DialogDescription>
           </DialogHeader>
 
-          {!hasFullSets && (
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="text-xs">
-                Basic Template
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                Paste into Showdown and fill in moves, abilities, and EVs.
-              </span>
-            </div>
-          )}
-
-          <Textarea
-            value={pokePasteText}
-            readOnly
-            rows={Math.min(20, pokePasteText.split('\n').length + 1)}
-            className="font-mono text-xs resize-none"
-            aria-label="PokePaste export text"
-          />
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={handleCopy} className="gap-1.5">
-              {copied ? (
-                <>
-                  <Check className="h-4 w-4 text-green-500" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-4 w-4" />
-                  Copy to Clipboard
-                </>
-              )}
-            </Button>
-            <Button onClick={handleDownload} className="gap-1.5">
-              <Download className="h-4 w-4" />
-              Download .txt
-            </Button>
-          </DialogFooter>
+          {body}
         </DialogContent>
       </Dialog>
     </>

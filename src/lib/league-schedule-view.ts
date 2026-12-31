@@ -120,13 +120,31 @@ export function overrideWinnerId(
 export const matchTimeLabel = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
+/** The agreed start in ms, or null. Midnight UTC only marks the week (see FixtureClock): the coaches still have to agree a time. */
+export function agreedStart(scheduledDate: string | null): number | null {
+  const start = Date.parse(scheduledDate ?? '')
+  return Number.isFinite(start) && start % 86_400_000 !== 0 ? start : null
+}
+
+/**
+ * Should an open match be recorded now rather than prepped for? Yes once it is being played, its agreed
+ * time has passed, a coach has sent a result, or the league has moved on to a later week.
+ */
+export function isMatchDue(match: Pick<Match, 'status' | 'scheduledDate' | 'weekNumber' | 'notes'>, currentWeek: number, now = Date.now()): boolean {
+  if (match.status !== 'scheduled') return match.status === 'in_progress'
+  const start = agreedStart(match.scheduledDate)
+  if ((start !== null && start <= now) || match.weekNumber < currentWeek) return true
+  try {
+    const { submissions } = Object(JSON.parse(match.notes ?? 'null')) as { submissions?: { home?: unknown; away?: unknown } }
+    return !!submissions?.home || !!submissions?.away
+  } catch { return false }
+}
+
 const STATUS_LABEL: Record<Match['status'], string> = { scheduled: 'Scheduled', in_progress: 'In progress', completed: 'Final', cancelled: 'Cancelled' }
 
 /** The banner's one-line facts: series length, agreed time while it is still to be played, status. */
 export function matchFacts(match: Pick<Match, 'battleFormat' | 'scheduledDate' | 'status'>): string[] {
-  const start = Date.parse(match.scheduledDate ?? '')
-  // Midnight UTC only marks the week (see FixtureClock): the coaches still have to agree a time.
-  const time = Number.isFinite(start) && start % 86_400_000 !== 0 ? matchTimeLabel(match.scheduledDate!) : 'Time to be agreed'
+  const time = agreedStart(match.scheduledDate) !== null ? matchTimeLabel(match.scheduledDate!) : 'Time to be agreed'
   return [`Best of ${bestOf(match)}`, ...(match.status === 'scheduled' ? [time] : []), STATUS_LABEL[match.status]]
 }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { teamFixtures, nextOpponent, prepTarget, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
+import { isMatchDue, teamFixtures, nextOpponent, prepTarget, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 
 const team = (id: string) => ({ id, name: `Team ${id}` }) as never
@@ -149,5 +149,25 @@ describe('standings recalculation and the generated point_differential column', 
     // The only write is the dynamic one, guarded by is_generated = 'NEVER'.
     expect(body.match(/SET point_differential =/g)).toHaveLength(1)
     expect(body).toMatch(/is_generated = 'NEVER'[\s\S]*EXECUTE 'UPDATE public\.standings SET point_differential/)
+  })
+})
+
+describe('isMatchDue', () => {
+  const now = Date.parse('2026-12-10T18:00:00Z')
+  const open = (over: Record<string, unknown> = {}) => ({ status: 'scheduled', scheduledDate: null, weekNumber: 4, notes: null, ...over }) as Parameters<typeof isMatchDue>[0]
+
+  it.each([
+    ['this week, no time agreed', open(), false],
+    ['agreed for later', open({ scheduledDate: '2026-12-10T19:00:00Z' }), false],
+    ['the agreed time has passed', open({ scheduledDate: '2026-12-10T17:00:00Z' }), true],
+    ['midnight UTC only marks the week', open({ scheduledDate: '2026-12-07T00:00:00Z' }), false],
+    ['an earlier week', open({ weekNumber: 3 }), true],
+    ['being played', open({ status: 'in_progress' }), true],
+    ['one coach sent a result', open({ notes: JSON.stringify({ submissions: { away: { homeScore: 1 } } }) }), true],
+    ['notes that are not JSON', open({ notes: 'bring snacks' }), false],
+    ['played', open({ status: 'completed', weekNumber: 1 }), false],
+    ['cancelled', open({ status: 'cancelled', weekNumber: 1 }), false],
+  ])('%s', (_name, match, due) => {
+    expect(isMatchDue(match, 4, now)).toBe(due)
   })
 })

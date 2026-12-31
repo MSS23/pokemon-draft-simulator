@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { formatPokemonName, getPokemonImageChain, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonImageChain, getPokemonSpriteUrl, nameInitials, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
 interface PokemonSpriteProps {
   pokemonId: string
@@ -11,6 +11,8 @@ interface PokemonSpriteProps {
   lazy?: boolean
   /** Static PNG only: share images, reduced motion, data saver (useStillSprites). */
   still?: boolean
+  /** Until the real image has loaded, show the small PNG, and until that has loaded too, the name's initials. For panels that would look empty without it. */
+  preview?: boolean
 }
 
 /**
@@ -18,7 +20,7 @@ interface PokemonSpriteProps {
  * Showdown GIF, PokeAPI GIF, official artwork, static PNG, base species (forms),
  * Showdown dex PNG, then a local placeholder.
  */
-export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still = false }: PokemonSpriteProps) {
+export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still = false, preview = false }: PokemonSpriteProps) {
   // The fallback step belongs to one Pokemon. Resetting it in an effect let the
   // first render for a new Pokemon reuse the old step (a skipped or blank src,
   // then a second src swap), so the step is keyed and starts at 0 for a new one.
@@ -35,14 +37,31 @@ export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 obj
   // Past the end of the chain: local placeholder, never a broken image.
   const src = chain[fallbackLevel] ?? POKEMON_PLACEHOLDER_SRC
 
+  const [loadedSrc, setLoadedSrc] = useState('')
+  const previewSrc = getPokemonSpriteUrl(pokemonId)
+  const [loadedPreview, setLoadedPreview] = useState('')
+  const waiting = preview && loadedSrc !== src
+  // An image from the cache can finish before React listens for its load event.
+  const checkLoaded = useCallback((img: HTMLImageElement | null) => {
+    if (preview && img?.complete && img.naturalWidth > 0) setLoadedSrc(src)
+  }, [preview, src])
+  const checkPreview = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0) setLoadedPreview(previewSrc)
+  }, [previewSrc])
+
   const handleError = useCallback(() => {
     setFailed(prev => ({ target, level: Math.min((prev.target === target ? prev.level : 0) + 1, chain.length) }))
   }, [target, chain.length])
 
   return (
     <span className={cn('sprite-tile', className)}>
+      {waiting && loadedPreview !== previewSrc && <span data-sprite-fallback={nameInitials(formatPokemonName(pokemonName))} aria-hidden />}
+      {waiting && Number(pokemonId) > 0 && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img ref={checkPreview} data-sprite-preview src={previewSrc} alt="" aria-hidden onLoad={() => setLoadedPreview(previewSrc)} onError={e => { e.currentTarget.style.visibility = 'hidden' }} />
+      )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={formatPokemonName(pokemonName)} onError={handleError} loading={lazy ? 'lazy' : undefined} />
+      <img ref={checkLoaded} src={src} alt={formatPokemonName(pokemonName)} onLoad={preview ? () => setLoadedSrc(src) : undefined} onError={handleError} loading={lazy ? 'lazy' : undefined} />
     </span>
   )
 }

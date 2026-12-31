@@ -5,6 +5,8 @@ import { requestNotificationPermission, getNotificationPermission } from '@/lib/
 import { supabase } from '@/lib/supabase'
 import type { Match } from '@/types'
 
+export const CARRY_OVER_NOTE = 'An open fixture carries over without a loss.'
+
 export function fixtureTime(date: string | null, now: number) {
   const start = Date.parse(date ?? '')
   if (!Number.isFinite(start)) return 'Time to be agreed'
@@ -15,7 +17,8 @@ export function fixtureTime(date: string | null, now: number) {
   return (weekMarker ? 'Week starts in ' : 'Starts in ') + (days ? days + 'd ' : '') + Math.floor(left % 1440 / 60) + 'h ' + left % 60 + 'm'
 }
 
-export function FixtureClock({ match }: { match: Match }) {
+/** `carryNote={false}`: a list of matches says the carry-over rule once, above its rows. */
+export function FixtureClock({ match, carryNote = true }: { match: Match; carryNote?: boolean }) {
   const [alerts, setAlerts] = useState(false)
   const [message, setMessage] = useState('')
   const [now, tick] = useState(0)
@@ -92,6 +95,6 @@ export function FixtureClock({ match }: { match: Match }) {
       <p className="text-xs">Alerts at 1 hour and 10 minutes while this page is open.</p>
       {message && <p role="status">{message}</p>}
       <p className="text-xs">Save to your calendar. Update the event if the time changes.</p>
-    </> : <p className="text-xs">An open fixture carries over without a loss.</p>}
+    </> : carryNote && <p className="text-xs">{CARRY_OVER_NOTE}</p>}
   </div>
 }

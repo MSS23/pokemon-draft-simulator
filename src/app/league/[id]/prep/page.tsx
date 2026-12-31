@@ -7,6 +7,7 @@ import { PrepWorkspace, type PrepPick } from '@/components/prep/PrepWorkspace'
 import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { useAuth } from '@/contexts/AuthContext'
+import { loadFormatId } from '@/lib/league-format'
 import { LeagueService } from '@/lib/league-service'
 import { nextOpponent } from '@/lib/league-schedule-view'
 import { createLogger } from '@/lib/logger'
@@ -27,15 +28,6 @@ const writeSnapshot = (key: string, value: unknown) => {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* full or blocked storage */ }
 }
 type LeagueSnapshot = { league: League & { teams: Team[] }; schedule: Schedule; userId: string | null; formatId?: string | null }
-
-/** The format of the league's draft. An error throws, so the page never preps under the wrong rules. */
-async function loadFormatId(league: League): Promise<string | null> {
-  const own = (league.settings as { formatId?: string } | undefined)?.formatId ?? null
-  if (!supabase || !league.draftId) return own
-  const { data, error } = await supabase.from('drafts').select('settings, ruleset').eq('id', league.draftId).maybeSingle()
-  if (error) throw error
-  return (data?.settings as { formatId?: string } | null)?.formatId || data?.ruleset || own
-}
 
 export default function PrepPage() {
   const params = useParams()

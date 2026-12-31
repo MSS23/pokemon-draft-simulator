@@ -257,6 +257,12 @@ export const getPokemonImageChain = (pokemonId: string, pokemonName?: string): s
   return [...new Set(chain)]
 }
 
+/** Of a shown name: "Mega Charizard Y" -> "MC", "Garchomp" -> "GA". */
+export function nameInitials(label: string): string {
+  const words = label.split(/[\s-]+/).filter(Boolean)
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase()
+}
+
 /** Local neutral Poké Ball shown when every remote image has failed (no network needed). */
 export const POKEMON_PLACEHOLDER_SRC = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +

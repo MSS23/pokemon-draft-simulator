@@ -15,10 +15,12 @@ import { cn } from '@/lib/utils'
 import { SidebarLink } from './SidebarLink'
 
 const MAX_LEAGUES = 5
+/** The phone bottom bar already has these. Pages without that bar (draft, match and spectator rooms) keep them in the menu. */
+const ON_PHONE_BAR = 'max-md:[body:has([data-app-nav])_&]:hidden'
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return (
-    <section className="space-y-0.5">
+    <section className={cn('space-y-0.5', className)}>
       <h2 className="px-3 pb-1 font-sans text-xs font-semibold text-muted-foreground">{title}</h2>
       {children}
     </section>
@@ -26,10 +28,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Leagues the signed-in user plays in: initials, name, what is next, and a red dot when it waits for them. */
-function MyLeagues({ userId }: { userId: string }) {
+function MyLeagues({ userId, children }: { userId: string; children: ReactNode }) {
   const pathname = usePathname() ?? ''
   const { data } = useQuery({ queryKey: ['my-leagues', userId], queryFn: () => fetchMyLeagues(userId), staleTime: 60_000 })
-  return <>{(data ?? []).slice(0, MAX_LEAGUES).map(league => {
+  const leagues = (data ?? []).slice(0, MAX_LEAGUES)
+  // Without a league only All leagues is left, which phones have on the bar.
+  return <Section title="My leagues" className={leagues.length ? undefined : ON_PHONE_BAR}>{leagues.map(league => {
     // A trade offer opens the trades page, so compare the league, not the link.
     const active = pathname.split('/')[2] === league.id
     return (
@@ -45,7 +49,9 @@ function MyLeagues({ userId }: { userId: string }) {
         {league.needsAction && <span className="size-2 shrink-0 rounded-full bg-[var(--side-opponent)]"><span className="sr-only">Needs your action</span></span>}
       </Link>
     )
-  })}</>
+  })}
+    {children}
+  </Section>
 }
 
 function Links({ onClose, view }: { onClose?: () => void; view: string | null }) {
@@ -54,19 +60,17 @@ function Links({ onClose, view }: { onClose?: () => void; view: string | null })
   // Home and All leagues share the dashboard: ?view= says which is current.
   const onDashboard = pathname === '/dashboard'
   const allLeagues = onDashboard && view === 'leagues'
+  const allLeaguesLink = <SidebarLink href="/dashboard?view=leagues" icon={Trophy} label="All leagues" active={allLeagues} className={ON_PHONE_BAR} />
   return (
     <>
       <nav aria-label="Main navigation" className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
-        <div className="space-y-0.5">
+        <div className={cn('space-y-0.5', ON_PHONE_BAR)}>
           <SidebarLink href={user ? '/dashboard' : '/'} icon={Home} label="Home" active={user ? onDashboard && !allLeagues : pathname === '/'} />
           <SidebarLink href="/lobby" icon={Globe} label="Browse" />
         </div>
-        <Section title="My leagues">
-          {user && <MyLeagues userId={user.id} />}
-          <SidebarLink href="/dashboard?view=leagues" icon={Trophy} label="All leagues" active={allLeagues} />
-        </Section>
+        {user ? <MyLeagues userId={user.id}>{allLeaguesLink}</MyLeagues> : <Section title="My leagues" className={ON_PHONE_BAR}>{allLeaguesLink}</Section>}
         <Section title="Start">
-          <SidebarLink href="/start-league" icon={Plus} label="New draft or league" />
+          <SidebarLink href="/start-league" icon={Plus} label="New draft or league" className={ON_PHONE_BAR} />
           {/* Watching a room is not joining it. */}
           {!/^\/spectate\/./.test(pathname) && <SidebarLink href="/join-draft" icon={KeyRound} label="Join with code" />}
           <SidebarLink href="/mock-draft" icon={ListChecks} label="Practice draft" />
@@ -90,7 +94,7 @@ function Links({ onClose, view }: { onClose?: () => void; view: string | null })
       </nav>
       <div className="space-y-0.5 border-t px-2 py-2">
         <SidebarLink href="/history" icon={History} label="History" />
-        {user && <SidebarLink href="/profile" icon={UserRound} label="Profile & settings" active={pathname === '/profile' || pathname === '/settings'} />}
+        {user && <SidebarLink href="/profile" icon={UserRound} label="Profile & settings" active={pathname === '/profile' || pathname === '/settings'} className={ON_PHONE_BAR} />}
       </div>
     </>
   )

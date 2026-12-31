@@ -844,12 +844,135 @@ html {
 
 .slant-strip > li > .slant-panel {
   flex: 1;
+  /* Keeps the art inside both leaning edges. */
+  padding-inline: var(--slant);
   border-radius: 0;
+}
+
+/* The tall panel: art as high as --art over the split, then the text. The split ends exactly where the
+   art does, so the text always sits on the lower colour, however long it gets. */
+.slant-tall {
+  --panel-art: var(--art, 9rem);
+  background: var(--slant-lower);
+}
+
+.slant-tall::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--panel-art);
+  background: var(--slant-upper);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 0 100%);
+}
+
+.slant-art {
+  position: relative;
+  flex: none;
+  height: var(--panel-art);
+  /* Keeps the art inside the leaning edges, which cut most at the top left and the bottom right. */
+  padding: calc(var(--panel-art) * 0.08) calc(var(--r, 0) * var(--lean, 0px) * 0.7 + 4px) 0 calc(var(--l, 0) * var(--lean, 0px) * 0.95 + 4px);
+}
+
+.slant-copy {
+  position: relative;
+  padding: 8px calc(var(--lean, 0px) + 6px) 16px calc(var(--lean, 0px) * 0.4 + 8px);
+}
+
+.slant-name {
+  font-size: clamp(0.9375rem, calc(var(--panel-art) * 0.105), 1.375rem);
+  overflow-wrap: anywhere;
+}
+
+/* A roster of tall panels. Every row is one block with straight outer edges; between two panels both
+   edges lean by --lean and --seam of the surface shows. --l / --r: does this side lean? */
+.slant-roster {
+  container-type: inline-size;
+}
+
+.slant-roster > ul {
+  --cols: 3;
+  --lean: 16px;
+  --seam: 5px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  row-gap: var(--seam);
+  overflow: hidden;
+}
+
+.slant-roster > ul > li {
+  --l: 1;
+  --r: 1;
+  --art: min(calc(100cqi / var(--cols) * 0.9), 200px);
+  display: flex;
+  min-width: 0;
+  margin-inline: calc(var(--l) * (var(--seam) - var(--lean)) / 2) calc(var(--r) * (var(--seam) - var(--lean)) / 2);
+  clip-path: polygon(calc(var(--l) * var(--lean)) 0, 100% 0, calc(100% - var(--r) * var(--lean)) 100%, 0 100%);
+}
+
+.slant-roster > ul > li > .slant-panel {
+  flex: 1;
+  border-radius: 0;
+}
+
+/* The art only: grey type colours would put the text under 4.5:1, so a faded panel is neutral instead (SlantedRoster). */
+.slant-roster > ul > li[data-faded] .slant-art {
+  filter: grayscale(1);
+}
+
+@container (max-width: 459.9px) {
+  .slant-roster > ul { --cols: 2; --lean: 12px; }
+  .slant-roster > ul > li { --art: calc(100cqi / var(--cols) * 0.8); }
+  .slant-roster > ul > li:nth-child(2n + 1) { --l: 0; }
+  .slant-roster > ul > li:nth-child(2n) { --r: 0; }
+}
+
+@container (min-width: 460px) and (max-width: 759.9px) {
+  .slant-roster > ul > li:nth-child(3n + 1) { --l: 0; }
+  .slant-roster > ul > li:nth-child(3n) { --r: 0; }
+}
+
+@container (min-width: 760px) {
+  .slant-roster > ul { --lean: 22px; }
+  .slant-roster[data-wide="4"] > ul { --cols: 4; }
+  .slant-roster[data-wide="5"] > ul { --cols: 5; }
+  .slant-roster[data-wide="6"] > ul { --cols: 6; }
+  .slant-roster[data-wide="4"] > ul > li:nth-child(4n + 1),
+  .slant-roster[data-wide="5"] > ul > li:nth-child(5n + 1),
+  .slant-roster[data-wide="6"] > ul > li:nth-child(6n + 1) { --l: 0; }
+  .slant-roster[data-wide="4"] > ul > li:nth-child(4n),
+  .slant-roster[data-wide="5"] > ul > li:nth-child(5n),
+  .slant-roster[data-wide="6"] > ul > li:nth-child(6n) { --r: 0; }
 }
 
 /* The type colours are the backdrop here, not the grey sprite tile. */
 .slant-panel .sprite-tile {
+  position: relative;
   background: none;
+}
+
+.slant-panel .sprite-tile > [data-sprite-preview] {
+  position: absolute;
+  inset: 0;
+}
+
+/* Needs no download, so a slow image host never leaves a panel empty. */
+.slant-panel .sprite-tile > [data-sprite-fallback] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin: auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #161b2e;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.slant-panel .sprite-tile > [data-sprite-fallback]::before {
+  content: attr(data-sprite-fallback);
 }
 
 /* ---------- Match banner (VsBanner) ---------- */

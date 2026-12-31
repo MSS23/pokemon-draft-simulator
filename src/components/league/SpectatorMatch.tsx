@@ -21,7 +21,7 @@ function Roster({ picks }: { picks: Pick[] }) {
   </ul>
 }
 
-/** Both rosters, then who was seen in the games. The page's banner already says who plays whom and the result. */
+/** Who was seen in the games. The page itself shows the result and both full rosters. */
 export function SpectatorMatch({ match, home, away, settings }: {
   match: Fixture; home: Pick[]; away: Pick[]; settings: unknown
 }) {
@@ -57,17 +57,8 @@ export function SpectatorMatch({ match, home, away, settings }: {
     const ids = new Set([...kills.keys()].filter(id => kills.get(id) || deaths.get(id)))
     if (ids.size) groups.set(0, ids)
   }
-  return <article className="mx-auto max-w-3xl">
-    <div className="grid grid-cols-2 divide-x">
-      {sides.map(({ team, picks }) => <section key={team.id} className="grid grid-rows-subgrid row-span-2 first:pr-2 last:pl-2 sm:first:pr-6 sm:last:pl-6">
-        <header className="border-b pb-3 mb-2">
-          <h2 className="font-bold leading-tight sm:text-lg [overflow-wrap:anywhere]">{team.name}</h2>
-          {team.coachDisplayName && <p className="text-sm text-muted-foreground mt-1">{team.coachDisplayName}</p>}
-        </header>
-        <Roster picks={picks} />
-      </section>)}
-    </div>
-    {match.status !== 'cancelled' && (complete || groups.size > 0 || match.status === 'in_progress') && <section className="mt-5">
+  if (match.status === 'cancelled' || (!complete && !groups.size && match.status !== 'in_progress')) return null
+  return <section>
       <h2 className="section-heading">Pokémon brought</h2>
       {!groups.size && <p className="text-sm text-muted-foreground">{failed ? 'Could not load lineups.' : events ? 'No lineups recorded.' : 'Loading lineups…'}</p>}
       {[...groups].sort(([a],[b]) => a-b).map(([game, ids]) => <section key={game} className="mt-3">
@@ -79,6 +70,5 @@ export function SpectatorMatch({ match, home, away, settings }: {
           </div>)}
         </div>
       </section>)}
-    </section>}
-  </article>
+  </section>
 }

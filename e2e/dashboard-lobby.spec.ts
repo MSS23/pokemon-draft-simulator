@@ -29,8 +29,11 @@ test('a returning player can open the dashboard and find public rooms on desktop
         await expect(nav.getByRole('link', { name: 'Leagues' })).toHaveAttribute('href', '/dashboard?view=leagues')
         await page.getByRole('button', { name: 'Open menu' }).click()
         const menu = page.getByRole('dialog', { name: 'Menu' })
-        await menu.getByRole('link', { name: 'Profile & settings' }).click()
+        // Phones have it on the bottom bar.
+        await expect(menu.getByRole('link', { name: 'Profile & settings' })).toBeHidden()
+        await page.keyboard.press('Escape')
         await expect(menu).toBeHidden()
+        await nav.getByRole('link', { name: 'You' }).click()
         await page.goto('/settings')
         for (const name of ['Account', 'Alerts', 'Privacy', 'Profile']) {
           const tab = page.getByRole('tab', { name, exact: true })

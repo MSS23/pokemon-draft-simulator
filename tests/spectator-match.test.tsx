@@ -19,13 +19,13 @@ const props = {
   settings: { seriesTotals: { m: { x: [3,2], y: [0,0] } } }
 } as unknown as ComponentProps<typeof SpectatorMatch>
 
-it('shows both rosters and marks only confirmed appearances', async () => {
+it('lists only confirmed appearances: the page shows the full rosters', async () => {
   rows.mockResolvedValue({ data: [] })
   render(<SpectatorMatch {...props} />)
   await screen.findByText(/Across the series/)
   expect(matchSeries(props.match, [])).toEqual([1, 2])
-  expect(screen.getAllByText('Dragonite')).toHaveLength(2)
-  expect(screen.getAllByText('Sneasler')).toHaveLength(1)
+  expect(screen.getAllByText('Dragonite')).toHaveLength(1)
+  expect(screen.queryByText('Sneasler')).toBeNull()
   expect(screen.queryByText(/speed tiers|type coverage|9 – 6/i)).toBeNull()
 })
 
@@ -35,6 +35,6 @@ it('uses recorded per-game appearances instead of importing a second lineup', as
   render(<SpectatorMatch {...props} match={match} />)
   await screen.findByText(/Game 1 ·/)
   expect(matchSeries(match, [])).toEqual([0, 1])
-  expect(screen.getAllByText('Sneasler')).toHaveLength(2)
+  expect(screen.getAllByText('Sneasler')).toHaveLength(1)
   expect(screen.queryByText(/Across the series/)).toBeNull()
 })
