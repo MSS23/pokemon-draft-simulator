@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useQueries } from '@tanstack/react-query'
 import { MonChip } from '@/components/team-hq/ui'
+import { useNearScreen } from '@/hooks/useNearScreen'
 import { LeagueService } from '@/lib/league-service'
 import { aggregateScouting, keyName, scoutGames, type ScoutMon } from '@/lib/scouting'
 import type { Team } from '@/types'
@@ -23,8 +24,11 @@ export function ScoutingHighlights({ leagueId, teams, beforeWeek, prepHref, myTe
   prepHref: string | null
   myTeamId?: string
 }) {
+  const [ref, near] = useNearScreen<HTMLElement>()
   const results = useQueries({
     queries: teams.map(team => ({
+      enabled: near,
+      staleTime: 0,
       queryKey: ['scouting-highlights', team.id, beforeWeek],
       queryFn: async () => {
         const { matches, legacy, picks } = await LeagueService.getTeamScoutingData(team.id)
@@ -33,7 +37,7 @@ export function ScoutingHighlights({ leagueId, teams, beforeWeek, prepHref, myTe
     })),
   })
   return (
-    <section aria-labelledby="scouting-highlights" className="rounded-xl border bg-card p-4">
+    <section ref={ref} aria-labelledby="scouting-highlights" className="rounded-xl border bg-card p-4">
       <h2 id="scouting-highlights" className="section-heading">Scouting highlights</h2>
       <p className="text-sm text-muted-foreground">Counted from completed match reports{beforeWeek !== undefined && ` before Week ${beforeWeek}`}.</p>
       <div className="mt-3 grid gap-5 md:grid-cols-2">

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { MatchupDetails } from '@/components/league/MatchupDetails'
+import { useNearScreen } from '@/hooks/useNearScreen'
 import { LeagueStatsService } from '@/lib/league-stats-service'
 import { cn } from '@/lib/utils'
 import type { Match, Team } from '@/types'
@@ -14,11 +15,14 @@ const RESULT = { W: ['Won', 'bg-green-700 text-white'], L: ['Lost', 'bg-red-700 
 export function MatchHistory({ match }: { match: Match & { homeTeam: Team; awayTeam: Team } }) {
   const { homeTeam, awayTeam } = match
   const beforeWeek = match.status === 'completed' ? match.weekNumber : undefined
+  const [ref, near] = useNearScreen<HTMLElement>()
   const { data, isPending, isError, refetch } = useQuery({
+    enabled: near,
+    staleTime: 0, // other matches end meanwhile
     queryKey: ['match-history', match.id, match.status],
     queryFn: async () => {
       const [h2h, home, away] = await Promise.all([
-        LeagueStatsService.getHeadToHeadRecord(homeTeam.id, awayTeam.id, beforeWeek),
+        LeagueStatsService.getHeadToHeadRecord(homeTeam.id, awayTeam.id, beforeWeek, [homeTeam.name, awayTeam.name]),
         LeagueStatsService.getTeamForm(homeTeam.id, beforeWeek, homeTeam.name),
         LeagueStatsService.getTeamForm(awayTeam.id, beforeWeek, awayTeam.name),
       ])
@@ -30,7 +34,7 @@ export function MatchHistory({ match }: { match: Match & { homeTeam: Team; awayT
   const last = meetings.at(-1)
 
   return (
-    <section aria-labelledby="match-history" className="rounded-xl border bg-card p-4">
+    <section ref={ref} aria-labelledby="match-history" className="rounded-xl border bg-card p-4">
       <h2 id="match-history" className="section-heading">Head-to-head and form</h2>
       {beforeWeek !== undefined && <p className="text-sm text-muted-foreground">Before Week {beforeWeek}.</p>}
       {isPending ? <p className="mt-2 text-sm text-muted-foreground">Loading past results…</p>

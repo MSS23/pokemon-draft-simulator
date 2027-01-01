@@ -157,6 +157,101 @@ export interface AdvancedTeamStats {
   healthyRosterPercentage: number
 }
 
+type FormMatch = { home_team_id: string; away_team_id: string; home_score: number | null; away_score: number | null; winner_team_id: string | null }
+
+/** The last five results of a team, from its completed matches, latest first. */
+export function teamForm(teamId: string, teamName: string, latestFirst: FormMatch[]): TeamFormIndicator {
+  const matches = latestFirst.slice(0, 5)
+  if (matches.length === 0) {
+    return {
+      teamId,
+      teamName,
+      form: [],
+      formString: 'N/A',
+      formType: 'neutral',
+      streak: { type: 'win', count: 0, displayText: '-' },
+      last5Wins: 0,
+      last5Losses: 0,
+      last5Draws: 0,
+      last5PointsFor: 0,
+      last5PointsAgainst: 0
+    }
+  }
+
+  const form: Array<'W' | 'L' | 'D'> = []
+  let wins = 0
+  let losses = 0
+  let draws = 0
+  let pointsFor = 0
+  let pointsAgainst = 0
+
+  matches.reverse().forEach((match) => {
+    const isHome = match.home_team_id === teamId
+    const teamScore = isHome ? match.home_score : match.away_score
+    const oppScore = isHome ? match.away_score : match.home_score
+
+    pointsFor += teamScore || 0
+    pointsAgainst += oppScore || 0
+
+    if (match.winner_team_id === teamId) {
+      form.push('W')
+      wins++
+    } else if (match.winner_team_id && match.winner_team_id !== teamId) {
+      form.push('L')
+      losses++
+    } else {
+      form.push('D')
+      draws++
+    }
+  })
+
+  // Determine form type
+  let formType: 'hot' | 'neutral' | 'cold' = 'neutral'
+  if (wins >= 4) formType = 'hot'
+  else if (losses >= 4) formType = 'cold'
+  else if (wins >= 3 && losses <= 1) formType = 'hot'
+  else if (losses >= 3 && wins <= 1) formType = 'cold'
+
+  // Calculate current streak
+  let streakType: 'win' | 'loss' | 'draw' = 'win'
+  let streakCount = 0
+
+  if (form.length > 0) {
+    const lastResult = form[form.length - 1]
+    streakType = lastResult === 'W' ? 'win' : lastResult === 'L' ? 'loss' : 'draw'
+    streakCount = 1
+
+    for (let i = form.length - 2; i >= 0; i--) {
+      if ((form[i] === 'W' && streakType === 'win') ||
+          (form[i] === 'L' && streakType === 'loss') ||
+          (form[i] === 'D' && streakType === 'draw')) {
+        streakCount++
+      } else {
+        break
+      }
+    }
+  }
+
+  return {
+    teamId,
+    teamName,
+    form,
+    formString: form.join('-'),
+    formType,
+    streak: {
+      type: streakType,
+      count: streakCount,
+      displayText: streakCount > 0 ?
+        `${streakCount}${streakType === 'win' ? 'W' : streakType === 'loss' ? 'L' : 'D'}` : '-'
+    },
+    last5Wins: wins,
+    last5Losses: losses,
+    last5Draws: draws,
+    last5PointsFor: pointsFor,
+    last5PointsAgainst: pointsAgainst
+  }
+}
+
 export class LeagueStatsService {
   // In-memory TTL cache to prevent N+1 queries on rankings/stats pages (30s TTL)
   private static cache = new Map<string, { data: unknown; expires: number }>()
@@ -349,16 +444,18 @@ export class LeagueStatsService {
   /**
    * Get head-to-head record between two teams, of the weeks before `beforeWeek` when it is given
    */
-  static async getHeadToHeadRecord(teamAId: string, teamBId: string, beforeWeek?: number): Promise<HeadToHeadRecord | null> {
+  static async getHeadToHeadRecord(teamAId: string, teamBId: string, beforeWeek?: number, knownNames?: [string, string]): Promise<HeadToHeadRecord | null> {
     if (!supabase) {
       throw new Error('Supabase not available')
     }
 
     try {
-      const teamsResponse = await supabase
-        .from('teams')
-        .select('id, name')
-        .in('id', [teamAId, teamBId])
+      const teamsResponse = knownNames
+        ? { data: [{ id: teamAId, name: knownNames[0] }, { id: teamBId, name: knownNames[1] }], error: null }
+        : await supabase
+            .from('teams')
+            .select('id, name')
+            .in('id', [teamAId, teamBId])
       if (teamsResponse?.error) throw teamsResponse.error
 
       const teams = teamsResponse?.data
@@ -519,96 +616,8 @@ export class LeagueStatsService {
       const team = teamResponse?.data
       if (!team) return null
 
-      const matches = matchesResponse?.data
-
-      if (!matches || matches.length === 0) {
-        return {
-          teamId,
-          teamName: team.name,
-          form: [],
-          formString: 'N/A',
-          formType: 'neutral',
-          streak: { type: 'win', count: 0, displayText: '-' },
-          last5Wins: 0,
-          last5Losses: 0,
-          last5Draws: 0,
-          last5PointsFor: 0,
-          last5PointsAgainst: 0
-        }
-      }
-
-      const form: Array<'W' | 'L' | 'D'> = []
-      let wins = 0
-      let losses = 0
-      let draws = 0
-      let pointsFor = 0
-      let pointsAgainst = 0
-
-      matches.reverse().forEach((match) => {
-        const isHome = match.home_team_id === teamId
-        const teamScore = isHome ? match.home_score : match.away_score
-        const oppScore = isHome ? match.away_score : match.home_score
-
-        pointsFor += teamScore || 0
-        pointsAgainst += oppScore || 0
-
-        if (match.winner_team_id === teamId) {
-          form.push('W')
-          wins++
-        } else if (match.winner_team_id && match.winner_team_id !== teamId) {
-          form.push('L')
-          losses++
-        } else {
-          form.push('D')
-          draws++
-        }
-      })
-
-      // Determine form type
-      let formType: 'hot' | 'neutral' | 'cold' = 'neutral'
-      if (wins >= 4) formType = 'hot'
-      else if (losses >= 4) formType = 'cold'
-      else if (wins >= 3 && losses <= 1) formType = 'hot'
-      else if (losses >= 3 && wins <= 1) formType = 'cold'
-
-      // Calculate current streak
-      let streakType: 'win' | 'loss' | 'draw' = 'win'
-      let streakCount = 0
-
-      if (form.length > 0) {
-        const lastResult = form[form.length - 1]
-        streakType = lastResult === 'W' ? 'win' : lastResult === 'L' ? 'loss' : 'draw'
-        streakCount = 1
-
-        for (let i = form.length - 2; i >= 0; i--) {
-          if ((form[i] === 'W' && streakType === 'win') ||
-              (form[i] === 'L' && streakType === 'loss') ||
-              (form[i] === 'D' && streakType === 'draw')) {
-            streakCount++
-          } else {
-            break
-          }
-        }
-      }
-
-      const result: TeamFormIndicator = {
-        teamId,
-        teamName: team.name,
-        form,
-        formString: form.join('-'),
-        formType,
-        streak: {
-          type: streakType,
-          count: streakCount,
-          displayText: streakCount > 0 ?
-            `${streakCount}${streakType === 'win' ? 'W' : streakType === 'loss' ? 'L' : 'D'}` : '-'
-        },
-        last5Wins: wins,
-        last5Losses: losses,
-        last5Draws: draws,
-        last5PointsFor: pointsFor,
-        last5PointsAgainst: pointsAgainst
-      }
+      const result = teamForm(teamId, team.name, matchesResponse?.data ?? [])
+      if (!result.form.length) return result
       this.setCache(cacheKey, result)
       return result
     } catch (error) {

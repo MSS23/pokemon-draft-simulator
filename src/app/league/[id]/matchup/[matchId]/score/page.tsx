@@ -24,6 +24,7 @@ import { ArrowLeft, Crosshair, Undo2, Check, Loader2, AlertTriangle } from 'luci
 import { supabase } from '@/lib/supabase'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
+import { readUnsent, saveUnsent } from '@/lib/unsent-input'
 import { UserSessionService } from '@/lib/user-session'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
@@ -40,6 +41,18 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('MatchScorePage')
 
+/** Name of a match's chosen scorer in `unsent-input`: every KO is saved at once, so only the scorer waiting for a victim is unsent. */
+const scorerForm = (matchId: string) => `scorer:${matchId}`
+
+/** Over, or a coach has sent a result: an older choice no longer belongs to this match. */
+function hasResult(status: string, notes: string | null): boolean {
+  if (status === 'completed' || status === 'cancelled') return true
+  try {
+    const { submissions } = Object(JSON.parse(notes ?? 'null')) as { submissions?: { home?: unknown; away?: unknown } }
+    return !!(submissions?.home || submissions?.away)
+  } catch { return false }
+}
+
 export default function MatchScorePage() {
   const params = useParams()
   const router = useRouter()
@@ -53,6 +66,7 @@ export default function MatchScorePage() {
   const [picks, setPicks] = useState<Pick[]>([])
   const [events, setEvents] = useState<KOEvent[]>([])
   const [activeScorerPickId, setActiveScorerPickId] = useState<string | null>(null)
+  const [restored, setRestored] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -73,15 +87,11 @@ export default function MatchScorePage() {
         }
         if (mounted) setCurrentUserId(userId ?? null)
 
-        if (userId) {
-          LeagueService.isLeagueCommissioner(leagueId, userId)
-            .then(v => mounted && setIsCommissioner(v))
-            .catch(() => {})
-        }
-
         const leagueData = await LeagueService.getLeague(leagueId)
         if (!leagueData) { leaveUnreadable(); return }
         if (mounted) setLeague(leagueData)
+        const commissionerRead = userId ? LeagueService.isLeagueCommissioner(leagueId, userId, leagueData).catch(() => false) : Promise.resolve(false)
+        void commissionerRead.then(v => { if (mounted) setIsCommissioner(v) })
 
         if (!supabase) throw new Error('Supabase not available')
 
@@ -154,6 +164,17 @@ export default function MatchScorePage() {
 
         const ev = await MatchKOService.listMatchKOEvents(matchId)
         if (mounted) setEvents(ev)
+
+        const form = scorerForm(matchId)
+        if (hasResult(m.status, m.notes)) saveUnsent(user?.id, form, null)
+        else {
+          const saved = (readUnsent(user?.id, form) as { scorer?: unknown } | null)?.scorer
+          const scorer = allPicks.find(p => p.id === saved)
+          const mine = [home, away].find(t => t.ownerId === user?.id)?.id
+          // Only a Pokemon this viewer may still score with: it can have been traded or dropped since.
+          const allowed = !!scorer && (scorer.teamId === mine || await commissionerRead)
+          if (mounted && allowed) { setActiveScorerPickId(scorer.id); setRestored(true) }
+        }
       } catch (e) {
         log.error('Load failed:', e)
         if (mounted) setError(friendlyError(e, 'Failed to load match'))
@@ -214,6 +235,13 @@ export default function MatchScorePage() {
 
   const canEdit = !!userTeamId || isCommissioner
 
+  /** The choice outlives a reload, for this account and match only. Null once the KO is saved or the coach starts over. */
+  const chooseScorer = (pickId: string | null) => {
+    setActiveScorerPickId(pickId)
+    setRestored(false)
+    saveUnsent(user?.id, scorerForm(matchId), pickId ? { scorer: pickId } : null)
+  }
+
   // KO logging: pick-then-pick. The scorer's team must be the user's team
   // (or commissioner — they can log either side).
   async function handlePickClick(pick: Pick) {
@@ -230,18 +258,18 @@ export default function MatchScorePage() {
         notify.warning('Pick a Pokémon on your team first', 'Tap one of your Pokémon to set the scorer')
         return
       }
-      setActiveScorerPickId(pick.id)
+      chooseScorer(pick.id)
       return
     }
 
     // Tapping the same scorer cancels selection
     if (activeScorerPickId === pick.id) {
-      setActiveScorerPickId(null)
+      chooseScorer(null)
       return
     }
 
     const scorer = picks.find(p => p.id === activeScorerPickId)
-    if (!scorer) { setActiveScorerPickId(null); return }
+    if (!scorer) { chooseScorer(null); return }
 
     // Victim must be opposite team
     if (scorer.teamId === pick.teamId) {
@@ -258,13 +286,19 @@ export default function MatchScorePage() {
         victimTeamId: pick.teamId,
         recordedBy: currentUserId,
       })
-      // Optimistically refresh — realtime will reconcile too
-      const ev = await MatchKOService.listMatchKOEvents(matchId)
-      setEvents(ev)
-      setActiveScorerPickId(null)
+      chooseScorer(null)
     } catch (e) {
       log.error('Record KO failed:', e)
       notify.error('Failed to record KO', friendlyError(e, 'Try again'))
+      return
+    }
+    try {
+      // Optimistically refresh — realtime will reconcile too
+      setEvents(await MatchKOService.listMatchKOEvents(matchId))
+    } catch (e) {
+      // The KO is saved: "failed" would make the coach log it twice.
+      log.warn('Refresh failed:', e)
+      notify.warning('KO saved', 'The KO log did not refresh. Reload the page to see it.')
     }
   }
 
@@ -309,6 +343,7 @@ export default function MatchScorePage() {
           series,
           status: 'completed',
         })
+        chooseScorer(null)
         await saveGameRow()
         notify.success('Match recorded', 'Result saved and standings updated')
         router.push(`/league/${leagueId}/matchup/${matchId}`)
@@ -321,6 +356,7 @@ export default function MatchScorePage() {
         winnerTeamId: winnerId,
         series,
       })
+      chooseScorer(null)
 
       if (res.status === 'confirmed') {
         await saveGameRow()
@@ -400,12 +436,19 @@ export default function MatchScorePage() {
               <span className="min-w-0">
                 Now tap the opponent Pokémon they KO&apos;d
               </span>
-              <Button variant="ghost" size="sm" className="px-2" onClick={() => setActiveScorerPickId(null)}>
+              <Button variant="ghost" size="sm" className="px-2" onClick={() => chooseScorer(null)}>
                 Cancel
               </Button>
             </div>
           )}
         />
+
+        {restored && (
+          <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm">
+            <p>You had chosen {formatPokemonName(picks.find(p => p.id === activeScorerPickId)?.pokemonName ?? '')} as the scorer. Tap the opponent it KO&apos;d.</p>
+            <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => chooseScorer(null)}>Start over</Button>
+          </div>
+        )}
 
         {/* Roster columns */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">

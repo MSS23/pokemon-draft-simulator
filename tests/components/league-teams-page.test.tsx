@@ -79,3 +79,15 @@ it('finds the teams that have a Pokemon, under its slug or its shown name', asyn
   fireEvent.change(find, { target: { value: '' } })
   expect(cards()).toHaveLength(3)
 })
+
+it('reads rosters and standings again on every visit: a trade moved a Pokemon meanwhile', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000 } } }) // as the app's
+  const visit = async () => {
+    render(<QueryClientProvider client={client}><LeagueTeamsPage /></QueryClientProvider>)
+    return within(await screen.findByRole('list', { name: 'Ash roster' }))
+  }
+  expect((await visit()).getByText('Garchomp')).toBeVisible()
+  cleanup()
+  db.picks = [pick(0, 'mr-mime', 30), pick(1, 'garchomp', 5)]
+  expect(await (await visit()).findByText('Mr. Mime')).toBeVisible()
+})

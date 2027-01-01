@@ -77,8 +77,15 @@ function database(dropped: boolean) {
 }
 const show = (Page: ComponentType) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>)
 
-beforeEach(() => database(false))
-afterEach(cleanup)
+class NearAtOnce {
+  constructor(private seen: (entries: object[]) => void) {}
+  observe(target: Element) { this.seen([{ isIntersecting: true, target }]) }
+  unobserve() {}
+  disconnect() {}
+}
+// happy-dom's IntersectionObserver never reports anything; this one says every card is near the screen.
+beforeEach(() => { database(false); vi.stubGlobal('IntersectionObserver', NearAtOnce) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const KO_LISTS: [string, ComponentType][] = [['matchup', MatchupPage], ['score', ScorePage]]
 for (const [state, dropped] of [['before 069, on the roster', false], ['after 069, dropped', true]] as const) {

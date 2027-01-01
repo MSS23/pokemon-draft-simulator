@@ -59,7 +59,6 @@ import { seasonRecord } from '@/lib/league-standings'
 import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { League, Match, Standing, Team, Pick, ExtendedLeagueSettings } from '@/types'
-import type { PickRow } from '@/types/supabase-helpers'
 import type { Announcement } from '@/lib/commissioner-service'
 import { createLogger } from '@/lib/logger'
 import { buildTeamColorMap } from '@/utils/team-colors'
@@ -67,8 +66,7 @@ import { countryFlag } from '@/lib/countries'
 import { LeagueTradeHistory } from '@/components/league/trades/TradeTimeline'
 import { PlayerProfileService } from '@/lib/player-profile-service'
 import { supabase } from '@/lib/supabase'
-import { useAuth } from '@/contexts/AuthContext'
-import { UserSessionService } from '@/lib/user-session'
+import { useViewerId } from '@/hooks/useViewerId'
 
 const log = createLogger('LeaguePage')
 
@@ -105,7 +103,8 @@ export default function LeaguePage() {
   const [isAdvancing, setIsAdvancing] = useState(false)
   const [siblingLeague, setSiblingLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [siblingStandings, setSiblingStandings] = useState<(Standing & { team: Team })[]>([])
-  const [siblingFixtures, setSiblingFixtures] = useState<(Match & { homeTeam: Team; awayTeam: Team })[]>([])
+  /** By week: a late answer never lands under another week's heading. */
+  const [siblingWeeks, setSiblingWeeks] = useState<Record<number, (Match & { homeTeam: Team; awayTeam: Team })[]>>({})
   const [siblingFailed, setSiblingFailed] = useState(false)
   const [playoffTournament, setPlayoffTournament] = useState<Tournament | null>(null)
   const [showStartPlayoffs, setShowStartPlayoffs] = useState(false)
@@ -122,9 +121,7 @@ export default function LeaguePage() {
 
   const [board, setBoard] = useState<'standings' | 'mvp'>('standings')
 
-  const { user } = useAuth()
-  const [guestId, setGuestId] = useState<string | null>(null)
-  const viewerId = user?.id ?? guestId
+  const viewerId = useViewerId()
   const userTeamId = (viewerId && league?.teams.find(t => t.ownerId === viewerId)?.id) || null
   const queryClient = useQueryClient()
 
@@ -181,14 +178,6 @@ export default function LeaguePage() {
     return () => { supabase.removeChannel(channel) }
   }, [leagueId])
 
-  // Signed out, the viewer is the guest of this browser.
-  useEffect(() => {
-    if (user?.id) return
-    let live = true
-    UserSessionService.getOrCreateSession().then(session => { if (live) setGuestId(session.userId) }).catch(() => {})
-    return () => { live = false }
-  }, [user?.id])
-
   useEffect(() => {
     if (!viewerId || !league) return
     let live = true
@@ -234,14 +223,17 @@ export default function LeaguePage() {
         LeagueService.getWeekFixtures(sibling.id, week, sibling),
       ])
       setSiblingStandings(sibStandings)
-      setSiblingFixtures(sibFixtures)
+      setSiblingWeeks(prev => ({ ...prev, [week]: sibFixtures }))
     } catch (err) {
       log.warn('Other conference unavailable:', err)
       setSiblingFailed(true)
     }
   }, [])
 
-  const loadLeagueData = useCallback(async () => {
+  /** `shownWeek`: the week the viewer has open, so a reload does not put the current week's matches under its heading. */
+  const weekAsk = useRef(0)
+  const loadLeagueData = useCallback(async (shownWeek: number | null = null) => {
+    weekAsk.current++
     try {
       setIsLoading(true)
       setError(null)
@@ -281,20 +273,21 @@ export default function LeaguePage() {
         }
       }
 
-      const fixtures = schedule.find(w => w.weekNumber === currentWeek)?.matches ?? []
+      const matchesOf = (week: number) => schedule.find(w => w.weekNumber === week)?.matches ?? []
+      const thisWeek = matchesOf(currentWeek)
       setLeague(leagueData)
       setLeagueSettings(settings)
       setStandings(standingsRows)
       setFullSchedule(schedule)
-      setWeekFixtures(fixtures)
-      setCanAdvance(fixtures.length > 0 && fixtures.every(m => m.status === 'completed'))
+      setWeekFixtures(matchesOf(shownWeek ?? currentWeek))
+      setCanAdvance(thisWeek.length > 0 && thisWeek.every(m => m.status === 'completed'))
       setAnnouncements((leagueData.settings as { announcements?: Announcement[] } | null)?.announcements ?? [])
       setPlayoffTournament(playoffs)
       setSiblingFailed(sibling === 'failed')
       if (sibling !== 'failed') {
         setSiblingLeague(sibling)
         // At the foot of the page, so nothing waits for it.
-        if (sibling) void loadSiblingTables(sibling, currentWeek)
+        if (sibling) void loadSiblingTables(sibling, shownWeek ?? currentWeek)
       }
     } catch (err) {
       log.error('Error loading league data:', err)
@@ -310,6 +303,7 @@ export default function LeaguePage() {
     try {
       setIsAdvancing(true)
       await LeagueService.advanceToNextWeek(leagueId)
+      setViewingWeek(null)
       await loadLeagueData()
     } catch (err) {
       log.error('Error advancing week:', err)
@@ -320,44 +314,47 @@ export default function LeaguePage() {
   }
 
   const currentViewWeek = viewingWeek ?? league?.currentWeek ?? 1
+  const siblingFixtures = siblingWeeks[currentViewWeek] ?? []
 
   const handleChangeWeek = async (newWeek: number) => {
     if (!league || newWeek < 1 || newWeek > league.totalWeeks) return
+    const ask = ++weekAsk.current
     setViewingWeek(newWeek)
     try {
       const [fixtures, sibFixtures] = await Promise.all([
         LeagueService.getWeekFixtures(leagueId, newWeek, league),
         siblingLeague ? LeagueService.getWeekFixtures(siblingLeague.id, newWeek, siblingLeague) : null,
       ])
+      if (sibFixtures) setSiblingWeeks(prev => ({ ...prev, [newWeek]: sibFixtures }))
+      if (ask !== weekAsk.current) return // another week was opened meanwhile
       // Clear cached rosters from previous week
       setFixtureRosters({})
       setWeekFixtures(fixtures)
-      if (sibFixtures) setSiblingFixtures(sibFixtures)
     } catch (err) {
       log.error('Error loading week fixtures:', err)
-      // The matches on screen are still the previous week's, so the heading goes back to it.
-      setViewingWeek(viewingWeek)
+      if (ask !== weekAsk.current) return
+      // The matches on screen are still an earlier week's, so the heading goes back to it.
+      setViewingWeek(weekFixtures[0]?.weekNumber ?? viewingWeek)
       notify.error('Could not open that week', friendlyError(err, 'Try again.'))
     }
   }
 
   const handleRecordMatch = async (match: Match & { homeTeam: Team; awayTeam: Team }) => {
-    const { data: homePicks } = await (await import('@/lib/supabase')).supabase!
-      .from('picks').select('*').eq('team_id', match.homeTeamId)
-    const { data: awayPicks } = await (await import('@/lib/supabase')).supabase!
-      .from('picks').select('*').eq('team_id', match.awayTeamId)
-
-    if (homePicks && awayPicks) {
-      const mapPick = (p: PickRow): Pick => ({
-        id: p.id, draftId: p.draft_id, teamId: p.team_id,
-        pokemonId: p.pokemon_id, pokemonName: p.pokemon_name,
-        cost: p.cost, pickOrder: p.pick_order, round: p.round,
-        createdAt: p.created_at,
-      })
-      setHomeTeamPicks(homePicks.map(mapPick))
-      setAwayTeamPicks(awayPicks.map(mapPick))
-      setSelectedMatch(match)
+    const { data, error } = await supabase!.from('picks').select('*').in('team_id', [match.homeTeamId, match.awayTeamId])
+    if (error) {
+      log.error('Failed to load the rosters to record:', error)
+      notify.error('Could not open the result form', 'The rosters did not load. Try again.')
+      return
     }
+    const picks = data.map((p): Pick => ({
+      id: p.id, draftId: p.draft_id, teamId: p.team_id,
+      pokemonId: p.pokemon_id, pokemonName: p.pokemon_name,
+      cost: p.cost, pickOrder: p.pick_order, round: p.round,
+      createdAt: p.created_at,
+    }))
+    setHomeTeamPicks(picks.filter(p => p.teamId === match.homeTeamId))
+    setAwayTeamPicks(picks.filter(p => p.teamId === match.awayTeamId))
+    setSelectedMatch(match)
   }
 
   if (isLoading || (!error && weekFixtures.length > 0 && !fixtureRosters)) {
@@ -371,7 +368,7 @@ export default function LeaguePage() {
           <CardHeader><CardTitle><h1>Could not open this league</h1></CardTitle></CardHeader>
           <CardContent>
             <p className="text-muted-foreground mb-4">{error || 'League not found'}</p>
-            {error && error !== 'League not found' && <Button onClick={() => void loadLeagueData()} className="mb-2 w-full">Try again</Button>}
+            {error && error !== 'League not found' && <Button onClick={() => void loadLeagueData(viewingWeek)} className="mb-2 w-full">Try again</Button>}
             <Button variant={error && error !== 'League not found' ? 'outline' : 'default'} onClick={() => router.push('/')} className="w-full">
               <ArrowLeft className="h-4 w-4 mr-2" />Go Home
             </Button>
@@ -1001,7 +998,7 @@ export default function LeaguePage() {
         {isConference && siblingFailed && (
           <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
             <span className="min-w-0">{siblingConferenceName} could not be loaded. Its teams are missing from this page, including the MVP table.</span>
-            <Button variant="outline" size="sm" className="h-11 md:h-9" onClick={() => void loadLeagueData()}>Try again</Button>
+            <Button variant="outline" size="sm" className="h-11 md:h-9" onClick={() => void loadLeagueData(viewingWeek)}>Try again</Button>
           </div>
         )}
         {isConference && siblingLeague && siblingStandings.length > 0 && (
@@ -1083,7 +1080,7 @@ export default function LeaguePage() {
             leagueId={leagueId}
             currentSettings={leagueSettings}
             totalWeeks={league.totalWeeks}
-            onSave={() => { setSettingsOpen(false); loadLeagueData() }}
+            onSave={() => { setSettingsOpen(false); loadLeagueData(viewingWeek) }}
           />
         )}
 
@@ -1106,7 +1103,7 @@ export default function LeaguePage() {
             currentUserTeamId={userTeamId}
             isCommissioner={isCommissioner}
             advanceTournamentBracket={league.leagueType === 'knockout'}
-            onSuccess={() => { setSelectedMatch(null); loadLeagueData(); void queryClient.invalidateQueries({ queryKey: ['league-mvp'] }) }}
+            onSuccess={() => { setSelectedMatch(null); loadLeagueData(viewingWeek); void queryClient.invalidateQueries({ queryKey: ['league-mvp'] }) }}
           />
         )}
       </div>

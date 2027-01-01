@@ -265,12 +265,18 @@ export class MatchKOService {
       }
       ids = (picks ?? []).map(p => p.id)
     }
-    if (ids.length === 0) return []
+    return (await this.getPickStatuses(leagueId, ids)).map(status => ({ ...status, teamId }))
+  }
+
+  /** The status records of these picks in a league. `teamId` is the team a Pokemon started with, which a trade does not change. */
+  static async getPickStatuses(leagueId: string, pickIds: string[]): Promise<TeamPokemonStatus[]> {
+    if (!supabase) throw new Error('Supabase client not initialized')
+    if (pickIds.length === 0) return []
 
     const { data, error } = await supabase
       .from('team_pokemon_status')
       .select('id, pick_id, pokemon_id, pokemon_name, team_id, league_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, death_details, notes, created_at, updated_at')
-      .in('pick_id', ids)
+      .in('pick_id', pickIds)
       .eq('league_id', leagueId)
       .order('created_at', { ascending: true })
 
@@ -278,7 +284,7 @@ export class MatchKOService {
       throw new Error(`Failed to get team Pokemon statuses: ${error?.message || 'Unknown error'}`)
     }
 
-    return (data ?? []).map(row => this.mapToTeamPokemonStatus({ ...row, team_id: teamId }))
+    return (data ?? []).map(row => this.mapToTeamPokemonStatus(row))
   }
 
   /**
@@ -410,34 +416,20 @@ export class MatchKOService {
    * @param leagueId - League UUID
    */
   static async getDeathCounts(
-    leagueId: string
+    leagueId: string,
+    pickIds: string[]
   ): Promise<Map<string, number>> {
     if (!supabase) {
       throw new Error('Supabase client not initialized')
     }
+    if (pickIds.length === 0) return new Map()
 
-    // Get all match IDs for this league
-    const { data: matches, error: matchError } = await supabase
-      .from('matches')
-      .select('id')
-      .eq('league_id', leagueId)
-
-    if (matchError) {
-      throw new Error(`Failed to get league matches: ${matchError.message}`)
-    }
-
-    if (!matches || matches.length === 0) {
-      return new Map()
-    }
-
-    const matchIds = matches.map(m => m.id)
-
-    // Query match_pokemon_kos for all league matches.
     // pick_id = the Pokemon that was KO'd/fainted, ko_count = number of faints.
     const { data: koData, error: koError } = await supabase
       .from('match_pokemon_kos')
-      .select('pick_id, ko_count')
-      .in('match_id', matchIds)
+      .select('pick_id, ko_count, matches!inner(league_id)')
+      .eq('matches.league_id', leagueId)
+      .in('pick_id', pickIds)
 
     if (koError) {
       throw new Error(`Failed to get death counts: ${koError.message}`)
@@ -570,7 +562,7 @@ export class MatchKOService {
       .select('game_number, winner_team_id, home_team_score, away_team_score')
       .eq('match_id', matchId)
       .order('game_number', { ascending: true })
-    if (error || !data) return []
+    if (error) throw new Error(`Failed to get match games: ${error.message}`)
     return data.map(g => ({
       gameNumber: g.game_number,
       winnerTeamId: g.winner_team_id,

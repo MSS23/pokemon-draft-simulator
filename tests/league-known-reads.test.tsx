@@ -84,3 +84,18 @@ it('the kill leaders wait until the card is near the screen', async () => {
 it('the rules shown before the reader has loaded are the ones it gives for no settings', () => {
   expect(LEAGUE_RULES_OFF).toEqual(readLeagueRules({}))
 })
+
+it('reads the statuses of both teams at once', async () => {
+  db.tables.team_pokemon_status.push({ id: 'y', pick_id: 'p2', league_id: 'L', team_id: 'b', status: 'dead', total_kos: 0 })
+  expect((await MatchKOService.getPickStatuses('L', ['p1', 'p2'])).map(s => [s.pickId, s.status])).toEqual([['p1', 'alive'], ['p2', 'dead']])
+  expect(await MatchKOService.getPickStatuses('L', [])).toEqual([])
+  expect(db.reads).toEqual(['team_pokemon_status'])
+})
+
+it('counts the faints of a roster in this league only, in one read', async () => {
+  const faint = (pick_id: string, league: string, ko_count = 1) => ({ pick_id, ko_count, 'matches.league_id': league })
+  db.tables.match_pokemon_kos = [faint('p1', 'L', 2), faint('p1', 'L'), faint('p1', 'knockout'), faint('other', 'L')]
+  expect([...await MatchKOService.getDeathCounts('L', ['p1', 'p2'])]).toEqual([['p1', 3]])
+  expect((await MatchKOService.getDeathCounts('L', [])).size).toBe(0)
+  expect(db.reads).toEqual(['match_pokemon_kos'])
+})

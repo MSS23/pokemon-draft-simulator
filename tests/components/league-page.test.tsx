@@ -1,14 +1,16 @@
 /** League hub: the other conference failing to load, and the tiebreak explanations on the table. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const service = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>))
 const notify = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }))
 vi.mock('@/lib/notifications', () => ({ notify }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'A' }), useRouter: () => ({ push: vi.fn() }), usePathname: () => '/league/A', useSearchParams: () => new URLSearchParams() }))
-vi.mock('next/dynamic', () => ({ default: () => () => null }))
-vi.mock('@/lib/supabase', () => ({ supabase: null }))
+// Only the recorder takes onSuccess: its button stands for a saved result.
+vi.mock('next/dynamic', () => ({ default: () => (p: { onSuccess?: () => void }) => (p.onSuccess ? <button onClick={p.onSuccess}>Save result</button> : null) }))
+const db = vi.hoisted(() => ({ client: null as object | null }))
+vi.mock('@/lib/supabase', () => ({ get supabase() { return db.client } }))
 vi.mock('@/lib/league-service', () => ({ LeagueService: service }))
 vi.mock('@/lib/commissioner-service', () => ({ CommissionerService: { getAnnouncements: async () => [] } }))
 vi.mock('@/lib/player-profile-service', () => ({ PlayerProfileService: { getNationalities: async () => new Map() } }))
@@ -31,7 +33,7 @@ beforeEach(() => {
     getWeekFixtures: [], getFullSchedule: [], getLeagueSettings: {}, canAdvanceWeek: false, isLeagueCommissioner: false, getPlayoffState: null, getSiblingConference: null,
   })) service[name] = vi.fn().mockResolvedValue(value)
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); db.client = null })
 
 it('says so when the other conference fails, keeps this one on screen, and retries', async () => {
   service.getSiblingConference.mockRejectedValueOnce(new Error('network'))
@@ -178,4 +180,85 @@ it('fills Record Result on a match card only once the match is due', async () =>
   showPage()
   await screen.findByRole('link', { name: 'Prep this match' })
   expect(filled()).toBe(true)
+})
+
+it('a result recorded in another week keeps that week\'s matches under its heading, and the week advances to the new one', async () => {
+  const channel: object = { on: () => channel, subscribe: () => channel }
+  const rows = Object.assign(Promise.resolve({ data: [], error: null }), { order: async () => ({ data: [], error: null }) })
+  db.client = { channel: () => channel, removeChannel: () => {}, from: () => ({ select: () => ({ eq: () => rows, in: () => rows }) }) }
+  const week1 = { ...fixture('one', 1, 1), status: 'completed' }, week2 = fixture('two', 2, 2)
+  await myLeague([week1, week2])
+  service.isLeagueCommissioner.mockResolvedValue(true)
+  service.advanceToNextWeek = vi.fn().mockResolvedValue(undefined)
+  service.getWeekFixtures.mockImplementation(async (_: string, week: number) => [week1, week2].filter(m => m.weekNumber === week))
+  showPage()
+  const card = async () => (await screen.findByRole('button', { name: 'Next week' })).closest('div.mb-6') as HTMLElement
+  fireEvent.click(await screen.findByRole('button', { name: 'Next week' }))
+  await waitFor(async () => expect(await card()).toHaveTextContent(/Week 2.*Misty/))
+  fireEvent.click(within(await card()).getByRole('button', { name: 'Record Result' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Save result' }))
+  await waitFor(() => expect(service.getFullSchedule).toHaveBeenCalledTimes(2))
+  expect(await card()).toHaveTextContent(/Week 2.*Misty/)
+  expect(await card()).not.toHaveTextContent('Ember Knights')
+  // Back in week 1, which is finished: advancing shows week 2, not the week that was open.
+  fireEvent.click(screen.getByRole('button', { name: 'Previous week' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Advance to Week 2' }))
+  service.getLeague.mockResolvedValue({ ...(await service.getLeague()), currentWeek: 2 })
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getAllByRole('button').at(-1)!)
+  await waitFor(() => expect(service.getFullSchedule).toHaveBeenCalledTimes(3))
+  expect(await card()).toHaveTextContent(/Week 2.*Misty/)
+})
+
+/** Answers each read by hand, in any order. */
+const answers = () => {
+  const open: { id: string; week: number; answer: (rows: unknown[]) => void }[] = []
+  service.getWeekFixtures.mockImplementation((id: string, week: number) => new Promise(answer => { open.push({ id, week, answer }) }))
+  return async (id: string, week: number, rows: unknown[]) => {
+    await waitFor(() => expect(open.some(r => r.id === id && r.week === week)).toBe(true))
+    await act(async () => open.find(r => r.id === id && r.week === week)!.answer(rows))
+  }
+}
+
+it('the other conference\'s first answer, when late, does not land under the week opened meanwhile', async () => {
+  const sibTeams = ['Gary', 'Lance', 'Red'].map((name, i) => ({ id: `b${i}`, name, ownerId: `user_b${i}`, draftOrder: i + 1 }))
+  const other = (id: string, week: number, away: number) => ({ ...fixture(id, week, 1), homeTeamId: 'b0', awayTeamId: `b${away}`, homeTeam: sibTeams[0], awayTeam: sibTeams[away] })
+  service.getFullSchedule.mockResolvedValue([1, 2].map(weekNumber => ({ weekNumber, matches: [fixture(`m${weekNumber}`, weekNumber, weekNumber)] })))
+  service.getSiblingConference.mockResolvedValue({ id: 'B', name: 'Rage B', leagueType: 'split_conference_b', currentWeek: 1, totalWeeks: 3, settings: {}, teams: sibTeams })
+  const answer = answers()
+  showPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Next week' }))
+  await answer('A', 2, [fixture('m2', 2, 2)])
+  await answer('B', 2, [other('o2', 2, 2)])
+  const section = () => screen.getByRole('heading', { name: /Fixtures$/ }).parentElement!
+  await waitFor(() => expect(section()).toHaveTextContent('Red'))
+  await answer('B', 1, [other('o1', 1, 1)])
+  expect(section()).toHaveTextContent('Red')
+  expect(section()).not.toHaveTextContent('Lance')
+})
+
+it('of two weeks opened quickly the last one stays, whichever answers first', async () => {
+  await myLeague([fixture('one', 1, 1), fixture('two', 2, 2), fixture('three', 3, 1)])
+  const answer = answers()
+  showPage()
+  const next = await screen.findByRole('button', { name: 'Next week' })
+  fireEvent.click(next)
+  fireEvent.click(next)
+  await answer('A', 3, [fixture('three', 3, 1)])
+  await answer('A', 2, [fixture('two', 2, 2)])
+  const card = (await screen.findByRole('button', { name: 'Next week' })).closest('div.mb-6')
+  expect(card).toHaveTextContent(/Week 3.*Ember Knights/)
+  expect(card).not.toHaveTextContent('Misty')
+})
+
+it('says so when the rosters to record with cannot be read, instead of an empty form', async () => {
+  const channel: object = { on: () => channel, subscribe: () => channel }
+  const down = { data: null, error: { message: 'down' } }
+  const rows = Object.assign(Promise.resolve(down), { order: async () => ({ data: [], error: null }) })
+  db.client = { channel: () => channel, removeChannel: () => {}, from: () => ({ select: () => ({ eq: () => rows, in: () => rows }) }) }
+  await myLeague([fixture('one', 1, 1)])
+  service.isLeagueCommissioner.mockResolvedValue(true)
+  showPage()
+  fireEvent.click((await screen.findAllByRole('button', { name: /^Record result$/i }))[0])
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Could not open the result form', 'The rosters did not load. Try again.'))
+  expect(screen.queryByRole('button', { name: 'Save result' })).toBeNull()
 })

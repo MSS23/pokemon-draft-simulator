@@ -7,7 +7,7 @@ import { FixtureClock } from '@/components/league/FixtureClock'
 import { RescheduleProposals } from '@/components/league/RescheduleProposals'
 import { matchVideo } from '@/lib/match-video'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
@@ -30,8 +30,10 @@ import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { MatchHistory } from '@/components/league/MatchHistory'
 import { ScoutingHighlights } from '@/components/league/ScoutingHighlights'
 import { SlantedRoster } from '@/components/pokemon/SlantedTypePanel'
+import { NearScreen } from '@/components/league/NearScreen'
 import { KoLine } from '@/components/league/KoLine'
 import { createLogger } from '@/lib/logger'
+import { notify } from '@/lib/notifications'
 
 // Below the rosters, or behind a button: their code (the analysis alone brings the damage calc) never holds up the match.
 const MatchupAnalysis = dynamic(() => import('@/components/league/MatchupAnalysis').then(m => m.MatchupAnalysis), { ssr: false, loading: () => <div className="min-h-screen" /> })
@@ -61,7 +63,6 @@ export default function MatchupPreviewPage() {
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [records, setRecords] = useState<Map<string, string>>(new Map())
-  const { rules: leagueRules } = useLeagueRules(league?.draftId)
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
 
   useEffect(() => {
@@ -73,16 +74,20 @@ export default function MatchupPreviewPage() {
     return () => { live = false }
   }, [user?.id, leagueId, league])
 
+  // Counts the results recorded here. The page reads everything again for one, and stays on screen meanwhile.
+  const [recorded, setRecorded] = useState(0)
+  const quiet = useRef(false)
   useEffect(() => {
     let live = true
+    const refresh = quiet.current
+    quiet.current = false
     const load = async () => {
       try {
-        setIsLoading(true)
-        // All at once; the records and the per-game results are best-effort (a cross-conference opponent may have no standings row here).
+        if (!refresh) setIsLoading(true)
+        // All at once; the records are best-effort (a cross-conference opponent may have no standings row here).
         const first = supabase && {
           match: supabase.from('matches').select('*').eq('id', matchId).single().then(answer => answer),
           records: LeagueService.getStandings(leagueId, null).then(rows => new Map(rows.map(r => [r.teamId, seasonRecord(r)]))).catch(() => new Map<string, string>()),
-          games: MatchKOService.getMatchGames(matchId).catch(() => []),
         }
         const leagueData = await LeagueService.getLeague(leagueId)
         if (!live) return
@@ -104,7 +109,7 @@ export default function MatchupPreviewPage() {
           if (teamError) throw new Error('Could not load this match. Try again.')
           return row ? mapTeamRowFull(row) : null
         }
-        const [homeTeam, awayTeam, { data: picks }, formatId, seasonRecords, games] = await Promise.all([
+        const [homeTeam, awayTeam, { data: picks, error: picksError }, formatId, seasonRecords, games] = await Promise.all([
           resolveTeam(matchData.home_team_id),
           resolveTeam(matchData.away_team_id),
           supabase
@@ -114,9 +119,11 @@ export default function MatchupPreviewPage() {
             .order('pick_order', { ascending: true }),
           loadPublicFormatId(leagueData).catch(() => null),
           first.records,
-          first.games,
+          // Before the match is over there are none to show.
+          matchData.status === 'completed' ? MatchKOService.getMatchGames(matchId) : [],
         ])
         if (!live) return
+        if (picksError) throw picksError
         if (!homeTeam || !awayTeam) { leaveUnreadable(`/league/${leagueId}`); return }
 
         const [fullMatch] = await LeagueService.addGameWins([{
@@ -164,12 +171,11 @@ export default function MatchupPreviewPage() {
 
         // KOs and availability on the panels, best-effort: the rosters do not wait for them.
         setStatuses([])
-        for (const team of [homeTeam, awayTeam]) {
-          MatchKOService.getTeamPokemonStatuses(team.id, leagueId, allPicks.filter(p => p.teamId === team.id).map(p => p.id))
-            .then(rows => { if (live) setStatuses(prev => [...prev, ...rows]) }).catch(() => {})
-        }
+        MatchKOService.getPickStatuses(leagueId, allPicks.map(p => p.id))
+          .then(rows => { if (live) setStatuses(rows) }).catch(() => {})
       } catch (err) {
         log.error('Failed to load matchup:', err)
+        if (live && refresh) notify.warning('Result saved', 'This page did not refresh. Reload it to see the result.')
       } finally {
         if (live) setIsLoading(false)
       }
@@ -177,7 +183,7 @@ export default function MatchupPreviewPage() {
 
     void load()
     return () => { live = false }
-  }, [leagueId, matchId, leaveUnreadable])
+  }, [leagueId, matchId, leaveUnreadable, recorded])
 
   const teamColorMap = useMemo(() => {
     if (!league) return new Map<string, TeamColorSet>()
@@ -223,15 +229,9 @@ export default function MatchupPreviewPage() {
       onChange={next => setMatch(prev => (prev ? { ...prev, scheduledDate: next.scheduledDate, notes: next.notes } : prev))}
     />
   )
-  const cardTeam = (team: Team, picks: Pick[]) => {
-    const captains = leagueRules.teraCaptainDeclarations[team.id]?.pickIds ?? []
-    return {
-      name: team.name,
-      record: records.get(team.id) ?? '',
-      color: teamColorMap.get(team.id)?.hex ?? '#f43f5e',
-      mons: picks.map(p => ({ id: p.pokemonId, name: p.pokemonName, captain: captains.includes(p.id) })),
-    }
-  }
+  const cardTeam = (team: Team, picks: Pick[]) => ({
+    team, picks, record: records.get(team.id) ?? '', color: teamColorMap.get(team.id)?.hex ?? '#f43f5e',
+  })
   const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (!!currentUserTeamId || isCommissioner)
   // Prep comes first until the match is due, then recording it does. The commissioner of a match has nothing to prep.
   const recordFirst = canRecord && (!mySide || isMatchDue(match, league.currentWeek || 1))
@@ -310,7 +310,8 @@ export default function MatchupPreviewPage() {
             <p className="rounded-xl border bg-card p-4 text-sm">
               Base stats, speed tiers, damage calculator and type charts for this match are in <Link href={prepHref} className="font-semibold text-primary underline-offset-2 hover:underline">Matchup Prep</Link>.
             </p>
-            <KOBreakdownCard
+            <NearScreen className="min-h-44"><KOBreakdownCard
+              key={recorded}
               matchId={matchId}
               homeTeamId={match.homeTeamId}
               awayTeamId={match.awayTeamId}
@@ -318,16 +319,15 @@ export default function MatchupPreviewPage() {
               awayTeamName={match.awayTeam.name}
               onScoreLive={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
               canScore={canRecord}
-            />
+            /></NearScreen>
           </> : <>
             <SpectatorMatch key={match.id} match={match} settings={league.settings} />
             <MatchupAnalysis home={{ team: match.homeTeam, picks: homePicks }} away={{ team: match.awayTeam, picks: awayPicks }} />
           </>}
 
-          <div>
-            <ShareCard title="Matchup card" summary="A picture of this week's matchup, to post anywhere."
-              card={{ kind: 'matchup', league: league.name, week: match.weekNumber, home: cardTeam(match.homeTeam, homePicks), away: cardTeam(match.awayTeam, awayPicks) }} />
-          </div>
+          <NearScreen className="min-h-96">
+            <MatchupCard league={league} week={match.weekNumber} home={cardTeam(match.homeTeam, homePicks)} away={cardTeam(match.awayTeam, awayPicks)} />
+          </NearScreen>
         </div>
       </div>
 
@@ -343,11 +343,27 @@ export default function MatchupPreviewPage() {
           isCommissioner={isCommissioner}
           onSuccess={() => {
             setShowRecorder(false)
-            router.refresh()
+            quiet.current = true
+            setRecorded(n => n + 1)
           }}
         />
       )}
     </div>
+  )
+}
+
+type CardTeam = { team: Team; picks: Pick[]; record: string; color: string }
+
+/** The picture to share. It alone needs the Tera Captains. */
+function MatchupCard({ league, week, home, away }: { league: League; week: number; home: CardTeam; away: CardTeam }) {
+  const { rules } = useLeagueRules(league.draftId)
+  const side = ({ team, picks, record, color }: CardTeam) => {
+    const captains = rules.teraCaptainDeclarations[team.id]?.pickIds ?? []
+    return { name: team.name, record, color, mons: picks.map(p => ({ id: p.pokemonId, name: p.pokemonName, captain: captains.includes(p.id) })) }
+  }
+  return (
+    <ShareCard title="Matchup card" summary="A picture of this week's matchup, to post anywhere."
+      card={{ kind: 'matchup', league: league.name, week, home: side(home), away: side(away) }} />
   )
 }
 

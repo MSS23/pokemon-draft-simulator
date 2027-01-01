@@ -12,18 +12,21 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { reportedSeries } from '@/lib/league-standings'
 import { LeagueNav } from '@/components/league/LeagueNav'
+import { NearScreen } from '@/components/league/NearScreen'
+import { LoadingLine } from '@/components/team-hq/ui'
 import { TeamBrings, type Fixture } from '@/components/league/TeamBrings'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
-import { LeagueStatsService } from '@/lib/league-stats-service'
+import { LeagueStatsService, teamForm } from '@/lib/league-stats-service'
 import { MatchKOService } from '@/lib/match-ko-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { useAuth } from '@/contexts/AuthContext'
@@ -50,10 +53,7 @@ import {
   Hammer,
   NotebookPen,
 } from 'lucide-react'
-import type {
-  AdvancedTeamStats,
-  TeamFormIndicator
-} from '@/lib/league-stats-service'
+import type { TeamFormIndicator } from '@/lib/league-stats-service'
 import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
@@ -81,11 +81,13 @@ export default function TeamDetailPage() {
 
   const [team, setTeam] = useState<Team | null>(null)
   const [picks, setPicks] = useState<Pick[]>([])
-  const [stats, setStats] = useState<AdvancedTeamStats | null>(null)
+  const [record, setRecord] = useState({ wins: 0, losses: 0, draws: 0 })
+  const [statusByPick, setStatusByPick] = useState<Map<string | null, string>>(new Map())
+  const [tab, setTab] = useState('roster')
   const [form, setForm] = useState<TeamFormIndicator | null>(null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [analysis, setAnalysis] = useState<any>(null)
-  const [pokemonKOStats, setPokemonKOStats] = useState<Map<string, { kills: number; deaths: number; matchesPlayed: number }>>(new Map())
+  const [pokemonKOStats, setPokemonKOStats] = useState<Map<string | null, { kills: number; deaths: number; matchesPlayed: number }>>(new Map())
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
@@ -103,6 +105,10 @@ export default function TeamDetailPage() {
   // My next open match decides which of my builds the roster shows. All of this is my own private prep.
   const [nextMatch, setNextMatch] = useState<Fixture | null>(null)
   const isOwner = viewerRole === 'owner'
+  // Only the owner's Stats tab shows these, so they are read when it opens.
+  const { data: stats, isError: statsFailed, refetch: readStats } = useQuery({
+    queryKey: ['team-stats', teamId], queryFn: () => LeagueStatsService.getAdvancedTeamStats(teamId), enabled: isOwner && tab === 'stats', staleTime: 0,
+  })
   const prepStore = isOwner && authUser ? `prep:${leagueId}:${authUser.id}` : null
   const [rawBuild] = usePrepState<unknown>(prepStore && nextMatch && `${prepStore}:build:${teamId}:${nextMatch.opponentId}`, null)
   const [rawNotes] = usePrepState<unknown>(nextMatch && matchupNotesKey(prepStore, teamId, nextMatch.opponentId), null)
@@ -127,11 +133,12 @@ export default function TeamDetailPage() {
       if (!supabase) throw new Error('Supabase not available')
 
       const readPicks = async () => {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('picks')
           .select('*')
           .eq('team_id', teamId)
           .order('pick_order', { ascending: true })
+        if (error) throw new Error('Could not load the roster.')
         return (data || []).map((p): Pick => ({
           id: p.id,
           draftId: p.draft_id,
@@ -146,45 +153,55 @@ export default function TeamDetailPage() {
         }))
       }
       const picksRead = readPicks()
-      const readKOStats = async () => {
-        const [teamStatuses, deathCounts] = await Promise.all([
-          picksRead.then(roster => MatchKOService.getTeamPokemonStatuses(teamId, leagueId, roster.map(p => p.id))),
-          MatchKOService.getDeathCounts(leagueId),
-        ])
-        return new Map(teamStatuses.flatMap(({ pickId, totalKos, matchesPlayed }) => (pickId
-          ? [[pickId, { kills: totalKos, deaths: deathCounts.get(pickId) || 0, matchesPlayed }] as const]
-          : [])))
+      const pickIds = picksRead.then(roster => roster.map(p => p.id))
+      const readTeam = async (league: Promise<{ teams: Team[] } | null>) => {
+        const listed = (await league)?.teams.find(t => t.id === teamId)
+        if (listed) return listed
+        // The league could not be read, or this team is from the other conference.
+        const { data, error } = await supabase.from('teams').select('*').eq('id', teamId).single()
+        if (error) throw error.code === 'PGRST116' ? new Error('Team not found') : error
+        return mapTeamRowFull(data as Parameters<typeof mapTeamRowFull>[0])
+      }
+      const readRecord = async () => {
+        // A team can have a row in more than one league: the latest one counts.
+        const { data, error } = await supabase.from('standings').select('wins, losses, draws').eq('team_id', teamId)
+          .order('updated_at', { ascending: false }).limit(1).maybeSingle()
+        if (error) throw new Error('Could not load the team stats.')
+        return { wins: data?.wins ?? 0, losses: data?.losses ?? 0, draws: data?.draws ?? 0 }
       }
       const readMatches = async () => {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('matches')
           .select('id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes')
           .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
           .eq('league_id', leagueId)
           .order('week_number', { ascending: false })
+        if (error) throw new Error('Could not load the matches.')
         return data ?? []
       }
 
-      // All at once. Only the team and its stats can fail the page.
-      const [teamRow, roster, statsData, koStats, matchRows, leagueData] = await Promise.all([
-        supabase.from('teams').select('*').eq('id', teamId).single(),
+      // Header, tabs, opponent names and "Opponent": the page still works without it.
+      const leagueRead = LeagueService.getLeague(leagueId).catch(err => { log.error('Failed to load the league header:', err); return null })
+      // All at once. Only the league and the faint counts can fail without an error page.
+      const rest = Promise.all([
         picksRead,
-        // A failure is thrown below, after "no such team" has had its say.
-        LeagueStatsService.getAdvancedTeamStats(teamId).catch((err: unknown) => ({ failed: err })),
-        readKOStats().catch(err => { log.warn('Failed to load KO stats:', err); return new Map<string, never>() }),
+        readRecord(),
+        pickIds.then(ids => MatchKOService.getPickStatuses(leagueId, ids)),
+        pickIds.then(ids => MatchKOService.getDeathCounts(leagueId, ids)).catch(err => { log.warn('Failed to load faint counts:', err); return null }),
         readMatches(),
-        // Header, tabs, opponent names and "Opponent": the page still works without it.
-        LeagueService.getLeague(leagueId).catch(err => { log.error('Failed to load the league header:', err); return null }),
+        leagueRead,
       ])
-      if (teamRow.error) throw teamRow.error.code === 'PGRST116' ? new Error('Team not found') : teamRow.error
-      if (statsData && 'failed' in statsData) throw statsData.failed
+      void rest.catch(() => {}) // "no such team" has its say first
+      const teamData = await readTeam(leagueRead)
+      const [roster, standing, statuses, deathCounts, matchRows, leagueData] = await rest
 
       // A cross-conference opponent is not in this league's team list.
       const names = new Map((leagueData?.teams ?? []).map(t => [t.id, t.name]))
       const opponentOf = (m: typeof matchRows[number]) => (m.home_team_id === teamId ? m.away_team_id : m.home_team_id)
       const unnamed = [...new Set(matchRows.map(opponentOf))].filter(id => !names.has(id))
       if (unnamed.length > 0) {
-        const { data: others } = await supabase.from('teams').select('id, name').in('id', unnamed)
+        const { data: others, error } = await supabase.from('teams').select('id, name').in('id', unnamed)
+        if (error) throw new Error('Could not load the matches.')
         for (const t of others ?? []) names.set(t.id, t.name)
       }
       const toFixture = (m: typeof matchRows[number]): Fixture => ({
@@ -193,17 +210,20 @@ export default function TeamDetailPage() {
       // Latest week first, so the last open one is next.
       const next = matchRows.filter(m => m.status === 'scheduled' || m.status === 'in_progress').at(-1)
 
-      setTeam(mapTeamRowFull(teamRow.data as Parameters<typeof mapTeamRowFull>[0]))
+      setTeam(teamData)
       setLeague(leagueData)
       setPicks(roster)
-      setStats(statsData)
-      setPokemonKOStats(koStats)
+      setRecord(standing)
+      setStatusByPick(new Map(statuses.map(s => [s.pickId, s.status])))
+      // Without the faints no panel claims a count.
+      setPokemonKOStats(new Map(deathCounts ? statuses.map(s => [s.pickId, { kills: s.totalKos, deaths: deathCounts.get(s.pickId ?? '') ?? 0, matchesPlayed: s.matchesPlayed }]) : []))
       setFixtures(matchRows.filter(m => m.status !== 'cancelled').map(toFixture))
       setNextMatch(next ? toFixture(next) : null)
       setMatchHistory([])
 
       // The History tab: nothing on the first screen waits for it.
       const completed = matchRows.filter(m => m.status === 'completed')
+      setForm(teamForm(teamId, teamData.name, completed))
       LeagueService.addGameWins(completed.map(m => ({ id: m.id, notes: m.notes, status: m.status,
         homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
         winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })))
@@ -229,19 +249,8 @@ export default function TeamDetailPage() {
     loadTeamData()
   }, [loadTeamData])
 
-  // Form is on the owner's Stats tab. Best-effort: without it the card is left out.
-  const teamName = team?.name
-  useEffect(() => {
-    if (!isOwner || !teamName) return
-    let live = true
-    LeagueStatsService.getTeamForm(teamId, undefined, teamName).catch(() => null).then(found => { if (live) setForm(found) })
-    return () => { live = false }
-  }, [isOwner, teamId, teamName])
-
   // The server checks who may ask.
   const handleAnalyzeTeam = async () => {
-    if (!stats) return
-
     try {
       setIsAnalyzing(true)
 
@@ -297,7 +306,7 @@ export default function TeamDetailPage() {
     )
   }
 
-  if (error || !team || !stats) {
+  if (error || !team) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
@@ -323,6 +332,8 @@ export default function TeamDetailPage() {
     return 'text-muted-foreground'
   }
 
+  // A free agent claimed mid-season has no status row yet and is alive.
+  const inState = (state: string) => picks.filter(p => (statusByPick.get(p.id) ?? 'alive') === state).length
   const buildHref = `/league/${leagueId}/prep?tab=build&team=${teamId}${nextMatch ? `&opponent=${nextMatch.opponentId}` : ''}`
   const exportProps = {
     teamName: team.name,
@@ -470,7 +481,7 @@ export default function TeamDetailPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground truncate">
-              {stats.wins}-{stats.losses}-{stats.draws} &middot; {viewerRole === 'owner' ? 'Your team' : viewerRole === 'opponent' ? 'Opponent' : 'Spectator view'}
+              {record.wins}-{record.losses}-{record.draws} &middot; {viewerRole === 'owner' ? 'Your team' : viewerRole === 'opponent' ? 'Opponent' : 'Spectator view'}
               {team.coachDisplayName && <> &middot; Coach: {team.coachDisplayName}</>}
               {team.discordHandle && <> &middot; @{team.discordHandle}</>}
             </p>
@@ -489,7 +500,7 @@ export default function TeamDetailPage() {
 
 
         {/* Detailed Stats Tabs */}
-        <Tabs defaultValue="roster" className="space-y-4">
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
           <TabsList className={`grid w-full h-auto max-sm:[&>button]:min-h-11 max-sm:[&>button]:px-1 ${viewerRole === 'owner' ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <TabsTrigger value="roster">Roster</TabsTrigger>
             {viewerRole === 'owner' && (
@@ -505,7 +516,7 @@ export default function TeamDetailPage() {
                 <div className="min-w-0">
                   <h3 id="roster-title" className="section-heading">{isOwner ? 'My roster' : 'Full roster'}</h3>
                   <p className="text-sm text-muted-foreground">
-                    {stats.activePokemon} active • {stats.faintedPokemon} fainted • {stats.deadPokemon} dead
+                    {inState('alive')} active • {inState('fainted')} fainted • {inState('dead')} dead
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 [&_a]:min-h-11 [&_button]:min-h-11 max-sm:w-full max-sm:[&>*]:flex-1">
@@ -538,8 +549,10 @@ export default function TeamDetailPage() {
                 </p>
               )}
             </section>
-            <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={isOwner} />
-            <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
+            <NearScreen className="space-y-4">
+              <TeraCaptainsCard draftId={team.draftId} teamId={teamId} picks={picks} isOwner={isOwner} />
+              <TeamBrings fixtures={fixtures} picks={picks} teamId={teamId} leagueId={leagueId} userId={authUser?.id} />
+            </NearScreen>
           </TabsContent>
 
           {/* Advanced Stats Tab */}
@@ -657,7 +670,13 @@ export default function TeamDetailPage() {
         )}
 
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {!stats ? (
+              <div className="min-h-[28rem]">
+                {statsFailed
+                  ? <p role="alert" className="text-sm">The stats could not be loaded. <Button variant="outline" size="sm" className="ml-2 min-h-11" onClick={() => void readStats()}>Try again</Button></p>
+                  : <LoadingLine text="Loading stats…" />}
+              </div>
+            ) : <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -750,13 +769,13 @@ export default function TeamDetailPage() {
                   </div>
                 </CardContent>
               </Card>
-            </div>
+            </div>}
           </TabsContent>
 
           {/* Match History Tab */}
           <TabsContent value="history" className="space-y-3">
         {/* Form Indicator */}
-        {form && form.form.length > 0 && (
+        {isOwner && form && form.form.length > 0 && (
           <Card className="mb-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

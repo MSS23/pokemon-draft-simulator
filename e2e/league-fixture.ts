@@ -86,7 +86,8 @@ export const tables: Record<string, object[]> = {
   standings,
   drafts: [{ id: DRAFT_ID, settings: { maxPokemonPerTeam: 12 }, host_id: 'owner-1' }],
   leagues: [league],
-  league_teams: teams.map((team) => ({ league_id: LEAGUE_ID, team_id: team.id, team, league })),
+  // `leagues` and 'teams.owner_id' are what the sidebar asks for: the leagues of the teams an account owns.
+  league_teams: teams.map((team) => ({ league_id: LEAGUE_ID, team_id: team.id, team, league, leagues: league, 'teams.owner_id': team.owner_id })),
   // Three incoming offers: cards, tags and Accept buttons to scroll under the bar.
   trades: [1, 2, 3].map((t) => ({
     id: `trade-${t}`, league_id: LEAGUE_ID, week_number: 4, team_a_id: teamId(t), team_b_id: MY_TEAM,

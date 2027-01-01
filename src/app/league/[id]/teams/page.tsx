@@ -53,12 +53,13 @@ const fieldClass = 'h-11 w-full text-base sm:text-sm'
 export default function LeagueTeamsPage() {
   const leagueId = useParams().id as string
   const viewerId = useViewerId()
-  const { data, isPending, isError, refetch } = useQuery({ queryKey: ['league-teams', leagueId], queryFn: () => loadTeams(leagueId) })
+  // Always stale: a trade, claim or result on another page changes the rosters and the table.
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: ['league-teams', leagueId], queryFn: () => loadTeams(leagueId), staleTime: 0 })
   const [sort, setSort] = useState<Sort>('standings')
   const [search, setSearch] = useState('')
 
   if (isPending) return <LoadingScreen title="Loading teams..." description="Fetching every roster." />
-  if (isError || !data) {
+  if (!data) {
     return (
       <div className="page-reading text-center">
         <h1 className="font-sans text-sm tracking-normal text-muted-foreground">{isError ? 'Could not load the teams.' : 'League not found.'}</h1>

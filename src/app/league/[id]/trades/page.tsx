@@ -173,12 +173,13 @@ export default function TradesPage() {
         // Load all picks for all teams
         if (supabase) {
           const teamIds = leagueData.teams.map(t => t.id)
-          const { data: picks } = await supabase
+          const { data: picks, error: picksError } = await supabase
             .from('picks')
             .select('*')
             .in('team_id', teamIds)
             .order('pick_order', { ascending: true })
 
+          if (picksError) setLoadFailed(true)
           if (picks) {
             setAllPicks(toPicks(picks, leagueData.teams))
           }

@@ -17,7 +17,9 @@ const realtime = vi.hoisted(() => ({ nudge: () => {} }))
 vi.mock('@/lib/supabase', () => ({ prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }), supabase: { removeChannel: async () => {}, channel: () => { const c = { state: 'closed', on: (_: string, __: unknown, cb: () => void) => { realtime.nudge = cb; return c }, subscribe: () => c }; return c }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings: draft.settings, ruleset: 'vgc-reg-md', custom_format_id: draft.customFormatId }, error: null }) }) }) }) } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/components/league/LeagueNav', () => ({ LeagueNav: () => null }))
-vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: () => ({ data: pool, isLoading: false }) }))
+// As the real hook: without a format there is nothing to read.
+const list = vi.hoisted(() => ({ failed: false, refetch: vi.fn() }))
+vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: (formatId?: string, customId?: string) => ({ data: list.failed || !(formatId || customId) ? undefined : pool, isLoading: false, refetch: list.refetch }) }))
 vi.mock('@/lib/pokemon-api', async importOriginal => {
   const { readFileSync } = await import('node:fs')
   const json = (f: string) => JSON.parse(readFileSync(`${process.cwd()}/public/data/${f}.json`, 'utf8'))
@@ -38,6 +40,7 @@ const claim = (id: string, teamId: string, mon: string, name: string, drop: stri
 let claims: ReturnType<typeof claim>[]
 beforeEach(() => {
   vi.clearAllMocks()
+  list.failed = false
   draft.settings = {}
   draft.customFormatId = null
   claims = [claim('c2', 'me', '2', 'arcanine', 'p2', 2), claim('c1', 'me', '1', 'garchomp', 'p1', 1), claim('x', 'rival', '1', 'garchomp', 'r1', 1)]
@@ -341,4 +344,17 @@ describe('separately priced formes', () => {
     expect(await screen.findByText('Mega Charizard X was just taken. Choose another Pokémon.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Queue claim/ })).toBeDisabled()
   })
+})
+
+it('reads a pool that did not load again on "Try again"', async () => {
+  list.failed = true
+  const { rerender } = render(<FreeAgentsPage />)
+  const again = await screen.findByRole('button', { name: 'Try again' })
+  expect(again.closest('[role=alert]')).toHaveTextContent('The Pokemon list could not be loaded')
+  list.refetch.mockImplementation(() => { list.failed = false })
+  fireEvent.click(again)
+  expect(list.refetch).toHaveBeenCalledOnce()
+  rerender(<QueryClientProvider client={new QueryClient()}><FreeAgentsPage /></QueryClientProvider>)
+  expect((await screen.findAllByText('Arcanine')).length).toBeGreaterThan(0)
+  expect(screen.queryByText(/could not be loaded/)).toBeNull()
 })

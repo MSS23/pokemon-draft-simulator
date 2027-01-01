@@ -151,6 +151,7 @@ test('phase 2a: the main button follows the match, and only visitors get the ana
   await expect(banner(page).getByRole('link', { name: 'Prep this match' })).toBeVisible()
   await expect(quiet.getByRole('link', { name: 'Prep this match' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Matchup analysis' })).toHaveCount(0)
+  await page.locator('#scouting-highlights').scrollIntoViewIfNeeded() // it loads when it is near the screen
   await expect(page.locator('[data-scouting="Ember Knights"]')).toContainText('Brought most')
   await expect(page.locator('[data-last-meeting]')).toContainText('Week 1')
 
