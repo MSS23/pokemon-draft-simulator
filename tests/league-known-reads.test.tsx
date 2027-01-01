@@ -23,7 +23,7 @@ const getLeaguePokemonStats = vi.hoisted(() => vi.fn(async () => []))
 vi.mock('@/lib/league-stats-service', () => ({ LeagueStatsService: { getLeaguePokemonStats } }))
 
 import { KillLeadersCard } from '@/components/league/KillLeadersCard'
-import { NO_RULES } from '@/hooks/useLeagueRules'
+import { LEAGUE_RULES_OFF } from '@/lib/league-rules/off'
 import { readLeagueRules } from '@/lib/league-rules/schema'
 import { LeagueService } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
@@ -82,5 +82,5 @@ it('the kill leaders wait until the card is near the screen', async () => {
 })
 
 it('the rules shown before the reader has loaded are the ones it gives for no settings', () => {
-  expect(NO_RULES).toEqual(readLeagueRules({}))
+  expect(LEAGUE_RULES_OFF).toEqual(readLeagueRules({}))
 })
