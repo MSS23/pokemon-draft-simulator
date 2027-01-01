@@ -66,8 +66,8 @@ Load times of the main screens on a slow phone: `e2e/perf.gate.ts` (measures onl
 
 ## Input, waits and room creation
 
-- **Unsent input** (`src/lib/unsent-input.ts`): per account in localStorage (`unsent:<account>:...`), cleared once sent, read back through a validator (`readSetup`, `readGames`). Never store a password or webhook there.
-- **Room creation:** `createRoomOnce` (`src/lib/room-create.ts`) gives identical requests one row id. The row a route writes last (host participant, league) marks a room as finished: keep it last.
+- **Unsent input** (`src/lib/unsent-input.ts`): per account in localStorage (`unsent:<account>:...`), cleared once sent, read back through a validator (`readSetup`, `readGames`). Never store a password or webhook there. After sending, call `clearSent(...)` (clears only what was sent), never `saveUnsent(..., null)`. Match reports are read only by `readReport` (`src/lib/unsent-report.ts`); `base` is the submission the report was based on, and a newer one is never overwritten unless the coach chooses to.
+- **Room creation:** `createRoomOnce` (`src/lib/room-create.ts`) gives identical requests one row id. The row a route writes last (host participant, league) marks a room as finished: keep it last. After a failed last insert call `readFinished` before any rollback, and answer `stillCreating()` when the outcome is unknown. Keep `maxDuration` (30 s) below `ABANDONED_MS` (40 s). Every create form sends `attemptToken(...)`, calls `attemptDone(...)` after a success and keeps its button disabled then.
 - **Waits on Clerk:** never without a limit. Use `useLate(loading)` or `<LoadingScreen waitingForSignIn>`.
 - **League robots:** `leagueRobots(id)` indexes public leagues only. Private, missing and failed answers stay identical.
 - **Settings page:** saves only fields changed in this tab; `chosenVisibility` is the only visibility value ever saved.
