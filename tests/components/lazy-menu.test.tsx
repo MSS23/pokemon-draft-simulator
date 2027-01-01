@@ -35,6 +35,21 @@ describe('menus that load on their first click', () => {
     fireEvent.keyDown(item, { key: 'Escape' })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Toggle theme' })).toHaveFocus())
   })
+
+  it.each(['ArrowDown', 'Enter', ' '])('opens the theme menu on its first item with the key "%s"', async key => {
+    render(<ThemeToggle />)
+    const button = screen.getByRole('button', { name: 'Toggle theme' })
+    button.focus()
+    expect(fireEvent.keyDown(button, { key })).toBe(false) // or the page scrolls
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Light/ })).toHaveFocus())
+  })
+
+  it('leaves the keys of a dialog button to the browser, which turns Enter and Space into a click', () => {
+    const load = vi.fn(async () => Part)
+    render(<LazyMenu load={load} popup="dialog"><button>Open</button></LazyMenu>)
+    for (const key of ['ArrowDown', 'Enter', ' ']) expect(fireEvent.keyDown(screen.getByRole('button'), { key })).toBe(true)
+    expect(load).not.toHaveBeenCalled()
+  })
 })
 
 describe('TourProvider', () => {
