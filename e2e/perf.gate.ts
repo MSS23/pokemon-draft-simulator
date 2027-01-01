@@ -48,6 +48,8 @@ for (const { name, path, ready, mock, signedIn } of SCREENS.filter((s) => !ONLY 
       const page = await context.newPage()
       // Clerk answers: blocked, every first read would wait out the 5 s limit, which no normal visitor does.
       await stubClerk(page, signedIn ? 'misty' : null)
+      // What Clerk's server leaves with everybody who was here before and is signed out.
+      if (!signedIn) await context.addCookies([{ name: '__client_uat', value: '0', url: baseURL! }])
       await blockRemote(page, baseURL)
       await mock(page)
       let reads = 0

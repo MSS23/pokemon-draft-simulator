@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockDraft } from './draft-fixture'
+import { mockDraft, ROOM } from './draft-fixture'
 import { blockRemote } from './gate-page'
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=', 'base64')
@@ -53,3 +53,14 @@ for (const [width, height] of [[390, 844], [1280, 720]]) {
     }), { timeout: 15_000 }).toEqual({ images: cards, bad: [] })
   })
 }
+
+test('a visitor whose Clerk cookie says signed out reads the draft without waiting for Clerk', async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: '__client_uat', value: '0', url: baseURL! }])
+  await blockRemote(page, baseURL)
+  await mockDraft(page)
+  // Clerk is blocked here: a read that waits for it goes out after 5 seconds.
+  const read = page.waitForRequest((request) => request.url().includes('/rest/v1/drafts'))
+  await page.goto(`/spectate/${ROOM}`, { waitUntil: 'commit' })
+  await read
+  expect(await page.evaluate(() => performance.now())).toBeLessThan(4500)
+})

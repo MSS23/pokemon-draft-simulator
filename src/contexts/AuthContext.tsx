@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useCallback } from 'react'
 import { useUser, useClerk } from '@clerk/nextjs'
+import { checkSignedOutReads } from '@/lib/clerk-supabase-token'
 import { claimWizard } from '@/lib/wizard-storage'
 import { turnOffPush } from '@/lib/push-notifications'
 
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const userId = clerkUser?.id ?? null
   useEffect(() => {
     if (!isLoaded) return
+    checkSignedOutReads(!!userId)
     claimWizard(userId)
     void turnOffPush(userId).catch(() => {}) // tried again on the next page load
   }, [isLoaded, userId])

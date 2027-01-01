@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js'
-import { CLERK_SUPABASE_JWT_TEMPLATE } from './clerk-supabase-template'
+import { fetchWithRealToken, getClerkSupabaseToken, getRequestToken } from './clerk-supabase-token'
 import { createRealtimeTokenRefresher } from './realtime-token-refresh'
 import type { DraftSettings, LeagueSettings, SpectatorEventMetadata } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
@@ -1879,55 +1879,6 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/**
- * Bridge Clerk → Supabase: when a user is signed into Clerk, every Supabase
- * request carries the normal Clerk session token. Supabase must have Clerk
- * enabled as a third-party auth provider so PostgREST can validate it.
- *
- * The callback is non-throwing — if Clerk isn't loaded (SSR, anon visitor,
- * or no active session) we return null and Supabase falls back to the anon key.
- */
-let clerkNeverLoaded = false
-
-let bridgeWarned = false
-
-async function getClerkSupabaseToken(): Promise<string | null> {
-  if (typeof window === 'undefined') return null
-  type ClerkLike = {
-    loaded?: boolean
-    session?: {
-      getToken: (opts?: { template?: string }) => Promise<string | null>
-    }
-  }
-  const w = window as unknown as { Clerk?: ClerkLike }
-  // Clerk JS boots after first paint. Without this wait the page's first
-  // PostgREST calls go out with the anon key, a private draft returns no rows
-  // and the UI latches "Draft room not found" even though the user is signed in.
-  // ponytail: 50ms poll up to 5s, then give up for the session (anon/guest mode).
-  for (let i = 0; i < 100 && !w.Clerk?.loaded && !clerkNeverLoaded; i++) {
-    await new Promise((r) => setTimeout(r, 50))
-  }
-  if (!w.Clerk?.loaded) clerkNeverLoaded = true
-  const clerk = w.Clerk
-  if (!clerk?.session) return null
-  try {
-    // The plain session token has no `role` claim, so PostgREST would run every
-    // request as `anon`. The template adds `role: authenticated`; Clerk caches
-    // template tokens like session tokens, so this is not an extra round-trip
-    // per PostgREST call.
-    return await clerk.session.getToken({ template: CLERK_SUPABASE_JWT_TEMPLATE })
-  } catch (error) {
-    // A signed-in user whose token mint failed is silently running as anon.
-    // Tell them once per page load; a null token (no session) is not an error.
-    if (!bridgeWarned) {
-      bridgeWarned = true
-      log.error('Clerk to Supabase token mint failed; requests fall back to anon', error)
-      void import('sonner').then(({ toast }) => toast.error('Session sync failed, please refresh')).catch(() => {})
-    }
-    return null
-  }
-}
-
 export const supabase = (() => {
   if (!supabaseConfigured) {
     // Return a placeholder during build — pages that use supabase
@@ -1948,11 +1899,14 @@ export const supabase = (() => {
         headers: {
           'X-Client-Info': 'pokemon-draft-app',
         },
+        fetch: fetchWithRealToken(supabaseAnonKey),
       },
+      // Realtime always waits for Clerk: a private channel joined as anon is refused.
+      realtime: { accessToken: getClerkSupabaseToken },
       // Supabase JS v2: invoked on every request to attach the bearer token.
       // Returning null means "use the anon key" (existing behaviour for
       // signed-out visitors and guest mode).
-      accessToken: getClerkSupabaseToken,
+      accessToken: getRequestToken,
     } as Parameters<typeof createClient<Database>>[2])
 
     // Store instance reference in window to prevent duplication
