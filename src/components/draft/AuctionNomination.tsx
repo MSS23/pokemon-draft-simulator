@@ -17,7 +17,7 @@ import { createLogger } from '@/lib/logger'
 import { motion, AnimatePresence } from 'framer-motion'
 
 const log = createLogger('AuctionNomination')
-import { Gavel, Clock, DollarSign, Zap, AlertCircle } from 'lucide-react'
+import { Gavel, Clock, Zap, AlertCircle } from 'lucide-react'
 import { BID_TIMER_PRESETS, DEFAULT_BID_SECONDS } from '@/lib/draft-clock'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getBestPokemonImageUrl, advancePokemonImage, getTypeTextColor } from '@/utils/pokemon'
@@ -182,7 +182,7 @@ export default function AuctionNomination({
                     ))}
                   </div>
                   <div className="flex items-center gap-3 mt-1.5 text-xs text-muted-foreground">
-                    <span>Cost: ${selectedPokemon.cost}</span>
+                    <span>Cost: {selectedPokemon.cost} pts</span>
                     <span>BST: {selectedPokemon.stats.total}</span>
                   </div>
                 </div>
@@ -195,7 +195,7 @@ export default function AuctionNomination({
                     Starting Bid
                   </label>
                   <div className="relative">
-                    <DollarSign className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <span aria-hidden="true" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">pts</span>
                     <Input
                       type="number"
                       value={startingBid}
@@ -203,12 +203,11 @@ export default function AuctionNomination({
                       placeholder={getMinimumBid().toString()}
                       min={getMinimumBid()}
                       max={userTeam?.budgetRemaining || 100}
-                      className="pl-8 h-10 bg-background border-border text-foreground"
+                      className="pl-10 h-10 bg-background border-border text-foreground"
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Min: ${getMinimumBid()} | Budget: $
-                    {userTeam?.budgetRemaining || 0}
+                    Min: {getMinimumBid()} pts | Budget: {userTeam?.budgetRemaining || 0} pts
                   </p>
                 </div>
 
@@ -244,7 +243,7 @@ export default function AuctionNomination({
                   }
                   className="text-xs h-7 border-border bg-muted text-muted-foreground"
                 >
-                  Min (${getMinimumBid()})
+                  Min ({getMinimumBid()} pts)
                 </Button>
                 <Button
                   variant="outline"
@@ -254,7 +253,7 @@ export default function AuctionNomination({
                   }
                   className="text-xs h-7 border-border bg-muted text-muted-foreground"
                 >
-                  +$2
+                  +2
                 </Button>
                 <Button
                   variant="outline"
@@ -264,7 +263,7 @@ export default function AuctionNomination({
                   }
                   className="text-xs h-7 border-border bg-muted text-muted-foreground"
                 >
-                  +$5
+                  +5
                 </Button>
                 {selectedPokemon.cost >= 10 && (
                   <Button
@@ -277,7 +276,7 @@ export default function AuctionNomination({
                     }
                     className="text-xs h-7 border-border bg-muted text-muted-foreground"
                   >
-                    1.5x (${Math.ceil(selectedPokemon.cost * 1.5)})
+                    1.5x ({Math.ceil(selectedPokemon.cost * 1.5)} pts)
                   </Button>
                 )}
               </div>
@@ -313,7 +312,7 @@ export default function AuctionNomination({
               {canNominate && !isValidBid() && startingBid && (
                 <div className="flex items-center gap-1 text-xs text-red-400">
                   <AlertCircle className="h-3 w-3" />
-                  Starting bid must be at least ${getMinimumBid()}
+                  Starting bid must be at least {getMinimumBid()} pts
                 </div>
               )}
             </motion.div>
@@ -334,7 +333,7 @@ export default function AuctionNomination({
               {userTeam.name} Budget
             </span>
             <span className="text-sm font-mono font-semibold text-foreground">
-              ${userTeam.budgetRemaining}
+              {userTeam.budgetRemaining} pts
             </span>
           </div>
         )}

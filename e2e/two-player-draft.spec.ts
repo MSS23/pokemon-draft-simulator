@@ -197,7 +197,7 @@ test('two accounts complete a snake draft end to end', async ({ browser }) => {
         await card.click()
         await nom.getByRole('button', { name: /Start Auction for/i }).click()
         const began = Date.now()
-        const quick = bidder.locator('button[title^="Bid $"]:not([disabled])').first()
+        const quick = bidder.locator('button[title^="Bid "][title$=" pts"]:not([disabled])').first()
         const canBid = await quick.waitFor({ state: 'visible', timeout: 8_000 }).then(() => true, () => false)
         if (canBid) { await quick.click(); await bidder.getByRole('button', { name: 'BID', exact: true }).click() }
         if (round === 1) { await bidder.waitForTimeout(2_000); await bidder.screenshot({ path: path.join(SHOT_DIR, 'a4-bidder-after-bid.png') }) }

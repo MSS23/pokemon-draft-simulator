@@ -265,13 +265,13 @@ export function useDraftActions({
 
     const participant = currentDraftState.teams.find(t => t.id === currentDraftState.userTeamId)
     if (!participant) {
-      currentNotify.warning('Cannot Add to Wishlist', 'You must be part of a team to use wishlist')
+      currentNotify.warning('Cannot Add to Queue', 'You must be part of a team to use the queue')
       return
     }
 
     const participantId = await resolveParticipantId(currentDraftState, currentUserId)
     if (!participantId) {
-      currentNotify.error('Failed to Add', 'Could not add Pokémon to wishlist')
+      currentNotify.error('Failed to Add', 'Could not add Pokémon to the queue')
       return
     }
 
@@ -302,11 +302,11 @@ export function useDraftActions({
       // addToWishlist reports failure as null rather than throwing
       const added = await WishlistService.addToWishlist(roomCode.toLowerCase(), participantId, pokemon)
       if (!added) throw new Error('Wishlist insert failed')
-      currentNotify.success('Added to Wishlist', `${pokemon.name} added to your wishlist`, { duration: 2000 })
+      currentNotify.success('Added to Queue', `${formatPokemonName(pokemon.name)} added to your queue`, { duration: 2000 })
     } catch (error) {
       useDraftStore.getState().removeWishlistItem(optimisticId)
       log.error('Error adding to wishlist:', error)
-      currentNotify.error('Failed to Add', 'Could not add Pokémon to wishlist')
+      currentNotify.error('Failed to Add', 'Could not add Pokémon to the queue')
     }
   }, [roomCode, draftStateRef, userIdRef, isSpectatorRef, notifyRef, resolveParticipantId])
 
@@ -321,7 +321,7 @@ export function useDraftActions({
 
     const participantId = await resolveParticipantId(currentDraftState, currentUserId)
     if (!participantId) {
-      currentNotify.error('Failed to Remove', 'Could not remove Pokémon from wishlist')
+      currentNotify.error('Failed to Remove', 'Could not remove Pokémon from the queue')
       return
     }
 
@@ -346,7 +346,7 @@ export function useDraftActions({
         useDraftStore.getState().addWishlistItem(removedItem)
       }
       log.error('Error removing from wishlist:', error)
-      currentNotify.error('Failed to Remove', 'Could not remove Pokémon from wishlist')
+      currentNotify.error('Failed to Remove', 'Could not remove Pokémon from the queue')
     }
   }, [roomCode, draftStateRef, userIdRef, isSpectatorRef, notifyRef, resolveParticipantId])
 

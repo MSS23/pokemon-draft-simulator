@@ -28,7 +28,7 @@ const DRAFT_TOUR_STEPS: TourStep[] = [
   },
   {
     message: (name) =>
-      `Finally, your wishlist. Queue up Pokemon you want in priority order — if your timer runs out, your top available pick is auto-selected. You're all set, trainer! Good luck! - ${name}`,
+      `Finally, your queue. Line up Pokemon you want in priority order — if your timer runs out, your top available pick is auto-selected. You're all set, trainer! Good luck! - ${name}`,
     targetId: 'tour-wishlist',
   },
 ]

@@ -5,7 +5,8 @@
  *
  * Detects new picks by watching the team picks array length and surfaces
  * a 2.5-second broadcast-style reveal: pick number, team, Pokémon artwork,
- * team-color flood. Auto-dismisses; click to skip.
+ * team-color flood. Auto-dismisses; click to skip. Never over the viewer's own turn or own pick:
+ * then it is the screen-reader announcement only, and the pool stays free.
  *
  * Pure-presentational; no Zustand subscriptions.
  */
@@ -28,6 +29,8 @@ interface PickRevealOverlayProps {
   teams: TeamShape[]
   pokemon: Pokemon[]
   enabled: boolean
+  viewerTeamId?: string | null
+  viewerOnClock: boolean
 }
 
 interface RevealEvent {
@@ -49,7 +52,7 @@ function ordinal(n: number): string {
   return n + (s[(v - 20) % 10] || s[v] || s[0])
 }
 
-export function PickRevealOverlay({ teams, pokemon, enabled }: PickRevealOverlayProps) {
+export function PickRevealOverlay({ teams, pokemon, enabled, viewerTeamId, viewerOnClock }: PickRevealOverlayProps) {
   const [event, setEvent] = useState<RevealEvent | null>(null)
   const prevPickCountsRef = useRef<Map<string, number>>(new Map())
   const seenPicksRef = useRef<Set<string>>(new Set())
@@ -125,7 +128,7 @@ export function PickRevealOverlay({ teams, pokemon, enabled }: PickRevealOverlay
     </div>
   )
 
-  if (!event) return announcement
+  if (!event || viewerOnClock || event.teamId === viewerTeamId) return announcement
 
   const color = getTeamColor({ id: event.teamId, draftOrder: event.teamDraftOrder })
   const artwork = getOfficialArtworkUrl(event.pokemonId)

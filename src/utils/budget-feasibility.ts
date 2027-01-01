@@ -85,9 +85,9 @@ export function bidProblem(
   amount: number,
   lot: { currentBid: number; budget: number; maxSafe: number },
 ): string | null {
-  if (!Number.isInteger(amount) || amount <= lot.currentBid) return `Bid at least $${lot.currentBid + 1}`
+  if (!Number.isInteger(amount) || amount <= lot.currentBid) return `Bid at least ${lot.currentBid + 1} pts`
   if (amount > lot.budget) return 'Bid exceeds your remaining budget'
-  if (amount > lot.maxSafe) return `Over your max safe bid of $${lot.maxSafe}: you could not fill your other slots`
+  if (amount > lot.maxSafe) return `Over your max safe bid of ${lot.maxSafe} pts: you could not fill your other slots`
   return null
 }
 

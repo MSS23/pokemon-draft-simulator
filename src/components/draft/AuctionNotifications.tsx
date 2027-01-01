@@ -259,7 +259,7 @@ export default function AuctionNotifications({
                                 <span>Pokémon: {String(notification.data.pokemonName)}</span>
                               )}
                               {'bidAmount' in notification.data && (
-                                <span className="ml-2">Amount: ${String(notification.data.bidAmount)}</span>
+                                <span className="ml-2">Amount: {String(notification.data.bidAmount)} pts</span>
                               )}
                             </div>
                           )}

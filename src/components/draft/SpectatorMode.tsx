@@ -252,9 +252,9 @@ export default function SpectatorMode({
                         <span className="font-medium">{activity.teamName}</span>
                         <span className="text-gray-600 dark:text-gray-400 ml-1">
                           {activity.type === 'pick' && `picked ${activity.pokemonName}`}
-                          {activity.type === 'bid' && `bid $${activity.amount} on ${activity.pokemonName}`}
+                          {activity.type === 'bid' && `bid ${activity.amount} pts on ${activity.pokemonName}`}
                           {activity.type === 'auction_start' && `started auction for ${activity.pokemonName}`}
-                          {activity.type === 'auction_end' && `won ${activity.pokemonName} for $${activity.amount}`}
+                          {activity.type === 'auction_end' && `won ${activity.pokemonName} for ${activity.amount} pts`}
                           {activity.type === 'join' && 'joined the draft'}
                           {activity.type === 'leave' && 'left the draft'}
                         </span>

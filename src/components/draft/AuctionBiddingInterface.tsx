@@ -10,7 +10,7 @@ import { createLogger } from '@/lib/logger'
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion'
 
 const log = createLogger('AuctionBiddingInterface')
-import { DollarSign, Gavel, Trophy, AlertCircle, Crown, Pause } from 'lucide-react'
+import { Gavel, Trophy, AlertCircle, Crown, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import AuctionBidHistory, { BidHistoryEntry } from './AuctionBidHistory'
 import { toast } from 'sonner'
@@ -65,7 +65,7 @@ interface AuctionBiddingInterfaceProps {
 function AnimatedBidNumber({ value, reducedMotion }: { value: number; reducedMotion: boolean }) {
   const motionValue = useMotionValue(value)
   const rounded = useTransform(motionValue, (v) => Math.round(v))
-  const display = useTransform(rounded, (v) => `$${v}`)
+  const display = useTransform(rounded, (v) => `${v} pts`)
   const prevValue = useRef(value)
 
   useEffect(() => {
@@ -140,7 +140,7 @@ function SoldOverlay({
           animate={{ scale: 1 }}
           transition={{ delay: 0.3, type: 'spring', stiffness: 200 }}
         >
-          ${finalPrice}
+          {finalPrice} pts
         </motion.div>
       </motion.div>
     </motion.div>
@@ -376,8 +376,8 @@ export default function AuctionBiddingInterface({
                         transition={{ duration: 0.5, delay: idx * 0.05 }}
                       />
                     </div>
-                    <span className="text-sm font-mono text-muted-foreground w-12 text-right">
-                      ${team.budgetRemaining}
+                    <span className="text-sm font-mono text-muted-foreground w-16 text-right">
+                      {team.budgetRemaining} pts
                     </span>
                   </div>
                 )
@@ -473,19 +473,19 @@ export default function AuctionBiddingInterface({
           />
         </div>
 
-        {/* Going once / twice / SOLD overlay text */}
+        {/* Going once / twice / SOLD overlay text; 0 before the first tick is not an end */}
         <AnimatePresence mode="wait">
-          {!paused && timeRemaining <= 5 && timeRemaining > 0 && (
+          {!paused && timeRemaining <= 5 && (timeRemaining > 0 || totalDuration.current > 0) && (
             <motion.div
-              key={timeRemaining <= 2 ? 'twice' : 'once'}
+              key={timeRemaining === 0 ? 'sold' : timeRemaining <= 2 ? 'twice' : 'once'}
               className="absolute top-14 left-0 right-0 z-10 text-center pointer-events-none"
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
               transition={{ duration: 0.2 }}
             >
-              <span className="text-2xl md:text-3xl font-black text-destructive drop-shadow-lg">
-                {timeRemaining <= 2 ? 'Going twice...' : 'Going once...'}
+              <span className={cn('text-2xl md:text-3xl font-black drop-shadow-lg', timeRemaining === 0 ? 'text-amber-700 dark:text-amber-300' : 'text-destructive')}>
+                {timeRemaining === 0 ? 'SOLD!' : timeRemaining <= 2 ? 'Going twice...' : 'Going once...'}
               </span>
             </motion.div>
           )}
@@ -548,7 +548,7 @@ export default function AuctionBiddingInterface({
             <div className="text-5xl md:text-6xl font-black text-foreground">
               {/* Live region holds the final value only, never the tween's intermediate frames. */}
               <span className="sr-only" aria-live="polite" aria-atomic="true">
-                {`$${currentAuction.current_bid}`}
+                {`${currentAuction.current_bid} pts`}
               </span>
               <AnimatedBidNumber value={currentAuction.current_bid} reducedMotion={reducedMotion} />
             </div>
@@ -592,14 +592,14 @@ export default function AuctionBiddingInterface({
             {userTeam && (
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-lg border bg-muted/50 px-3 py-2">
                 <span className="text-sm font-semibold">
-                  Max safe bid <span data-testid="max-safe-bid" className="ml-1 text-lg tabular-nums">${maxSafe}</span>
+                  Max safe bid <span data-testid="max-safe-bid" className="ml-1 text-lg tabular-nums">{maxSafe} pts</span>
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {rosterFull
                     ? 'No open slots'
                     : openSlots === 1 || minBid === 0
                       ? 'Your whole budget'
-                      : `Keeps $${minBid} for each of your ${openSlots - 1} other open slot${openSlots === 2 ? '' : 's'}`}
+                      : `Keeps ${minBid} pt${minBid === 1 ? '' : 's'} for each of your ${openSlots - 1} other open slot${openSlots === 2 ? '' : 's'}`}
                 </span>
               </div>
             )}
@@ -618,11 +618,11 @@ export default function AuctionBiddingInterface({
                     variant="outline"
                     onClick={() => void placeBid(amount)}
                     disabled={!canBid(amount)}
-                    title={`Bid $${amount}`}
+                    title={`Bid ${amount} pts`}
                     className="h-12 border-border bg-muted text-sm font-bold text-foreground hover:bg-muted/80 disabled:opacity-40"
                   >
                     <span className="sr-only">Bid </span>+{increment}{' '}
-                    <span className="ml-1.5 text-xs font-medium text-muted-foreground">${amount}</span>
+                    <span className="ml-1.5 text-xs font-medium text-muted-foreground">{amount} pts</span>
                   </Button>
                 )
               })}
@@ -631,7 +631,7 @@ export default function AuctionBiddingInterface({
             {/* Custom bid row */}
             <div className="flex gap-2">
               <div className="relative flex-1">
-                <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <span aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">pts</span>
                 <Input
                   id="custom-bid"
                   name="custom-bid"
@@ -642,7 +642,7 @@ export default function AuctionBiddingInterface({
                   placeholder="Custom bid"
                   min={currentAuction.current_bid + 1}
                   max={maxSafe}
-                  className="pl-9 h-12 text-lg font-semibold text-center bg-background border-border text-foreground"
+                  className="pl-11 h-12 text-lg font-semibold text-center bg-background border-border text-foreground"
                 />
               </div>
               <Button
@@ -673,10 +673,10 @@ export default function AuctionBiddingInterface({
             {/* Budget info */}
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>
-                Min bid: ${currentAuction.current_bid + 1}
+                Min bid: {currentAuction.current_bid + 1} pts
               </span>
               <span>
-                Your budget: ${userTeam?.budgetRemaining || 0}
+                Your budget: {userTeam?.budgetRemaining || 0} pts
               </span>
             </div>
 
@@ -726,8 +726,8 @@ export default function AuctionBiddingInterface({
                         transition={{ duration: 0.5 }}
                       />
                     </div>
-                    <span className="text-xs font-mono text-muted-foreground w-10 text-right">
-                      ${team.budgetRemaining}
+                    <span className="text-xs font-mono text-muted-foreground w-14 text-right">
+                      {team.budgetRemaining} pts
                     </span>
                   </div>
                 )

@@ -44,6 +44,9 @@ const IMAGE_SIZES = {
   lg: 128
 } as const
 
+/** 44 px to tap around the 32 px button on phones (7 px: the inset starts inside its 1 px border); the card keeps its height. */
+const PHONE_TAP_AREA = "relative max-md:before:absolute max-md:before:-inset-[7px] max-md:before:content-['']"
+
 const PokemonCard = ({
   pokemon,
   onViewDetails,
@@ -112,7 +115,7 @@ const PokemonCard = ({
   }
 
   const displayName = formatPokemonName(pokemon.name)
-  const cardAriaLabel = `${displayName}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in wishlist' : ''}`
+  const cardAriaLabel = `${displayName}, ${pokemon.cost} points${isDrafted ? ', drafted' : ''}${isUnaffordable ? ', unaffordable' : ''}${isUnsafe ? ', would bust budget' : ''}${isInWishlist ? ', in queue' : ''}`
 
   return (
     <div
@@ -161,21 +164,22 @@ const PokemonCard = ({
             variant={isInWishlist ? "default" : "ghost"}
             size="sm"
             onClick={handleWishlistToggle}
-            aria-label={isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
+            aria-label={isInWishlist ? `Remove ${displayName} from queue` : `Add ${displayName} to queue`}
             aria-pressed={isInWishlist}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
+              PHONE_TAP_AREA,
               "shadow-sm border border-white/20",
               "touch-manipulation active:scale-90",
               isInWishlist
                 ? "bg-gradient-to-r from-pink-500 to-red-500 text-white hover:from-pink-600 hover:to-red-600"
                 : "bg-white/80 text-gray-500 hover:bg-white hover:text-pink-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100"
             )}
-            title={isInWishlist ? "Remove from wishlist" : "Add to wishlist"}
+            title={isInWishlist ? "Remove from queue" : "Add to queue"}
           >
             <Heart className={cn("h-3.5 w-3.5", isInWishlist && "fill-current")} />
             <span className="sr-only">
-              {isInWishlist ? `Remove ${displayName} from wishlist` : `Add ${displayName} to wishlist`}
+              {isInWishlist ? `Remove ${displayName} from queue` : `Add ${displayName} to queue`}
             </span>
           </Button>
         </div>
@@ -183,26 +187,27 @@ const PokemonCard = ({
 
       {/* Pre-draft Button */}
       {(onPreDraft || onClearPreDraft) && !isDisabled && !isDrafted && (
-        <div className="absolute top-10 left-1.5 z-20">
+        <div className="absolute left-1.5 top-[3.125rem] z-20 md:top-10">
           <Button
             variant={isPreDrafted ? "default" : "ghost"}
             size="sm"
             onClick={handlePreDraftToggle}
-            aria-label={isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
+            aria-label={isPreDrafted ? `Clear ${displayName} as my next pick` : `Set ${displayName} as my next pick`}
             aria-pressed={isPreDrafted}
             className={cn(
               "h-8 w-8 p-0 rounded-full transition-all duration-200",
+              PHONE_TAP_AREA,
               "shadow-sm border border-white/20",
               "touch-manipulation active:scale-90",
               isPreDrafted
                 ? "bg-gradient-to-r from-purple-500 to-violet-500 text-white hover:from-purple-600 hover:to-violet-600"
                 : "bg-white/80 text-gray-500 hover:bg-white hover:text-purple-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100"
             )}
-            title={isPreDrafted ? "Clear pre-draft" : "Pre-draft this Pokémon"}
+            title={isPreDrafted ? "Clear my next pick" : "Set as my next pick: asks you to confirm it when your turn starts"}
           >
             <Bookmark className={cn("h-3.5 w-3.5", isPreDrafted && "fill-current")} />
             <span className="sr-only">
-              {isPreDrafted ? `Remove ${displayName} from pre-draft` : `Pre-draft ${displayName}`}
+              {isPreDrafted ? `Clear ${displayName} as my next pick` : `Set ${displayName} as my next pick`}
             </span>
           </Button>
         </div>

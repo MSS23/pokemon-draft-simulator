@@ -282,7 +282,7 @@ export function useDraftAuction({
     try {
       await DraftService.placeBid(roomCode.toLowerCase(), userId, currentAuction.id, amount)
       await loadCurrentAuction()
-      notify.success('Bid Placed!', `You bid $${amount} on ${formatPokemonName(currentAuction.pokemon_name)}`, { duration: 2000 })
+      notify.success('Bid Placed!', `You bid ${amount} pts on ${formatPokemonName(currentAuction.pokemon_name)}`, { duration: 2000 })
       return true
     } catch (err) {
       log.error('Error placing bid:', err)

@@ -24,7 +24,7 @@ describe('PokemonCard keyboard handling', () => {
     const onAddToWishlist = vi.fn()
     render(<PokemonCard pokemon={pokemon} onViewDetails={onViewDetails} onAddToWishlist={onAddToWishlist} />)
 
-    const button = screen.getByRole('button', { name: 'Add Gholdengo to wishlist' })
+    const button = screen.getByRole('button', { name: 'Add Gholdengo to queue' })
     const notPrevented = fireEvent.keyDown(button, { key: 'Enter' })
     expect(notPrevented).toBe(true)
     expect(onViewDetails).not.toHaveBeenCalled()

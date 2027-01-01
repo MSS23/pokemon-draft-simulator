@@ -172,9 +172,9 @@ test('private Realtime channels stay joined past the Clerk token lifetime', asyn
     await nom.getByRole('option', { name: '30s' }).click()
     await startBtn.click()
     await expect(other.getByPlaceholder('Custom bid'), `the other player sees the auction for ${name} without a reload`).toBeVisible({ timeout: 20_000 })
-    await other.locator(`button[title="Bid $${startingBid + 1}"]`).click()
+    await other.locator(`button[title="Bid ${startingBid + 1} pts"]`).click()
     await other.getByRole('button', { name: /^BID$/ }).click()
-    await expect(nom.locator(`button[title="Bid $${startingBid + 2}"]`), 'the nominator sees the bid without a reload').toBeVisible({ timeout: 15_000 })
+    await expect(nom.locator(`button[title="Bid ${startingBid + 2} pts"]`), 'the nominator sees the bid without a reload').toBeVisible({ timeout: 15_000 })
     for (const [i, p] of pages.entries()) {
       await expect(p.getByRole('region', { name: 'Pick feed' }).getByText(name, { exact: true }).first(), `p${i + 1} pick feed lists ${name} without a reload`).toBeAttached({ timeout: 90_000 })
     }

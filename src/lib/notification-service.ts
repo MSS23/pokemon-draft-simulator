@@ -326,7 +326,7 @@ class NotificationService {
       id: `auction-ending-${Date.now()}`,
       type: 'auction_ending',
       title: 'Auction Ending Soon!',
-      message: `${pokemonName} auction ends in ${timeRemaining}s! Current bid: $${currentBid}`,
+      message: `${pokemonName} auction ends in ${timeRemaining}s! Current bid: ${currentBid} pts`,
       timestamp: new Date().toISOString(),
       urgent: true,
       sound: true,
@@ -340,8 +340,8 @@ class NotificationService {
       type: 'bid_placed',
       title: isUserBid ? 'Bid Placed!' : 'New Bid',
       message: isUserBid
-        ? `You bid $${bidAmount} on ${pokemonName}`
-        : `${bidderName} bid $${bidAmount} on ${pokemonName}`,
+        ? `You bid ${bidAmount} pts on ${pokemonName}`
+        : `${bidderName} bid ${bidAmount} pts on ${pokemonName}`,
       timestamp: new Date().toISOString(),
       urgent: false,
       sound: !isUserBid
@@ -354,8 +354,8 @@ class NotificationService {
       type: didUserWin ? 'auction_won' : 'auction_lost',
       title: didUserWin ? 'Auction Won!' : 'Auction Ended',
       message: didUserWin
-        ? `You won ${pokemonName} for $${finalBid}!`
-        : `${winnerName} won ${pokemonName} for $${finalBid}`,
+        ? `You won ${pokemonName} for ${finalBid} pts!`
+        : `${winnerName} won ${pokemonName} for ${finalBid} pts`,
       timestamp: new Date().toISOString(),
       urgent: didUserWin,
       sound: true,

@@ -70,3 +70,23 @@ for (const status of ['active', 'paused'] as const) {
     await expect.poll(async () => Math.abs(Number((await page.getByTestId('on-the-clock-compact').getByRole('timer').innerText()).replace(/\D/g, '')) - Number((await lot.innerText()).replace(/\D/g, '')))).toBeLessThanOrEqual(1)
   })
 }
+
+test('phone: one switch for the views, and 44 px to tap on a card', async ({ page, baseURL }) => {
+  await openRoom(page, baseURL, 390, 844)
+  const heart = page.getByRole('button', { name: /^Add .* to queue$/ }).first()
+  await expect(heart).toBeVisible()
+  // What a finger hits 21 px from the middle of each button, up and down.
+  const hits = await heart.evaluate((el) => [el, el.closest('[role="article"]')!.querySelector('[aria-label$="as my next pick"]')!].map((button) => {
+    button.scrollIntoView({ block: 'center' })
+    const { left, top, width, height } = button.getBoundingClientRect()
+    return [-21, 21].map((dy) => button.contains(document.elementFromPoint(left + width / 2, top + height / 2 + dy)))
+  }))
+  expect(hits).toEqual([[true, true], [true, true]])
+  const views = page.getByRole('group', { name: 'Board view' }).filter({ visible: true })
+  await page.getByRole('tab', { name: 'Board' }).click()
+  await expect(views).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Teams' }).click()
+  await expect(views.getByRole('button')).toHaveText(['Teams', 'HQ'])
+  await views.getByRole('button', { name: 'HQ' }).click()
+  await expect(page.getByRole('tab', { name: 'Teams' })).toHaveAttribute('aria-selected', 'true')
+})

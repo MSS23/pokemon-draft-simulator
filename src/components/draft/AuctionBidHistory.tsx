@@ -165,7 +165,7 @@ export default function AuctionBidHistory({
                         : 'text-muted-foreground'
                     )}
                   >
-                    ${bid.bidAmount}
+                    {bid.bidAmount} pts
                   </span>
 
                   {/* Timestamp */}

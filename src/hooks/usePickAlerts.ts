@@ -29,13 +29,15 @@ export function usePickAlertSetting(userId: string): [on: boolean, set: (on: boo
  * "You're on the clock" and "You're up next" while the room is open: message, sound (its own mute
  * button) and vibration, once per turn.
  */
-export function usePickAlerts({ on, live, turn, picksUntilViewer }: {
+export function usePickAlerts({ on, live, turn, picksUntilViewer, confirming = false }: {
   on: boolean
   /** The draft is running; undefined until the room has loaded, so opening a page alerts nobody. */
   live: boolean | undefined
   turn: number
   /** 0 = on the clock, 1 = next, null = no team or no pick left. */
   picksUntilViewer: number | null
+  /** The confirm sheet is open: the "Your Turn!" toast would cover it. */
+  confirming?: boolean
 }): void {
   const seen = useRef<{ live: boolean; turn: number } | null>(null)
   const latest = useLatest(on)
@@ -54,4 +56,6 @@ export function usePickAlerts({ on, live, turn, picksUntilViewer }: {
       vibrate(100)
     }
   }, [live, turn, picksUntilViewer, latest])
+  const over = confirming || !live || picksUntilViewer !== 0
+  useEffect(() => { if (over) notify.yourTurnOver() }, [over])
 }

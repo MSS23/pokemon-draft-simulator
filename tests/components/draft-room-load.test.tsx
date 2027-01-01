@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   poll: vi.fn(),
   getDraftState: vi.fn(),
-  notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), yourTurn: vi.fn(), pickMade: vi.fn() },
+  notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), yourTurn: vi.fn(), yourTurnOver: vi.fn(), pickMade: vi.fn() },
   refresh: { current: async () => {} },
   controls: { current: {} as Record<string, unknown> },
   results: { current: {} as Record<string, unknown> },

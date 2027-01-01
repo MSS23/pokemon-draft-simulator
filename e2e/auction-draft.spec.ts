@@ -195,22 +195,22 @@ test(`${PLAYERS} accounts complete an auction draft end to end`, async ({ browse
       if (offline) await network[offIdx].cut()
       if (bidder >= 0) {
         price = startingBid + 1
-        await pages[bidder].locator(`button[title="Bid $${price}"]`).click()
+        await pages[bidder].locator(`button[title="Bid ${price} pts"]`).click()
         await pages[bidder].getByRole('button', { name: /^BID$/ }).click()
         winner = bidder
         // The new high bid reaches every screen live.
         for (const [j, p] of pages.entries()) {
-          if (p !== offline) await expect(p.locator(`button[title="Bid $${price + 1}"]`), `p${j + 1} sees the $${price} bid`).toBeVisible({ timeout: 15_000 })
+          if (p !== offline) await expect(p.locator(`button[title="Bid ${price + 1} pts"]`), `p${j + 1} sees the $${price} bid`).toBeVisible({ timeout: 15_000 })
         }
         console.log(`[bid] p${bidder + 1} bid $${price} on ${name}`)
       }
       if (offline) {
         await offline.waitForTimeout(4_000)
         // The outage was real: the bid did not reach this screen.
-        await expect(offline.locator(`button[title="Bid $${price + 1}"]`), `p${offIdx + 1} is offline and has not seen the bid`).toBeHidden()
+        await expect(offline.locator(`button[title="Bid ${price + 1} pts"]`), `p${offIdx + 1} is offline and has not seen the bid`).toBeHidden()
         await network[offIdx].restore()
         const back = Date.now()
-        await expect(offline.locator(`button[title="Bid $${price + 1}"]`), `p${offIdx + 1} shows the $${price} bid after coming back online`).toBeVisible({ timeout: 15_000 })
+        await expect(offline.locator(`button[title="Bid ${price + 1} pts"]`), `p${offIdx + 1} shows the $${price} bid after coming back online`).toBeVisible({ timeout: 15_000 })
         offlineDone = true
         // Every private channel the room uses comes back, not only the auction one.
         for (const topic of ['draft:<draft>', 'auction-live:<draft>', 'wishlist_<draft>']) {
@@ -239,7 +239,7 @@ test(`${PLAYERS} accounts complete an auction draft end to end`, async ({ browse
           const lots = await Promise.all(pages.map(readLot))
           seen = lots.map((l, j) => `p${j + 1}: ${l ? `${l.name} ${l.bid} ${l.secs}s` : 'no auction'}`).join(' ; ')
           const mine = lots[r]
-          return !!mine && lots.every((l) => !!l && l.name === mine.name && l.bid === mine.bid && Math.abs(l.secs - mine.secs) <= 2) && mine.bid === `$${price}` ? 'same' : seen
+          return !!mine && lots.every((l) => !!l && l.name === mine.name && l.bid === mine.bid && Math.abs(l.secs - mine.secs) <= 2) && mine.bid === `${price} pts` ? 'same' : seen
         }, { timeout: 15_000, intervals: [500], message: `p${r + 1} reloaded mid-auction and shows the same lot, bid and time left as the others` }).toBe('same')
         console.log(`[reload] p${r + 1} reloaded mid-auction; ${Date.now() - reloaded} ms later all screens agree (${seen})`)
       }

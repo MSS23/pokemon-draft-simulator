@@ -23,7 +23,7 @@ const show = async (over: Partial<Parameters<typeof AuctionBiddingInterface>[0]>
   await act(async () => {})
   return ui
 }
-const quick = (amount: number, inc: number) => screen.getByRole('button', { name: `Bid +${inc} $${amount}` })
+const quick = (amount: number, inc: number) => screen.getByRole('button', { name: `Bid +${inc} ${amount} pts` })
 beforeEach(() => { onPlaceBid.mockReset().mockResolvedValue(true); vi.mocked(notificationService.notifyBidPlaced).mockClear() })
 
 describe('maxSafeBid', () => {
@@ -39,8 +39,8 @@ describe('maxSafeBid', () => {
   it('explains a refused amount', () => {
     const at = { currentBid: 10, budget: 20, maxSafe: 16 }
     expect(bidProblem(16, at)).toBeNull()
-    expect(bidProblem(10, at)).toMatch('at least $11')
-    expect(bidProblem(17, at)).toMatch('max safe bid of $16')
+    expect(bidProblem(10, at)).toMatch('at least 11 pts')
+    expect(bidProblem(17, at)).toMatch('max safe bid of 16 pts')
     expect(bidProblem(21, at)).toMatch('remaining budget')
     expect(bidProblem(12.5, at)).not.toBeNull()
   })
@@ -63,7 +63,7 @@ describe('auction bidding', () => {
 
   it('places a quick bid in one tap', async () => {
     await show()
-    expect(screen.getByTestId('max-safe-bid')).toHaveTextContent('$16')
+    expect(screen.getByTestId('max-safe-bid')).toHaveTextContent('16 pts')
     await act(async () => { fireEvent.click(quick(15, 5)) })
     expect(onPlaceBid).toHaveBeenCalledExactlyOnceWith(15)
   })
@@ -75,7 +75,7 @@ describe('auction bidding', () => {
     expect(quick(15, 5)).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Custom bid'), { target: { value: '13' } })
     expect(screen.getByRole('button', { name: 'BID' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('max safe bid of $12')
+    expect(screen.getByRole('status')).toHaveTextContent('max safe bid of 12 pts')
   })
 
   it.each([
@@ -85,6 +85,19 @@ describe('auction bidding', () => {
   ])('disables every raise when %s', async (_, over) => {
     await show(over)
     for (const [a, i] of [[11, 1], [12, 2], [15, 5]]) expect(quick(a, i)).toBeDisabled()
+  })
+
+  it('says SOLD when the lot runs out here, not before the clock has started', async () => {
+    const ui = (timeRemaining: number, paused = false) =>
+      <AuctionBiddingInterface currentAuction={lot} pokemon={null} userTeamId="t1" isUserTurn={false} timeRemaining={timeRemaining} paused={paused} openSlots={5} onPlaceBid={onPlaceBid} teams={[]} />
+    const { rerender } = render(ui(0))
+    await act(async () => {})
+    expect(screen.queryByText('SOLD!')).toBeNull()
+    rerender(ui(3))
+    rerender(ui(0))
+    expect(await screen.findByText('SOLD!')).toBeVisible()
+    rerender(ui(0, true))
+    await vi.waitFor(() => expect(screen.queryByText('SOLD!')).toBeNull())
   })
 
   it('shows the urgency ring only in the final 5 seconds, animated only when motion is allowed', async () => {

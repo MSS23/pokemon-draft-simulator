@@ -963,6 +963,7 @@ export default function DraftRoomPage() {
     live: draftState ? draftState.status === 'drafting' : undefined,
     turn: roomCurrentTurn,
     picksUntilViewer,
+    confirming: actions.isConfirmationOpen,
   })
   const feedEntries = useMemo(
     () => buildFeed({
@@ -1332,11 +1333,12 @@ export default function DraftRoomPage() {
     />}</ClockValue>
   )
 
-  const viewToggle = (className: string) => (
+  // Phones have Pool and Board in the tab bar: there it only switches the Teams tab between Teams and HQ.
+  const viewToggle = (className: string, phone = false) => (
     <div className={className} role="group" aria-label="Board view">
-      <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
-        className={cn('hidden h-11 rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>Pool</button>
-      {(['board', 'teams', 'hq'] as const).map(view => (
+      {!phone && <button type="button" aria-pressed={!boardExpanded} onClick={() => { setBoardExpanded(false); setActiveTab('pool') }}
+        className={cn('hidden h-11 rounded-l-md border px-4 text-sm font-semibold md:block', !boardExpanded ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>Pool</button>}
+      {(phone ? ['teams', 'hq'] as const : ['board', 'teams', 'hq'] as const).map(view => (
         <button
           key={view}
           type="button"
@@ -1737,31 +1739,27 @@ export default function DraftRoomPage() {
           )}>
               <div className="space-y-4">
                 {auction.currentAuction ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    <div className="lg:col-span-2">
-                      <ClockValue>{clock => <AuctionBiddingInterface
-                        currentAuction={auction.currentAuction}
-                        pokemon={pokemon?.find(p => p.id === auction.currentAuction!.pokemon_id) || null}
-                        userTeamId={draftState?.userTeamId}
-                        teams={draftState?.teams || []}
-                        timeRemaining={clock.lotTimeRemaining}
-                        paused={!!auction.auctionPausedAt}
-                        isUserTurn={true}
-                        openSlots={userTeam ? Math.max(0, maxPicks - userTeam.picks.length) : 0}
-                        minBid={showBudget ? 1 : 0}
-                        onPlaceBid={auction.handlePlaceBid}
-                      />}</ClockValue>
-                    </div>
-                    <div>
-                      <AuctionTimer
-                        auctionEndTime={auction.currentAuction.auction_end}
-                        isActive={auction.currentAuction.status === 'active'}
-                        pausedAt={auction.auctionPausedAt}
-                        onTimeExpired={auction.handleAuctionTimeExpired}
-                        onExtendTime={(isHost || isAdmin) ? auction.handleExtendAuctionTime : undefined}
-                        isHost={isHost}
-                      />
-                    </div>
+                  <div className="space-y-2">
+                    <ClockValue>{clock => <AuctionBiddingInterface
+                      currentAuction={auction.currentAuction}
+                      pokemon={pokemon?.find(p => p.id === auction.currentAuction!.pokemon_id) || null}
+                      userTeamId={draftState?.userTeamId}
+                      teams={draftState?.teams || []}
+                      timeRemaining={clock.lotTimeRemaining}
+                      paused={!!auction.auctionPausedAt}
+                      isUserTurn={true}
+                      openSlots={userTeam ? Math.max(0, maxPicks - userTeam.picks.length) : 0}
+                      minBid={showBudget ? 1 : 0}
+                      onPlaceBid={auction.handlePlaceBid}
+                    />}</ClockValue>
+                    <AuctionTimer
+                      auctionEndTime={auction.currentAuction.auction_end}
+                      isActive={auction.currentAuction.status === 'active'}
+                      pausedAt={auction.auctionPausedAt}
+                      onTimeExpired={auction.handleAuctionTimeExpired}
+                      onExtendTime={(isHost || isAdmin) ? auction.handleExtendAuctionTime : undefined}
+                      isHost={isHost}
+                    />
                   </div>
                 ) : (
                   <AuctionNomination
@@ -1787,8 +1785,8 @@ export default function DraftRoomPage() {
           )}>
             <span className="text-purple-500 flex-shrink-0">🔖</span>
             <span className="text-purple-800 dark:text-purple-200">
-              Pre-drafted: <strong>{legalPokemon.find(p => p.id === actions.preDraftPokemonId)?.name ?? '...'}</strong>
-              {' '}-- will auto-confirm when your turn starts
+              Next pick: <strong>{formatPokemonName(legalPokemon.find(p => p.id === actions.preDraftPokemonId)?.name ?? '...')}</strong>.
+              {' '}We ask you to confirm it when your turn starts.
             </span>
             <Button
               variant="ghost"
@@ -1804,7 +1802,7 @@ export default function DraftRoomPage() {
         {/* Board / Teams — one section, toggled; phones reach it via the Board and Teams tabs */}
         {draftState && isLive && boardExpanded && (
           <section className="mb-4">
-            {viewToggle('mb-2 flex justify-end md:hidden')}
+            {boardView !== 'board' && viewToggle('mb-2 flex justify-end md:hidden', true)}
             {boardView === 'hq' ? (
               hqTeam ? (
                 <EnhancedErrorBoundary>
@@ -2044,6 +2042,8 @@ export default function DraftRoomPage() {
           teams={draftState.teams || []}
           pokemon={pokemon || []}
           enabled={draftState.status === 'drafting' || draftState.status === 'paused'}
+          viewerTeamId={draftState.userTeamId}
+          viewerOnClock={isUserTurn || false}
         />
       )}
 

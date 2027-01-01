@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const said = vi.hoisted(() => ({ yourTurn: vi.fn(), info: vi.fn(), play: vi.fn() }))
-vi.mock('@/lib/notifications', () => ({ notify: { yourTurn: said.yourTurn, info: said.info, warning: vi.fn() } }))
+const said = vi.hoisted(() => ({ yourTurn: vi.fn(), yourTurnOver: vi.fn(), info: vi.fn(), play: vi.fn() }))
+vi.mock('@/lib/notifications', () => ({ notify: { yourTurn: said.yourTurn, yourTurnOver: said.yourTurnOver, info: said.info, warning: vi.fn() } }))
 vi.mock('@/lib/draft-sounds', () => ({ draftSounds: { play: said.play } }))
 
 import { OnTheClockHero } from '@/components/draft/OnTheClockHero'
@@ -40,6 +40,20 @@ describe('usePickAlerts', () => {
     const { rerender } = renderHook((p: typeof props) => usePickAlerts(p), { initialProps: { ...props, live: false, picksUntilViewer: null } as typeof props })
     rerender({ ...props, picksUntilViewer: 0 })
     expect(said.yourTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes "Your Turn!" away when the confirm sheet opens or the turn passes', () => {
+    const at = { ...props, turn: 2, picksUntilViewer: 0, confirming: false }
+    const { rerender } = renderHook((p: typeof at) => usePickAlerts(p), { initialProps: { ...at, turn: 1, picksUntilViewer: 1 } })
+    said.yourTurnOver.mockClear()
+    rerender(at)
+    expect(said.yourTurn).toHaveBeenCalledTimes(1)
+    expect(said.yourTurnOver).not.toHaveBeenCalled()
+    rerender({ ...at, confirming: true })
+    expect(said.yourTurnOver).toHaveBeenCalledTimes(1)
+    rerender(at)
+    rerender({ ...at, turn: 3, picksUntilViewer: 2 })
+    expect(said.yourTurnOver).toHaveBeenCalledTimes(2)
   })
 
   it('is silent when switched off, and the switch is kept per account', () => {

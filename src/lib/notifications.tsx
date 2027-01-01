@@ -20,6 +20,8 @@ export interface NotificationOptions {
   }
 }
 
+const YOUR_TURN_TOAST = 'your-turn'
+
 export const notify = {
   /**
    * Success notification (green)
@@ -111,6 +113,7 @@ export const notify = {
       : 'Time to make your pick'
 
     toast('Your Turn!', {
+      id: YOUR_TURN_TOAST,
       description: message,
       duration: 5000,
       icon: <Zap className="h-5 w-5 text-yellow-500 animate-pulse" />,
@@ -118,6 +121,9 @@ export const notify = {
     })
     // The turn sound is played by the caller (draftSounds.play('your-turn')).
   },
+
+  /** The turn is over, or the viewer is already confirming a pick. */
+  yourTurnOver: () => { toast.dismiss(YOUR_TURN_TOAST) },
 
   /**
    * Notify when a Pokemon is picked
@@ -186,7 +192,7 @@ export const notify = {
    */
   auctionEnding: (pokemonName: string, timeRemaining: number, currentBid: number) => {
     toast.warning('Auction Ending Soon!', {
-      description: `${pokemonName} ends in ${timeRemaining}s! Current bid: $${currentBid}`,
+      description: `${pokemonName} ends in ${timeRemaining}s! Current bid: ${currentBid} pts`,
       duration: 3000,
       icon: <Clock className="h-4 w-4 text-orange-500 animate-pulse" />,
       className: 'border-2 border-orange-500'
@@ -199,13 +205,13 @@ export const notify = {
   bidPlaced: (pokemonName: string, bidAmount: number, bidderName: string, isUserBid: boolean) => {
     if (isUserBid) {
       toast.success('Bid Placed!', {
-        description: `You bid $${bidAmount} on ${pokemonName}`,
+        description: `You bid ${bidAmount} pts on ${pokemonName}`,
         duration: 2000,
         icon: <CheckCircle className="h-4 w-4 text-green-500" />
       })
     } else {
       toast('New Bid', {
-        description: `${bidderName} bid $${bidAmount} on ${pokemonName}`,
+        description: `${bidderName} bid ${bidAmount} pts on ${pokemonName}`,
         duration: 2000,
         icon: <Info className="h-4 w-4 text-blue-500" />
       })
@@ -218,14 +224,14 @@ export const notify = {
   auctionResult: (pokemonName: string, winnerName: string, finalBid: number, didUserWin: boolean) => {
     if (didUserWin) {
       toast.success('Auction Won!', {
-        description: `You won ${pokemonName} for $${finalBid}!`,
+        description: `You won ${pokemonName} for ${finalBid} pts!`,
         duration: 5000,
         icon: <Trophy className="h-5 w-5 text-yellow-500" />,
         className: 'border-2 border-yellow-500'
       })
     } else {
       toast('Auction Ended', {
-        description: `${winnerName} won ${pokemonName} for $${finalBid}`,
+        description: `${winnerName} won ${pokemonName} for ${finalBid} pts`,
         duration: 3000,
         icon: <Info className="h-4 w-4 text-blue-500" />
       })
@@ -259,7 +265,7 @@ export const notify = {
    */
   insufficientBudget: (required: number, available: number) => {
     toast.error('Insufficient Budget', {
-      description: `This Pokemon costs $${required}, but you only have $${available} remaining`,
+      description: `This Pokemon costs ${required} pts, but you only have ${available} pts remaining`,
       duration: 4000,
       icon: <XCircle className="h-4 w-4 text-red-500" />
     })
