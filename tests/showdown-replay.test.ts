@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
+import { shownReplayUrl,
   assignSides,
   cycleCredit,
   parseReplayUrl,
@@ -681,5 +681,13 @@ describe('revealed sets', () => {
       '|win|Luna',
     ])
     expect(mon(g, 'p1', 'Ogerpon-Wellspring').revealed).toEqual({ moves: [], tera: 'Water' })
+  })
+})
+
+describe('shownReplayUrl', () => {
+  it('keeps Showdown replays and drops every other link a coach could save', () => {
+    expect(shownReplayUrl('https://replay.pokemonshowdown.com/gen9vgc2026regi-123')).toBe('https://replay.pokemonshowdown.com/gen9vgc2026regi-123')
+    expect(shownReplayUrl('https://league.psim.us/gen9ou-5')).toBe('https://league.psim.us/gen9ou-5')
+    for (const bad of ['https://evil.example/gen9ou-5', 'https://psim.us.evil.example/gen9ou-5', 'https://a@b.psim.us/gen9ou-5', 'javascript:alert(1)', '', null, 5]) expect(shownReplayUrl(bad)).toBeUndefined()
   })
 })

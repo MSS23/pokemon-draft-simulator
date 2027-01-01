@@ -29,7 +29,7 @@ export default async function SignInPage({
           </p>
         </Link>
 
-        <div className="w-full">
+        <div className="w-full min-h-[30rem]">
           {/* Clerk's card brings its own h1 once it has loaded. This one names the page until then, and when Clerk is blocked. */}
           <h1 className="sr-only [body:has(h1.cl-headerTitle)_&]:hidden">Sign in to DraftPokemon</h1>
           {/* Visual styling lives in ClerkAppearanceProvider, which swaps

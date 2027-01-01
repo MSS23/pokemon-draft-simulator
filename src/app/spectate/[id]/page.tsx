@@ -173,7 +173,7 @@ export default function SpectateRoomPage() {
         <div className="min-h-screen bg-background flex items-center justify-center">
           <Card className="max-w-md">
             <CardHeader>
-              <CardTitle>Error</CardTitle>
+              <CardTitle role="heading" aria-level={1}>This draft cannot be shown</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-muted-foreground mb-4">

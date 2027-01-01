@@ -16,6 +16,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
 import { useAuth } from '@/contexts/AuthContext'
+import { friendlyError } from '@/lib/friendly-error'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { countryFlag, countryName } from '@/lib/countries'
 import { ArrowLeft, Trophy, Swords, Medal } from 'lucide-react'
@@ -35,7 +36,7 @@ export default function PlayerProfilePage() {
     if (!userId || authLoading) return
     PlayerProfileService.getCareer(userId, { publicOnly })
       .then(setCareer)
-      .catch(err => setError(err instanceof Error ? err.message : 'Failed to load player'))
+      .catch(err => setError(friendlyError(err, 'Failed to load player')))
       .finally(() => setLoading(false))
   }, [userId, publicOnly, authLoading])
 

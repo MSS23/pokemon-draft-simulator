@@ -22,6 +22,8 @@ import { LeagueService } from '@/lib/league-service'
 import { Loader2 } from 'lucide-react'
 import type { ExtendedLeagueSettings } from '@/types'
 import { createLogger } from '@/lib/logger'
+import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 
 const log = createLogger('LeagueSettingsModal')
 
@@ -54,7 +56,7 @@ export function LeagueSettingsModal({
       onSave()
     } catch (err) {
       log.error('Failed to save league settings:', err)
-      alert('Failed to save settings. Please try again.')
+      notify.error('Settings not saved', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setSaving(false)
     }

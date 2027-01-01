@@ -1,5 +1,5 @@
 // The whole rehearsal with one command: node scripts/live-rehearsal/run.mjs [--from=065|066|...] [--keep]
-// 065 + production-like data, then 066 to 069 one at a time; after each step this checkout and origin/main play on it.
+// 065 + production-like data, then 066 to 070 one at a time; after each step this checkout and origin/main play on it.
 // Last: access and load. Logs and results are in node_modules/.cache/live-rehearsal. Stops its own stack unless --keep.
 import { spawn } from 'node:child_process'
 import { mkdirSync, openSync, readFileSync } from 'node:fs'
@@ -23,7 +23,7 @@ const part = (script, ...args) => new Promise(done => {
 })
 let level = '065'
 if (from === '065') await reset()
-for (level of ['065', '066', '067', '068', '069'].filter(l => l >= from)) {
+for (level of ['065', '066', '067', '068', '069', '070'].filter(l => l >= from)) {
   if (level !== '065') await part('upgrade', `--only=${level}`)
   if (level === '065') await part('access') // what is open before 068
   const play = build => ['snake,season', 'auction', 'queue'].map(p => part('play', `--build=${build}`, `--only=${p}`))
@@ -31,7 +31,7 @@ for (level of ['065', '066', '067', '068', '069'].filter(l => l >= from)) {
   await Promise.all(play('old'))
   await part('routes') // alone: it writes thousands of rows at once, which delays Realtime for every room
 }
-level = '069'
+level = '070'
 await part('access')
 await reset() // the parts above left thousands of rooms; load is measured at production's size
 await part('upgrade')

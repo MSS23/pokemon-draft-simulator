@@ -158,6 +158,27 @@ describe('settleSubmissions', () => {
   })
 })
 
+it('drops the KO rows of an overturned result without a report, until that result is back', () => {
+  const sent = { winnerTeamId: 't1', homeScore: 6, awayScore: 2 }
+  const notes = JSON.stringify({ submissions: { home: sent, away: sent }, confirmationStatus: 'confirmed' })
+  const settle = (from: string, before: string, [homeScore, awayScore, winnerTeamId]: [number, number, string]) =>
+    settleSubmissions(from, { status: 'completed', winnerTeamId: before }, { homeScore, awayScore, winnerTeamId }, 'now')!
+  const flipped = settle(notes, 't1', [2, 6, 't4'])
+  expect(JSON.parse(flipped).koRowsRejected).toBe(true)
+  expect(JSON.parse(settle(flipped, 't4', [6, 2, 't1'])).koRowsRejected).toBe(false)
+})
+
+it('without submissions, an override drops the KO rows of the other winner; a new full record brings its own', () => {
+  const settle = (from: string | null, before: string, winnerTeamId: string, savesKos = false) =>
+    settleSubmissions(from, { status: 'completed', winnerTeamId: before }, { homeScore: 2, awayScore: 6, winnerTeamId }, 'now', savesKos)
+  const flipped = settle(null, 't1', 't4')!
+  expect(JSON.parse(flipped).koRowsRejected).toBe(true)
+  expect(JSON.parse(settle(flipped, 't4', 't1')!).koRowsRejected).toBe(false)
+  expect(JSON.parse(settle(flipped, 't4', 't4', true)!).koRowsRejected).toBe(false)
+  expect(settle(null, 't1', 't4', true)).toBeNull()
+  expect(settle('Cross-conference', 't1', 't4')).toBe('Cross-conference')
+})
+
 describe('playoffMvp', () => {
   const match = (id: string, notes: object, kos: number) => ({
     id, week_number: 1, status: 'completed', home_team_id: 't1', away_team_id: 't2',

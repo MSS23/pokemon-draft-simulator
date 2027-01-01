@@ -16,6 +16,7 @@ import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { AuthModal } from '@/components/auth/AuthModal'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import type { Match, League, Team, Draft } from '@/types'
 import { format, isFuture, isToday } from 'date-fns'
 import { cn } from '@/lib/utils'
@@ -46,6 +47,8 @@ export default function MyDraftsPage() {
   const [matches, setMatches] = useState<MatchWithDetails[]>([])
   const [drafts, setDrafts] = useState<DraftWithTeam[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
 
@@ -57,7 +60,7 @@ export default function MyDraftsPage() {
       setDrafts(prev => prev.filter(d => d.id !== draft.id))
       notify.success('Draft Deleted', 'The draft has been removed.')
     } catch (err) {
-      notify.error('Failed to Delete', err instanceof Error ? err.message : 'Could not delete draft')
+      notify.error('Failed to Delete', friendlyError(err, 'Could not delete draft'))
     } finally {
       setDeletingDraftId(null)
     }
@@ -95,7 +98,7 @@ export default function MyDraftsPage() {
 
         // Load drafts user is participating in
         if (supabase) {
-          const { data: userTeams } = await supabase
+          const { data: userTeams, error } = await supabase
             .from('teams')
             .select(`
               *,
@@ -104,6 +107,7 @@ export default function MyDraftsPage() {
             .eq('owner_id', userId)
             .is('draft.deleted_at', null) // Filter out soft-deleted drafts
             .order('created_at', { ascending: false }) // newest first if the row limit ever cuts the list
+          if (error) throw error
 
           if (userTeams) {
             type DraftRow = Database['public']['Tables']['drafts']['Row'] & { teams?: { count: number }[] }
@@ -156,13 +160,15 @@ export default function MyDraftsPage() {
         }
       } catch (error) {
         log.error('Failed to load data:', error)
+        setLoadFailed(true)
       } finally {
         setIsLoading(false)
       }
     }
 
+    setLoadFailed(false)
     loadData()
-  }, [user, authLoading])
+  }, [user, authLoading, attempt])
 
   const upcomingMatches = matches.filter(m =>
     m.status === 'scheduled' &&
@@ -229,6 +235,18 @@ export default function MyDraftsPage() {
     // Use room code if available (draft page expects room code in URL), fallback to UUID
     const identifier = draft.roomCode || draft.id
     router.push(`/draft/${identifier}`)
+  }
+
+  if (loadFailed) {
+    return (
+      <SidebarLayout>
+        <div className="page-reading space-y-4">
+          <h1 className="page-title">My Drafts</h1>
+          <p role="alert" className="text-sm text-muted-foreground">Your drafts could not be loaded. Nothing was changed.</p>
+          <Button onClick={() => { setIsLoading(true); setAttempt(n => n + 1) }}>Try again</Button>
+        </div>
+      </SidebarLayout>
+    )
   }
 
   if (matches.length === 0 && drafts.length === 0) {

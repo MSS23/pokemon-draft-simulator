@@ -9,6 +9,7 @@ import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
 import { getServerClockOffsetMs, syncServerClockOffset } from '@/lib/server-clock'
 import { lotPause } from '@/lib/auction-pause'
 import { auctionNominatorTeamId } from '@/utils/draft'
+import { formatPokemonName } from '@/utils/pokemon'
 
 const log = createLogger('useDraftAuction')
 
@@ -36,7 +37,8 @@ export interface DraftAuctionResult {
   nominationCurrentTeam: { id: string; name: string; draftOrder: number } | null
   currentNominatingTeam: { id: string; name: string; userName: string; draftOrder: number; picks: string[]; budgetRemaining: number; pickCosts: number[] } | null
   handleNominatePokemon: (pokemon: Pokemon, startingBid: number, duration: number) => Promise<void>
-  handlePlaceBid: (amount: number) => Promise<void>
+  /** False when the bid was refused; the reason has been shown. */
+  handlePlaceBid: (amount: number) => Promise<boolean>
   handleAuctionTimeExpired: () => Promise<void>
   handleExtendAuctionTime: (seconds: number) => Promise<void>
 }
@@ -317,19 +319,21 @@ export function useDraftAuction({
   }, [roomCode, userId, setSelectedPokemon, loadCurrentAuction])
 
   const handlePlaceBid = useCallback(async (amount: number) => {
-    if (!currentAuction) return
+    if (!currentAuction) return false
 
     try {
       await DraftService.placeBid(roomCode.toLowerCase(), userId, currentAuction.id, amount)
       await loadCurrentAuction()
-      notify.success('Bid Placed!', `You bid $${amount} on ${currentAuction.pokemon_name}`, { duration: 2000 })
+      notify.success('Bid Placed!', `You bid $${amount} on ${formatPokemonName(currentAuction.pokemon_name)}`, { duration: 2000 })
+      return true
     } catch (err) {
       log.error('Error placing bid:', err)
       if (draftStatus === 'paused' || (err instanceof Error && /paused|draft is not active/i.test(err.message))) {
         notify.warning('Draft Paused', 'Bids are closed while the draft is paused. You can bid again when the host resumes it.')
-        return
+        return false
       }
       notify.error('Bid Failed', friendlyError(err, 'Failed to place bid'))
+      return false
     }
   }, [currentAuction, roomCode, userId, draftStatus, loadCurrentAuction])
 

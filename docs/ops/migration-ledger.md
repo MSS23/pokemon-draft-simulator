@@ -31,10 +31,7 @@ and rewrite RLS from older definitions.
   --dry-run` should report up to date. Steps 2-5 below are done; keep them
   for the next time the two sides drift.
 
-### Pending (2026-11-29, fix plan Batch 1, not applied anywhere)
-
-Three new files are in the repo but on no database yet, so the ledger is 76/79
-until they are applied (staging first, prod only with Manraj's OK):
+### Applied to production 2026-11-29 (fix plan Batch 1)
 
 - `20261129120000_realtime_auction_live_insert` (`051`): adds `auction-live`
   to `realtime_draft_insert_p029` for team owners and the host only (joined
@@ -44,21 +41,19 @@ until they are applied (staging first, prod only with Manraj's OK):
   nationality.
 - `20261129120200_pause_resume_turn_clock` (`053`): replaces
   `drafts_server_turn_clock` so pause stores `settings.pausedRemainingSeconds`
-  and resume back-dates `turn_started_at` in the database. Until it is
-  applied, resume still restarts the turn clock (043 forces NOW()).
+  and resume back-dates `turn_started_at` in the database.
 
-### Pending (2026-11-29, draft chat MVP, not applied anywhere)
+### Applied to production 2026-11-30 (draft chat MVP)
 
 - `20261129180000_draft_chat_ready` (`054`): draft chat. Players and the host
   only can read or write `chat_messages` (030's public-draft SELECT is dropped),
   INSERT and DELETE need the draft to be setup / active / paused, 280-char
   CHECK (`NOT VALID`), BEFORE INSERT trigger (trim, `created_at = now()`, name
   snapshot, 1 / 2 s and 30 / 5 min per sender counted in the new
-  `chat_rate_events` ledger, SQLSTATE `PT429`), UPDATE removed, `realtime_chat_select_p054` on topic `chat:<draft uuid>`. Needs
-  Manraj's OK; prod apply in the Friday 4 Dec batch. The chat UI is on behind
-  `env.features.teamChat`, so ship the app deploy only after this is applied.
+  `chat_rate_events` ledger, SQLSTATE `PT429`), UPDATE removed, `realtime_chat_select_p054` on topic `chat:<draft uuid>`. The chat UI
+  is on behind `env.features.teamChat`.
 
-### Pending (2026-12-27, batch 4, not applied anywhere)
+### Applied to production 2026-12-28 (batch 4)
 
 - `20261227180000_match_reschedule_proposals` (`065`): `reschedule_match`
   SECURITY DEFINER RPC (authenticated): a coach proposes up to 3 times, the
@@ -66,7 +61,7 @@ until they are applied (staging first, prod only with Manraj's OK):
   `matches.notes.reschedule`. Until applied, only the commissioner can move a
   match (the app falls back to the direct update).
 
-### Pending (2026-12-29, batch 9 pass 2, not applied anywhere)
+### Applied to production 2027-01-01 (2026-12-29, batch 9 pass 2)
 
 - `20261229120000_trade_review_waiver_run_best_autopick` (`066`):
   `is_league_commissioner` (settings, else the draft host) used by every trade
@@ -112,7 +107,13 @@ until they are applied (staging first, prod only with Manraj's OK):
 
 After an MCP apply, repair each ledger row to the file version as above.
 
-### Pending (2026-12-31, production audit, NOT applied anywhere)
+### Production audit (2026-12-31): `067` applied to production 2027-01-01, `068` and `069` NOT applied
+
+`066` and `067` went in on 2027-01-01 about 10:00 UTC, after the app of commit `c07fb5a` was live, with the
+Supabase CLI (`db query`, one transaction per file, `lock_timeout` 500 ms). Each wrote its
+`schema_migrations` row with the file version, so nothing needs repairing. Row counts and the budget total were
+the same before and after, and all 45 function bodies match the files (production stores some with Windows
+line ends: compare without carriage returns). `068` and `069` each wait for the owner's yes.
 
 Order: deploy the app first, then apply `066`, `067`, `068`, `069`. The app works with none of them
 applied: what they add is either missing with a message (weekly claims, Skip nomination) or falls back
@@ -163,6 +164,17 @@ with nothing changed, before it can deadlock with a live request. Run it again. 
   which fails afterwards, and an older draft-tick stops seeing the opt-ins.
   KO history lost before it is applied cannot be restored.
   Test: `tests/migrations-history-and-private-columns.test.ts`.
+
+### Pending (2027-01-01, security check, NOT applied anywhere)
+
+- `20270102120000_client_write_limits` (`070`): no client INSERT / UPDATE / DELETE on `spectator_events` and
+  `custom_formats` (the app writes neither from the browser); length limits on `teams` and `user_profiles` text and
+  JSON; triggers `league_teams_same_draft` and `matches_same_draft` refuse a team of another draft; `matches_winner_played`
+  refuses a winner that is not one of the match's two teams. Closes a way for
+  any account to fill the database past the app's rate limits. Independent of `068` and `069`: it can run first.
+  Production had no row that breaks it on 2027-01-01; count again
+  right before the run, because it stops on any row that does. Run with `lock_timeout` 500 ms.
+  Tests: `tests/migrations-client-write-limits.test.ts` (on 067 and on 069).
 
 ## Rules
 

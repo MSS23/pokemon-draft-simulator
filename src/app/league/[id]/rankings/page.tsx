@@ -34,6 +34,7 @@ import type { AdvancedTeamStats, TeamFormIndicator } from '@/lib/league-stats-se
 import type { Team } from '@/types'
 import { groupByDivision } from '@/lib/league-standings'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 
@@ -177,7 +178,7 @@ export default function PowerRankingsPage() {
       setRankings(finalRankings)
     } catch (err) {
       log.error('Error loading rankings:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load rankings')
+      setError(friendlyError(err, 'Failed to load rankings'))
     } finally {
       setIsLoading(false)
     }

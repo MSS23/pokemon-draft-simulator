@@ -17,12 +17,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { LeagueService, type MatchConfirmationStatus } from '@/lib/league-service'
 import { KnockoutService } from '@/lib/knockout-service'
 import { MatchKOService } from '@/lib/match-ko-service'
 import { computeCanonicalScore } from '@/lib/match-score'
+import { loadFormatId } from '@/lib/league-format'
+import { POKEMON_FORMATS } from '@/lib/formats'
+import { getPrepRules } from '@/lib/prep/format-rules'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
@@ -166,8 +168,21 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
     return null
   }
 
-  // 4v4 VGC: each side brings 4 Pokemon
-  const TEAM_SIZE = 4
+  // Doubles brings 4 and singles 6. Unknown (a custom pool, a failed read) = 6, the most a side can lose.
+  const [bringSize, setBringSize] = useState(6)
+  useEffect(() => {
+    let open = true
+    const load = async () => {
+      const league = await LeagueService.getLeague(match.leagueId)
+      if (!league) return
+      const own = (league.settings as { bringSize?: number } | undefined)?.bringSize
+      const format = own ? null : await loadFormatId(league)
+      if (open && own) setBringSize(own)
+      else if (open && POKEMON_FORMATS.some(f => f.id === format)) setBringSize(getPrepRules(format).doubles ? 4 : 6)
+    }
+    load().catch(err => log.warn('Bring size unknown, allowing 6:', err))
+    return () => { open = false }
+  }, [match.leagueId])
 
   /** Update a stat (koCount or faintedCount) for a Pokemon in a specific game */
   const updatePokemonStat = (
@@ -177,8 +192,8 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
     field: 'koCount' | 'faintedCount',
     value: number
   ) => {
-    // Per-Pokemon caps: max 4 KOs (opponent has 4 mons), max 1 death (binary)
-    const maxValue = field === 'faintedCount' ? 1 : TEAM_SIZE
+    // Per-Pokemon caps: bringSize KOs, 1 death
+    const maxValue = field === 'faintedCount' ? 1 : bringSize
     const clamped = Math.max(0, Math.min(value, maxValue))
 
     setGameKOs(prev => {
@@ -190,9 +205,9 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
         const currentTotal = kos
           .filter(ko => ko.pickId !== pick.id)
           .reduce((sum, ko) => sum + ko[field], 0)
-        if (currentTotal + clamped > TEAM_SIZE) {
-          // Would exceed team cap of 4 — clamp to remaining room
-          const remaining = Math.max(0, TEAM_SIZE - currentTotal)
+        if (currentTotal + clamped > bringSize) {
+          // Would exceed the team cap: clamp to remaining room
+          const remaining = Math.max(0, bringSize - currentTotal)
           if (remaining === 0) return prev
           return applyStatUpdate(prev, gameNumber, gameData, teamType, kos, pick, field, remaining)
         }
@@ -429,12 +444,6 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
       const awayKills = data ? data.away.reduce((s, k) => s + k.koCount, 0) : 0
       const awayDeaths = data ? data.away.reduce((s, k) => s + k.faintedCount, 0) : 0
 
-      // Must have some KO data entered
-      if (homeKills === 0 && awayKills === 0 && homeDeaths === 0 && awayDeaths === 0) {
-        errors.push(`Game ${gn}: No kills or deaths recorded`)
-        continue
-      }
-
       // Cross-validate: home team kills = away team deaths (and vice versa)
       if (homeKills !== awayDeaths) {
         errors.push(`Game ${gn}: ${match.homeTeam.name} kills (${homeKills}) must equal ${match.awayTeam.name} deaths (${awayDeaths})`)
@@ -442,19 +451,10 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
       if (awayKills !== homeDeaths) {
         errors.push(`Game ${gn}: ${match.awayTeam.name} kills (${awayKills}) must equal ${match.homeTeam.name} deaths (${homeDeaths})`)
       }
-
-      // Losing team must have all 4 Pokemon fainted
-      const loserIsHome = game.winnerTeamId === match.awayTeamId
-      const loserDeaths = loserIsHome ? homeDeaths : awayDeaths
-      const loserName = loserIsHome ? match.homeTeam.name : match.awayTeam.name
-      if (loserDeaths !== TEAM_SIZE) {
-        errors.push(`Game ${gn}: Losing team (${loserName}) must have exactly ${TEAM_SIZE} deaths`)
-      }
-
-      // Winner can't have all 4 fainted (they won)
-      const winnerDeaths = loserIsHome ? awayDeaths : homeDeaths
-      if (winnerDeaths >= TEAM_SIZE) {
-        errors.push(`Game ${gn}: Winning team can't have all ${TEAM_SIZE} Pokemon fainted`)
+      // No minimum: a game can end by forfeit or timer with Pokemon still standing.
+      const homeWon = game.winnerTeamId === match.homeTeamId
+      if ((homeWon ? homeDeaths : awayDeaths) >= bringSize && (homeWon ? awayDeaths : homeDeaths) < bringSize) {
+        errors.push(`Game ${gn}: ${(homeWon ? match.homeTeam : match.awayTeam).name} won, but all its Pokémon fainted. Check the winner.`)
       }
     }
 
@@ -463,9 +463,13 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
 
   const koErrors = currentStep === 'kos' ? validateKOs() : []
   const canProceedToConfirm = koErrors.length === 0
+  const gamesWithoutKOs = homeTeamPicks.length + awayTeamPicks.length === 0 ? [] : playedGames
+    .map(g => g.gameNumber)
+    .filter(n => !gameKOs[n]?.home.length && !gameKOs[n]?.away.length)
 
   /** Render a single Pokemon row with Kills and Deaths toggle counters */
   const renderPokemonRow = (pick: Pick, gameNumber: number, teamType: 'home' | 'away') => {
+    const name = formatPokemonName(pick.pokemonName)
     const kills = getStatValue(gameNumber, teamType, pick.id, 'koCount')
     const deaths = getStatValue(gameNumber, teamType, pick.id, 'faintedCount')
 
@@ -473,25 +477,27 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
     const data = gameKOs[gameNumber]
     const teamKillsTotal = data ? data[teamType].reduce((s, k) => s + k.koCount, 0) : 0
     const teamDeathsTotal = data ? data[teamType].reduce((s, k) => s + k.faintedCount, 0) : 0
-    const killsAtCap = kills >= TEAM_SIZE || teamKillsTotal >= TEAM_SIZE
-    const deathsAtCap = deaths >= 1 || teamDeathsTotal >= TEAM_SIZE
+    const killsAtCap = kills >= bringSize || teamKillsTotal >= bringSize
+    const deathsAtCap = deaths >= 1 || teamDeathsTotal >= bringSize
 
     return (
-      <div key={pick.id} className="flex items-center gap-2 sm:gap-3 py-1.5 px-2 rounded-lg hover:bg-muted/50 transition-colors">
+      <div key={pick.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:flex-nowrap sm:gap-3 py-1.5 px-2 rounded-lg hover:bg-muted/50 transition-colors">
         <PokemonSprite
           pokemonId={pick.pokemonId}
           pokemonName={pick.pokemonName}
           className="w-9 h-9 object-contain shrink-0"
           lazy={false}
         />
-        <span className="text-sm font-medium min-w-0 truncate flex-1">{formatPokemonName(pick.pokemonName)}</span>
+        <span className="min-w-0 grow basis-[calc(100%-3rem)] break-words text-sm font-medium sm:basis-0">{name}</span>
 
         {/* Kills Counter */}
         <div className="flex items-center gap-1">
+          <Swords role="img" aria-label="Kills" className="h-3.5 w-3.5 shrink-0 text-green-700 dark:text-green-400 sm:hidden" />
           <Button
             variant="outline"
             size="sm"
             className="h-8 w-8 p-0 border-green-300 dark:border-green-800 hover:bg-green-50 dark:hover:bg-green-950 disabled:opacity-30"
+            aria-label={`Remove a kill for ${name}`}
             onClick={() => updatePokemonStat(gameNumber, teamType, pick, 'koCount', kills - 1)}
             disabled={kills === 0}
           >
@@ -506,6 +512,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
             variant="outline"
             size="sm"
             className="h-8 w-8 p-0 border-green-300 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900 disabled:opacity-30"
+            aria-label={`Add a kill for ${name}`}
             onClick={() => updatePokemonStat(gameNumber, teamType, pick, 'koCount', kills + 1)}
             disabled={killsAtCap}
           >
@@ -515,10 +522,12 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
 
         {/* Deaths Counter */}
         <div className="flex items-center gap-1">
+          <Skull role="img" aria-label="Deaths" className="h-3.5 w-3.5 shrink-0 text-red-700 dark:text-red-400 sm:hidden" />
           <Button
             variant="outline"
             size="sm"
             className="h-8 w-8 p-0 border-red-300 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-30"
+            aria-label={`Remove a death for ${name}`}
             onClick={() => updatePokemonStat(gameNumber, teamType, pick, 'faintedCount', deaths - 1)}
             disabled={deaths === 0}
           >
@@ -533,6 +542,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
             variant="outline"
             size="sm"
             className="h-8 w-8 p-0 border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900 disabled:opacity-30"
+            aria-label={`Add a death for ${name}`}
             onClick={() => updatePokemonStat(gameNumber, teamType, pick, 'faintedCount', deaths + 1)}
             disabled={deathsAtCap}
           >
@@ -572,7 +582,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
         </div>
 
         {/* Column headers */}
-        <div className="flex items-center gap-2 sm:gap-3 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="hidden sm:flex items-center gap-3 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           <div className="w-9 shrink-0" />
           <div className="flex-1">Pokemon</div>
           <div className="w-[104px] text-center flex items-center justify-center gap-1">
@@ -632,7 +642,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 pr-4">
+        <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-2">
           {/* Submission Result State */}
           {submissionResult && (
             <div className="py-4 space-y-4">
@@ -824,6 +834,12 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
               {/* Active game KO section */}
               {renderGameKOSection(playedGames.length === 1 ? playedGames[0].gameNumber : activeGame)}
 
+              {koErrors.length === 0 && gamesWithoutKOs.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  No KOs entered for game {gamesWithoutKOs.join(', ')}. That is fine for a forfeit: only the winner is saved.
+                </p>
+              )}
+
               {/* Validation errors */}
               {koErrors.length > 0 && (
                 <Alert variant="destructive" className="mt-4">
@@ -944,7 +960,7 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
               )}
             </div>
           )}
-        </ScrollArea>
+        </div>
 
         {!submissionResult && (
           <DialogFooter className="border-t pt-4">

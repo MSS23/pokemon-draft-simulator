@@ -334,7 +334,7 @@ function Wizard() {
             )}
           <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row">
             <Button asChild className="min-h-11 sm:flex-1">
-              <Link href={`/draft/${state.room.code.toLowerCase()}?userName=${encodeURIComponent(state.coachName.trim())}&teamName=${encodeURIComponent(state.teamName.trim())}&isHost=true`}>Open the draft room</Link>
+              <Link href={`/draft/${state.room.code.toLowerCase()}?isHost=true`}>Open the draft room</Link>
             </Button>
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setState({ ...newWizard(), coachName: state.coachName }); focusHeading() }}>Start another league</Button>
           </div>

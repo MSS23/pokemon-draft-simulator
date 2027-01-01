@@ -7,6 +7,8 @@ import { ProofTiles } from '@/components/home/ProofTiles'
 import { Button } from '@/components/ui/button'
 import { DEMO_PATH } from '@/lib/demo-league'
 
+export const metadata = { alternates: { canonical: '/' } }
+
 export default function Home() {
   return (
     <SidebarLayout marketing>

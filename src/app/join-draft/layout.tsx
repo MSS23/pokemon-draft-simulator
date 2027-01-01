@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 export const metadata: Metadata = {
   title: 'Join a Draft',
   description: 'Join a Pokemon draft with a 6-character room code. Free account, sign up in seconds and start picking.',
+  alternates: { canonical: 'https://draftpokemon.com/join-draft' },
   openGraph: {
     title: 'Join a Draft — Pokemon Draft',
     description: 'Join a Pokemon draft with a room code. Free account, sign up in seconds.',

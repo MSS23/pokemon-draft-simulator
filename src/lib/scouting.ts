@@ -8,6 +8,8 @@
  * was observed in play: never prep, Build sets or team sheets (CTS privacy).
  */
 
+import { matchScore } from '@/lib/league-standings'
+import { shownReplayUrl } from '@/lib/showdown-replay'
 import { parseYouTubeUrl } from '@/lib/match-video'
 import { pasteField } from '@/lib/pokepaste-parser'
 import type { RevealedSet } from '@/lib/showdown-replay'
@@ -31,7 +33,15 @@ export interface ScoutMatchRow {
   winner_team_id?: string | null
   scheduled_date?: string | null
   completed_at?: string | null
+  /** Games won [home, away] from match_games, for results saved without a series. */
+  gameWins?: [number, number]
 }
+
+/** The row as `matchScore` reads it. */
+export const scoredMatch = (m: ScoutMatchRow) => ({
+  id: m.id, status: m.status, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, homeScore: m.home_score ?? 0,
+  awayScore: m.away_score ?? 0, winnerTeamId: m.winner_team_id ?? null, notes: m.notes, gameWins: m.gameWins,
+})
 
 /** Per-Pokemon numbers for one game. */
 export interface MonLine { direct: number; passive: number; faints: number }
@@ -275,7 +285,7 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
         stats,
         revealed: isObj(g.revealed) ? readRevealed(g.revealed[side]) : null,
         won: g.winner === side ? true : g.winner === other ? false : null,
-        replayUrl: https(g.replayUrl),
+        replayUrl: shownReplayUrl(g.replayUrl),
         vodUrls: videos.get(gameNumber) ?? [],
       })
     })
@@ -289,7 +299,7 @@ export function scoutGames(matches: readonly ScoutMatchRow[], teamId: string, le
         if (!num(t.k) && !num(t.d)) continue
         stats[key] = { direct: num(t.k), passive: 0, faints: num(t.d) }
       }
-      const replays = sub && isObj(sub.replayUrls) ? Object.values(sub.replayUrls).map(https).filter((u): u is string => !!u) : []
+      const replays = sub && isObj(sub.replayUrls) ? Object.values(sub.replayUrls).map(shownReplayUrl).filter((u): u is string => !!u) : []
       const vod = https(match.youtube_url)
       if (Object.keys(stats).length || replays.length || vod) {
         out.push({
@@ -388,13 +398,14 @@ export function scoutWeeks(matches: readonly ScoutMatchRow[], teamId: string, ga
     .map((m): ScoutWeek => {
       const home = m.home_team_id === teamId
       const played = games.filter(g => g.matchId === m.id)
-      const scores = home ? [m.home_score, m.away_score] : [m.away_score, m.home_score]
+      const saved = typeof m.home_score === 'number' && typeof m.away_score === 'number'
+      const [homeScore, awayScore] = matchScore(scoredMatch(m))
       return {
         matchId: m.id,
         leagueId: m.league_id,
         weekNumber: m.week_number,
         opponentTeamId: home ? m.away_team_id : m.home_team_id,
-        score: typeof scores[0] === 'number' && typeof scores[1] === 'number' ? [scores[0], scores[1]] : null,
+        score: !saved ? null : home ? [homeScore, awayScore] : [awayScore, homeScore],
         result: !m.winner_team_id ? null : m.winner_team_id === teamId ? 'won' : 'lost',
         games: played,
         otherVods: [...videosByGame(parseNotes(m.notes))].flatMap(([gameNumber, urls]) =>

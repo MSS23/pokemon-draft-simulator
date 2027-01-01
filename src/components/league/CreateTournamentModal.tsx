@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge'
 import { KnockoutService } from '@/lib/knockout-service'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import { Loader2, Swords, Trophy } from 'lucide-react'
 
 const log = createLogger('CreateTournamentModal')
@@ -57,7 +58,7 @@ export function CreateTournamentModal({
       onClose()
     } catch (err) {
       log.error('Failed to create tournament:', err)
-      setError(err instanceof Error ? err.message : 'Failed to create tournament')
+      setError(friendlyError(err, 'Failed to create tournament'))
     } finally {
       setIsCreating(false)
       createInFlightRef.current = false

@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LeagueService } from '@/lib/league-service'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from '@/lib/profanity'
 import { Loader2 } from 'lucide-react'
 import type { Team } from '@/types'
@@ -97,7 +98,7 @@ export function TeamIdentityModal({
       onSaved?.()
       onClose()
     } catch (e) {
-      notify.error('Save failed', e instanceof Error ? e.message : 'Try again')
+      notify.error('Save failed', friendlyError(e, 'Try again'))
     } finally {
       setSaving(false)
     }
@@ -137,6 +138,7 @@ export function TeamIdentityModal({
               <Label htmlFor="team-logo-url" className="text-xs">Logo URL</Label>
               <Input
                 id="team-logo-url"
+                maxLength={2048}
                 value={logoUrl}
                 onChange={(e) => { setLogoUrl(e.target.value); setLogoBroken(false) }}
                 placeholder="https://i.imgur.com/..."

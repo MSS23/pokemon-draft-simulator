@@ -14,7 +14,7 @@ export default function BroadcastLayout({
   return (
     <ThemeProvider defaultTheme="dark" storageKey="pokemon-draft-broadcast-theme">
       <QueryProvider>
-        <div className="overflow-hidden">{children}</div>
+        <div data-broadcast className="overflow-hidden">{children}</div>
       </QueryProvider>
     </ThemeProvider>
   )

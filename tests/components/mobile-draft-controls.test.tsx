@@ -26,7 +26,7 @@ describe('Mobile draft controls', () => {
     expect(search).toHaveValue('missing')
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(search).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Draft Mon0' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Draft Mon0\b/ })).toBeEnabled()
     expect(update).not.toHaveBeenCalled()
   })
 

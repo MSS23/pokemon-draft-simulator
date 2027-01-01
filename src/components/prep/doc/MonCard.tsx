@@ -40,8 +40,8 @@ export function MonCard({ mon, cost, data }: { mon: PrepMon; cost?: number; data
       >
         <PokemonSprite pokemonId={mon.pokemonId} pokemonName={mon.name} className="h-10 w-10 shrink-0 object-contain" />
         <span className="min-w-0 flex-1 space-y-1">
-          <span className="flex items-start justify-between gap-2">
-            <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">{name}</span>
+          <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5">
+            <span className="line-clamp-2 min-w-0 break-words text-sm font-semibold leading-snug">{name}</span>
             {cost !== undefined && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold tabular-nums">{cost} pts</span>}
           </span>
           <span className="flex flex-wrap items-center gap-1">

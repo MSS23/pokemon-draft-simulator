@@ -80,9 +80,9 @@ export default function JoinTournamentPage() {
         <div className="min-h-[65dvh] flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
             <CardContent className="p-[var(--card-pad)] space-y-3">
-              <div className="flex items-center gap-2 font-semibold text-lg">
+              <h1 className="flex items-center gap-2 font-semibold text-lg">
                 <Shield className="h-6 w-6 text-yellow-500" />Sign In Required
-              </div>
+              </h1>
               <p className="text-sm text-muted-foreground">Sign in to join a tournament.</p>
               <div className="flex gap-3">
                 <Button variant="outline" onClick={() => router.push('/')} className="flex-1 min-h-11">Go Back</Button>

@@ -24,7 +24,7 @@ const show = async (over: Partial<Parameters<typeof AuctionBiddingInterface>[0]>
   return ui
 }
 const quick = (amount: number, inc: number) => screen.getByRole('button', { name: `Bid +${inc} $${amount}` })
-beforeEach(() => { onPlaceBid.mockReset().mockResolvedValue(undefined) })
+beforeEach(() => { onPlaceBid.mockReset().mockResolvedValue(true); vi.mocked(notificationService.notifyBidPlaced).mockClear() })
 
 describe('maxSafeBid', () => {
   it('keeps the minimum bid for every other open slot', () => {
@@ -51,6 +51,14 @@ describe('auction bidding', () => {
     await show()
     await act(async () => { fireEvent.click(quick(11, 1)) })
     expect(notificationService.notifyBidPlaced).toHaveBeenCalledWith('Garchomp', 11, 'Mine', true)
+  })
+
+  it('does not announce a refused bid as placed', async () => {
+    onPlaceBid.mockResolvedValue(false)
+    await show()
+    await act(async () => { fireEvent.click(quick(11, 1)) })
+    expect(onPlaceBid).toHaveBeenCalledOnce()
+    expect(notificationService.notifyBidPlaced).not.toHaveBeenCalled()
   })
 
   it('places a quick bid in one tap', async () => {

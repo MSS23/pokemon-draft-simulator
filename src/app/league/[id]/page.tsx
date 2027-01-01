@@ -17,6 +17,7 @@ import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { LeagueService } from '@/lib/league-service'
 import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
@@ -304,7 +305,7 @@ export default function LeaguePage() {
       } catch { /* No playoffs yet */ }
     } catch (err) {
       log.error('Error loading league data:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load league')
+      setError(friendlyError(err, 'Failed to load league'))
     } finally {
       setIsLoading(false)
     }
@@ -319,7 +320,7 @@ export default function LeaguePage() {
       await loadLeagueData()
     } catch (err) {
       log.error('Error advancing week:', err)
-      alert(err instanceof Error ? err.message : 'Failed to advance to next week')
+      notify.error("Week not advanced", friendlyError(err, 'Failed to advance to next week'))
     } finally {
       setIsAdvancing(false)
     }
@@ -862,8 +863,9 @@ export default function LeaguePage() {
 
             {/* Advance week */}
             {isCommissioner && canAdvance && league.status !== 'completed' && currentViewWeek === league.currentWeek && (
+              <AlertDialog>
+              <AlertDialogTrigger asChild>
               <Button
-                onClick={handleAdvanceWeek}
                 disabled={isAdvancing}
                 size="sm"
                 variant="outline"
@@ -877,6 +879,20 @@ export default function LeaguePage() {
                   `Advance to Week ${league.currentWeek + 1}`
                 )}
               </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{league.currentWeek === league.totalWeeks ? 'End the season?' : `Advance to Week ${league.currentWeek + 1}?`}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Every match of Week {league.currentWeek} has a result. This applies to the whole league and cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleAdvanceWeek}>{league.currentWeek === league.totalWeeks ? 'End season' : 'Advance week'}</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+              </AlertDialog>
             )}
           </div>
         )}

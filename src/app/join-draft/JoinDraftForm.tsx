@@ -599,7 +599,7 @@ function SignedOutInvite({
     <div className="page-narrow space-y-4 sm:space-y-6">
       <div>
         <h1 className="page-title mb-1">
-          {isValidRoomCode(roomCode) && !editing ? "You've been invited to a Pokémon draft" : "Join a Pokémon draft"}
+          {isValidRoomCode(roomCode) && !editing && !error ? "You've been invited to a Pokémon draft" : "Join a Pokémon draft"}
         </h1>
         <p className="text-sm text-muted-foreground">
           Check your room before signing in. You need a free account to join.

@@ -62,6 +62,7 @@ const EAGER_POOL_ROWS = 12
 export function MockBoard({ state, onStateChange, notice, prepData = null, onQuit }: MockBoardProps) {
   const board = useRef<HTMLDivElement>(null)
   const poolScroll = useRef<HTMLDivElement>(null)
+  const confirmBox = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<'pool' | 'team' | 'feed'>('pool')
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
@@ -241,6 +242,8 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   }
 
   const pendingMon = pending ? byId.get(pending) : null
+  // The box opens above the pool. Focus goes to it, not to its button: a held Enter would confirm at once.
+  useEffect(() => { if (pending) confirmBox.current?.focus({ preventScroll: true }) }, [pending])
   const priceLabel = (cost: number) => tierOf(cost) ?? `${cost} pts`
 
   const queuePanel = (
@@ -327,16 +330,19 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
         )}
 
         {pendingMon && (
-          <div role="group" aria-label="Confirm pick" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-primary/5 px-3 py-2">
+          <div ref={confirmBox} tabIndex={-1} role="group" aria-label="Confirm pick" aria-describedby="confirm-pick-text" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-primary/5 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2">
               <PokemonSprite pokemonId={pendingMon.id} pokemonName={pendingMon.name} className="h-9 w-9 object-contain" lazy={false} />
-              <p className="min-w-0 break-words text-sm">
+              <p id="confirm-pick-text" className="min-w-0 break-words text-sm">
                 Draft <strong>{formatPokemonName(pendingMon.name)}</strong> for {priceLabel(pendingMon.cost)}
                 {!state.tiers && <span className="text-muted-foreground"> · {userTeam.budgetRemaining - pendingMon.cost} pts left</span>}
               </p>
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="h-11" onClick={() => setPending(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" className="h-11" onClick={() => {
+                setPending(null)
+                poolScroll.current?.querySelector<HTMLElement>(`[data-pool-id="${pendingMon.id}"] button`)?.focus({ preventScroll: true })
+              }}>Cancel</Button>
               <Button size="sm" className="h-11" onClick={confirmPick}>Confirm pick</Button>
             </div>
           </div>
@@ -364,7 +370,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
 
         {panel !== 'team' && (
           <div data-testid="mini-roster" className="flex items-center gap-2 lg:hidden">
-            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" aria-label={`Your team: ${roster.length} of ${totalRounds}`}>
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden" role="group" aria-label={`Your team: ${roster.length} of ${totalRounds}`}>
               {Array.from({ length: totalRounds }, (_, i) => roster[i]
                 ? <PokemonSprite key={roster[i].id} pokemonId={roster[i].id} pokemonName={roster[i].name} className="h-7 w-7 shrink-0 object-contain" lazy={false} />
                 : <span key={'empty' + i} className="h-7 w-7 shrink-0 rounded-full border border-dashed" aria-hidden="true" />)}
@@ -375,7 +381,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
 
         {/* Inside the sticky bar: below it, scrolling cut the pills in half behind the bar. */}
         {!done && (
-          <ol aria-label="Draft order" className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
+          <ol aria-label="Draft order" tabIndex={0} className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
             {upcoming.map(({ turn, seat: s }) => (
               <li key={turn} aria-current={turn === state.currentTurn ? 'step' : undefined}
                 className={cn('shrink-0 rounded-lg border px-2 py-1 text-xs tabular-nums',
@@ -513,7 +519,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
                         type="button"
                         onClick={() => setPending(p.id)}
                         disabled={!userTurn || !legal}
-                        aria-label={`Draft ${p.name}`}
+                        aria-label={[`Draft ${name}`, priceLabel(p.cost), p.types.join(' and '), p.speed != null && `Speed ${p.speed}`, `BST ${p.bst}`].filter(Boolean).join(', ')}
                         aria-pressed={pending === p.id}
                         className={cn(
                           'flex min-w-0 flex-1 touch-manipulation items-center gap-3 rounded-lg px-1 py-2 text-left',

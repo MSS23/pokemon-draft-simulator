@@ -1,0 +1,34 @@
+import { expect, test } from '@playwright/test'
+import { blockRemote, stubClerk } from './gate-page'
+import { LEAGUE_ID, mockLeague, NEXT_MATCH } from './league-fixture'
+
+// The Record final window must work on a phone: every Pokemon reachable, no name cut, the buttons always on screen.
+for (const viewport of [{ width: 390, height: 664 }, { width: 1280, height: 800 }]) {
+  test(`record final at ${viewport.width}`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize(viewport)
+    await blockRemote(page, baseURL)
+    await stubClerk(page, 'gate')
+    await mockLeague(page, { signedIn: true, commissioner: true })
+    await page.goto(`/league/${LEAGUE_ID}/matchup/${NEXT_MATCH}`)
+    await page.getByRole('button', { name: 'Record final' }).click()
+    const dialog = page.getByRole('dialog')
+    for (let game = 1; game <= 2; game++) await dialog.locator('button.w-full').nth((game - 1) * 2).click()
+
+    const next = dialog.getByRole('button', { name: 'Next: Pokemon KOs' })
+    await expect(next).toBeInViewport({ ratio: 1 })
+    await next.click()
+
+    const add = dialog.getByRole('button', { name: /^Add a death for/ })
+    await expect(add.first()).toBeVisible()
+    await page.screenshot({ path: info.outputPath('kos.png') })
+    await add.last().scrollIntoViewIfNeeded()
+    await expect(add.last()).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: 'Next: Confirm' })).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: info.outputPath('kos-end.png') })
+
+    const overflow = await dialog.evaluate((el) => [el, ...el.querySelectorAll('*')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && !e.classList.contains('sr-only') && getComputedStyle(e).display !== 'inline')
+      .map((e) => `${e.tagName}.${e.className} ${e.scrollWidth}>${e.clientWidth} ${e.textContent?.slice(0, 40)}`))
+    expect(overflow).toEqual([])
+  })
+}

@@ -395,7 +395,7 @@ export default function HistoryPage() {
               <CardHeader>
                 <div className="flex items-center gap-2 mb-4">
                   <Trophy className="h-6 w-6 text-yellow-500" />
-                  <h2 className="section-heading">Sign In Required</h2>
+                  <h1 className="section-heading">Sign In Required</h1>
                 </div>
                 <p className="text-muted-foreground">
                   Sign in to view your draft results, league performances, and

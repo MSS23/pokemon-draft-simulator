@@ -69,6 +69,14 @@ export function parseReplayUrl(raw: string, allowedHosts: string[] = DEFAULT_REP
   }
 }
 
+/** A stored replay link that is safe to show: a coach can save any text. Undefined for every other site. */
+export function shownReplayUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const psim = /^https:\/\/([a-z0-9-]+\.psim\.us)\//i.exec(raw.trim())?.[1]
+  const result = parseReplayUrl(raw, [...DEFAULT_REPLAY_HOSTS, ...(psim ? [psim] : [])])
+  return result.ok ? result.replayUrl : undefined
+}
+
 function decodeURIComponentSafe(s: string): string {
   try { return decodeURIComponent(s) } catch { return '' }
 }

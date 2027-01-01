@@ -176,7 +176,7 @@ describe('useDraftAuction live channel', () => {
     await flush()
     let release: (v: unknown) => void = () => {}
     h.draft.getCurrentAuction.mockReturnValueOnce(new Promise(r => { release = r }))
-    let pending: Promise<void>
+    let pending: Promise<boolean>
     await act(async () => { pending = result.current.handlePlaceBid(11) })
     await act(async () => {
       h.channels[0].onChange({ eventType: 'UPDATE', new: { ...sableye, current_bid: 12 } })

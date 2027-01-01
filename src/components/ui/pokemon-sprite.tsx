@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
+import { useStillSprites } from '@/hooks/useStillSprites'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getPokemonImageChain, getPokemonSpriteUrl, nameInitials, POKEMON_PLACEHOLDER_SRC } from '@/utils/pokemon'
 
@@ -9,7 +10,7 @@ interface PokemonSpriteProps {
   pokemonName: string
   className?: string
   lazy?: boolean
-  /** Static PNG only: share images, reduced motion, data saver (useStillSprites). */
+  /** Static PNG only. Reduced motion, data saver and the viewer's PNG choice do this everywhere (useStillSprites). */
   still?: boolean
   /** Until the real image has loaded, show the small PNG, and until that has loaded too, the name's initials. For panels that would look empty without it. */
   preview?: boolean
@@ -20,7 +21,9 @@ interface PokemonSpriteProps {
  * Showdown GIF, PokeAPI GIF, official artwork, static PNG, base species (forms),
  * Showdown dex PNG, then a local placeholder.
  */
-export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still = false, preview = false }: PokemonSpriteProps) {
+export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still: forceStill = false, preview = false }: PokemonSpriteProps) {
+  const viewerWantsStill = useStillSprites()
+  const still = forceStill || viewerWantsStill
   // The fallback step belongs to one Pokemon. Resetting it in an effect let the
   // first render for a new Pokemon reuse the old step (a skipped or blank src,
   // then a second src swap), so the step is keyed and starts at 0 for a new one.

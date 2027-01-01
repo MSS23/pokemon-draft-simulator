@@ -1,5 +1,6 @@
 'use client'
 
+import { shownReplayUrl } from '@/lib/showdown-replay'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -283,7 +284,7 @@ export default function MatchReportPage() {
                       {sub.report?.games.map(g => (
                         <p key={g.gameNumber} className="text-xs text-muted-foreground">
                           Game {g.gameNumber}: {g.winner ? names[g.winner] : 'no winner'}
-                          {g.replayUrl && <> · <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={g.replayUrl} target="_blank" rel="noopener noreferrer">replay<ExternalLink className="h-3 w-3" aria-hidden="true" /></a></>}
+                          {shownReplayUrl(g.replayUrl) && <> · <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={shownReplayUrl(g.replayUrl)} target="_blank" rel="noopener noreferrer">replay<ExternalLink className="h-3 w-3" aria-hidden="true" /></a></>}
                           {g.youtube && <> · <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={g.youtube.url} target="_blank" rel="noopener noreferrer">video<ExternalLink className="h-3 w-3" aria-hidden="true" /></a></>}
                         </p>
                       ))}

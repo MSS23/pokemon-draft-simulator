@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { matchTimeLabel } from '@/lib/league-schedule-view'
 import { LeagueService } from '@/lib/league-service'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import {
   MAX_PROPOSED_TIMES, openProposal, readReschedule, RescheduleUnavailableError, rescheduleOptions,
   type RescheduleAction, type RescheduleContext,
@@ -72,7 +73,7 @@ export function RescheduleProposals({ match, userId, isCommissioner, onChange }:
         setUnavailable(true)
         setMode('idle')
       }
-      notify.error('Reschedule failed', err instanceof Error ? err.message : 'Try again')
+      notify.error('Reschedule failed', friendlyError(err, 'Try again'))
     } finally {
       setBusy(false)
     }

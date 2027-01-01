@@ -28,7 +28,7 @@ export function Header() {
   )
 
   return (
-    <header ref={measureRef} className="sticky top-0 z-50 w-full border-b bg-background">
+    <header ref={measureRef} className="[body:has([data-broadcast])_&]:hidden sticky top-0 z-50 w-full border-b bg-background">
       <div className="flex h-[55px] items-center px-3 md:px-5">
         <MobileSidebar />
         <Link href="/" className="flex items-center gap-2 md:gap-2.5 mr-auto group">

@@ -1175,7 +1175,7 @@ export default function DraftRoomPage() {
   if (loadError) {
     const canTryCode = loadError === 'missing' && /^[A-Z0-9]{6}$/.test(roomCode)
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <Card className="max-w-md">
           <CardHeader>
             <CardTitle>{loadError === 'missing' ? 'Draft room not found' : 'Could not load the draft room'}</CardTitle>

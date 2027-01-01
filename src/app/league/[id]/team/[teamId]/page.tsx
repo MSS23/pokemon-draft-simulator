@@ -60,6 +60,7 @@ import type {
 } from '@/lib/league-stats-service'
 import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import dynamic from 'next/dynamic'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { ownerSetsKey, usePrepState } from '@/components/prep/usePrepState'
@@ -279,7 +280,7 @@ export default function TeamDetailPage() {
       setAccessChecked(true)
     } catch (err) {
       log.error('Error loading team data:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load team')
+      setError(friendlyError(err, 'Failed to load team'))
     } finally {
       setIsLoading(false)
     }
@@ -317,7 +318,7 @@ export default function TeamDetailPage() {
       setAnalysis(analysisData)
     } catch (err) {
       log.error('Error analyzing team:', err)
-      toast.error(err instanceof Error ? err.message : 'Failed to analyze team')
+      toast.error(friendlyError(err, 'Failed to analyze team'))
     } finally {
       setIsAnalyzing(false)
     }

@@ -358,7 +358,7 @@ async function season({ ps, by, id, code, pool }) {
   const mon = (await roster(m1.h))[0], foe = (await roster(m1.a))[0]
   await owner(m1.h).app.kos.MatchKOService.recordMatchStats({ matchId: m1.id, homeTeamId: m1.h, awayTeamId: m1.a, winnerTeamId: m1.h,
     games: [{ gameNumber: 1, winnerTeamId: m1.h, homeScore: 1, awayScore: 0 }], gameKOs: { 1: { home: [{ pickId: mon.id, koCount: 2, faintedCount: 1 }], away: [{ pickId: foe.id, koCount: 1, faintedCount: 0 }] } },
-    picks: [{ id: mon.id, teamId: m1.h }, { id: foe.id, teamId: m1.a }] })
+    picks: [[mon, m1.h], [foe, m1.a]].map(([x, teamId]) => ({ id: x.id, teamId, pokemonId: x.p, pokemonName: x.n })) })
   const kos = () => one(`SELECT count(*) c, coalesce(sum(ko_count), 0) s FROM match_pokemon_kos WHERE match_id = '${m1.id}'`)
   const k0 = await kos(); check('league: KOs of the match are saved', k0.c > 0, JSON.stringify(k0))
 

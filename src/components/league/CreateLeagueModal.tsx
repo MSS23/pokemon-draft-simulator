@@ -22,6 +22,7 @@ import { LeagueService } from '@/lib/league-service'
 import { parseScheduleImport, type ImportTeam } from '@/lib/league-schedule-import'
 import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import { Loader2, Trophy, Users, Calendar, Swords, UserPlus } from 'lucide-react'
 
 const log = createLogger('CreateLeagueModal')
@@ -111,7 +112,7 @@ export function CreateLeagueModal({
       onClose()
     } catch (err) {
       log.error('Failed to create league:', err)
-      setError(err instanceof Error ? err.message : 'Failed to create league')
+      setError(friendlyError(err, 'Failed to create league'))
     } finally {
       setIsCreating(false)
       createInFlightRef.current = false

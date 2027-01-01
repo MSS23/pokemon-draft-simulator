@@ -11,7 +11,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Search,
   Heart,
@@ -151,7 +150,7 @@ export default function HelpOverlay({ isOpen, onClose }: HelpOverlayProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="max-h-[60vh] overflow-y-auto pr-4">
           <div className="space-y-6">
             {/* Progress Indicator */}
             <div className="flex items-center justify-between">
@@ -243,7 +242,7 @@ export default function HelpOverlay({ isOpen, onClose }: HelpOverlayProps) {
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {/* Navigation Buttons */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">

@@ -144,11 +144,20 @@ export function settleSubmissions(
   before: { status: string; winnerTeamId: string | null },
   after: { homeScore: number; awayScore: number; winnerTeamId: string | null },
   at: string,
+  /** The caller saves this result's own KO rows too (recorder, live scorer); an override only states the result. */
+  savesKos = false,
 ): string | null {
-  let parsed: Record<string, unknown> & { approvedSide?: 'home' | 'away' | null; droppedSide?: 'home' | 'away'; koRowsRejected?: boolean; submissions?: { home?: SentResult; away?: SentResult } }
+  let parsed: Record<string, unknown> & { approvedSide?: 'home' | 'away' | null; droppedSide?: 'home' | 'away'; droppedWinner?: string | null; koRowsRejected?: boolean; submissions?: { home?: SentResult; away?: SentResult } }
   try { parsed = JSON.parse(notes!) } catch { return notes }
   const sent = parsed?.submissions
-  if (!sent) return notes
+  if (!sent) {
+    if (parsed !== null && typeof parsed !== 'object') return notes
+    if (savesKos) return parsed?.koRowsRejected ? JSON.stringify({ ...parsed, koRowsRejected: false, droppedWinner: undefined }) : notes
+    if (before.status !== 'completed' || before.winnerTeamId === after.winnerTeamId) return notes
+    // The saved KO rows belong to the winner they were entered with, and count again when that winner is back.
+    const rowsOf = parsed?.droppedWinner === undefined ? before.winnerTeamId : parsed.droppedWinner
+    return JSON.stringify({ ...parsed, droppedWinner: rowsOf, koRowsRejected: rowsOf !== after.winnerTeamId })
+  }
   const confirmed = before.status === 'completed' && parsed.confirmationStatus === 'confirmed'
   if (confirmed && before.winnerTeamId === after.winnerTeamId) return notes
   const hasReport = (side: 'home' | 'away') => !!sent[side]?.report?.games?.length
@@ -160,8 +169,10 @@ export function settleSubmissions(
     ...parsed, confirmationStatus: 'confirmed', approvedSide: side, approvedAt: at,
     // Remembered so changing the winner back restores it.
     ...(dropped && { droppedSide: first }),
-    // The KO rows saved from its report never count again. Never cleared: a report approved later is read itself, not the rows.
-    ...(dropped && hasReport(first) && { koRowsRejected: true }),
+    // Its KO rows never count while another result stands. With a report this is never cleared: a report approved
+    // later is read itself, not the rows. Without one the rows are all there is, so its result brings them back.
+    ...(dropped && { koRowsRejected: true }),
+    ...(side && side === parsed.droppedSide && !hasReport('home') && !hasReport('away') && { koRowsRejected: false }),
   })
 }
 

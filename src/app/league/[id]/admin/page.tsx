@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Reveal } from '@/components/ui/reveal'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
 import { CommissionerService, type Announcement } from '@/lib/commissioner-service'
@@ -35,6 +36,7 @@ import { overrideWinnerId } from '@/lib/league-schedule-view'
 import { STANDINGS_TIEBREAK_OPTIONS, isPlayoffMatch, matchScore, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
 import { fixtureDate, parseScheduleImport, planScheduleReplacement } from '@/lib/league-schedule-import'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { waiverDeadlineToIso, waiverDeadlineToLocalInput } from './waiver-deadline'
 import { SheetsImporter } from '@/components/sheets-import/SheetsImporter'
@@ -166,7 +168,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to override match:', err)
-      notify.error('Override Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Override Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -177,7 +179,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to force advance:', err)
-      notify.error('Advance Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Advance Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -193,7 +195,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to handle trade:', err)
-      notify.error('Action Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Action Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -208,7 +210,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to post announcement:', err)
-      notify.error('Post Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Post Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -218,6 +220,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to delete announcement:', err)
+      notify.error('Announcement not deleted', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -227,6 +230,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to toggle pin:', err)
+      notify.error('Pin not changed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -237,7 +241,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to recalculate:', err)
-      notify.error('Recalculate Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Recalculate Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -262,7 +266,7 @@ export default function CommissionerPage() {
       notify.success(newState ? 'Rosters Locked' : 'Rosters Unlocked', newState ? 'No trades or roster changes allowed.' : 'Trades and roster changes are now open.')
     } catch (err) {
       log.error('Failed to toggle roster lock:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setSavingRosterLock(false)
     }
@@ -281,7 +285,7 @@ export default function CommissionerPage() {
       notify.success('Week Advanced', `Now on Week ${nextWeek}`)
     } catch (err) {
       log.error('Failed to advance week:', err)
-      notify.error('Advance Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Advance Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }
 
@@ -300,7 +304,7 @@ export default function CommissionerPage() {
       )
     } catch (err) {
       log.error('Failed to toggle in-season waivers:', err)
-      notify.error('Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setSavingInSeasonWaivers(false)
     }
@@ -314,7 +318,7 @@ export default function CommissionerPage() {
       notify.success('Saved', 'Standings order updated')
     } catch (err) {
       log.error('Failed to save standings order:', err)
-      notify.error('Save Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Save Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setSavingTiebreak(false)
     }
@@ -333,7 +337,7 @@ export default function CommissionerPage() {
       loadData()
     } catch (err) {
       log.error('Failed to import schedule:', err)
-      notify.error('Import Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Import Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setImporting(false)
     }
@@ -347,7 +351,7 @@ export default function CommissionerPage() {
       notify.success('Saved', 'Claim deadline updated')
     } catch (err) {
       log.error('Failed to save waiver deadline:', err)
-      notify.error('Save Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Save Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setSavingWaiverDeadline(false)
     }
@@ -446,6 +450,7 @@ export default function CommissionerPage() {
                   const match = matches.find(m => m.id === editingMatch)
                   if (!match) return null
                   return (
+                    <Reveal key={match.id} label={`Edit result: ${match.homeTeamName} vs ${match.awayTeamName}`}>
                     <Card className="border-yellow-500 dark:border-yellow-500/60 mt-4">
                       <CardHeader className="pb-2">
                         <CardTitle className="text-sm flex items-center gap-2">
@@ -504,6 +509,7 @@ export default function CommissionerPage() {
                         </div>
                       </CardContent>
                     </Card>
+                    </Reveal>
                   )
                 })()}
               </CardContent>
@@ -678,11 +684,11 @@ export default function CommissionerPage() {
                   <div className="p-4 border rounded-lg border-yellow-500/50 bg-yellow-500/5">
                     <h2 className="font-medium text-sm flex items-center gap-2 mb-2">
                       <AlertTriangle className="h-4 w-4 text-yellow-500" />
-                      Force Advance Week
+                      Cancel unplayed matches and move on
                     </h2>
                     <p className="text-xs text-muted-foreground mb-3">
                       This will cancel any incomplete matches for Week {league.currentWeek} and {league.currentWeek >= league.totalWeeks ? 'end the season' : `advance to Week ${league.currentWeek + 1}`}.
-                      This action cannot be undone.
+                      This action cannot be undone. To keep them open, use &ldquo;Advance and keep matches open&rdquo; in the Settings tab.
                     </p>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
@@ -692,19 +698,19 @@ export default function CommissionerPage() {
                           disabled={league.status === 'completed'}
                         >
                           <SkipForward className="h-3 w-3 mr-1" />
-                          {league.currentWeek >= league.totalWeeks ? 'Force End Season' : `Force Advance to Week ${league.currentWeek + 1}`}
+                          {league.currentWeek >= league.totalWeeks ? 'Cancel unplayed and end season' : `Cancel unplayed and go to Week ${league.currentWeek + 1}`}
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Force Advance Week?</AlertDialogTitle>
+                          <AlertDialogTitle>Cancel unplayed matches?</AlertDialogTitle>
                           <AlertDialogDescription>
                             This will mark all incomplete matches in the current week as cancelled and advance to the next week. This action cannot be undone.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={handleForceAdvance}>Advance Week</AlertDialogAction>
+                          <AlertDialogAction onClick={handleForceAdvance}>Cancel matches and move on</AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
@@ -941,7 +947,7 @@ export default function CommissionerPage() {
                         disabled={league.currentWeek >= league.totalWeeks}
                       >
                         <SkipForward className="h-3 w-3 mr-1" />
-                        Advance to Week {(league.currentWeek || 1) + 1}
+                        Advance and keep matches open
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>

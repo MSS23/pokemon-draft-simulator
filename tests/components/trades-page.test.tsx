@@ -124,6 +124,7 @@ it('does not accept or counter on stale rosters or points, and keeps the origina
   // I spent my points on a free agent in another tab.
   league.getLeague.mockResolvedValue({ id: 'L', name: 'Rage', draftId: 'D', currentWeek: 1, totalWeeks: 5, settings, teams: [team('me', 'Mine', 1), team('rival', 'Rivals', 1)] })
   fireEvent.click(accept)
+  fireEvent.click(await screen.findByRole('button', { name: 'Accept trade' }))
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Error', 'Mine would be 1 point over budget.'))
   expect(trades.respondToTrade).not.toHaveBeenCalled()
   await waitFor(() => expect(accept).toBeDisabled())
@@ -182,6 +183,10 @@ it('accepting in a league with a veto window does not complete the trade', async
   list = [offer()]
   render(<TradesPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+  // One tap only asks: an accepted trade cannot be taken back.
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent(/You give Memon0\. You get Rivalmon0 from Rivals\./i)
+  expect(trades.respondToTrade).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Accept trade' }))
   await waitFor(() => expect(trades.respondToTrade).toHaveBeenCalledWith('T1', true, true))
   expect(notify.success).toHaveBeenCalledWith('Accepted · completes in 24 hours unless vetoed')
 })

@@ -36,112 +36,47 @@ export class MatchKOService {
   }): Promise<void> {
     const { matchId, homeTeamId, awayTeamId, games, gameKOs, picks, winnerTeamId } = input
     const hasRosters = picks.length > 0
+    const recordedBefore = (await this.getMatchGames(matchId)).length > 0
     await this.saveGameResults(buildMatchGameRows(matchId, games, gameKOs, homeTeamId, awayTeamId, hasRosters))
+    if (!supabase || !hasRosters) return
 
-    // Kills carry scorer attribution (scorer_pick_id); faints are victim rows (pick_id).
-    const pickIds = new Set(picks.map(p => p.id))
-    for (const game of games.filter(g => !g.isDnf && g.winnerTeamId !== null)) {
-      const data = gameKOs[game.gameNumber]
-      if (!data) continue
-      for (const side of ['home', 'away'] as const) {
-        const teamId = side === 'home' ? homeTeamId : awayTeamId
-        for (const ko of data[side]) {
-          if (!pickIds.has(ko.pickId)) continue // off-roster Pokemon from a replay: flagged, not recorded
-          if (ko.koCount > 0) {
-            await this.recordKillTally({ matchId, gameNumber: game.gameNumber, scorerPickId: ko.pickId, scorerTeamId: teamId, kills: ko.koCount })
-          }
-          if (ko.faintedCount > 0) {
-            await this.recordPokemonKO(matchId, game.gameNumber, ko.pickId, ko.faintedCount, ko.isDeath ?? false)
-          }
+    // Kills carry scorer attribution (scorer_pick_id) and no pick_id; faints are victim rows (pick_id).
+    const byId = new Map(picks.map(p => [p.id, p]))
+    const rows = games.filter(g => !g.isDnf && g.winnerTeamId !== null).flatMap(game => (['home', 'away'] as const).flatMap(side => {
+      const teamId = side === 'home' ? homeTeamId : awayTeamId
+      return (gameKOs[game.gameNumber]?.[side] ?? []).flatMap(ko => {
+        const pick = byId.get(ko.pickId)
+        if (!pick) return [] // off-roster Pokemon from a replay: flagged, not recorded
+        const row = {
+          match_id: matchId, game_number: game.gameNumber, pokemon_id: pick.pokemonId, pokemon_name: pick.pokemonName, team_id: teamId,
+          pick_id: null as string | null, scorer_pick_id: null as string | null, scorer_team_id: null as string | null, is_death: false,
         }
-      }
-    }
+        return [
+          ...(ko.koCount > 0 ? [{ ...row, scorer_pick_id: pick.id, scorer_team_id: teamId, ko_count: ko.koCount }] : []),
+          ...(ko.faintedCount > 0 ? [{ ...row, pick_id: pick.id, ko_count: ko.faintedCount, is_death: ko.isDeath ?? false }] : []),
+        ]
+      })
+    }))
 
+    // The latest full record replaces the one before. The new rows go in with one request before the old ones go,
+    // so a failure never loses the saved KOs.
+    const kos = () => supabase!.from('match_pokemon_kos')
+    const old = await kos().select('id').eq('match_id', matchId)
+    if (old.error) throw new Error(`Failed to read the saved KOs: ${old.error.message}`)
+    if (rows.length) {
+      const { error } = await kos().insert(rows as never)
+      if (error) throw new Error(`Failed to save the KOs: ${error.message}`)
+    }
+    if (old.data.length) {
+      const { error } = await kos().delete().in('id', old.data.map(r => r.id))
+      if (error) throw new Error(`Failed to replace the saved KOs: ${error.message}`)
+    }
+    for (const row of rows) if (row.is_death) await this.markPokemonDead(row.pick_id!, matchId)
+
+    // shortcut: a corrected winner does not move matches_won; needs a recount in SQL.
+    if (recordedBefore) return
     for (const pick of picks) {
       await this.updatePokemonMatchStats(pick.id, pick.teamId === winnerTeamId)
-    }
-  }
-
-  /**
-   * Record a Pokemon KO/faint during a match
-   *
-   * @param matchId - Match UUID
-   * @param gameNumber - Which game in best-of-X (1, 2, 3, etc.)
-   * @param pickId - Pick UUID (identifies the Pokemon on a team)
-   * @param koCount - Number of times this Pokemon fainted in this game
-   * @param isDeath - Reserved for future use
-   * @param details - Optional battle details (opponent, move, turn, etc.)
-   */
-  static async recordPokemonKO(
-    matchId: string,
-    gameNumber: number,
-    pickId: string,
-    koCount: number = 1,
-    isDeath: boolean = false,
-    details?: {
-      opponentPokemon?: string
-      moveUsed?: string
-      turnNumber?: number
-      damage?: number
-      [key: string]: unknown
-    }
-  ): Promise<MatchPokemonKO> {
-    if (!supabase) {
-      throw new Error('Supabase client not initialized')
-    }
-
-    // Get pick details to satisfy NOT NULL columns on match_pokemon_kos
-    // (pokemon_id, pokemon_name, team_id are all required by the schema).
-    const pickResponse = await supabase
-      .from('picks')
-      .select('pokemon_id, pokemon_name, team_id')
-      .eq('id', pickId)
-      .single()
-
-    if (pickResponse.error || !pickResponse.data) {
-      throw new Error(`Failed to find pick: ${pickResponse.error?.message || 'Not found'}`)
-    }
-
-    const pick = pickResponse.data
-
-    // Insert KO record
-    const { data, error } = await supabase
-      .from('match_pokemon_kos')
-      .insert({
-        match_id: matchId,
-        game_number: gameNumber,
-        pick_id: pickId,
-        pokemon_id: pick.pokemon_id,
-        pokemon_name: pick.pokemon_name,
-        team_id: pick.team_id,
-        ko_count: koCount,
-        is_death: isDeath,
-        ko_details: details || null,
-      })
-      .select()
-      .single()
-
-    if (error) {
-      throw new Error(`Failed to record Pokemon KO: ${error?.message || 'Unknown error'}`)
-    }
-
-    // If death, mark Pokemon as dead in status table.
-    // (No KO-counter bump here: pick_id is the VICTIM — faints are not kills.)
-    if (isDeath) {
-      await this.markPokemonDead(pickId, matchId, details)
-    }
-
-    return {
-      id: data.id,
-      matchId: data.match_id,
-      gameNumber: data.game_number,
-      pokemonId: data.pokemon_id,
-      pickId: data.pick_id,
-      koCount: data.ko_count,
-      isDeath: data.is_death,
-      koDetails: data.ko_details,
-      createdAt: data.created_at,
-      updatedAt: data.updated_at,
     }
   }
 
@@ -537,7 +472,7 @@ export class MatchKOService {
   // ============================================================
   // Scorer-attributed KO events  (Milestone A: real league scoring)
   // ------------------------------------------------------------
-  // The original recordPokemonKO captures only the victim. These methods
+  // recordMatchStats saves totals. These methods
   // record full attribution so a match score can be computed deterministically
   // as count-of-KOs-scored-by-each-team. Both teams' rosters appear in the
   // logger UI and KOs are submitted as scorer→victim events.
@@ -602,52 +537,6 @@ export class MatchKOService {
   }
 
   /**
-   * Record a per-game kill total for one Pokemon (used by the match recorder
-   * modal, which collects totals rather than individual scorer→victim events).
-   * Kill rows carry scorer_* attribution and a NULL pick_id so they are never
-   * mistaken for faints; death/faint totals go through recordPokemonKO instead.
-   */
-  static async recordKillTally(params: {
-    matchId: string
-    gameNumber: number
-    scorerPickId: string
-    scorerTeamId: string
-    kills: number
-    recordedBy?: string | null
-  }): Promise<void> {
-    if (!supabase) throw new Error('Supabase client not initialized')
-    if (params.kills <= 0) return
-
-    const { data: scorer, error: scorerErr } = await supabase
-      .from('picks')
-      .select('pokemon_id, pokemon_name')
-      .eq('id', params.scorerPickId)
-      .single()
-    if (scorerErr || !scorer) {
-      throw new Error(`Scorer pick not found: ${scorerErr?.message ?? 'missing'}`)
-    }
-
-    const { error } = await supabase
-      .from('match_pokemon_kos')
-      .insert({
-        match_id: params.matchId,
-        game_number: params.gameNumber,
-        pick_id: null,
-        pokemon_id: scorer.pokemon_id,
-        pokemon_name: scorer.pokemon_name,
-        team_id: params.scorerTeamId,
-        scorer_pick_id: params.scorerPickId,
-        scorer_team_id: params.scorerTeamId,
-        recorded_by: params.recordedBy ?? null,
-        ko_count: params.kills,
-        is_death: false, // kill rows have no victim, so they are never deaths
-      } as never)
-    if (error) {
-      throw new Error(`Failed to record kill tally: ${error.message}`)
-    }
-  }
-
-  /**
    * Persist per-game results into match_games (Bo3/Bo5 game winners used to
    * be collapsed into matches.home_score/away_score and lost). Upsert keyed
    * on (match_id, game_number) so re-recording a match overwrites cleanly.
@@ -676,7 +565,12 @@ export class MatchKOService {
       if (insertError) {
         log.warn('Failed to save per-game results:', insertError)
       }
+      return
     }
+    // A shorter corrected series leaves no old games behind.
+    const { error: staleError } = await supabase.from('match_games').delete()
+      .eq('match_id', rows[0].match_id).not('game_number', 'in', `(${rows.map(r => r.game_number).join(',')})`)
+    if (staleError) log.warn('Failed to remove replaced games:', staleError)
   }
 
   /** Per-game results for a match, ordered by game number. */

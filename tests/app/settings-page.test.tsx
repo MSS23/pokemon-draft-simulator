@@ -87,21 +87,12 @@ describe('SettingsPage saves', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('That username is already taken'))
     expect(toastSuccess).not.toHaveBeenCalled()
   })
-
-  it('shows an error toast, not success, when saving preferences fails', async () => {
-    update.mockReturnValue({ error: { message: 'rls' } })
-    render(<SettingsPage />)
-    await userEvent.click(await screen.findByRole('tab', { name: /alerts/i }))
-    await userEvent.click(await screen.findByRole('button', { name: /save preferences/i }))
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Failed to save preferences'))
-    expect(toastSuccess).not.toHaveBeenCalledWith('Preferences saved')
-  })
 })
 
-// Nothing in the repo sends a push yet, so the page must not offer one.
-it('does not offer push notifications', async () => {
+// No code read the alert, visibility and online switches, so the page must not offer them.
+it('offers no switch that does nothing, and says the profile is public', async () => {
   render(<SettingsPage />)
-  await userEvent.click(await screen.findByRole('tab', { name: /alerts/i }))
-  expect(await screen.findByText('In-App Alert Preferences')).toBeInTheDocument()
+  expect(await screen.findByText(/your profile is public/i)).toBeInTheDocument()
+  expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Profile', 'Account'])
   expect(screen.queryByText(/push notifications/i)).toBeNull()
 })

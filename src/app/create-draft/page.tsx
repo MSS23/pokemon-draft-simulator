@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { notify } from "@/lib/notifications";
+import { friendlyError } from '@/lib/friendly-error'
 import { validateName } from "@/lib/profanity";
 import {
   OFFERED_FORMATS,
@@ -391,7 +392,7 @@ function CreateDraftForm() {
       notify.success("Export Complete", `${selectedFormat.shortName} format exported successfully!`);
     } catch (error) {
       log.error("Export error:", error);
-      notify.error("Export Failed", error instanceof Error ? error.message : "Failed to export format");
+      notify.error("Export Failed", friendlyError(error, "Failed to export format"));
     } finally {
       setIsExporting(false);
       setExportProgress(0);
@@ -569,13 +570,13 @@ function CreateDraftForm() {
       grantDraftAccess(roomCode, true);
       notify.success("Draft Created!", `Room ${roomCode} is ready for players`);
       router.push(
-        `/draft/${roomCode.toLowerCase()}?userName=${encodeURIComponent(formData.userName)}&teamName=${encodeURIComponent(formData.teamName)}&isHost=true`,
+        `/draft/${roomCode.toLowerCase()}?isHost=true`,
       );
     } catch (error) {
       log.error("Failed to create draft:", error);
       notify.error(
         "Failed to Create Draft",
-        error instanceof Error ? error.message : "Failed to create draft room. Please try again.",
+        friendlyError(error, "Failed to create draft room. Please try again."),
       );
     } finally {
       setIsCreating(false);
@@ -615,7 +616,7 @@ function CreateDraftForm() {
         <div className="min-h-[65dvh] bg-background flex items-center justify-center p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle role="heading" aria-level={1} className="flex items-center gap-2">
                 <Shield className="h-6 w-6 text-yellow-500" />
                 Create a draft with a free account
               </CardTitle>
@@ -1699,6 +1700,13 @@ function CreateDraftForm() {
               {step === 1 && renderStep1_Setup()}
               {step === 2 && renderStep2_Rules()}
               {step === 3 && renderStep3_Review()}
+              {step < STEPS.length - 1 && !canProceed(step) && (
+                <p role="status" className="mt-4 text-sm text-muted-foreground">
+                  {step === 0 ? "Choose a draft type to continue."
+                    : step === 1 ? "Enter your name, a team name, and valid team and roster sizes to continue."
+                    : "Fix the points, pool or league rules above to continue."}
+                </p>
+              )}
             </CardContent>
 
             <CardFooter className="gap-2 [&>button]:min-h-11">

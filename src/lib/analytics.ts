@@ -8,6 +8,7 @@
  * PRIVACY: the distinct id is the Clerk user id and nothing else. Event props
  * carry ids, counts and formats only — never emails, names, user-typed team
  * names or IPs. `track()` drops any prop whose key looks like PII as a backstop.
+ * PostHog stores nothing on the device (no cookie, no consent prompt), as /privacy says: change both together.
  */
 
 import posthog from 'posthog-js'
@@ -59,6 +60,7 @@ export function initAnalytics(userId: string | null) {
     try { reconcileIdentity(userId) } catch { /* analytics failure is non-fatal */ }
   }
 
+  forgetStoredIdentity(key)
   posthog.init(key, {
     // posthog-js runs `loaded` before capturing the initial pageview.
     loaded: reconcileOnce,
@@ -69,7 +71,9 @@ export function initAnalytics(userId: string | null) {
     capture_pageview: 'history_change',
     capture_pageleave: true,
     autocapture: false, // only track explicit events
-    persistence: 'localStorage+cookie',
+    persistence: 'memory',
+    disable_session_recording: true,
+    before_send: (event) => event && withoutQueries(event),
     // IPs: posthog-js has no client switch; enable "Discard client IP data" in the PostHog project settings.
   })
 
@@ -82,6 +86,23 @@ export function initAnalytics(userId: string | null) {
   for (const fn of pending) {
     try { fn() } catch { /* analytics failure is non-fatal */ }
   }
+}
+
+/** PostHog adds the page address and referrer to every event by itself: an address can hold a name after the `?`. */
+function withoutQueries<T>(value: T): T {
+  if (typeof value === 'string') return (/^https?:\/\//.test(value) ? value.replace(/[?#].*$/, '') : value) as T
+  if (Array.isArray(value)) return value.map(withoutQueries) as T
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutQueries(v)])) as T
+  }
+  return value
+}
+
+/** Removes the id that versions before January 2027 kept in a cookie and localStorage. */
+function forgetStoredIdentity(key: string) {
+  const name = `ph_${key}_posthog`
+  for (const domain of ['', '; domain=.draftpokemon.com']) document.cookie = `${name}=; path=/; max-age=0${domain}`
+  try { window.localStorage.removeItem(name) } catch { /* storage blocked: nothing to remove */ }
 }
 
 /** Identify by Clerk user id only. Never pass email/name/username. */

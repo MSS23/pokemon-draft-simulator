@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { OFFERED_FORMATS, type PokemonFormat } from '@/lib/formats'
 
 export const SITE_NAME = 'DraftPokemon'
@@ -41,7 +42,7 @@ const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
     tagline: 'The current Pokémon Champions doubles pool and the default format on DraftPokemon.',
     paragraphs: [
       'Regulation M-D is the live Pokémon Champions ruleset (December 2, 2026 to March 3, 2027) and the default format on DraftPokemon. It keeps every species from M-C and adds 23 more, including the first sub-legendaries in Champions: Heatran, Latias, Latios, the Regis and the Swords of Justice. Grumpig, Flygon, Zangoose, Seviper, Kecleon, Porygon-Z, Cryogonal, Grafaiai, Flamigo, Dondozo and Tatsugiri join them.',
-      'The built-in pool below lists species. M-D brings four new Mega species (Heatran, Tatsugiri, Latias and Latios), and Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV).',
+      'The built-in pool below lists species. M-D brings four new Mega species (Heatran, Tatsugiri, Latias and Latios), and Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host turns on separate Mega and forme pricing (snake drafts) or imports a custom points pool (CSV).',
       'Point values on this page come from the same pricing the draft room uses, so the numbers you see here are what a pick will cost when your league starts.',
     ],
   },
@@ -49,7 +50,7 @@ const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
     tagline: 'The previous Pokémon Champions doubles pool, still selectable for tournaments that have not switched.',
     paragraphs: [
       'Regulation M-C is the previous Pokémon Champions ruleset (September 8 to December 1, 2026), still selectable for tournaments that have not switched to M-D. It keeps the doubles structure of the earlier M rulesets and widens the pool again, so a 10 or 12 coach league can fill rosters without anyone being forced into filler picks.',
-      'The built-in pool below lists species. Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV), so a coach who wants Mega Charizard Y has to spend a pick and the points on it.',
+      'The built-in pool below lists species. Champions allows one Mega Evolution per battle, so many leagues want Megas priced on their own. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host turns on separate Mega and forme pricing (snake drafts) or imports a custom points pool (CSV), so a coach who wants Mega Charizard Y has to spend a pick and the points on it.',
       'Point values on this page come from the same pricing the draft room uses, so the numbers you see here are what a pick will cost when your league starts.',
     ],
   },
@@ -57,7 +58,7 @@ const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
     tagline: 'The second Pokémon Champions ruleset, a middle-sized pool for mid-season leagues.',
     paragraphs: [
       'Regulation M-B was the second Pokémon Champions ruleset. It added a small batch of species to M-A, which makes it a good pick for leagues that want a familiar meta with a little more room on the board.',
-      'Many leagues keep running M-B after the official switch because the pool is large enough for eight teams but small enough that every coach knows the threats. The built-in pool lists species only. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV).',
+      'Many leagues keep running M-B after the official switch because the pool is large enough for eight teams but small enough that every coach knows the threats. The built-in pool lists species only. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host turns on separate Mega and forme pricing (snake drafts) or imports a custom points pool (CSV).',
       'Use it when your group started a season on M-B and wants a rematch on identical rules, or when you prefer a tighter pool than the current regulation.',
     ],
   },
@@ -66,7 +67,7 @@ const BESPOKE: Record<string, Pick<FormatContent, 'tagline' | 'paragraphs'>> = {
     paragraphs: [
       'Regulation M-A was the launch ruleset for Pokémon Champions. Its pool is the smallest of the four, which makes for short drafts and hard choices: almost every viable Pokémon is contested.',
       'Small pools reward coaches who plan a back-up for every early pick. If you run a six or eight team league, M-A keeps prices meaningful all the way to the last round.',
-      'The built-in pool lists species only. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV).',
+      'The built-in pool lists species only. Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host turns on separate Mega and forme pricing (snake drafts) or imports a custom points pool (CSV).',
     ],
   },
   'vgc-reg-i': {
@@ -122,7 +123,7 @@ function fallback(format: PokemonFormat): Pick<FormatContent, 'tagline' | 'parag
 }
 
 const CSV_NOTE =
-  'Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host imports a custom points pool (CSV)'
+  'Megas and regional or alternate forms can be drafted as separate, separately priced picks when the host turns on separate Mega and forme pricing (snake drafts) or imports a custom points pool (CSV)'
 
 /**
  * Smallest budget that always fills a roster of `rosterSize` in a points draft
@@ -216,6 +217,17 @@ export function getFormatContent(format: PokemonFormat, poolCosts: number[] = []
 /** Absolute OG image URL for a page title. */
 export function ogImageUrl(title: string): string {
   return `${siteUrl()}/og-image?title=${encodeURIComponent(title)}`
+}
+
+/** Title, description, canonical address and link previews of a public page. `title` gets the site name appended by the root layout. */
+export function pageMetadata(path: string, title: string, description: string): Metadata {
+  const images = [ogImageUrl(title)]
+  return {
+    title, description,
+    alternates: { canonical: `${siteUrl()}${path}` },
+    openGraph: { title, description, url: `${siteUrl()}${path}`, images },
+    twitter: { card: 'summary_large_image', title, description, images },
+  }
 }
 
 /** JSON for a <script type="application/ld+json">, with "<" escaped so it cannot close the tag. */

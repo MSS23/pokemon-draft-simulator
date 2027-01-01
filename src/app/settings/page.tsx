@@ -11,15 +11,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
-import { User, Shield, Bell, Eye, Trash2, Download, MapPin, ExternalLink } from 'lucide-react'
+import { User, Shield, Trash2, Download, MapPin, ExternalLink } from 'lucide-react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { useAuth } from '@/contexts/AuthContext'
 import { useClerk } from '@clerk/nextjs'
 import { toast } from 'sonner'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 import { COUNTRIES } from '@/lib/countries'
 import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
 import { profileSaveFields } from '@/lib/profile-save'
@@ -54,17 +54,6 @@ function SettingsForm() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
-  const [notifications, setNotifications] = useState({
-    turnAlerts: true,
-    bidAlerts: true,
-    matchReminders: true,
-    tradeNotifications: true,
-  })
-  const [privacy, setPrivacy] = useState({
-    profileVisibility: 'public' as 'public' | 'league_only' | 'private',
-    showOnlineStatus: true,
-  })
-  const [savingPrefs, setSavingPrefs] = useState(false)
   const loadProfile = useCallback(async (userId: string) => {
     if (!supabase) return
 
@@ -82,11 +71,6 @@ function SettingsForm() {
     setProfileExists(!!data)
     if (data) {
       setProfile(data as unknown as UserProfile)
-      const prefs = (data as Record<string, unknown>).preferences as Record<string, unknown> | null
-      if (prefs) {
-        if (prefs.notifications) setNotifications(prev => ({ ...prev, ...(prefs.notifications as object) }))
-        if (prefs.privacy) setPrivacy(prev => ({ ...prev, ...(prefs.privacy as object) }))
-      }
     } else {
       const name = deriveDisplayName(authUserNameSource(user))
       setProfile({
@@ -134,26 +118,10 @@ function SettingsForm() {
       toast.success('Profile saved!')
     } catch (err) {
       createLogger('SettingsPage').error('Save profile error:', err)
-      toast.error(err instanceof Error ? err.message : 'Failed to save profile')
+      toast.error(friendlyError(err, 'Failed to save profile'))
     } finally {
       setSaving(false)
     }
-  }
-
-  async function handleSavePrefs() {
-    if (!supabase || !profile) return
-    setSavingPrefs(true)
-    const { error } = await supabase
-      .from('user_profiles')
-      .update({ preferences: { notifications, privacy }, updated_at: new Date().toISOString() })
-      .eq('user_id', profile.user_id)
-    setSavingPrefs(false)
-    if (error) {
-      createLogger('SettingsPage').error('Save preferences error:', error)
-      toast.error('Failed to save preferences')
-      return
-    }
-    toast.success('Preferences saved')
   }
 
   if (authLoading || loading) {
@@ -210,7 +178,7 @@ function SettingsForm() {
         </div>
 
         <Tabs defaultValue="profile">
-          <TabsList className="grid grid-cols-4 w-full max-sm:h-auto max-sm:[&>button]:h-11 max-sm:[&>button]:px-0 max-sm:[&_svg]:hidden">
+          <TabsList className="grid grid-cols-2 w-full max-sm:h-auto max-sm:[&>button]:h-11 max-sm:[&>button]:px-0 max-sm:[&_svg]:hidden">
             <TabsTrigger value="profile" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <User className="h-3.5 w-3.5 shrink-0" />
               <span>Profile</span>
@@ -219,20 +187,16 @@ function SettingsForm() {
               <Shield className="h-3.5 w-3.5 shrink-0" />
               <span>Account</span>
             </TabsTrigger>
-            <TabsTrigger value="notifications" className="flex items-center gap-1.5 text-xs sm:text-sm">
-              <Bell className="h-3.5 w-3.5 shrink-0" />
-              <span>Alerts</span>
-            </TabsTrigger>
-            <TabsTrigger value="privacy" className="flex items-center gap-1.5 text-xs sm:text-sm">
-              <Eye className="h-3.5 w-3.5 shrink-0" />
-              <span>Privacy</span>
-            </TabsTrigger>
           </TabsList>
 
           {/* ── Profile Tab ── */}
           <TabsContent value="profile" className="mt-6">
             <Card>
               <CardContent className="p-[var(--card-pad)] space-y-6">
+                <p className="text-sm text-muted-foreground">
+                  Your profile is public: anyone with its link can see what you enter here. <Link className="underline" href={`/player/${user.id}`}>View it</Link>
+                </p>
+
                 {/* Avatar row */}
                 <div className="flex items-center gap-4">
                   <Avatar className="w-16 h-16">
@@ -245,6 +209,7 @@ function SettingsForm() {
                     <Label htmlFor="avatar-url">Avatar URL</Label>
                     <Input
                       id="avatar-url"
+                      maxLength={2048}
                       value={profile.avatar_url || ''}
                       onChange={e => setProfile({ ...profile, avatar_url: e.target.value || null })}
                       placeholder="https://example.com/avatar.png"
@@ -260,6 +225,7 @@ function SettingsForm() {
                     <Label htmlFor="display-name">Display Name</Label>
                     <Input
                       id="display-name"
+                      maxLength={64}
                       value={profile.display_name || ''}
                       onChange={e => setProfile({ ...profile, display_name: e.target.value })}
                       placeholder="Ash Ketchum"
@@ -269,6 +235,7 @@ function SettingsForm() {
                     <Label htmlFor="username">Username</Label>
                     <Input
                       id="username"
+                      maxLength={64}
                       value={profile.username || ''}
                       onChange={e => setProfile({ ...profile, username: e.target.value })}
                       placeholder="ashketchum10"
@@ -280,6 +247,7 @@ function SettingsForm() {
                   <Label htmlFor="bio">Bio</Label>
                   <Textarea
                     id="bio"
+                    maxLength={1000}
                     value={profile.bio || ''}
                     onChange={e => setProfile({ ...profile, bio: e.target.value })}
                     placeholder="I wanna be the very best, like no one ever was..."
@@ -323,6 +291,7 @@ function SettingsForm() {
                     <Label htmlFor="twitter">Twitter / X</Label>
                     <Input
                       id="twitter"
+                      maxLength={200}
                       value={profile.twitter_profile || ''}
                       onChange={e => setProfile({ ...profile, twitter_profile: e.target.value })}
                       placeholder="https://twitter.com/username"
@@ -332,6 +301,7 @@ function SettingsForm() {
                     <Label htmlFor="twitch">Twitch</Label>
                     <Input
                       id="twitch"
+                      maxLength={200}
                       value={profile.twitch_channel || ''}
                       onChange={e => setProfile({ ...profile, twitch_channel: e.target.value })}
                       placeholder="https://twitch.tv/channel"
@@ -498,7 +468,7 @@ function SettingsForm() {
                       toast.success('Account deleted. Goodbye!')
                       router.push('/')
                     } catch (err) {
-                      toast.error(err instanceof Error ? err.message : 'Failed to delete account')
+                      toast.error(friendlyError(err, 'Failed to delete account'))
                     } finally {
                       setIsDeleting(false)
                     }
@@ -510,103 +480,6 @@ function SettingsForm() {
             </Card>
           </TabsContent>
 
-          {/* ── Notifications Tab ── */}
-          <TabsContent value="notifications" className="mt-6 space-y-4">
-            {/* In-App Notification Preferences */}
-            <Card>
-              <CardContent className="p-[var(--card-pad)] space-y-6">
-                <div>
-                  <h3 className="font-semibold">In-App Alert Preferences</h3>
-                  <p className="text-sm text-muted-foreground mt-1">Control which in-app alerts you receive.</p>
-                </div>
-
-                <div className="space-y-4">
-                  {[
-                    { key: 'turnAlerts' as const, label: 'Turn Alerts', desc: "Get notified when it's your turn to pick" },
-                    { key: 'bidAlerts' as const, label: 'Bid Alerts', desc: 'Notifications for outbids in auctions' },
-                    { key: 'matchReminders' as const, label: 'Match Reminders', desc: 'Reminders for upcoming league matches' },
-                    { key: 'tradeNotifications' as const, label: 'Trade Notifications', desc: 'Alerts for trade proposals and approvals' },
-                  ].map((item, i, arr) => (
-                    <div key={item.key}>
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-sm font-medium">{item.label}</p>
-                          <p className="text-xs text-muted-foreground">{item.desc}</p>
-                        </div>
-                        <Switch
-                          checked={notifications[item.key]}
-                          onCheckedChange={checked =>
-                            setNotifications(prev => ({ ...prev, [item.key]: checked }))
-                          }
-                        />
-                      </div>
-                      {i < arr.length - 1 && <Separator className="mt-4" />}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex justify-end">
-                  <Button variant="brand" size="sm" disabled={savingPrefs} onClick={handleSavePrefs}>
-                    {savingPrefs ? 'Saving...' : 'Save Preferences'}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* ── Privacy Tab ── */}
-          <TabsContent value="privacy" className="mt-6">
-            <Card>
-              <CardContent className="p-[var(--card-pad)] space-y-6">
-                <div>
-                  <h3 className="font-semibold">Privacy Settings</h3>
-                  <p className="text-sm text-muted-foreground mt-1">Control who can see your profile and activity.</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="profile-visibility">Profile Visibility</Label>
-                    <select
-                      id="profile-visibility"
-                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                      value={privacy.profileVisibility}
-                      onChange={e =>
-                        setPrivacy(prev => ({
-                          ...prev,
-                          profileVisibility: e.target.value as 'public' | 'league_only' | 'private',
-                        }))
-                      }
-                    >
-                      <option value="public">Public — Anyone can see your profile</option>
-                      <option value="league_only">League Only — Only league members can see</option>
-                      <option value="private">Private — Only you can see your profile</option>
-                    </select>
-                  </div>
-
-                  <Separator />
-
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium">Show Online Status</p>
-                      <p className="text-xs text-muted-foreground">Let others see when you&apos;re active</p>
-                    </div>
-                    <Switch
-                      checked={privacy.showOnlineStatus}
-                      onCheckedChange={checked =>
-                        setPrivacy(prev => ({ ...prev, showOnlineStatus: checked }))
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <Button variant="brand" size="sm" disabled={savingPrefs} onClick={handleSavePrefs}>
-                    {savingPrefs ? 'Saving...' : 'Save Privacy Settings'}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
         </Tabs>
       </div>
     </SidebarLayout>

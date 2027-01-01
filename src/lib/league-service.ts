@@ -34,7 +34,7 @@ import {
 import { exportTournament, importTournament, type Tournament } from './tournament-service'
 import type { MvpSource } from '@/lib/league-mvp'
 import { loadDroppedPicks, scorerKey, victimKey } from './dropped-picks'
-import { pickKeys, hasGameReport, ownerAtMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
+import { pickKeys, hasGameReport, ownerAtMatch, scoredMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
 import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
 import { isTestRoom, listedName } from './public-listing'
@@ -802,10 +802,11 @@ export class LeagueService {
     if (!supabase) throw new Error('Supabase not configured')
 
     // Find all teams owned by user
-    const { data: userTeams } = await supabase
+    const { data: userTeams, error: teamsError } = await supabase
       .from('teams')
       .select('id, draft_id')
       .eq('owner_id', userId)
+    if (teamsError) throw teamsError
 
     if (!userTeams || userTeams.length === 0) {
       return { matches: [] }
@@ -814,7 +815,7 @@ export class LeagueService {
     const teamIds = userTeams.map((t: Pick<TeamRow, 'id' | 'draft_id'>) => t.id)
 
     // Get all matches for these teams — join query with nested relations
-    const { data: rawMatches } = await supabase
+    const { data: rawMatches, error: matchesError } = await supabase
       .from('matches')
       .select(`
         *,
@@ -824,6 +825,7 @@ export class LeagueService {
       `)
       .or(`home_team_id.in.(${teamIds.join(',')}),away_team_id.in.(${teamIds.join(',')})`)
       .order('scheduled_date', { ascending: true })
+    if (matchesError) throw matchesError
 
     if (!rawMatches) return { matches: [] }
 
@@ -993,7 +995,7 @@ export class LeagueService {
         status,
         completed_at: status === 'completed' ? now : null,
         updated_at: now,
-        ...(status === 'completed' && { notes: this.withSeries(settleSubmissions(match.notes, { status: match.status, winnerTeamId: match.winner_team_id }, result, now), result) }),
+        ...(status === 'completed' && { notes: this.withSeries(settleSubmissions(match.notes, { status: match.status, winnerTeamId: match.winner_team_id }, result, now, !!result.series), result) }),
       })
       .eq('id', matchId)
       .eq('updated_at', match.updated_at)
@@ -2307,12 +2309,14 @@ export class LeagueService {
       ? await base.in('id', matchIds)
       : await base.or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
     if (error) throw new Error(`Failed to load match reports: ${error.message}`)
-    const matches = (rows ?? []) as ScoutMatchRow[]
-    if (!matches.length) return empty
+    const unscored = (rows ?? []) as ScoutMatchRow[]
+    if (!unscored.length) return empty
+    const scored = await this.addGameWins(unscored.map(scoredMatch))
+    const matches = unscored.map((m, i) => ({ ...m, gameWins: scored[i].gameWins }))
 
     // A team can have matches in two leagues (the other conference, a knockout): each keeps its own imported totals.
     const byLeague = new Map<string, ScoutMatchRow[]>()
-    for (const row of rows as (ScoutMatchRow & { league_id: string })[]) {
+    for (const row of matches as (ScoutMatchRow & { league_id: string })[]) {
       byLeague.set(row.league_id, [...(byLeague.get(row.league_id) ?? []), row])
     }
     const totals = await Promise.all([...byLeague].map(([leagueId, own]) => this.legacyKoTotals(own, leagueId)))
@@ -2437,7 +2441,7 @@ export class LeagueService {
    * matches are stored under Conference A only, so Conference B also reads A's
    * rows marked "Cross-conference" (each one involves a B team).
    */
-  private static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
+  static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
     if (!supabase) return null
     const { data: own, error } = await supabase
       .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()

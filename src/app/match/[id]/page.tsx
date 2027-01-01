@@ -1,5 +1,6 @@
 'use client'
 
+import { shownReplayUrl } from '@/lib/showdown-replay'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, Trophy, Users, Calendar, Crown, Clock, CheckCircle, AlertTriangle, ExternalLink } from 'lucide-react'
@@ -226,17 +227,17 @@ export default function MatchDetailPage() {
               const notes = typeof match.notes === 'string' ? LeagueService.parseMatchNotes(match.notes) : match.notes
               // Participant links live in each side's submission; commissioner links at top level.
               const subs = (notes?.submissions ?? {}) as Record<string, { replayUrls?: Record<string, string> }>
-              const urls: Record<string, string> = {
+              const urls = Object.entries({
                 ...subs.home?.replayUrls,
                 ...subs.away?.replayUrls,
                 ...(notes?.replayUrls as Record<string, string> | undefined),
-              }
-              if (!urls || Object.keys(urls).length === 0) return null
+              }).flatMap(([game, url]) => { const shown = shownReplayUrl(url); return shown ? [[game, shown]] : [] })
+              if (urls.length === 0) return null
               return (
                 <div className="flex flex-col items-center gap-1 mt-3">
                   <span className="text-xs font-medium text-muted-foreground">Showdown Replays</span>
                   <div className="flex flex-wrap gap-2">
-                    {Object.entries(urls).map(([game, url]) => (
+                    {urls.map(([game, url]) => (
                       <a
                         key={game}
                         href={url}

@@ -3,7 +3,7 @@ import Link from 'next/link'
 // PERF-03: ISR — static content revalidates every 24 hours
 export const revalidate = 86400
 
-export const metadata = { title: 'Terms of Service' }
+export const metadata = { title: 'Terms of Service', alternates: { canonical: '/terms' } }
 
 export default function TermsPage() {
   return (
@@ -55,12 +55,12 @@ export default function TermsPage() {
         <p>We may update these Terms from time to time. Continued use of the Service after changes constitutes acceptance of the updated Terms.</p>
 
         <h2>10. Contact</h2>
-        <p>For questions about these Terms, please open an issue on our GitHub repository.</p>
+        <p>For questions about these Terms, use the <Link href="/feedback" className="text-primary underline">feedback form</Link>.</p>
 
         <div className="mt-8 pt-4 border-t">
-          <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link>
+          <Link href="/privacy" className="text-primary underline">Privacy Policy</Link>
           {' · '}
-          <Link href="/" className="text-primary hover:underline">Back to Home</Link>
+          <Link href="/" className="text-primary underline">Back to Home</Link>
         </div>
       </div>
     </div>

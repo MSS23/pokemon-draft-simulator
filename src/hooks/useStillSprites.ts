@@ -9,7 +9,7 @@ const subscribe = (onChange: () => void) => {
   return () => media?.removeEventListener('change', onChange)
 }
 const wantsStill = () =>
-  !!window.matchMedia?.(QUERY).matches ||
+  !!window.matchMedia?.(QUERY)?.matches ||
   !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
 
 /** True when sprites should be static PNGs: reduced motion, data saver, or the viewer's own GIF / PNG choice. */

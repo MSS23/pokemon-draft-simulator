@@ -8,6 +8,7 @@ import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { playoffMvp, type MvpTeam } from '@/lib/league-mvp'
 import { LeagueService } from '@/lib/league-service'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { bestOf, foldResults, needsSync, playoffCard, rowsByBracketMatch, type PlayoffRow } from '@/lib/playoffs'
 import type { Tournament } from '@/lib/tournament-service'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -52,7 +53,7 @@ export function LeaguePlayoffs({ leagueId, leagueName, tournament, matches, team
     try {
       changed(await action(), matchesChanged)
     } catch (err) {
-      notify.error(failed, err instanceof Error ? err.message : undefined)
+      notify.error(failed, friendlyError(err, 'Please try again.'))
     } finally {
       setBusy(false)
     }

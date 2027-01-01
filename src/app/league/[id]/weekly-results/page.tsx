@@ -8,7 +8,7 @@
  *
  * Data sources:
  *   - matches table for W/L + raw home/away score
- *   - match_pokemon_kos for per-Pokémon K/D within each match (Milestone A schema)
+ *   - the league match reports (leagueMvpQuery) for per-Pokémon K/D within each match
  *
  * Read-only; full league spectator-friendly.
  */
@@ -16,38 +16,28 @@
 import { useEffect, useMemo, useState, Fragment } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Image from 'next/image'
+import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Calendar } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { LeagueNav } from '@/components/league/LeagueNav'
+import { WeeklyHighlights } from '@/components/league/WeeklyHighlights'
 import { useViewerId } from '@/hooks/useViewerId'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
-import { loadPicksById, scorerKey, victimKey } from '@/lib/dropped-picks'
+import { leagueMvpQuery } from '@/components/league/league-mvp-query'
+import { mvpRows } from '@/lib/league-mvp'
 import { getTeamColor, readableTextColor } from '@/utils/team-colors'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
 import type { League, Match, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
+import { friendlyError } from '@/lib/friendly-error'
 
 const log = createLogger('WeeklyResultsPage')
-
-interface KOEventRow {
-  id: string
-  match_id: string
-  scorer_pick_id: string | null
-  scorer_team_id: string | null
-  pick_id: string | null
-  dropped_pick_id?: string | null
-  dropped_scorer_pick_id?: string | null
-  team_id: string | null
-  pokemon_name: string | null
-  pokemon_id: string
-  ko_count: number | null
-}
 
 interface WeekCell {
   matchId: string
@@ -71,8 +61,8 @@ export default function WeeklyResultsPage() {
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [matches, setMatches] = useState<(Match & { homeTeam: Team; awayTeam: Team })[]>([])
-  const [koEvents, setKoEvents] = useState<KOEventRow[]>([])
-  const [pokemon, setPokemon] = useState<Awaited<ReturnType<typeof loadPicksById>>>(new Map())
+  // The same match reports as the highlights, so both show the same KOs.
+  const reports = useQuery(leagueMvpQuery(leagueId))
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -89,78 +79,66 @@ export default function WeeklyResultsPage() {
         if (!supabase) throw new Error('Supabase not available')
 
         // Pull matches with team joins
-        const { data: rawMatches, error: matchesError } = await supabase
+        const db = supabase
+        const matchesOf = (id: string) => db
           .from('matches')
           .select(`
             *,
             home_team:teams!matches_home_team_id_fkey(*),
             away_team:teams!matches_away_team_id_fkey(*)
           `)
-          .eq('league_id', leagueId)
+          .eq('league_id', id)
           .order('week_number', { ascending: true })
+        // Conference A holds the cross-conference matches of both.
+        const source = leagueData.leagueType === 'split_conference_b' ? await LeagueService.crossConferenceSourceId(leagueId) : null
+        const [own, cross] = await Promise.all([matchesOf(leagueId), source ? matchesOf(source).like('notes', '%Cross-conference%') : null])
+        const matchesError = own.error ?? cross?.error
+        const rawMatches = [...(own.data ?? []), ...(cross?.data ?? [])]
 
         if (matchesError) throw new Error('Could not load the matches. Try again.')
         if (!mounted) return
-        if (rawMatches) {
-          type MatchWithTeams = {
-            id: string
-            week_number: number
-            match_number: number | null
-            scheduled_date: string | null
-            status: Match['status']
-            home_score: number | null
-            away_score: number | null
-            winner_team_id: string | null
-            battle_format: Match['battleFormat'] | null
-            notes: string | null
-            created_at: string
-            updated_at: string
-            completed_at: string | null
-            home_team: Team
-            away_team: Team
-          }
-          setMatches(
-            (rawMatches as unknown as MatchWithTeams[]).map(m => ({
-              id: m.id,
-              leagueId: leagueId,
-              weekNumber: m.week_number,
-              matchNumber: m.match_number ?? 1,
-              homeTeamId: (m.home_team as Team).id,
-              awayTeamId: (m.away_team as Team).id,
-              scheduledDate: m.scheduled_date ?? null,
-              status: m.status,
-              homeScore: m.home_score ?? 0,
-              awayScore: m.away_score ?? 0,
-              winnerTeamId: m.winner_team_id ?? null,
-              battleFormat: m.battle_format ?? 'best_of_3',
-              notes: m.notes ?? null,
-              createdAt: m.created_at,
-              updatedAt: m.updated_at,
-              completedAt: m.completed_at ?? null,
-              homeTeam: m.home_team as Team,
-              awayTeam: m.away_team as Team,
-            }))
-          )
+        type MatchWithTeams = {
+          id: string
+          week_number: number
+          match_number: number | null
+          scheduled_date: string | null
+          status: Match['status']
+          home_score: number | null
+          away_score: number | null
+          winner_team_id: string | null
+          battle_format: Match['battleFormat'] | null
+          notes: string | null
+          created_at: string
+          updated_at: string
+          completed_at: string | null
+          home_team: Team
+          away_team: Team
         }
-
-        // Pull all KO events for this league's matches
-        const matchIds = (rawMatches ?? []).map(m => m.id)
-        if (matchIds.length > 0) {
-          const { data: koData, error: koError } = await supabase
-            .from('match_pokemon_kos')
-            .select('*') // the dropped_* columns exist from migration 069 on
-            .in('match_id', matchIds)
-          if (koError) throw koError
-          const rows = (koData ?? []) as unknown as KOEventRow[]
-          const named = await loadPicksById(supabase, rows.flatMap(r => [scorerKey(r), victimKey(r)]))
-          if (mounted) {
-            setKoEvents(rows)
-            setPokemon(named)
-          }
-        }
+        setMatches(
+          (rawMatches as unknown as MatchWithTeams[]).map(m => ({
+            id: m.id,
+            leagueId: leagueId,
+            weekNumber: m.week_number,
+            matchNumber: m.match_number ?? 1,
+            homeTeamId: (m.home_team as Team).id,
+            awayTeamId: (m.away_team as Team).id,
+            scheduledDate: m.scheduled_date ?? null,
+            status: m.status,
+            homeScore: m.home_score ?? 0,
+            awayScore: m.away_score ?? 0,
+            winnerTeamId: m.winner_team_id ?? null,
+            battleFormat: m.battle_format ?? 'best_of_3',
+            notes: m.notes ?? null,
+            createdAt: m.created_at,
+            updatedAt: m.updated_at,
+            completedAt: m.completed_at ?? null,
+            homeTeam: m.home_team as Team,
+            awayTeam: m.away_team as Team,
+          }))
+        )
       } catch (e) {
         log.error('Load failed:', e)
-        if (mounted) setError(e instanceof Error ? e.message : 'Failed to load weekly results')
+        if (mounted) setError(friendlyError(e, 'Failed to load weekly results'))
       } finally {
         if (mounted) setIsLoading(false)
       }
@@ -222,47 +200,19 @@ export default function WeeklyResultsPage() {
         perPokemon: new Map(),
       }
 
-      // Aggregate KOs for this match
-      const matchKos = koEvents.filter(e => e.match_id === m.id)
-      for (const ko of matchKos) {
-        // Scorer side gets a kill on their pokemon
-        const scorerId = scorerKey(ko)
-        if (scorerId && ko.scorer_team_id) {
-          const cell = ko.scorer_team_id === m.homeTeamId ? homeCell : awayCell
-          const pick = pokemon.get(scorerId)
-          const existing = cell.perPokemon.get(scorerId) ?? {
-            kills: 0,
-            deaths: 0,
-            pokemonId: pick?.pokemon_id ?? '',
-            name: pick?.pokemon_name ?? 'Dropped Pokémon',
-          }
-          existing.kills += ko.ko_count || 1
-          cell.perPokemon.set(scorerId, existing)
-        }
-        // Victim side gets a death on their pokemon (kill-tally rows carry a
-        // null pick_id and are not faints)
-        const victimId = victimKey(ko)
-        if (victimId && ko.team_id) {
-          const cell = ko.team_id === m.homeTeamId ? homeCell : awayCell
-          const pick = pokemon.get(victimId)
-          const existing = cell.perPokemon.get(victimId) ?? {
-            kills: 0,
-            deaths: 0,
-            pokemonId: pick?.pokemon_id ?? ko.pokemon_id,
-            name: pick?.pokemon_name ?? ko.pokemon_name ?? 'Dropped Pokémon',
-          }
-          existing.deaths += ko.ko_count || 1
-          cell.perPokemon.set(victimId, existing)
-        }
+      const report = reports.data?.matches.find(r => r.id === m.id)
+      for (const mon of report ? mvpRows({ ...reports.data!, matches: [report] }, [m.homeTeam, m.awayTeam]) : []) {
+        if (!mon.kos && !mon.deaths) continue
+        const cell = mon.teamId === m.homeTeamId ? homeCell : awayCell
+        cell.perPokemon.set(mon.pickId, { kills: mon.kos, deaths: mon.deaths, pokemonId: mon.pokemonId, name: mon.name })
       }
 
       grid.get(m.homeTeamId)?.set(m.weekNumber, homeCell)
       grid.get(m.awayTeamId)?.set(m.weekNumber, awayCell)
     }
     return grid
-  }, [teamsSorted, matches, koEvents, pokemon])
+  }, [teamsSorted, matches, reports.data])
 
-  // Team running totals (for the row footer)
   const teamTotals = useMemo(() => {
     const totals = new Map<string, { w: number; l: number; d: number; pf: number; pa: number; diff: number }>()
     for (const team of teamsSorted) {
@@ -312,6 +262,8 @@ export default function WeeklyResultsPage() {
             {weekNumbers.length} {weekNumbers.length === 1 ? 'week' : 'weeks'}. Select a team for its Pokémon breakdown.
           </p>
         </div>
+
+        {matches.some(m => m.status === 'completed') && <WeeklyHighlights league={league} played={matches.flatMap(m => [m.homeTeam, m.awayTeam])} />}
 
         {weekNumbers.length === 0 ? (
           <Card className="mt-6">
@@ -449,7 +401,7 @@ export default function WeeklyResultsPage() {
                               return (
                                 <td key={w} className="border-l border-border align-top px-1.5 py-2">
                                   {monsList.length === 0 ? (
-                                    <span className="text-[10px] text-muted-foreground/50">—</span>
+                                    <span className="text-[10px] text-muted-foreground">{!cell?.result || reports.data ? '—' : reports.isError ? 'Could not load' : 'Loading…'}</span>
                                   ) : (
                                     <ul className="space-y-1">
                                       {monsList.map((mon, i) => (

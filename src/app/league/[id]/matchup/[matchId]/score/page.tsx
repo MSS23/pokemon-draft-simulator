@@ -29,6 +29,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { buildTeamColorMap, getTeamColor, type TeamColorSet } from '@/utils/team-colors'
@@ -155,7 +156,7 @@ export default function MatchScorePage() {
         if (mounted) setEvents(ev)
       } catch (e) {
         log.error('Load failed:', e)
-        if (mounted) setError(e instanceof Error ? e.message : 'Failed to load match')
+        if (mounted) setError(friendlyError(e, 'Failed to load match'))
       } finally {
         if (mounted) setIsLoading(false)
       }
@@ -263,7 +264,7 @@ export default function MatchScorePage() {
       setActiveScorerPickId(null)
     } catch (e) {
       log.error('Record KO failed:', e)
-      notify.error('Failed to record KO', e instanceof Error ? e.message : 'Try again')
+      notify.error('Failed to record KO', friendlyError(e, 'Try again'))
     }
   }
 
@@ -273,7 +274,7 @@ export default function MatchScorePage() {
       const ev = await MatchKOService.listMatchKOEvents(matchId)
       setEvents(ev)
     } catch (e) {
-      notify.error('Undo failed', e instanceof Error ? e.message : 'Try again')
+      notify.error('Undo failed', friendlyError(e, 'Try again'))
     }
   }
 
@@ -331,7 +332,7 @@ export default function MatchScorePage() {
         notify.warning('Disputed', 'Scores conflict — commissioner will resolve')
       }
     } catch (e) {
-      notify.error('Submit failed', e instanceof Error ? e.message : 'Try again')
+      notify.error('Submit failed', friendlyError(e, 'Try again'))
     } finally {
       setSubmitting(false)
     }

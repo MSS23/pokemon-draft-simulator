@@ -17,9 +17,10 @@ export const metadata: Metadata = {
   description: DESCRIPTION,
   alternates: { canonical: `${siteUrl()}${PATH}` },
   openGraph: { type: 'article', title: TITLE, description: DESCRIPTION, images: [ogImageUrl(HEADLINE)] },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [ogImageUrl(HEADLINE)] },
 }
 
-const linkClass = 'text-primary hover:underline'
+const linkClass = 'text-primary underline'
 const ctaClass = 'inline-block rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90'
 
 export default function DraftLeagueGuidePage() {
@@ -93,8 +94,8 @@ export default function DraftLeagueGuidePage() {
 
           <h2 className="section-heading pt-4">4. Pick a budget</h2>
           <p>
-            In a points draft the budget is the main balancing tool. A budget of around 100 points works well for
-            doubles with standard pricing, and around 120 for singles with bigger rosters. A tight budget forces
+            In a points draft the budget is the main balancing tool. Each <Link href="/formats" className={linkClass}>format page</Link> suggests
+            one worked out from that format&apos;s prices; bigger rosters need more. A tight budget forces
             coaches to choose between one star and several solid picks. A loose budget lets everyone grab a couple
             of top-tier Pokémon. Some leagues also add price caps, for example no more than two Pokémon above a
             certain cost, to keep teams from being built around three superstars.

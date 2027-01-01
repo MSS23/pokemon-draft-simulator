@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ogImageUrl, siteUrl } from '@/lib/seo/format-content'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -10,7 +11,7 @@ import Link from 'next/link'
 
 const FEATURES = [
   { icon: Zap, title: 'Real-time Drafting', desc: 'WebSocket-powered live picks. Every participant sees changes instantly.' },
-  { icon: Shield, title: 'Community-Driven Formats', desc: 'VGC, Smogon, National Dex, and custom rulesets — the community decides which formats to play.' },
+  { icon: Shield, title: 'Community-Driven Formats', desc: 'Pokémon Champions and VGC regulations built in. Bring your own price list for Smogon, National Dex or anything else.' },
   { icon: Users, title: 'Free Account, Quick Setup', desc: 'Sign up in seconds to create or join drafts. Anyone can spectate without an account.' },
   { icon: Trophy, title: 'Full League System', desc: 'Standings, weekly fixtures, trades, playoffs, and KO tracking — everything champions need.' },
 ]
@@ -26,7 +27,9 @@ export const revalidate = 86400
 export const metadata: Metadata = {
   title: 'About — The Free Draft Platform for Competitive Pokemon',
   description: 'DraftPokemon is the go-to draft platform for competitive Pokemon communities. Real-time snake drafts, auctions, full league seasons with standings, trades, and playoffs. Free and open source.',
+  alternates: { canonical: `${siteUrl()}/about` },
   openGraph: {
+    images: [ogImageUrl('About DraftPokemon')],
     title: 'About DraftPokemon',
     description: 'The free draft platform built for Pokemon Champions. Real-time drafting, community-driven formats, full league system.',
   },
@@ -55,8 +58,8 @@ export default function AboutPage() {
           </p>
           <p className="text-muted-foreground leading-relaxed">
             Whether you&apos;re running a casual draft with friends or a full league season with
-            playoffs and KO tracking, everything lives in one place. Any format your community plays —
-            VGC, Smogon, National Dex, or something completely custom. No spreadsheets, no manual
+            playoffs and KO tracking, everything lives in one place. Play a built-in
+            Champions or VGC regulation, or import a price list for any other format. No manual
             score keeping, no &ldquo;whose turn is it?&rdquo; arguments.
           </p>
         </div>
@@ -136,7 +139,7 @@ export default function AboutPage() {
           <h2 className="section-heading">Get involved</h2>
           <div className="grid sm:grid-cols-2 gap-3">
             <a
-              href="https://github.com"
+              href="https://github.com/MSS23/pokemon-draft-simulator"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-3 p-4 rounded-xl border hover:border-primary/50 transition-colors"
@@ -148,19 +151,16 @@ export default function AboutPage() {
               </div>
               <ExternalLink className="h-3.5 w-3.5 ml-auto text-muted-foreground" />
             </a>
-            <a
-              href="https://discord.gg"
-              target="_blank"
-              rel="noopener noreferrer"
+            <Link
+              href="/feedback"
               className="flex items-center gap-3 p-4 rounded-xl border hover:border-primary/50 transition-colors"
             >
               <MessageCircle className="h-5 w-5" />
               <div>
-                <div className="font-semibold text-sm">Discord</div>
-                <div className="text-xs text-muted-foreground">Community chat, support, and feature requests</div>
+                <div className="font-semibold text-sm">Feedback</div>
+                <div className="text-xs text-muted-foreground">Report a bug or ask for a feature</div>
               </div>
-              <ExternalLink className="h-3.5 w-3.5 ml-auto text-muted-foreground" />
-            </a>
+            </Link>
           </div>
         </div>
 

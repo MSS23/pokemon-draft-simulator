@@ -32,6 +32,10 @@ vi.mock('@/lib/league-service', () => ({
   LeagueService: {
     getLeague: async () => ({ id: 'L', name: 'Cup', draftId: 'd', currentWeek: 1, settings: {}, teams: [{ id: 'A', name: 'Ash', ownerId: 'user_a', draftOrder: 1 }, { id: 'B', name: 'Brock', ownerId: 'user_b', draftOrder: 2 }] }),
     getStandings: async () => [], isLeagueCommissioner: async () => false, addGameWins: async (rows: unknown) => rows,
+    getLeagueScoutingData: async () => ({ // it names dropped Pokemon: tests/dropped-picks.test.ts
+      matches: db.tables.matches, legacy: new Map([['m1', { A: { g: { k: 1, d: 0 } }, B: { b: { k: 0, d: 1 } } }]]),
+      picks: new Map([['g', { name: 'garchomp', pokemonId: '445' }], ['b', { name: 'bulbasaur', pokemonId: '1' }]]),
+    }),
     getTeamScoutingData: async () => ({ legacy: new Map(), picks: new Map(), matches: [] }),
   },
 }))
@@ -43,6 +47,7 @@ vi.mock('@/components/league/LeagueNav', () => ({ LeagueNav: () => null }))
 vi.mock('@/components/league/VsBanner', () => ({ VsBanner: () => <p>banner</p> }))
 vi.mock('@/components/league/MatchHistory', () => ({ MatchHistory: () => null }))
 vi.mock('@/components/league/ScoutingHighlights', () => ({ ScoutingHighlights: () => null }))
+vi.mock('@/components/league/WeeklyHighlights', () => ({ WeeklyHighlights: () => null }))
 vi.mock('@/components/league/RescheduleProposals', () => ({ RescheduleProposals: () => null }))
 vi.mock('@/components/league/ShareCard', () => ({ ShareCard: () => null }))
 vi.mock('@/components/league/MatchRecorderModal', () => ({ MatchRecorderModal: () => null }))
@@ -84,15 +89,15 @@ for (const [state, dropped] of [['before 069, on the roster', false], ['after 06
     expect(line).toHaveTextContent("1.GarchompKO'dBulbasaur")
   }, 20_000)
 
-  it(`weekly results name both Pokemon (${state})`, async () => {
-    database(dropped)
-    show(WeeklyResultsPage)
-    for (const [name, coach] of [['Garchomp', 'Ash'], ['Bulbasaur', 'Brock']]) {
-      fireEvent.click((await screen.findAllByText(coach))[0])
-      expect(await screen.findByText(name)).toBeInTheDocument()
-    }
-  }, 20_000)
 }
+
+it('weekly results show each Pokemon of a match with its team, from the match reports', async () => {
+  show(WeeklyResultsPage)
+  for (const [name, coach, kd] of [['Garchomp', 'Ash', '1/0'], ['Bulbasaur', 'Brock', '0/1']]) {
+    fireEvent.click((await screen.findAllByText(coach))[0])
+    expect((await screen.findByText(name)).closest('li')).toHaveTextContent(`${name}${kd}`)
+  }
+}, 20_000)
 
 it.each(KO_LISTS)('%s page: a scorer dropped before 069 has lost its name, and the line says so instead of a dash', async (_, Page) => {
   db.tables.match_pokemon_kos = [ko({ scorer_pick_id: null })]

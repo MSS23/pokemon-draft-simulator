@@ -1,7 +1,7 @@
 {
-  "name": "Pokémon Champions Draft League",
-  "short_name": "Champions Draft",
-  "description": "The #1 draft platform for Pokémon Champions. Snake drafts, auctions, and full league seasons — free and real-time.",
+  "name": "DraftPokemon",
+  "short_name": "DraftPokemon",
+  "description": "Free Pokémon draft leagues: snake drafts, auctions and full league seasons in real time.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,7 +11,7 @@
   "icons": [
     {
       "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
+      "sizes": "48x48 32x32 16x16",
       "type": "image/x-icon"
     },
     {

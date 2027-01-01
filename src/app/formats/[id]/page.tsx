@@ -25,12 +25,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!format) notFound()
   if (!isFormatOffered(id)) return { title: { absolute: `${format.name} is unavailable | ${SITE_NAME}` }, robots: { index: false } }
   const title = `${format.name} Draft League: Point Values & Legal Pokémon | ${SITE_NAME}`
-  const description = `Run a ${format.name} draft league: every legal Pokémon with its point value, a suggested roster size and budget, and a one-click snake or auction draft.`
+  const description = `Run ${/^[AEIOU]/.test(format.name) ? 'an' : 'a'} ${format.name} draft league: every legal Pokémon with its point value, a suggested roster size and budget, and a one-click snake or auction draft.`
   return {
     title: { absolute: title },
     description,
     alternates: { canonical: `${siteUrl()}/formats/${format.id}` },
     openGraph: { title, description, images: [ogImageUrl(`${format.shortName} Draft League`)] },
+    twitter: { card: 'summary_large_image', title, description, images: [ogImageUrl(`${format.shortName} Draft League`)] },
   }
 }
 

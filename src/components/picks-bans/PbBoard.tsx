@@ -167,7 +167,7 @@ export function PbBoard({ state, pool, seat, onCommand, busy = false, locked = f
           className={cn('flex items-center justify-between gap-2 rounded-xl border px-3 py-2 sm:px-4', yourTurn && 'border-primary ring-2 ring-primary')}>
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              Game {state.games.length} of up to {state.config.bestOf}{turn ? ` · ${turn.phase === 'ban' ? 'Ban' : 'Pick'} phase · Turn ${turn.index + 1}` : ''}
+              Game {state.games.length}{state.config.bestOf > 1 && ` of up to ${state.config.bestOf}`}{turn ? ` · ${turn.phase === 'ban' ? 'Ban' : 'Pick'} phase · Turn ${turn.index + 1}` : ''}
               {state.config.mode === 'fearless' && ' · Fearless'}
             </p>
             <p className="font-semibold">{headline}</p>

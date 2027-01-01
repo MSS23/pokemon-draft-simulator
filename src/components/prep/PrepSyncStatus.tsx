@@ -27,8 +27,13 @@ export function PrepSyncStatus({ sync, label }: { sync: Sync; label: string }) {
 }
 
 export function WorkspaceSyncStatus({ sections }: { sections: [string, Sync][] }) {
-  const issues = sections.filter(([, s]) => s.status === 'conflict' || s.status === 'error')
-  if (issues.length) return <>{issues.map(([label,sync]) => <PrepSyncStatus key={label} label={label} sync={sync} />)}</>
+  const failed = sections.flatMap(([, s]) => s.status === 'error' ? [s] : [])
+  // One outage stops every section at once: say it once.
+  const together = failed.length > 1
+  const issues = sections.filter(([, s]) => s.status === 'conflict' || (s.status === 'error' && !together))
+  if (together || issues.length) return <>
+    {together && <PrepSyncStatus label="Prep" sync={{ ...failed[0], cached: failed.every(s => s.cached), retry: () => failed.forEach(s => s.retry()) }} />}
+    {issues.map(([label,sync]) => <PrepSyncStatus key={label} label={label} sync={sync} />)}</>
   const busy = sections.find(([,s]) => s.status === 'saving') ?? sections.find(([,s]) => s.status === 'checking')
   return <PrepSyncStatus label={busy?.[0] ?? 'Teams, builds and damage'} sync={busy?.[1] ?? sections[0][1]} />
 }

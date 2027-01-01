@@ -41,8 +41,11 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
     expect((await banner.boundingBox())!.y).toBeGreaterThanOrEqual((await page.getByTestId('on-the-clock-compact').boundingBox())!.y + clock.height)
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
 
+    const retry = page.getByRole('button', { name: 'Retry now' })
+    await retry.click({ trial: true })
     room.restore()
-    await page.getByRole('button', { name: 'Retry now' }).click()
+    // The room may reconnect by itself before the click lands; the button is then gone.
+    await retry.click({ timeout: 3_000 }).catch(async (error) => { if (await retry.count()) throw error })
     await expect(pills).toHaveText(['Live'])
     await expect(banner).toHaveCount(0)
 

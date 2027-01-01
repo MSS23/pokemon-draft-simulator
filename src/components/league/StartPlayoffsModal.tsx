@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { LeagueService } from '@/lib/league-service'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { playoffSizes } from '@/lib/playoffs'
 import type { Tournament } from '@/lib/tournament-service'
 import { cn } from '@/lib/utils'
@@ -32,7 +33,7 @@ export function StartPlayoffsModal({ open, onOpenChange, leagueId, leagueName, r
       onSeeded(await LeagueService.seedPlayoffs(leagueId, leagueName, ranked, size))
       onOpenChange(false)
     } catch (err) {
-      notify.error('Playoffs not seeded', err instanceof Error ? err.message : undefined)
+      notify.error('Playoffs not seeded', friendlyError(err, 'Please try again.'))
     } finally {
       setSaving(false)
     }

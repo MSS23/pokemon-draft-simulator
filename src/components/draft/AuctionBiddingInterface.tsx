@@ -56,7 +56,8 @@ interface AuctionBiddingInterfaceProps {
   /** Points kept back for each other open slot; 0 when the draft has no points reserve. */
   minBid?: number
   isUserTurn: boolean
-  onPlaceBid: (amount: number) => Promise<void>
+  /** False when the bid was refused; the caller has shown the reason. */
+  onPlaceBid: (amount: number) => Promise<boolean>
   className?: string
 }
 
@@ -261,7 +262,7 @@ export default function AuctionBiddingInterface({
 
     try {
       setIsPlacingBid(true)
-      await onPlaceBid(amount)
+      if (!await onPlaceBid(amount)) return
 
       // Play bid sound
       draftSounds.play('bid-placed')

@@ -7,6 +7,7 @@ import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { formatPokemonName, getTypeColor } from '@/utils/pokemon'
 import { TeamHQPanel } from '@/components/draft/hq/TeamHQPanel'
 import { DraftRecap, type RecapTeam } from '@/components/draft/DraftRecap'
+import { HQCard, LoadingLine } from '@/components/team-hq/ui'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { usePrepData } from '@/hooks/usePrepData'
 import { getPrepRules } from '@/lib/prep/format-rules'
@@ -90,13 +91,13 @@ export function MockRecap({ state, onTryAgain, onRunForReal }: MockRecapProps) {
         freeAgentsHref={null}
       />
 
-      <TeamHQPanel
+      {dexLoading ? <HQCard><LoadingLine text="Loading stats and abilities…" /></HQCard> : <TeamHQPanel
         teamName={user.name}
         roster={hqRoster}
         budget={state.tiers ? null : { total: state.config.budget, left: user.budgetRemaining }}
         maxPicks={state.config.rosterSize}
         readOnly
-      />
+      />}
     </div>
   )
 }

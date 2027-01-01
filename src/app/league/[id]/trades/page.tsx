@@ -5,6 +5,8 @@ import { useParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Reveal } from '@/components/ui/reveal'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
 import { offerDueAt, reminderLabel, stripReminder, withReminder } from '@/lib/trade-reminder'
@@ -24,6 +26,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
+import { friendlyError } from '@/lib/friendly-error'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
 import { formatLeagueTime, formatTradeDeadline, leagueTradeWindow, leagueTimeZone, tradeEffectCopy, zoned } from '@/lib/trade-deadline'
@@ -119,6 +122,7 @@ export default function TradesPage() {
   const [selectedOpponent, setSelectedOpponent] = useState<string>('')
   const [offer, setOffer] = useState<OfferDraft>(EMPTY_OFFER)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [accepting, setAccepting] = useState<TradeWithDetails | null>(null)
   const [counteringTradeId, setCounteringTradeId] = useState<string | null>(null)
   const [counterOffer, setCounterOffer] = useState<OfferDraft>(EMPTY_OFFER)
   const [hijackingTradeId, setHijackingTradeId] = useState<string | null>(null)
@@ -359,7 +363,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to propose trade:', err)
-      notify.error('Trade Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Trade Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setIsSubmitting(false)
     }
@@ -383,7 +387,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to respond to trade:', err)
-      notify.error('Error', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Error', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }, [leagueId, settings, trades, assertStillFits, refreshRosters, refreshAll])
 
@@ -394,7 +398,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to cancel trade:', err)
-      notify.error('Error', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Error', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }, [refreshAll])
 
@@ -407,7 +411,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to approve trade:', err)
-      notify.error('Error', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Error', friendlyError(err, 'Something went wrong. Please try again.'))
     }
   }, [userId, refreshRosters, refreshAll])
 
@@ -423,7 +427,7 @@ export default function TradesPage() {
       const now = await TradeService.getLeagueTrades(leagueId).catch(() => [])
       if (now.find(t => t.id === tradeId)?.status !== 'completed') {
         log.warn('Trade not completed:', err)
-        if (!auto) notify.error('Trade not completed', err instanceof Error ? err.message : 'Unknown error')
+        if (!auto) notify.error('Trade not completed', friendlyError(err, 'Something went wrong. Please try again.'))
       }
     }
     refreshPage()
@@ -447,7 +451,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to counter trade:', err)
-      notify.error('Counter Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Counter Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setIsSubmitting(false)
     }
@@ -473,7 +477,7 @@ export default function TradesPage() {
       await refreshAll()
     } catch (err) {
       log.error('Failed to hijack trade:', err)
-      notify.error('Hijack Failed', err instanceof Error ? err.message : 'Unknown error')
+      notify.error('Hijack Failed', friendlyError(err, 'Something went wrong. Please try again.'))
     } finally {
       setIsSubmitting(false)
     }
@@ -529,6 +533,10 @@ export default function TradesPage() {
     </button>
   )
 
+  const pickNames = (ids: string[]) => ids.map(id => {
+    const pick = allPicks.find(p => p.id === id)
+    return pick ? formatPokemonName(pick.pokemonName) : 'a Pokémon that left the roster'
+  }).join(', ')
   const counterTrade = trades.find(t => t.id === counteringTradeId && t.status === 'proposed')
 
   return (
@@ -724,7 +732,7 @@ export default function TradesPage() {
                             ? tradeEffectCopy({ week: trade.week_number, currentWeek, ...review, accepting: true })
                             : 'This offer no longer fits both teams. Counter or decline it.'}</p>
                           <div className="grid grid-cols-3 gap-2 sm:flex">
-                            <Button className="min-h-11" disabled={!impact.valid || !!closed} onClick={() => handleRespondToTrade(trade.id, true)}>
+                            <Button className="min-h-11" disabled={!impact.valid || !!closed} onClick={() => setAccepting(trade)}>
                               <CheckCircle className="h-4 w-4 mr-1" />
                               Accept
                             </Button>
@@ -745,8 +753,27 @@ export default function TradesPage() {
               </div>
             )}
 
+            <AlertDialog open={!!accepting} onOpenChange={open => !open && setAccepting(null)}>
+              {accepting && (
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Accept this trade?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      You give {pickNames(accepting.team_b_gives)}. You get {pickNames(accepting.team_a_gives)} from {accepting.teamAName ?? 'the other team'}.{' '}
+                      {tradeEffectCopy({ week: accepting.week_number, currentWeek, ...review, accepting: true })}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Not yet</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => handleRespondToTrade(accepting.id, true)}>Accept trade</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              )}
+            </AlertDialog>
+
             {/* Counter-offer form */}
             {counterTrade && (
+              <Reveal key={counterTrade.id} label="Counter-offer">
               <Card className="border-blue-500">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
@@ -770,10 +797,12 @@ export default function TradesPage() {
                   />
                 </CardContent>
               </Card>
+              </Reveal>
             )}
 
             {/* Hijack form */}
             {hijackingTradeId && (
+              <Reveal key={hijackingTradeId} label="Competing offer">
               <Card className="border-amber-500">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
@@ -825,6 +854,7 @@ export default function TradesPage() {
                   />
                 </CardContent>
               </Card>
+              </Reveal>
             )}
 
             {/* Outgoing trades */}

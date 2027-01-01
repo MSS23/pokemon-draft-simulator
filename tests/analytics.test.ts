@@ -100,6 +100,22 @@ describe('analytics', () => {
     expect(config.capture_pageview).toBe('history_change')
   })
 
+  it('keeps no id on the device and removes the one older versions stored', () => {
+    window.localStorage.setItem('ph_phc_test_posthog', 'old')
+    initAnalytics(null)
+    expect(posthogMock.init.mock.calls[0][1]).toMatchObject({ persistence: 'memory', disable_session_recording: true })
+    expect(window.localStorage.getItem('ph_phc_test_posthog')).toBeNull()
+  })
+
+  it('sends page addresses without what follows the ?, where a name can be', () => {
+    initAnalytics(null)
+    const { before_send } = posthogMock.init.mock.calls[0][1]
+    const url = 'https://www.draftpokemon.com/draft/abc123'
+    expect(before_send({ event: '$pageview', properties: { $current_url: `${url}?userName=Ash`, $referrer: `${url}#Ash`, teams: 4 }, $set_once: { $initial_current_url: `${url}?teamName=Ash` } }))
+      .toEqual({ event: '$pageview', properties: { $current_url: url, $referrer: url, teams: 4 }, $set_once: { $initial_current_url: url } })
+    expect(before_send(null)).toBeNull()
+  })
+
   it('queues events and identify made before init, then flushes them in order', () => {
     identifyUser('user_1')
     analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })

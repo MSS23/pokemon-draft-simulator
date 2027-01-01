@@ -6,6 +6,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Reveal } from '@/components/ui/reveal'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService } from '@/lib/league-service'
 import { WaiverService } from '@/lib/waiver-service'
@@ -202,7 +203,7 @@ export default function FreeAgentsPage() {
         return
       }
       log.error('Failed to load free agents:', err)
-      setError(err instanceof Error ? err.message : 'Failed to load free agents')
+      setError(friendlyError(err, 'Failed to load free agents'))
     } finally {
       if (!quiet) setIsLoading(false)
     }
@@ -317,7 +318,7 @@ export default function FreeAgentsPage() {
         dropPickId
       )
 
-      notify.success('Pokemon Claimed!', `${selectedPokemon.name} has been added to your roster.`)
+      notify.success('Pokemon Claimed!', `${formatPokemonName(selectedPokemon.name)} has been added to your roster.`)
 
       setDraftedIds(prev => new Set([...prev, selectedPokemon.id]))
       setSelectedPokemon(null)
@@ -458,6 +459,7 @@ export default function FreeAgentsPage() {
 
             {/* Claim modal */}
             {selectedPokemon && (
+              <Reveal key={selectedPokemon.id} label={`Claim ${formatPokemonName(selectedPokemon.name)}`}>
               <Card className="border-blue-500 dark:border-blue-500/60">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
@@ -562,6 +564,7 @@ export default function FreeAgentsPage() {
                   )}
                 </CardContent>
               </Card>
+              </Reveal>
             )}
 
             {/* Pokemon grid */}
@@ -579,7 +582,15 @@ export default function FreeAgentsPage() {
                     className={`cursor-pointer hover:bg-muted/50 transition-colors ${
                       selectedPokemon?.id === pokemon.id ? 'border-blue-500 border-2' : ''
                     }`}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selectedPokemon?.id === pokemon.id}
                     onClick={() => setSelectedPokemon(pokemon)}
+                    onKeyDown={e => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      e.preventDefault()
+                      setSelectedPokemon(pokemon)
+                    }}
                   >
                     <CardContent className="pt-3 pb-2 px-3 text-center">
                       <PokemonSprite

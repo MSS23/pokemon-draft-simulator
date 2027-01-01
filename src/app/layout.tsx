@@ -89,6 +89,7 @@ export const metadata: Metadata = {
   },
   description: "The go-to draft platform for Pokémon Champions. Run snake drafts, auctions, and full league seasons with real-time picks, budget tracking, and community-driven formats. Free account, sign up in seconds.",
   applicationName: "DraftPokemon",
+  icons: { icon: [{ url: "/favicon.ico", sizes: "48x48" }, { url: "/icon-192.png", type: "image/png", sizes: "192x192" }], apple: "/icon-192.png" },
   keywords: [
     "Pokemon Champions", "Pokemon draft league", "Pokemon draft", "competitive Pokemon",
     "VGC draft", "Smogon draft", "Pokemon snake draft", "Pokemon auction draft",
@@ -101,7 +102,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Champions Draft",
+    title: "DraftPokemon",
   },
   formatDetection: {
     telephone: false,
@@ -166,7 +167,7 @@ export default async function RootLayout({
                       <Header />
                       <TourProvider />
                       <main id="main" tabIndex={-1} className="min-h-[calc(100vh-3rem)] md:[body:has([data-feedback-fab])_&]:pb-20">{children}</main>
-                      <footer className="border-t bg-card/40 px-4 pt-10 pb-8 [body:has([data-app-shell],[data-draft-clock])_&]:pt-4 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-24 text-sm">
+                      <footer className="[body:has([data-broadcast])_&]:hidden border-t bg-card/40 px-4 pt-10 pb-8 [body:has([data-app-shell],[data-draft-clock])_&]:pt-4 max-md:[body:has([data-mobile-bottom-bar])_&]:pb-24 text-sm">
                         <div className="mx-auto max-w-5xl">
                           <nav aria-label="Footer" className="[body:has([data-app-shell],[data-draft-clock])_&]:hidden grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-4">
                             {FOOTER_SECTIONS.map((section) => (
