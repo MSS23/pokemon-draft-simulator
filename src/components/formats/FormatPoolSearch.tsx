@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { normalizePokemonName } from '@/lib/csv-parser'
 import { getPokemonSpriteUrl } from '@/utils/pokemon'
 
 export interface PoolTier { cost: number; list: Array<{ id: string; name: string }> }
@@ -8,9 +9,10 @@ export interface PoolTier { cost: number; list: Array<{ id: string; name: string
 /** The legal pool grouped by price, with a name filter. Every row is in the server HTML. */
 export function FormatPoolSearch({ tiers }: { tiers: PoolTier[] }) {
   const [query, setQuery] = useState('')
-  const q = query.trim().toLowerCase()
+  const typed = query.trim()
+  const q = normalizePokemonName(typed)
   const shown = tiers
-    .map(tier => ({ ...tier, list: q ? tier.list.filter(p => p.name.toLowerCase().includes(q)) : tier.list }))
+    .map(tier => ({ ...tier, list: typed ? tier.list.filter(p => q && normalizePokemonName(p.name).includes(q)) : tier.list }))
     .filter(tier => tier.list.length)
   const count = shown.reduce((n, tier) => n + tier.list.length, 0)
   return (
@@ -20,7 +22,7 @@ export function FormatPoolSearch({ tiers }: { tiers: PoolTier[] }) {
         <input id="format-pool-search" name="q" type="search" value={query} onChange={e => setQuery(e.target.value)}
           placeholder="Search Pokémon" autoComplete="off"
           className="h-11 w-full max-w-xs rounded-md border bg-background px-3 text-base sm:text-sm" />
-        <p className="text-sm text-muted-foreground" aria-live="polite">{q ? `${count} match${count === 1 ? '' : 'es'}` : ''}</p>
+        <p className="text-sm text-muted-foreground" aria-live="polite">{typed ? `${count} match${count === 1 ? '' : 'es'}` : ''}</p>
       </div>
       {shown.length === 0 && <p className="text-sm text-muted-foreground">No legal Pokémon match “{query}”.</p>}
       {shown.map((tier) => (

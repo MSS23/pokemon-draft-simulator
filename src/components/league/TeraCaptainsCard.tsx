@@ -30,7 +30,8 @@ export function TeraCaptainsCard({ draftId, teamId, picks, isOwner }: {
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const roster = useMemo(() => picks.map(p => ({ id: p.id, name: p.pokemonName, cost: p.cost ?? 0 })), [picks])
-  const selection = chosen ?? declared
+  // A captain traded or dropped since the declaration has no row to untick, so it leaves the selection by itself.
+  const selection = (chosen ?? declared).filter(id => roster.some(m => m.id === id))
   const check = checkCaptains(tera, roster, selection)
   const closed = !!tera.declarationDeadline && Date.now() > Date.parse(tera.declarationDeadline)
   if (!tera.enabled || !draftId) return null

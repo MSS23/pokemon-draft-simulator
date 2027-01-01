@@ -117,6 +117,34 @@ describe('Undo (L4)', () => {
   })
 })
 
+describe('End with short rosters', () => {
+  it('names the short teams in the dialog and ends after the confirmation', async () => {
+    const onEndDraft = vi.fn()
+    renderControls({ onEndDraft, maxPokemonPerTeam: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'End draft' }))
+    expect(await screen.findByText(/Not full yet: B \(0 of 1\)\..*these rosters stay short/)).toBeTruthy()
+    expect(onEndDraft).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'End Draft' }))
+    await waitFor(() => expect(onEndDraft).toHaveBeenCalledTimes(1))
+    expect(h.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('Skip nomination', () => {
+  it('asks first, then runs; absent without the handler', async () => {
+    const onSkipNomination = vi.fn()
+    const { unmount } = renderControls({ onSkipNomination })
+    fireEvent.click(screen.getByRole('button', { name: 'Skip nomination' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip Nomination' }))
+    await waitFor(() => expect(h.warning).toHaveBeenCalledWith('Nomination Skipped', expect.any(String)))
+    expect(onSkipNomination).toHaveBeenCalledExactlyOnceWith(2)
+    unmount()
+    renderControls({ onAdvanceTurn: vi.fn() })
+    expect(screen.queryByRole('button', { name: 'Skip nomination' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy()
+  })
+})
+
 describe('Host tools on phones', () => {
   const open = () => fireEvent.keyDown(screen.getByRole('button', { name: 'Host tools' }), { key: 'Enter' })
 

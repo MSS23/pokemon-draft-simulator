@@ -48,6 +48,31 @@ describe('analytics', () => {
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true, configurable: true })
   })
 
+  it('puts one lowercase roomCode on funnel events and never a UUID', () => {
+    initAnalytics(null)
+    analytics.inviteViewed({ roomCode: 'ABC123', signedIn: true, status: 'waiting', full: false })
+    analytics.inviteCopied({ draftId: '11111111-1111-4111-8111-111111111111', roomCode: 'ABC123', channel: 'link' })
+    analytics.draftJoined({ draftId: 'abc123', isHost: false, isGuest: false, asSpectator: false })
+    analytics.draftStarted({ draftId: '11111111-1111-4111-8111-111111111111', participantCount: 2 })
+    expect(posthogMock.capture.mock.calls.map(c => [c[0], c[1].roomCode])).toEqual([
+      ['invite_viewed', 'abc123'], ['invite_copied', 'abc123'], ['draft_joined', 'abc123'], ['draft_started', undefined],
+    ])
+  })
+
+  it.each([
+    ['Team name "password not found" is already taken', 'team_name_taken'],
+    ['Username "Ash" is already in this draft', 'display_name_taken'],
+    ['Incorrect password.', 'password'],
+    ['Too many incorrect passwords. Try again in a minute.', 'rate_limited'],
+    ['Draft room not found.', 'not_found'],
+    ['This tournament has already started.', 'started'],
+    ['boom Ash', 'other'],
+  ])('sends a join_failed reason, never the message: %s', (error, reason) => {
+    initAnalytics(null)
+    analytics.joinFailed({ roomCode: 'ABC123', error })
+    expect(posthogMock.capture).toHaveBeenCalledWith('join_failed', { roomCode: 'abc123', reason })
+  })
+
   it('is a no-op without a key', () => {
     vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', '')
     analytics.draftStarted({ draftId: 'abc123', participantCount: 4 })
@@ -82,7 +107,7 @@ describe('analytics', () => {
 
     initAnalytics(null)
     expect(posthogMock.identify).toHaveBeenCalledWith('user_1')
-    expect(posthogMock.capture).toHaveBeenCalledWith('draft_started', { draftId: 'abc123', participantCount: 4 })
+    expect(posthogMock.capture).toHaveBeenCalledWith('draft_started', { draftId: 'abc123', roomCode: 'abc123', participantCount: 4 })
     expect(posthogMock.identify.mock.invocationCallOrder[0]).toBeLessThan(
       posthogMock.capture.mock.invocationCallOrder[0],
     )
@@ -151,7 +176,7 @@ describe('analytics', () => {
 
     const firstPicks = posthogMock.capture.mock.calls.filter(([e]) => e === 'first_pick')
     expect(firstPicks).toHaveLength(2)
-    expect(firstPicks[0][1]).toEqual({ draftId: 'abc123', pokemonId: '25', round: 1, cost: 10 })
+    expect(firstPicks[0][1]).toEqual({ draftId: 'abc123', roomCode: 'abc123', pokemonId: '25', round: 1, cost: 10 })
   })
 
   it('fires user_registered and draft_completed once', () => {

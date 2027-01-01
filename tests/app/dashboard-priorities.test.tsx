@@ -59,6 +59,23 @@ describe('dashboard priorities', () => {
     expect(panel.getByText(/0\/8 picks/)).toBeVisible()
   })
 
+  it('shows how many teams joined a waiting room and which rooms the host can start', async () => {
+    const room = (id: string, joined: number, host = 'player') => {
+      const t = team(id, 'setup')
+      return { ...t, drafts: { ...t.drafts, host_id: host, max_teams: 8, teams: [{ count: joined }] } }
+    }
+    mocks.teams = [room('ALONE1', 1), room('READY1', 3), room('GUEST1', 4, 'someone')]
+    mocks.matches.mockResolvedValue([])
+    render(<DashboardPage />)
+    const next = within(await screen.findByRole('region', { name: 'Up next' }))
+    expect(next.getByText('READY1')).toBeVisible()
+    expect(next.getByText(/3\/8 joined · Ready to start/)).toBeVisible()
+    expect(screen.getByText('1/8 joined')).toBeVisible()
+    expect(screen.getByText('4/8 joined')).toBeVisible()
+    expect(screen.getAllByText('Ready to start')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Open READY1' })).toHaveAttribute('href', '/draft/ready1')
+  })
+
   it('leaves idle drafts accessible and opens the league for the in-progress fixture', async () => {
     mocks.teams = [team('OLD001', 'active', '2001-01-01'), team('SETUP1', 'setup')]
     mocks.matches.mockResolvedValue(['completed', 'cancelled', 'scheduled', 'in_progress'].map(s => fixture(s, s)))

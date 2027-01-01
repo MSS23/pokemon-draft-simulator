@@ -29,7 +29,6 @@ import {
 } from "lucide-react";
 import { DraftService } from "@/lib/draft-service";
 import { LeagueService } from "@/lib/league-service";
-import { notify } from "@/lib/notifications";
 import { useAuth } from "@/contexts/AuthContext";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from '@/lib/logger'
@@ -54,6 +53,18 @@ interface PublicDraft {
 
 type PublicLeague = League & { teams: Team[]; teamCount: number; draftFormat: string }
 
+function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <Card role="alert">
+      <CardContent className="py-8 text-center">
+        <h3 className="font-medium text-foreground mb-1">Could not load public {what}</h3>
+        <p className="text-sm text-muted-foreground mb-4">Check your connection and try again.</p>
+        <Button onClick={onRetry} variant="outline" className="min-h-11">Try again</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function WatchDraftsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -65,6 +76,7 @@ export default function WatchDraftsPage() {
   const [drafts, setDrafts] = useState<PublicDraft[]>([]);
   const [filteredDrafts, setFilteredDrafts] = useState<PublicDraft[]>([]);
   const [isDraftsLoading, setIsDraftsLoading] = useState(true);
+  const [draftsFailed, setDraftsFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "all" | "setup" | "active"
@@ -74,6 +86,7 @@ export default function WatchDraftsPage() {
   const [leagues, setLeagues] = useState<PublicLeague[]>([]);
   const [filteredLeagues, setFilteredLeagues] = useState<PublicLeague[]>([]);
   const [isLeaguesLoading, setIsLeaguesLoading] = useState(false);
+  const [leaguesFailed, setLeaguesFailed] = useState(false);
   const [leagueSearch, setLeagueSearch] = useState("");
   const [leagueStatusFilter, setLeagueStatusFilter] = useState<
     "all" | "active" | "scheduled" | "completed"
@@ -82,6 +95,7 @@ export default function WatchDraftsPage() {
   const loadPublicDrafts = async () => {
     try {
       setIsDraftsLoading(true);
+      setDraftsFailed(false);
       const data = await DraftService.getPublicDrafts({
         status: statusFilter === "all" ? undefined : statusFilter,
         limit: 50,
@@ -90,7 +104,7 @@ export default function WatchDraftsPage() {
       setFilteredDrafts(data);
     } catch (error) {
       log.error("Error loading public drafts:", error);
-      notify.error("Failed to Load", "Could not load public drafts");
+      setDraftsFailed(true);
     } finally {
       setIsDraftsLoading(false);
     }
@@ -99,6 +113,7 @@ export default function WatchDraftsPage() {
   const loadPublicLeagues = async () => {
     try {
       setIsLeaguesLoading(true);
+      setLeaguesFailed(false);
       const data = await LeagueService.getPublicLeagues({
         status: leagueStatusFilter === "all" ? undefined : leagueStatusFilter,
         limit: 30,
@@ -107,7 +122,7 @@ export default function WatchDraftsPage() {
       setFilteredLeagues(data);
     } catch (error) {
       log.error("Error loading public leagues:", error);
-      notify.error("Failed to Load", "Could not load public leagues");
+      setLeaguesFailed(true);
     } finally {
       setIsLeaguesLoading(false);
     }
@@ -306,6 +321,8 @@ export default function WatchDraftsPage() {
                       <p className="text-muted-foreground">Loading public drafts...</p>
                     </CardContent>
                   </Card>
+                ) : draftsFailed ? (
+                  <LoadFailed what="drafts" onRetry={loadPublicDrafts} />
                 ) : filteredDrafts.length === 0 ? (
                   <Card>
                     <CardContent className="py-8 text-center">
@@ -486,6 +503,8 @@ export default function WatchDraftsPage() {
                       <p className="text-muted-foreground">Loading public leagues...</p>
                     </CardContent>
                   </Card>
+                ) : leaguesFailed ? (
+                  <LoadFailed what="leagues" onRetry={loadPublicLeagues} />
                 ) : filteredLeagues.length === 0 ? (
                   <Card>
                     <CardContent className="py-8 text-center">

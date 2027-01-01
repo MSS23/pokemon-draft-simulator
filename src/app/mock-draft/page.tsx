@@ -231,8 +231,13 @@ export default function MockDraftPage() {
   const page = useRef<HTMLDivElement>(null)
   const stage = !ready ? 'loading' : !saved ? 'setup' : isComplete(saved.state) ? 'recap' : 'board'
 
+  const lastStage = useRef(stage)
+
   useEffect(() => {
     if (stage !== 'loading') page.current?.scrollIntoView?.({ block: 'start' })
+    // The board and its focused button are gone, so focus moves to the results.
+    if (stage === 'recap' && lastStage.current === 'board') document.getElementById('mock-results')?.focus({ preventScroll: true })
+    lastStage.current = stage
   }, [stage])
 
   return (

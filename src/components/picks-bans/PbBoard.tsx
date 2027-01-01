@@ -153,7 +153,7 @@ export function PbBoard({ state, pool, seat, onCommand, busy = false, locked = f
 
   const opponent = seat === null ? null : other(seat)
   const headline = winner !== null
-    ? `${playerLabel(state, winner)} wins the series ${Math.max(...score)}–${Math.min(...score)}`
+    ? `${winner === seat ? 'You win' : `${playerLabel(state, winner)} wins`} the series ${Math.max(...score)}–${Math.min(...score)}`
     : stage === 'decided' ? `${playerLabel(state, game.winner!)} won Game ${state.games.length}`
       : stage === 'reporting' ? 'Draft complete · report the winner'
         : locked ? 'Waiting for your opponent to join'

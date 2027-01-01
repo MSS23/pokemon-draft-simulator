@@ -13,6 +13,7 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createTournament, startTournament, type Tournament } from '@/lib/tournament-service'
 import { syncBracketRows } from '@/app/api/tournament/bracket-sync'
+import { mergeDraftSettings } from '@/lib/league-rules/settings-write'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
 
   const { data: draft, error: draftError } = await db
     .from('drafts')
-    .select('id, host_id, status')
+    .select('id, host_id, status, settings')
     .eq('id', draftId)
     .maybeSingle()
   if (draftError) {
@@ -149,6 +150,16 @@ export async function POST(request: NextRequest) {
   if (syncError) {
     log.error('Tournament reconciliation failed', { leagueId: league.id, error: syncError })
     return NextResponse.json({ error: 'Tournament created, but its teams or matches could not be prepared. Try again.' }, { status: 500 })
+  }
+
+  // submit_team_sheet only writes into an existing teamSheets object
+  if (!(draft.settings as Record<string, unknown> | null)?.teamSheets) {
+    try {
+      await mergeDraftSettings(db, draftId, { teamSheets: {} }, true)
+    } catch (err) {
+      log.error('Team sheets could not be prepared', { draftId, error: err instanceof Error ? err.message : String(err) })
+      return NextResponse.json({ error: 'Tournament created, but team sheets could not be prepared. Try again.' }, { status: 500 })
+    }
   }
 
   return NextResponse.json({ league, tournament })

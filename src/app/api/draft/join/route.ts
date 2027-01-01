@@ -7,8 +7,20 @@ import { deriveDisplayName } from '@/lib/display-name'
 import { createLogger } from '@/lib/logger'
 import { getFormatById } from '@/lib/formats'
 import { isPasswordAttemptBlocked, recordPasswordFailure } from '@/lib/password-attempt-limit'
+import { afterResponse, announceLobbyJoin } from '@/lib/discord-dispatch'
 
 const log = createLogger('api/draft/join')
+
+const NAME_MAX = 50
+/** "Ash", then "Ash (2)" to "Ash (9)" when the name is already used in the room. */
+const NAME_ATTEMPTS = 9
+
+function numberedName(name: string, attempt: number): string {
+  if (attempt === 1) return name
+  const suffix = ` (${attempt})`
+  // The regex drops half of an emoji cut in two.
+  return name.slice(0, NAME_MAX - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + suffix
+}
 
 interface JoinDraftBody {
   roomCode?: string
@@ -31,7 +43,7 @@ export async function GET(request: NextRequest) {
   }
   const { data, error } = await createServiceRoleClient()
     .from('drafts')
-    .select('room_code, status, format, max_teams, has_password, settings, teams(id), participants(display_name, is_host)')
+    .select('room_code, status, format, max_teams, has_password, settings, teams(id), participants(display_name, is_host, user_id, team_id)')
     .ilike('room_code', roomCode)
     .is('deleted_at', null)
     .maybeSingle()
@@ -39,11 +51,12 @@ export async function GET(request: NextRequest) {
   // Generated types lack the drafts->participants relation (same cast as getDraftState).
   const draft = data as unknown as {
     room_code: string; status: string; format: string; max_teams: number; has_password: boolean | null
-    settings: unknown; teams: { id: string }[]; participants: { display_name: string | null; is_host: boolean }[]
+    settings: unknown; teams: { id: string }[]; participants: { display_name: string | null; is_host: boolean; user_id: string | null; team_id: string | null }[]
   } | null
   if (!draft) {
     return NextResponse.json({ error: 'Draft room not found.' }, { status: 404 })
   }
+  const { userId } = await auth()
   const settings = (draft.settings ?? {}) as { timeLimit?: number; pokemonPerTeam?: number; formatId?: string }
   return NextResponse.json({
     roomCode: draft.room_code.toUpperCase(),
@@ -56,6 +69,8 @@ export async function GET(request: NextRequest) {
     createdBy: draft.participants.find((p) => p.is_host)?.display_name || 'Unknown',
     status: draft.status === 'setup' ? 'waiting' : draft.status,
     hasPassword: !!draft.has_password,
+    // The caller already plays in this room: a full or started draft is still theirs to open.
+    hasTeam: !!userId && draft.participants.some((p) => p.user_id === userId && !!p.team_id),
   })
 }
 
@@ -112,7 +127,7 @@ export async function POST(request: NextRequest) {
   const db = createServiceRoleClient()
   const { data: draft, error: draftError } = await db
     .from('drafts')
-    .select('id, has_password, settings')
+    .select('id, has_password, settings, status, max_teams, teams(id, owner_id)')
     // Older draft rooms use lowercase codes while tournament rooms use
     // uppercase. Room codes are user-facing and intentionally case-insensitive.
     .ilike('room_code', roomCode)
@@ -209,13 +224,24 @@ export async function POST(request: NextRequest) {
     if (profileError) log.warn('Could not create user_profiles row on join', { error: profileError.message })
   }
 
-  const { data, error } = await db.rpc('join_draft_atomic', {
-    p_draft_id: draft.id,
-    p_user_id: userId,
-    p_display_name: displayName,
-    p_team_name: asSpectator ? null : teamName,
-    p_as_spectator: asSpectator,
-  })
+  // The name comes from the profile and cannot be edited on the join form, so a clash gets a number, not an error.
+  let seatedName = displayName
+  // join_draft_atomic also seats a spectator who asks for a team (067).
+  const join = async () => {
+    for (let attempt = 1; ; attempt++) {
+      seatedName = numberedName(displayName, attempt)
+      const result = await db.rpc('join_draft_atomic', {
+        p_draft_id: draft.id,
+        p_user_id: userId,
+        p_display_name: seatedName,
+        p_team_name: asSpectator ? null : teamName,
+        p_as_spectator: asSpectator,
+      })
+      const nameTaken = !result.error && !result.data?.success && /^Username .* is already in this draft$/.test(result.data?.error ?? '')
+      if (!nameTaken || attempt === NAME_ATTEMPTS) return result
+    }
+  }
+  const { data, error } = await join()
 
   if (error) {
     log.error('join_draft_atomic failed', { draftId: draft.id, error: error.message })
@@ -236,12 +262,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  if (data.teamId && data.asSpectator !== true && data.rejoined !== true) {
+    const teamId: string = data.teamId
+    afterResponse(() => announceLobbyJoin(db, draft.id, teamId))
+  }
+
   return NextResponse.json({
     draftId: roomCode,
     leagueId,
     teamId: data.teamId || '',
     asSpectator: data.asSpectator === true,
-    displayName,
+    displayName: seatedName,
     rejoined: data.rejoined === true,
   })
 }

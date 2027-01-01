@@ -579,3 +579,32 @@ export async function advanceTurn(draftId: string): Promise<void> {
   }
   notifyDiscord('draft', draftState.draft.id)
 }
+
+/** Host only: passes an absent nominator in an auction with no live lot (migration adds host_skip_nomination). */
+export async function skipNomination(draftId: string, expectedTurn: number): Promise<void> {
+  if (!supabase) throw new Error('Supabase not available')
+
+  const draftState = await getDraftStateLazy(draftId)
+  if (!draftState) {
+    throw new Error('Draft not found')
+  }
+
+  const { data, error } = await (supabase.rpc as unknown as (
+    fn: string, args: Record<string, unknown>,
+  ) => Promise<{
+    data: { success?: boolean; skipped?: boolean; reason?: string; error?: string } | null
+    error: { code?: string; message?: string } | null
+  }>)('host_skip_nomination', { p_draft_id: draftState.draft.id, p_expected_turn: expectedTurn })
+  if (error) {
+    log.error('host_skip_nomination RPC failed:', error)
+    // The function is not in this database yet.
+    if (error.code === 'PGRST202' || error.code === '42883') {
+      throw new Error('Skipping a nomination is not available yet. Set a turn timer instead: an absent nominator is then skipped when it runs out.')
+    }
+    throw new Error(error.message || 'Failed to skip the nomination')
+  }
+  if (data?.success === false || data?.skipped === false) {
+    throw new Error(data.error || data.reason || 'Failed to skip the nomination')
+  }
+  notifyDiscord('draft', draftState.draft.id)
+}

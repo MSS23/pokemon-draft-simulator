@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 // Badge import removed - using PokemonStatusBadge instead
@@ -18,6 +18,7 @@ import { buildTeamColorMap } from '@/utils/team-colors'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { createLogger } from '@/lib/logger'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { UserSessionService } from '@/lib/user-session'
 
 const log = createLogger('StatsPage')
@@ -27,7 +28,7 @@ type FilterMode = 'all' | 'alive' | 'dead'
 
 export default function StatsPage() {
   const params = useParams()
-  const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const leagueId = params.id as string
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
@@ -68,7 +69,7 @@ export default function StatsPage() {
         LeagueStatsService.getLeaguePokemonStats(leagueId),
       ])
 
-      if (!leagueData) { router.push('/dashboard'); return }
+      if (!leagueData) { leaveUnreadable(); return }
       setLeague(leagueData)
       setStats(statsData)
     } catch (err) {

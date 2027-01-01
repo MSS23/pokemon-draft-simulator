@@ -44,6 +44,17 @@ async function authorize(id: string) {
   return { db, draft }
 }
 
+/** Every saved price, page by page: a big pool has more rows than one request returns (1,000). */
+async function loadPoolCosts(db: ReturnType<typeof createServiceRoleClient>, draftId: string) {
+  const data: { pokemon_id: string; cost: number }[] = []
+  for (let from = 0; ; from += 1000) {
+    const page = await db.from('pokemon_tiers').select('pokemon_id, cost').eq('draft_id', draftId).order('pokemon_id').range(from, from + 999)
+    if (page.error) return { data, error: page.error }
+    data.push(...page.data)
+    if (page.data.length < 1000) return { data, error: null }
+  }
+}
+
 /** GET: the teams a sheet's coaches can map to, and the budget for overrun warnings. */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -77,10 +88,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const [teamsRes, picksRes, tiersRes] = await Promise.all([
     db.from('teams').select('id, name, budget_remaining').eq('draft_id', id),
     db.from('picks').select('team_id, pokemon_id, pokemon_name, cost, pick_order').eq('draft_id', id),
-    db.from('pokemon_tiers').select('pokemon_id, cost').eq('draft_id', id),
+    loadPoolCosts(db, id),
   ])
-  if (teamsRes.error || picksRes.error) {
-    log.error('load failed', teamsRes.error?.message ?? picksRes.error?.message)
+  const loadError = teamsRes.error ?? picksRes.error ?? tiersRes.error
+  if (loadError) {
+    log.error('load failed', loadError.message)
     return reply({ error: 'Could not load the draft rosters.' }, 500)
   }
   const teams = teamsRes.data ?? []
@@ -91,7 +103,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     budgetPerTeam: draft.budget_per_team,
     teams,
     picks: picksRes.data ?? [],
-    poolCost: new Map((tiersRes.data ?? []).map(t => [t.pokemon_id, t.cost])),
+    poolCost: new Map(tiersRes.data.map(t => [t.pokemon_id, t.cost])),
   }, rosters)
   if (dryRun) return reply({ dryRun: true, plan })
 

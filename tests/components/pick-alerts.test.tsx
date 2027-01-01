@@ -176,6 +176,19 @@ describe('countdown after the phone was locked', () => {
     expect(result.current.pickTimeRemaining).toBe(25)
   })
 
+  it('makes no nomination-clock sound during a live auction lot, but still ticks the server', async () => {
+    const { rerender } = renderHook(({ muted }) => useDraftTimers({ turnStartedAt: new Date(T0).toISOString(), timeLimit: 5, isDrafting: true, isUserTurn: true, muted, draftId: 'lot', roomCode: 'r' }), { initialProps: { muted: true } })
+    // Two steps: the tick is only scheduled once React has shown 0:00.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
+    expect(said.play).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledWith('/api/draft/lot/tick', { method: 'POST' })
+    // The lot closes before the next turn arrives: the old clock must not buzz then either.
+    rerender({ muted: false })
+    await act(async () => {})
+    expect(said.play).not.toHaveBeenCalled()
+  })
+
   it('does not trust a reply that slept in the phone', async () => {
     await syncServerClockOffset()
     vi.stubGlobal('fetch', vi.fn(async () => {

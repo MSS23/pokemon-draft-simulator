@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { parseDraftClockSettings, turnDeadlineWithClock, type TurnClockState } from '@/lib/draft-clock'
+import { matchScore, rankStandings, readStandingsTiebreak, toStandingsGames, type StandingsMatch } from '@/lib/league-standings'
 import { getPokemonImageChain, formatPokemonName } from '@/utils/pokemon'
 import {
   draftResultsPayloads,
@@ -22,6 +23,7 @@ import {
   freeAgencyPayload,
   weeklyMatchupsPayloads,
   escapeDiscord,
+  isDiscordSnowflake,
   type DiscordPayload,
 } from '@/lib/discord-webhook'
 
@@ -40,7 +42,7 @@ export function afterResponse(task: () => Promise<unknown>): void {
 type Db = SupabaseClient<Database>
 type Settings = Database['public']['Tables']['discord_settings']['Row']
 
-export type DiscordEvent = 'onTheClock' | 'pickMade' | 'draftResults' | 'trade' | 'freeAgency' | 'matchResult' | 'weeklyMatchups' | 'standings'
+export type DiscordEvent = 'lobbyJoin' | 'onTheClock' | 'pickMade' | 'draftResults' | 'trade' | 'freeAgency' | 'matchResult' | 'weeklyMatchups' | 'standings'
 
 /** posted_keys entry for the one draft-results post; the results launchpad reads it as "posted". */
 export const DRAFT_RESULTS_KEY = 'draftResults'
@@ -103,6 +105,38 @@ async function safely<T>(what: string, fn: () => Promise<T>): Promise<T | null> 
     log.error(`discord ${what} failed`, err)
     return null
   }
+}
+
+// ---------------------------------------------------------------------------
+// Lobby: a player joined
+// ---------------------------------------------------------------------------
+
+/** Tells the draft channel, once per team, that a player took a seat. Mentions the host when their Discord id is saved. */
+export function announceLobbyJoin(db: Db, draftId: string, teamId: string): Promise<void | null> {
+  return safely('lobby join', async () => {
+    const s = await loadDiscordSettings(db, draftId)
+    if (!s?.draft_webhook_url || !enabled(s, 'lobbyJoin')) return
+    const [{ data: draft }, { data: teams }] = await Promise.all([
+      db.from('drafts').select('room_code, status, host_id, max_teams, settings').eq('id', draftId).maybeSingle(),
+      db.from('teams').select('id, name, owner_id').eq('draft_id', draftId),
+    ])
+    const team = teams?.find(t => t.id === teamId)
+    if (!draft || !teams || !team || draft.status !== 'setup') return
+    if (!(await claimKey(db, s, `join:${teamId}`))) return
+    const quiet = s.quiet_hours ? quietNow(s) : quietHoursActive(new Date(), parseDraftClockSettings(draft.settings).quietHours)
+    const hostTeam = teams.find(t => t.owner_id === draft.host_id)
+    const saved = (hostTeam && s.coach_discord_ids?.[hostTeam.id]) || ''
+    const host = !quiet && isDiscordSnowflake(saved) ? saved : null
+    const lines = [`${host ? `<@${host}> ` : ''}**${escapeDiscord(team.name)}** joined, ${teams.length}/${draft.max_teams}.${teams.length >= 2 ? ' You can start now.' : ''}`]
+    // A tournament lobby lives at another address, so it gets no link.
+    if ((draft.settings as { tournamentOnly?: unknown } | null)?.tournamentOnly !== true) lines.push(`<${SITE}/draft/${draft.room_code ?? draftId}>`)
+    await deliver(db, s, s.draft_webhook_url, [{
+      username: 'DraftPokemon',
+      content: lines.join('\n'),
+      allowed_mentions: host ? { parse: [], users: [host] } : { parse: [] },
+      embeds: [],
+    }])
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -243,12 +277,29 @@ export async function postDraftResults(db: Db, draftId: string): Promise<{ ok: b
 // ---------------------------------------------------------------------------
 
 async function leagueContext(db: Db, leagueId: string) {
-  const { data: league } = await db.from('leagues').select('id, name, draft_id, settings').eq('id', leagueId).maybeSingle()
+  const { data: league } = await db.from('leagues').select('id, name, draft_id, league_type, settings').eq('id', leagueId).maybeSingle()
   if (!league) return null
   const s = await loadDiscordSettings(db, league.draft_id)
   if (!s || !leagueHook(s)) return null
   return { league, s }
 }
+
+/** Conference B's cross-conference matches are stored under Conference A (same rule as LeagueService). */
+async function crossConferenceSource(db: Db, league: { draft_id: string; league_type: string }): Promise<string | null> {
+  if (league.league_type !== 'split_conference_b') return null
+  const { data, error } = await db.from('leagues').select('id')
+    .eq('draft_id', league.draft_id).eq('league_type', 'split_conference_a').maybeSingle()
+  if (error) throw new Error(error.message)
+  return data?.id ?? null
+}
+
+type MatchRow = Pick<Database['public']['Tables']['matches']['Row'],
+  'id' | 'home_team_id' | 'away_team_id' | 'status' | 'winner_team_id' | 'home_score' | 'away_score' | 'notes'>
+
+const toStandingsMatch = (m: MatchRow): StandingsMatch => ({
+  id: m.id, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, status: m.status,
+  winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score, notes: m.notes,
+})
 
 const linkOk = (u: unknown): u is string => typeof u === 'string' && /^https:\/\//.test(u)
 
@@ -256,25 +307,37 @@ const linkOk = (u: unknown): u is string => typeof u === 'string' && /^https:\/\
 export function announceMatchResult(db: Db, matchId: string): Promise<void | null> {
   return safely('match result', async () => {
     const { data: match } = await db.from('matches')
-      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, notes')
+      .select('id, league_id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes')
       .eq('id', matchId).maybeSingle()
     if (!match || match.status !== 'completed') return
     const ctx = await leagueContext(db, match.league_id)
     if (!ctx || !enabled(ctx.s, 'matchResult')) return
     if (!(await claimKey(db, ctx.s, `match:${matchId}`))) return
-    const { data: teams } = await db.from('teams').select('id, name').in('id', [match.home_team_id, match.away_team_id])
+    const [{ data: teams }, { data: games }] = await Promise.all([
+      db.from('teams').select('id, name').in('id', [match.home_team_id, match.away_team_id]),
+      db.from('match_games').select('winner_team_id').eq('match_id', matchId),
+    ])
+    const won = (id: string) => (games ?? []).filter(g => g.winner_team_id === id).length
+    // home_score / away_score are KO totals; matchScore prints games won, as every page does.
+    const [homeScore, awayScore] = matchScore({ ...toStandingsMatch(match), gameWins: [won(match.home_team_id), won(match.away_team_id)] })
     const name = (id: string) => teams?.find(t => t.id === id)?.name ?? 'Team'
     const report = readReport(match.notes)
-    await deliver(db, ctx.s, leagueHook(ctx.s), [matchResultPayload({
+    const payload = matchResultPayload({
       week: match.week_number,
       homeName: name(match.home_team_id),
       awayName: name(match.away_team_id),
-      homeScore: match.home_score ?? 0,
-      awayScore: match.away_score ?? 0,
+      homeScore,
+      awayScore,
       replayUrls: report.replayUrls,
       vodUrls: report.vodUrls,
       topPerformer: report.topPerformer,
-    })])
+    })
+    // The winner is winner_team_id, never the score: a KO total can favour the loser.
+    if (match.winner_team_id) {
+      const embed = payload.embeds![0]
+      embed.fields = [{ name: 'Winner', value: escapeDiscord(name(match.winner_team_id)), inline: false }, ...(embed.fields ?? [])]
+    }
+    await deliver(db, ctx.s, leagueHook(ctx.s), [payload])
   })
 }
 
@@ -372,10 +435,21 @@ export function announceFreeAgency(db: Db, claimId: string): Promise<void | null
 export async function postWeeklyMatchups(db: Db, leagueId: string, week: number): Promise<{ ok: boolean; error?: string }> {
   const ctx = await leagueContext(db, leagueId)
   if (!ctx) return { ok: false, error: 'Connect a Discord webhook first.' }
-  const { data: matches } = await db.from('matches')
-    .select('id, home_team_id, away_team_id, scheduled_date')
-    .eq('league_id', leagueId).eq('week_number', week).order('match_number')
-  if (!matches?.length) return { ok: false, error: `Week ${week} has no matches.` }
+  let matches: { id: string; home_team_id: string; away_team_id: string; scheduled_date: string | null }[]
+  try {
+    const source = await crossConferenceSource(db, ctx.league)
+    const weekOf = (id: string) => db.from('matches').select('id, home_team_id, away_team_id, scheduled_date').eq('league_id', id).eq('week_number', week)
+    const [own, cross] = await Promise.all([
+      weekOf(leagueId).order('match_number'),
+      source ? weekOf(source).like('notes', '%Cross-conference%').order('match_number') : null,
+    ])
+    if (own.error || cross?.error) throw new Error((own.error ?? cross?.error)?.message)
+    matches = [...(own.data ?? []), ...(cross?.data ?? [])]
+  } catch (err) {
+    log.warn('weekly matchups unavailable', err)
+    return { ok: false, error: 'Could not read the schedule. Please try again.' }
+  }
+  if (!matches.length) return { ok: false, error: `Week ${week} has no matches.` }
   const ids = [...new Set(matches.flatMap(m => [m.home_team_id, m.away_team_id]))]
   const { data: teams } = await db.from('teams').select('id, name').in('id', ids)
   const name = (id: string) => teams?.find(t => t.id === id)?.name ?? 'Team'
@@ -392,6 +466,23 @@ export async function postWeeklyMatchups(db: Db, leagueId: string, week: number)
   return ok ? { ok } : { ok, error: 'Discord did not accept the post. See the delivery status.' }
 }
 
+/** 'record_game_diff_h2h' order from the completed matches. Throws on a failed read: never post a wrong order. */
+async function rankByRecord(db: Db, league: { id: string; draft_id: string; league_type: string }, rows: { teamId: string; team: { name: string } }[]) {
+  const source = await crossConferenceSource(db, league)
+  const completed = (id: string) => db.from('matches')
+    .select('id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score, notes')
+    .eq('league_id', id).eq('status', 'completed')
+  const [own, cross] = await Promise.all([
+    completed(league.id),
+    source ? completed(source).like('notes', '%Cross-conference%') : null,
+  ])
+  if (own.error || cross?.error) throw new Error((own.error ?? cross?.error)?.message)
+  const matches = [...(own.data ?? []), ...(cross?.data ?? [])].map(toStandingsMatch)
+  const { data, error } = await db.from('match_games').select('match_id, winner_team_id').in('match_id', matches.map(m => m.id))
+  if (error) throw new Error(error.message)
+  return rankStandings(rows, matches, 'record_game_diff_h2h', toStandingsGames(data, null).games)
+}
+
 /** Commissioner button: standings table. */
 export async function postStandings(db: Db, leagueId: string): Promise<{ ok: boolean; error?: string }> {
   const ctx = await leagueContext(db, leagueId)
@@ -400,15 +491,28 @@ export async function postStandings(db: Db, leagueId: string): Promise<{ ok: boo
     .select('team_id, wins, losses, points_for, points_against, rank')
     .eq('league_id', leagueId).order('rank', { ascending: true })
   if (!rows?.length) return { ok: false, error: 'No standings yet.' }
-  const { data: teams } = await db.from('teams').select('id, name').in('id', rows.map(r => r.team_id))
+  const { data: teams, error: teamsError } = await db.from('teams').select('id, name').in('id', rows.map(r => r.team_id))
+  if (teamsError || rows.some(r => !teams?.some(t => t.id === r.team_id))) return { ok: false, error: 'Could not load the team names. Try again.' }
+  const name = (id: string) => teams?.find(t => t.id === id)?.name ?? 'Team'
+  const table = rows.map(r => ({ ...r, diff: r.points_for - r.points_against }))
+  if (readStandingsTiebreak(ctx.league.settings) === 'record_game_diff_h2h') {
+    // The stored rank is always the points order; this league's order is computed, as on the league page.
+    try {
+      const ranked = await rankByRecord(db, ctx.league, rows.map(r => ({ teamId: r.team_id, team: { name: name(r.team_id) } })))
+      table.splice(0, table.length, ...ranked.map(({ row, record }, i) => ({ ...rows.find(r => r.team_id === row.teamId)!, rank: i + 1, diff: record.gameDiff })))
+    } catch (err) {
+      log.warn('standings order unavailable', err)
+      return { ok: false, error: 'Could not read the match results. Please try again.' }
+    }
+  }
   const ok = await deliver(db, ctx.s, leagueHook(ctx.s), [standingsPayload({
     title: `${ctx.league.name} standings`,
-    rows: rows.map((r, i) => ({
+    rows: table.map((r, i) => ({
       rank: r.rank ?? i + 1,
-      name: teams?.find(t => t.id === r.team_id)?.name ?? 'Team',
+      name: name(r.team_id),
       wins: r.wins,
       losses: r.losses,
-      diff: r.points_for - r.points_against,
+      diff: r.diff,
     })),
   })])
   return ok ? { ok } : { ok, error: 'Discord did not accept the post. See the delivery status.' }

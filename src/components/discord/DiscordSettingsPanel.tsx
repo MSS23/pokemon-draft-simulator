@@ -8,6 +8,7 @@ import { HQCard, SectionHeader, StatusPill } from '@/components/team-hq/ui'
 import { notify } from '@/lib/notifications'
 
 const EVENTS = [
+  ['lobbyJoin', 'A team joins the lobby'],
   ['onTheClock', 'On the clock (mentions the coach)'],
   ['pickMade', 'Each pick'],
   ['draftResults', 'Draft results (posted once, from the results page)'],

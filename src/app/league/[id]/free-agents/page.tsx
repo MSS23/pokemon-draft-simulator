@@ -31,6 +31,7 @@ import { buildTeamColorMap } from '@/utils/team-colors'
 import { formatPokemonName, getTypeTextColor, TYPE_COLORS } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
@@ -40,6 +41,7 @@ const log = createLogger('FreeAgentsPage')
 export default function FreeAgentsPage() {
   const params = useParams()
   const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const leagueId = params.id as string
   const { user } = useAuth()
 
@@ -115,7 +117,7 @@ export default function FreeAgentsPage() {
 
       const leagueData = await LeagueService.getLeague(leagueId)
       if (!leagueData) {
-        if (!quiet) router.push('/dashboard')
+        if (!quiet) leaveUnreadable()
         return
       }
       const team = userId ? leagueData.teams.find(t => t.ownerId === userId) : undefined
@@ -203,7 +205,7 @@ export default function FreeAgentsPage() {
     } finally {
       if (!quiet) setIsLoading(false)
     }
-  }, [leagueId, router, user?.id])
+  }, [leagueId, user?.id, leaveUnreadable])
 
   useEffect(() => { loadData() }, [loadData])
 

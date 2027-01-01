@@ -39,7 +39,7 @@ describe('InviteShareButton', () => {
     render(<InviteShareButton draftId="d1" roomCode="abc123" maxTeams={8} />)
     await userEvent.click(screen.getByRole('button', { name: /copy invite link/i }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/join-draft?code=ABC123`))
-    expect(inviteCopied).toHaveBeenCalledWith({ draftId: 'd1', channel: 'link' })
+    expect(inviteCopied).toHaveBeenCalledWith({ draftId: 'd1', roomCode: 'abc123', channel: 'link' })
   })
 
   it('copies the Discord text and fires invite_copied with channel discord', async () => {
@@ -47,7 +47,7 @@ describe('InviteShareButton', () => {
     await userEvent.click(screen.getByRole('button', { name: /copy for discord/i }))
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     expect(writeText.mock.calls[0][0]).toContain('Auction draft · 6 seats')
-    expect(inviteCopied).toHaveBeenCalledWith({ draftId: 'd1', channel: 'discord' })
+    expect(inviteCopied).toHaveBeenCalledWith({ draftId: 'd1', roomCode: 'abc123', channel: 'discord' })
   })
 
   it('does not fire analytics when the copy fails', async () => {

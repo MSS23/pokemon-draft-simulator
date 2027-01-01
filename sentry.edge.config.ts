@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/nextjs'
+import { isConsoleCrumb, scrubConsoleEvent } from '@/lib/sentry-console'
 
 // No NEXT_PUBLIC_SENTRY_DSN = no-op.
 const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/$/, '')
@@ -30,6 +31,7 @@ function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent | null {
       }
     }
   }
+  scrubConsoleEvent(event)
   if (event.user) {
     event.user = { id: event.user.id }
   }
@@ -54,5 +56,8 @@ Sentry.init({
   enabled: isProduction && !!process.env.NEXT_PUBLIC_SENTRY_DSN,
   tracesSampleRate: sentryTracesSampleRate,
   environment: sentryEnvironment,
+  // createLogger(...).error ends in console.error, so handled failures are reported too.
+  integrations: [Sentry.captureConsoleIntegration({ levels: ['error'] })],
   beforeSend: scrubEvent,
+  beforeBreadcrumb: crumb => (isConsoleCrumb(crumb) ? null : crumb),
 })

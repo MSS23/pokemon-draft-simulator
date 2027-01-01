@@ -21,6 +21,8 @@ import { format, isFuture, isToday } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
 import { isTournamentPlaceholder } from '@/utils/draft'
+import { getFormatById } from '@/lib/formats'
+import { InviteShareButton } from '@/components/draft/InviteShareButton'
 
 const log = createLogger('MyDraftsPage')
 
@@ -35,6 +37,7 @@ interface MatchWithDetails extends Match {
 
 interface DraftWithTeam extends Draft {
   team: Team
+  teamsJoined: number
 }
 
 export default function MyDraftsPage() {
@@ -96,14 +99,16 @@ export default function MyDraftsPage() {
             .from('teams')
             .select(`
               *,
-              draft:drafts!inner(*)
+              draft:drafts!inner(*, teams(count))
             `)
             .eq('owner_id', userId)
             .is('draft.deleted_at', null) // Filter out soft-deleted drafts
+            .order('created_at', { ascending: false }) // newest first if the row limit ever cuts the list
 
           if (userTeams) {
+            type DraftRow = Database['public']['Tables']['drafts']['Row'] & { teams?: { count: number }[] }
             type TeamWithDraft = Database['public']['Tables']['teams']['Row'] & {
-              draft: Database['public']['Tables']['drafts']['Row'] | Database['public']['Tables']['drafts']['Row'][]
+              draft: DraftRow | DraftRow[]
             }
             const draftsWithTeams: DraftWithTeam[] = (userTeams as unknown as TeamWithDraft[])
               .filter((t) => t.draft && !isTournamentPlaceholder((Array.isArray(t.draft) ? t.draft[0] : t.draft)?.settings))
@@ -133,6 +138,7 @@ export default function MyDraftsPage() {
                   deletedBy: draftData.deleted_by ?? null,
                   createdAt: draftData.created_at,
                   updatedAt: draftData.updated_at,
+                  teamsJoined: draftData.teams?.[0]?.count ?? 1, // the user's own team at least
                   team: {
                     id: t.id,
                     draftId: t.draft_id,
@@ -279,9 +285,9 @@ export default function MyDraftsPage() {
             <div className="grid gap-4">
               {[...drafts]
                 .sort((a, b) => {
-                  // Active drafts first, then setup, then completed
+                  // Active drafts first, then setup, then completed; the most recent first within each
                   const statusOrder: Record<string, number> = { active: 0, setup: 1, paused: 2, completed: 3 }
-                  return (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4)
+                  return (statusOrder[a.status] ?? 4) - (statusOrder[b.status] ?? 4) || b.updatedAt.localeCompare(a.updatedAt)
                 })
                 .map(draft => (
                   <DraftCard
@@ -388,6 +394,7 @@ export default function MyDraftsPage() {
 }
 
 function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam; onClick: () => void; isHost?: boolean; onDelete?: () => void }) {
+  const ready = draft.status === 'setup' && isHost && draft.teamsJoined >= 2
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'setup': return 'bg-gray-500'
@@ -444,9 +451,28 @@ function DraftCard({ draft, onClick, isHost, onDelete }: { draft: DraftWithTeam;
               </div>
 
               {draft.status === 'setup' && (
-                <p className="text-sm text-slate-500">
-                  Waiting for all teams to join before starting...
-                </p>
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground">
+                    <span className="font-semibold tabular-nums text-foreground">{draft.teamsJoined}/{draft.maxTeams} joined</span>
+                    {' · '}
+                    {ready ? 'Ready to start' : draft.teamsJoined >= 2 ? 'Waiting for the host to start' : 'The host can start once 2 or more teams have joined'}
+                  </p>
+                  {/* relative: above the link that covers the whole card */}
+                  {ready ? (
+                    <Button size="sm" className="relative min-h-11 sm:min-h-9" onClick={onClick}>Open</Button>
+                  ) : isHost && draft.roomCode && (
+                    <div className="relative w-fit max-w-full">
+                      <InviteShareButton
+                        draftId={draft.id}
+                        roomCode={draft.roomCode}
+                        formatName={draft.settings?.formatId ? getFormatById(draft.settings.formatId)?.name : undefined}
+                        draftType={draft.format}
+                        maxTeams={draft.maxTeams}
+                        seatsFilled={draft.teamsJoined}
+                      />
+                    </div>
+                  )}
+                </div>
               )}
 
               {draft.status === 'active' && (

@@ -123,6 +123,11 @@ export function WaiverRunSettings({ leagueId, settings, timeZone, save }: { leag
       <NotReady id="waiver-ready" state={ready} what="Weekly claims" />
       {run.weekly && (
         <>
+          {!(settings as ExtendedLeagueSettings | null)?.allowInSeasonWaivers && (
+            <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
+              In-season claims are off, so every weekly claim is refused once the first match has been played. Enable In-season claims above to keep the weekly run working.
+            </p>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="waiver-day" className="block text-sm">Day</Label>

@@ -112,6 +112,37 @@ until they are applied (staging first, prod only with Manraj's OK):
 
 After an MCP apply, repair each ledger row to the file version as above.
 
+### Pending (2026-12-31, production audit, NOT applied anywhere)
+
+Apply in this order, after `066`.
+
+- `20261231120000_auction_pause_and_integrity` (`067`): pausing a draft freezes
+  its live lot (`auctions.paused_at`, trigger `drafts_freeze_live_lot`; resume
+  moves `auction_end` by the length of the pause), and `place_bid` /
+  `resolve_auction` refuse while the draft is not active; an auction completes
+  once no team can pay for the cheapest Pokemon left (`auction_min_price`, same
+  price source as `nominate_auction`; a draft without saved prices keeps the old
+  1-point rule); new `host_skip_nomination` (authenticated, host only); INSERT on
+  `match_pokemon_kos`, `team_pokemon_status` and `spectator_events` limited to
+  the people concerned; coaches write `match_games` until 10 minutes after the
+  result (the app saves them right after `confirm_match_side`), and rows added
+  after the result are final for them; `execute_trade` returns quietly on a
+  completed trade; `submit_team_sheet` creates `settings.teamSheets`;
+  `delete_user_data` clears Discord ids, team sheets, reschedule ids,
+  `commissionerId` and spectator events, and locks the drafts first;
+  `join_draft_atomic` seats a spectator who asks for a team. Safe with the client that is live today.
+  Test: `tests/migrations-auction-pause-integrity.test.ts`.
+- `20261231130000_private_draft_visibility` (`068`): `can_view_draft(draft)`
+  (public and not deleted, or host, participant, team owner, league
+  commissioner) replaces `USING (true)` on the 20 SELECT policies under a draft, and
+  `drafts_select_member` lets team owners and commissioners read the draft row.
+  Private leagues and tournaments opened by link then need a signed-in member.
+  Deploy the app change that passes a service-role client to
+  `LeagueStatsService.getAdvancedTeamStats` in `/api/ai/analyze-team` first, or
+  AI analysis loses its stats for private leagues. Still open to all:
+  `custom_formats` and `user_profiles`.
+  Test: `tests/migrations-private-draft-visibility.test.ts`.
+
 ## Rules
 
 - Do not add the `SUPABASE_ACCESS_TOKEN` / `PROD_*` secrets, or run the

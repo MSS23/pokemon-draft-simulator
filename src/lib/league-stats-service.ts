@@ -160,14 +160,28 @@ export class LeagueStatsService {
   // In-memory TTL cache to prevent N+1 queries on rankings/stats pages (30s TTL)
   private static cache = new Map<string, { data: unknown; expires: number }>()
 
-  private static getCache<T>(key: string): T | undefined {
+  /**
+   * A cache key for the current viewer, because row level security answers each one differently. Take it before the
+   * read starts. Null (do not cache) in a browser whose sign-in state is not known yet.
+   */
+  private static viewerKey(key: string): string | null {
+    if (typeof window === 'undefined') return `server:${key}`
+    const clerk = (window as unknown as { Clerk?: { loaded?: boolean; user?: { id?: string } | null } }).Clerk
+    return clerk?.loaded ? `${clerk.user?.id ?? 'visitor'}:${key}` : null
+  }
+
+  private static getCache<T>(key: string | null): T | undefined {
+    if (!key) return undefined
     const entry = this.cache.get(key)
     if (entry && Date.now() < entry.expires) return entry.data as T
     this.cache.delete(key)
     return undefined
   }
 
-  private static setCache(key: string, data: unknown, ttlMs: number = 30000): void {
+  private static setCache(key: string | null, data: unknown, ttlMs: number = 30000): void {
+    // The viewer changed while the reads ran: some of them answered as someone else.
+    const viewer = this.viewerKey('')
+    if (!key || !viewer || !key.startsWith(viewer)) return
     this.cache.set(key, { data, expires: Date.now() + ttlMs })
     if (this.cache.size > 200) {
       const now = Date.now()
@@ -472,7 +486,7 @@ export class LeagueStatsService {
    * A failed read throws: it is not "no results yet".
    */
   static async getTeamForm(teamId: string, beforeWeek?: number): Promise<TeamFormIndicator | null> {
-    const cacheKey = `form:${teamId}:${beforeWeek ?? 'all'}`
+    const cacheKey = this.viewerKey(`form:${teamId}:${beforeWeek ?? 'all'}`)
     const cached = this.getCache<TeamFormIndicator>(cacheKey)
     if (cached) return cached
 
@@ -609,8 +623,8 @@ export class LeagueStatsService {
     db: SupabaseClient<Database> | null = supabase
   ): Promise<AdvancedTeamStats | null> {
     // cache only default-client reads so an anon (RLS-filtered) result never shadows a service-role one
-    const useCache = db === supabase
-    const cached = useCache ? this.getCache<AdvancedTeamStats>(`stats:${teamId}`) : null
+    const cacheKey = db === supabase ? this.viewerKey(`stats:${teamId}`) : null
+    const cached = this.getCache<AdvancedTeamStats>(cacheKey)
     if (cached) return cached
 
     if (!db) {
@@ -740,7 +754,7 @@ export class LeagueStatsService {
         deadPokemon,
         healthyRosterPercentage: (activePokemon / totalPokemon) * 100
       } as AdvancedTeamStats
-      if (useCache) this.setCache(`stats:${teamId}`, result)
+      this.setCache(cacheKey, result)
       return result
     } catch (error) {
       log.error('Error fetching advanced team stats:', error)
@@ -783,7 +797,8 @@ export class LeagueStatsService {
    * Get per-Pokemon stats for the entire league
    */
   static async getLeaguePokemonStats(leagueId: string): Promise<LeaguePokemonStat[]> {
-    const cached = this.getCache<LeaguePokemonStat[]>(`league-pokemon-stats:${leagueId}`)
+    const cacheKey = this.viewerKey(`league-pokemon-stats:${leagueId}`)
+    const cached = this.getCache<LeaguePokemonStat[]>(cacheKey)
     if (cached) return cached
 
     if (!supabase) {
@@ -914,7 +929,7 @@ export class LeagueStatsService {
         }
       }
 
-      this.setCache(`league-pokemon-stats:${leagueId}`, stats)
+      this.setCache(cacheKey, stats)
       return stats
     } catch (error) {
       log.error('Error fetching league Pokemon stats:', error)

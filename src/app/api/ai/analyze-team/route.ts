@@ -26,9 +26,10 @@ const log = createLogger('AnalyzeTeamAPI')
 // Access control is intentionally NOT cached — runs per-request below.
 const getCachedAnalysis = unstable_cache(
   async (teamId: string) => {
+    const db = createServiceRoleClient()
     const [picksResult, stats] = await Promise.all([
-      createServiceRoleClient().from('picks').select('*').eq('team_id', teamId),
-      LeagueStatsService.getAdvancedTeamStats(teamId),
+      db.from('picks').select('*').eq('team_id', teamId),
+      LeagueStatsService.getAdvancedTeamStats(teamId, db),
     ])
 
     const { data: picks } = picksResult

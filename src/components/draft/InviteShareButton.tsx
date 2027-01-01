@@ -66,7 +66,7 @@ export function InviteShareButton({ draftId, roomCode, formatName, draftType, ma
       const { url, text } = build()
       try {
         await navigator.clipboard.writeText(channel === 'link' ? url : text)
-        analytics.inviteCopied({ draftId, channel })
+        analytics.inviteCopied({ draftId, roomCode, channel })
         notify.success(channel === 'link' ? 'Invite link copied' : 'Discord invite copied')
       } catch {
         notify.error('Could not copy', 'Copy the room code instead: ' + roomCode.toUpperCase())
@@ -81,7 +81,7 @@ export function InviteShareButton({ draftId, roomCode, formatName, draftType, ma
       const { url } = build()
       try {
         await navigator.share({ title: 'Join my Pokémon draft', text: `Room code ${roomCode.toUpperCase()}`, url })
-        analytics.inviteCopied({ draftId, channel: 'native_share' })
+        analytics.inviteCopied({ draftId, roomCode, channel: 'native_share' })
       } catch {
         // User closed the share sheet; nothing to do.
       }

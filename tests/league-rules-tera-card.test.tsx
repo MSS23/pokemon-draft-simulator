@@ -70,6 +70,17 @@ describe('TeraCaptainsCard', () => {
     expect(terapagos).not.toBeChecked()
   })
 
+  it('drops a declared captain that left the roster, so the coach can declare again', () => {
+    rules = readLeagueRules({
+      teraCaptains: { enabled: true, captainsPerTeam: 2 },
+      teraCaptainDeclarations: { [TEAM]: { pickIds: ['p1', 'traded-away'], declaredAt: '2026-12-01T00:00:00.000Z' } },
+    })
+    renderCard()
+    expect(screen.getByText('1 of 2 chosen · 15 / 25 pts')).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText(/Rotom-Wash/))
+    expect(screen.getByRole('button', { name: 'Update captains' })).toBeEnabled()
+  })
+
   it('shows other coaches the declared captains only', () => {
     rules = readLeagueRules({
       teraCaptains: { enabled: true },

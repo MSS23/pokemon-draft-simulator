@@ -29,9 +29,11 @@ To prove a change in the running app, use the [verify-draftpokemon skill](.curso
 3. Deploy to production only on Manraj's explicit yes. Then verify the live URL. On Vercel:
 
 ```bash
-vercel pull --yes --environment=production
-vercel build --prod
-vercel deploy --prebuilt --prod
+vercel deploy --prod --skip-domain      # builds on Vercel, does not touch the live domain
+# open the printed URL: home, /mock-draft, /sign-in and /api/health must load
+vercel promote <that URL>
 ```
+
+Never deploy a build made on Windows (`vercel build` + `vercel deploy --prebuilt`): on 28 Dec 2026 it took every page down with "Expected clientReferenceManifest to be defined". To go back, `vercel promote <previous production URL>`. Database migrations are a separate step with their own yes: [docs/MIGRATIONS.md](docs/MIGRATIONS.md).
 
 If a Render service is ever added, set its Auto-Deploy to Off (Render builds from Git by default) and deploy by hand, also only on that yes: Render dashboard > the service > Manual Deploy > Deploy latest commit.

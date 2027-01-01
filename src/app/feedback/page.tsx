@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { Bug, Sparkles, Lightbulb, MessageSquare, Send, CheckCircle2, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { friendlyError } from '@/lib/friendly-error'
 import Link from 'next/link'
 
 const CATEGORIES = [
@@ -50,13 +51,13 @@ export default function FeedbackPage() {
       })
 
       if (!res.ok) {
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
         throw new Error(data.error || 'Failed to submit')
       }
 
       setIsSubmitted(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')
+      setError(friendlyError(err, 'Could not send your feedback. Your text is still here, so try again.'))
     } finally {
       setIsSubmitting(false)
     }
@@ -199,7 +200,7 @@ export default function FeedbackPage() {
 
           {/* Error */}
           {error && (
-            <Card className="border-destructive/50 bg-destructive/5">
+            <Card role="alert" className="border-destructive/50 bg-destructive/5">
               <CardContent className="p-4">
                 <p className="text-sm text-destructive">{error}</p>
               </CardContent>

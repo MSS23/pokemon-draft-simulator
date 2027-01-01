@@ -207,13 +207,21 @@ export const analytics = {
     track('user_logged_in', props),
 
   // Invite funnel (room code only, never the inviter's name)
+  /** Once per lookup of a room, signed in or out. */
+  inviteViewed: (props: { roomCode: string; signedIn: boolean; status: string; full: boolean }) =>
+    track('invite_viewed', props),
+
+  /** Takes the error text only to pick a reason: the text can hold a team or user name and is never sent. */
+  joinFailed: (props: { roomCode: string; error: string }) =>
+    track('join_failed', { roomCode: props.roomCode, reason: joinFailureReason(props.error) }),
+
   inviteViewedSignedOut: (props: { roomCode: string }) =>
     track('invite_viewed_signed_out', props),
 
   inviteSignupClicked: (props: { roomCode: string; action: 'sign_up' | 'sign_in' }) =>
     track('invite_signup_clicked', props),
 
-  inviteCopied: (props: { draftId: string; channel: 'link' | 'discord' | 'native_share' }) =>
+  inviteCopied: (props: { draftId: string; roomCode?: string; channel: 'link' | 'discord' | 'native_share' }) =>
     track('invite_copied', props),
 
   // Mock draft vs bots (/mock-draft; nothing is saved server-side)
@@ -236,8 +244,28 @@ export const analytics = {
     track('auto_pick_triggered', props),
 }
 
+// Messages from /api/draft/join and the join form. Names come first in them, so match those two before the rest.
+const JOIN_FAILURES: [RegExp, string][] = [
+  [/^Team name ".*" is already taken/, 'team_name_taken'],
+  [/^Username ".*" is already in/, 'display_name_taken'],
+  [/^Team name/, 'team_name_invalid'],
+  [/too many/i, 'rate_limited'],
+  [/password/i, 'password'],
+  [/already started/i, 'started'],
+  [/no seat left/i, 'no_seat'],
+  [/not found/i, 'not_found'],
+  [/sign(ed)? in/i, 'signed_out'],
+]
+
+function joinFailureReason(message: string): string {
+  return JOIN_FAILURES.find(([pattern]) => pattern.test(message))?.[1] ?? 'other'
+}
+
 function track(event: string, properties: Record<string, unknown>) {
   const clean = sanitizeProps(properties)
+  // One lowercase roomCode joins the funnel together. draftId is a room code in some events and a UUID in others.
+  const code = clean.roomCode || clean.draftId
+  if (typeof code === 'string' && /^[a-z0-9]{6}$/i.test(code)) clean.roomCode = code.toLowerCase()
   run(() => posthog.capture(event, clean))
 }
 

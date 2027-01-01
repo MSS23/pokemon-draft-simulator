@@ -153,7 +153,7 @@ export default function TournamentPage() {
           .eq('id', tournamentId)
           .maybeSingle(), 'The tournament lobby took too long to load.')
 
-        if (leagueError) throw new Error(`Could not load tournament: ${leagueError.message}`)
+        if (leagueError) throw leagueError
         if (!leagueRow) { setError('Tournament not found'); return }
 
         const settings = (leagueRow.settings ?? {}) as Record<string, unknown>
@@ -171,7 +171,7 @@ export default function TournamentPage() {
             .eq('draft_id', leagueRow.draft_id)
             .order('draft_order'), 'The tournament player list took too long to load.')
 
-          if (teamsError) throw new Error(`Could not load tournament players: ${teamsError.message}`)
+          if (teamsError) throw teamsError
           setLobbyPlayers(teamRows?.map(t => ({ id: t.id, name: t.name, ownerId: t.owner_id })) || [])
 
           // Load team sheets
@@ -225,7 +225,7 @@ export default function TournamentPage() {
     } catch (err) {
       log.error('Error loading tournament:', err)
       if (showLoading || !hasLoadedRef.current) {
-        setError(err instanceof Error ? err.message : 'Failed to load tournament')
+        setError(friendlyError(err, 'Could not load this tournament. Check your connection and try again.'))
       }
     } finally {
       loadInFlightRef.current = false

@@ -20,7 +20,9 @@ describe('account page recovery', () => {
  it('dashboard surfaces failed league data and retry recovers', async () => {
   mocks.standings.mockRejectedValue(new Error('offline'))
   render(<DashboardPage />)
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your dashboard')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your leagues and matches.')
+  // The drafts did load, so the page itself stays.
+  expect(screen.queryByText('Could not load your dashboard')).toBeNull()
   mocks.standings.mockResolvedValue([])
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())

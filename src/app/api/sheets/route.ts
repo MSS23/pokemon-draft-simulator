@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { decodeCSVBytes } from '@/lib/csv-parser'
+import { TooLarge, readCapped } from '@/lib/read-capped'
 import { PRIVATE_SHEET_MESSAGE, isAllowedSheetHop, isGoogleLogin, sheetExportUrl } from '@/lib/sheets-import/sheet-url'
 
 /**
@@ -17,33 +18,6 @@ const MAX_REDIRECTS = 3
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status })
 const TOO_BIG = 'This sheet is larger than 2 MB. Export only the tab you need, or paste it instead.'
-
-class TooLarge extends Error {}
-
-/** Reads the body, stopping as soon as it passes MAX_BYTES. */
-async function readCapped(response: Response): Promise<Uint8Array> {
-  const reader = response.body?.getReader()
-  if (!reader) return new Uint8Array(await response.arrayBuffer())
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > MAX_BYTES) {
-      await reader.cancel().catch(() => {})
-      throw new TooLarge()
-    }
-    chunks.push(value)
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return bytes
-}
 
 export async function GET(request: NextRequest) {
   const input = request.nextUrl.searchParams.get('url')
@@ -74,7 +48,7 @@ export async function GET(request: NextRequest) {
     // Google answers a private sheet with its sign-in page instead of CSV.
     if (/text\/html/i.test(response.headers.get('content-type') ?? '')) return fail(PRIVATE_SHEET_MESSAGE, 403)
 
-    const csv = decodeCSVBytes(await readCapped(response))
+    const csv = decodeCSVBytes(await readCapped(response, MAX_BYTES))
     if (/^\s*(<!doctype html|<html)/i.test(csv)) return fail(PRIVATE_SHEET_MESSAGE, 403)
     return NextResponse.json({ csv })
   } catch (error) {

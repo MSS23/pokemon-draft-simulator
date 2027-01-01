@@ -61,6 +61,8 @@ interface DraftControlsProps {
   onDeleteDraft?: () => void
   /** Omit for auction drafts — nomination turns advance server-side only. */
   onAdvanceTurn?: () => void | Promise<void>
+  /** Untimed auction with no live lot, host only: nothing else gets past an absent nominator. */
+  onSkipNomination?: (turn: number) => void | Promise<void>
   onSetTimer: (seconds: number) => void
   onEnableProxyPicking?: () => void
   onDisableProxyPicking?: () => void
@@ -78,7 +80,7 @@ interface DraftControlsProps {
 
 const DraftControls = memo(function DraftControls({
   draftStatus,
-  currentTurn: _currentTurn,
+  currentTurn,
   totalTeams: _totalTeams,
   currentTeam: _currentTeam,
   teams,
@@ -94,6 +96,7 @@ const DraftControls = memo(function DraftControls({
   onResetDraft,
   onDeleteDraft,
   onAdvanceTurn,
+  onSkipNomination,
   onSetTimer,
   onEnableProxyPicking: _onEnableProxyPicking,
   onDisableProxyPicking: _onDisableProxyPicking,
@@ -145,19 +148,14 @@ const DraftControls = memo(function DraftControls({
     notify.success('Draft Resumed', 'The draft has been resumed'))
 
   const handleEndDraft = () => {
-    const teamsNotFilled = teams.filter(t => t.picks.length < maxPokemonPerTeam)
-    if (teamsNotFilled.length > 0) {
-      const names = teamsNotFilled.map(t => t.name).join(', ')
-      notify.error(
-        'Cannot End Draft',
-        `All teams must fill their roster (${maxPokemonPerTeam} Pokémon). Missing: ${names}`
-      )
-      return
-    }
+    const short = teams.filter(t => t.picks.length < maxPokemonPerTeam)
+    const names = short.map(t => `${t.name} (${t.picks.length} of ${maxPokemonPerTeam})`).join(', ')
 
     setConfirmAction({
       title: 'End Draft',
-      description: 'Are you sure you want to end this draft? This action cannot be undone.',
+      description: short.length > 0
+        ? `Not full yet: ${names}. If you end the draft now, these rosters stay short. This action cannot be undone.`
+        : 'Are you sure you want to end this draft? This action cannot be undone.',
       confirmLabel: 'End Draft',
       variant: 'destructive',
       onConfirm: () => {
@@ -177,6 +175,23 @@ const DraftControls = memo(function DraftControls({
         if (onAdvanceTurn) {
           void runHostAction(onAdvanceTurn, () =>
             notify.warning('Turn Skipped', 'The current turn has been skipped'))
+        }
+      },
+    })
+  }
+
+  const handleSkipNomination = () => {
+    // The turn on screen when the question opens; the server refuses it once it has passed.
+    const turn = currentTurn
+    setConfirmAction({
+      title: 'Skip Nomination',
+      description: 'Skip this nomination and move on to the next team?',
+      confirmLabel: 'Skip Nomination',
+      variant: 'default',
+      onConfirm: () => {
+        if (onSkipNomination) {
+          void runHostAction(() => onSkipNomination(turn), () =>
+            notify.warning('Nomination Skipped', 'The next team can nominate now'))
         }
       },
     })
@@ -355,6 +370,7 @@ const DraftControls = memo(function DraftControls({
                 {onPingCurrentPlayer && <DropdownMenuItem onSelect={onPingCurrentPlayer}><Bell /> Ping player on the clock</DropdownMenuItem>}
                 {canUndo && onUndoLastPick && <DropdownMenuItem onSelect={handleUndo}><Undo /> Undo last pick</DropdownMenuItem>}
                 {onAdvanceTurn && <DropdownMenuItem onSelect={handleAdvanceTurn}><SkipForward /> Skip this turn</DropdownMenuItem>}
+                {onSkipNomination && <DropdownMenuItem onSelect={handleSkipNomination}><SkipForward /> Skip nomination</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={handlePauseDraft} disabled={isActionPending}><Pause /> Pause draft</DropdownMenuItem>
               </>
             ) : (
@@ -432,6 +448,12 @@ const DraftControls = memo(function DraftControls({
                   <Button onClick={handleAdvanceTurn} aria-label="Skip" title="Skip this turn" variant="outline" size="sm" className="h-9 w-9 p-0 text-xs flex-shrink-0 lg:w-auto lg:px-3">
                     <SkipForward className="h-3.5 w-3.5 lg:mr-1" />
                     <span className="hidden lg:inline">Skip</span>
+                  </Button>
+                )}
+                {onSkipNomination && (
+                  <Button onClick={handleSkipNomination} aria-label="Skip nomination" title="Skip this nomination" variant="outline" size="sm" className="h-9 w-9 p-0 text-xs flex-shrink-0 lg:w-auto lg:px-3">
+                    <SkipForward className="h-3.5 w-3.5 lg:mr-1" />
+                    <span className="hidden lg:inline">Skip nomination</span>
                   </Button>
                 )}
                 <Button onClick={handlePauseDraft} disabled={isActionPending} aria-label="Pause draft" variant="outline" size="sm" className="h-9 min-w-24 text-xs flex-shrink-0">

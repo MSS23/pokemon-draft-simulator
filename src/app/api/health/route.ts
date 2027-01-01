@@ -20,26 +20,10 @@ interface HealthCheck {
   config?: 'missing'
   checks: {
     database: ServiceCheck
-    pokeapi: ServiceCheck
   }
 }
 
 const startTime = Date.now()
-
-async function checkPokeAPI(): Promise<ServiceCheck> {
-  try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 5000)
-    const res = await fetch('https://pokeapi.co/api/v2/pokemon/1', {
-      signal: controller.signal,
-      method: 'HEAD',
-    })
-    clearTimeout(timeout)
-    return { status: res.ok ? 'up' : 'down' }
-  } catch {
-    return { status: 'down' }
-  }
-}
 
 export async function GET() {
   const health: HealthCheck = {
@@ -49,7 +33,6 @@ export async function GET() {
     uptime: Math.floor((Date.now() - startTime) / 1000),
     checks: {
       database: { status: 'unconfigured' },
-      pokeapi: { status: 'unconfigured' },
     },
   }
 
@@ -66,7 +49,8 @@ export async function GET() {
       const { error } = await supabase.from('drafts').select('id').limit(1)
 
       if (error) {
-        health.status = 'degraded'
+        // Nothing works without the database, so an uptime monitor must see a failure.
+        health.status = 'unhealthy'
         health.checks.database = { status: 'down' }
       } else {
         health.checks.database = { status: 'up' }
@@ -75,12 +59,6 @@ export async function GET() {
       health.status = 'unhealthy'
       health.checks.database = { status: 'down' }
     }
-  }
-
-  // Check PokeAPI
-  health.checks.pokeapi = await checkPokeAPI()
-  if (health.checks.pokeapi.status === 'down' && health.status === 'healthy') {
-    health.status = 'degraded'
   }
 
   const httpStatus = health.status === 'unhealthy' ? 503 : 200

@@ -33,7 +33,7 @@ Preconditions: `V doctor` exits 0.
 - **Resume.** Reload. The same Pokemon is still in the team.
 - **Clock.** Start with a 30s `Pick timer`, wait for `26s`, queue a Pokemon and reload: `Seconds left` keeps counting down.
 - **Finish.** Pick on each `Your pick` until the sixth. The recap appears with `<spent> of <budget> points spent` and a `Team HQ` region.
-- **Paste.** Choose `Copy Showdown paste`. The message `Showdown paste copied` appears and the clipboard holds six Pokemon.
+- **Paste.** Choose `Export roster (species only)`. The message `Roster copied` appears and the clipboard holds six Pokemon.
 - **Undo.** On the next `Your pick`, pick and confirm, then `Undo my last pick`: the team is back to 1/6 at Pick 8.
 - **Restart.** `Try again` shows `Your team (0/6)`. `Quit` asks first; `Quit draft` returns to setup, and a reload stays there.
 - **Touch.** With `hasTouch` at 390 px, tap `Practice from slot 1`, tap a row and tap `Confirm pick`.

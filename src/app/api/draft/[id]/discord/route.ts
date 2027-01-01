@@ -13,7 +13,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const EVENTS = ['onTheClock', 'pickMade', 'draftResults', 'trade', 'freeAgency', 'matchResult'] as const
+const EVENTS = ['lobbyJoin', 'onTheClock', 'pickMade', 'draftResults', 'trade', 'freeAgency', 'matchResult'] as const
 
 const reply = (body: object, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })

@@ -29,6 +29,7 @@ import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
 import { formatPokemonName } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { MatchHistory } from '@/components/league/MatchHistory'
 import { MatchupAnalysis } from '@/components/league/MatchupAnalysis'
 import { ScoutingHighlights } from '@/components/league/ScoutingHighlights'
@@ -41,6 +42,7 @@ const log = createLogger('MatchupPreview')
 export default function MatchupPreviewPage() {
   const params = useParams()
   const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const leagueId = params.id as string
   const matchId = params.matchId as string
   const { user } = useAuth()
@@ -78,7 +80,7 @@ export default function MatchupPreviewPage() {
 
         // Load league
         const leagueData = await LeagueService.getLeague(leagueId)
-        if (!leagueData) { router.push('/dashboard'); return }
+        if (!leagueData) { leaveUnreadable(); return }
         setLeague(leagueData)
 
         // Load match
@@ -88,7 +90,7 @@ export default function MatchupPreviewPage() {
           .select('*')
           .eq('id', matchId)
           .single()
-        if (matchErr || !matchData) { router.push(`/league/${leagueId}`); return }
+        if (matchErr || !matchData) { leaveUnreadable(`/league/${leagueId}`); return }
 
         // Cross-conference opponents are not in this league's team list —
         // fall back to fetching the team row directly instead of redirecting.
@@ -102,7 +104,7 @@ export default function MatchupPreviewPage() {
           resolveTeam(matchData.home_team_id),
           resolveTeam(matchData.away_team_id),
         ])
-        if (!homeTeam || !awayTeam) { router.push(`/league/${leagueId}`); return }
+        if (!homeTeam || !awayTeam) { leaveUnreadable(`/league/${leagueId}`); return }
 
         const [fullMatch] = await LeagueService.addGameWins([{
           id: matchData.id,
@@ -173,7 +175,7 @@ export default function MatchupPreviewPage() {
     }
 
     load()
-  }, [leagueId, matchId, router, user?.id])
+  }, [leagueId, matchId, router, user?.id, leaveUnreadable])
 
   const teamColorMap = useMemo(() => {
     if (!league) return new Map<string, TeamColorSet>()

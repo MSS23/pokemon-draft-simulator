@@ -305,19 +305,24 @@ export function useDraftAuction({
       notify.success('Bid Placed!', `You bid $${amount} on ${currentAuction.pokemon_name}`, { duration: 2000 })
     } catch (err) {
       log.error('Error placing bid:', err)
+      if (draftStatus === 'paused' || (err instanceof Error && /paused|draft is not active/i.test(err.message))) {
+        notify.warning('Draft Paused', 'Bids are closed while the draft is paused. You can bid again when the host resumes it.')
+        return
+      }
       notify.error('Bid Failed', friendlyError(err, 'Failed to place bid'))
     }
-  }, [currentAuction, roomCode, userId, loadCurrentAuction])
+  }, [currentAuction, roomCode, userId, draftStatus, loadCurrentAuction])
 
   const handleAuctionTimeExpired = useCallback(async () => {
     if (!currentAuction) return
 
-    try {
-      // resolve_auction is a no-op until the server clock passes auction_end, so
-      // a client clock that is slightly ahead must retry instead of leaving the
-      // auction on "SOLD!" until the cron sweep.
-      for (let attempt = 0; attempt < 5; attempt++) {
-        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+    // resolve_auction is a no-op until the server clock passes auction_end, so
+    // a client clock that is slightly ahead must retry instead of leaving the
+    // auction on "SOLD!" until the cron sweep.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+      // Per attempt: one failed request must not end the retries.
+      try {
         await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
         const live = await DraftService.getCurrentAuction(roomCode.toLowerCase(), { throwOnError: true })
         if (!live || live.id !== currentAuction.id) {
@@ -325,9 +330,9 @@ export function useDraftAuction({
           notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
           return
         }
+      } catch (err) {
+        log.error('Error resolving auction:', err)
       }
-    } catch (err) {
-      log.error('Error resolving auction:', err)
     }
   }, [currentAuction, roomCode, loadCurrentAuction])
 

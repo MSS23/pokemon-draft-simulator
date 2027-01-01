@@ -25,6 +25,7 @@ let beforeUpdate: ((table: string) => void) | null
 let failUpsert: string | null
 let noServiceKey = false
 let failSelect: string | null = null
+let failInsert: string | null = null
 
 const conflictKeys: Record<string, string[]> = {
   league_teams: ['league_id', 'team_id'],
@@ -67,6 +68,7 @@ function query(table: string) {
       return { data: returning ? hit.map(r => ({ ...r })) : null, error: null }
     }
     if (op === 'insert') {
+      if (failInsert === table) return { data: null, error: { message: 'violates foreign key constraint' } }
       const list = (Array.isArray(payload) ? payload : [payload!]).map(p => ({ id: `${table}-${rows.length + 1}`, created_at: `c${++tick}`, updated_at: `t${tick}`, ...p }))
       rows.push(...list)
       return { data: list, error: null }
@@ -93,7 +95,8 @@ function query(table: string) {
 vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => {
     if (noServiceKey) throw new Error('SUPABASE_SERVICE_ROLE_KEY missing')
-    return { from: (t: string) => query(t) }
+    // merge_draft_settings is "not installed", so the route takes the compare-and-set path on the tables.
+    return { from: (t: string) => query(t), rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'no function' } }) }
   },
 }))
 
@@ -138,6 +141,7 @@ const storedBracket = () => (tables.leagues[0].settings as { tournament: Tournam
 const row = (id: string) => tables.matches.find(m => m.id === id)!
 
 beforeEach(() => {
+  failInsert = null
   ops = []
   beforeUpdate = null
   failUpsert = null
@@ -351,6 +355,16 @@ describe('/api/tournament/create-from-draft', () => {
     expect(tables.matches.length).toBeGreaterThan(0)
   })
 
+  it('prepares team sheets without touching the other draft settings or sheets already sent', async () => {
+    seedDraft()
+    tables.drafts[0].settings = { formatId: 'reg_h' }
+    await post(createFromDraft, body)
+    expect(tables.drafts[0].settings).toEqual({ formatId: 'reg_h', teamSheets: {} })
+    tables.drafts[0].settings = { formatId: 'reg_h', teamSheets: { A: { paste: 'x' } } }
+    expect((await post(createFromDraft, body)).status).toBe(200)
+    expect(tables.drafts[0].settings).toEqual({ formatId: 'reg_h', teamSheets: { A: { paste: 'x' } } })
+  })
+
   it('F-04: still refuses when a regular league exists for the draft', async () => {
     seedDraft()
     tables.leagues.push({ id: 'reg', draft_id: DRAFT, league_type: 'standard', settings: {} })
@@ -368,6 +382,15 @@ describe('/api/tournament/create', () => {
     expect(tables.drafts).toHaveLength(1)
     expect(tables.teams).toHaveLength(1)
     expect(tables.leagues[0]).toMatchObject({ league_type: 'knockout', draft_id: tables.drafts[0].id })
+  })
+
+  it.each(['drafts', 'teams', 'leagues'])('a failed %s insert answers in plain words, without the database text', async table => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    failInsert = table
+    const res = await post(createLobby, body)
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toMatch(/^Could not .* Try again\.$/)
+    expect(tables.drafts).toHaveLength(0)
   })
 
   it('D-06: returns 503 when the service role key is missing', async () => {

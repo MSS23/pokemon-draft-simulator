@@ -32,6 +32,7 @@ function fakeDb(tables: Record<string, Row[]>) {
       const q = {
         select: () => q,
         order: () => q,
+        range: () => q,
         eq: (c: string, v: unknown) => { filters.push([c, v]); return q },
         insert: (rows: Row[]) => { op = { kind: 'insert', rows }; return q },
         update: (patch: Row) => { op = { kind: 'update', patch }; return q },

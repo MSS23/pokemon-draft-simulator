@@ -31,13 +31,6 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'user_1', email: 'a@b.c', user_metadata: { username: 'ashk' } }, loading: false }),
 }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
-vi.mock('@/lib/push-notifications', () => ({
-  isPushSupported: () => false,
-  getPushPermissionStatus: () => 'unsupported',
-  subscribeToPush: vi.fn(),
-  unsubscribeFromPush: vi.fn(),
-  hasActiveSubscription: async () => false,
-}))
 vi.mock('@/lib/logger', () => ({ createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }) }))
 
 import SettingsPage from '@/app/settings/page'
@@ -94,4 +87,12 @@ describe('SettingsPage saves', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Failed to save preferences'))
     expect(toastSuccess).not.toHaveBeenCalledWith('Preferences saved')
   })
+})
+
+// Nothing in the repo sends a push yet, so the page must not offer one.
+it('does not offer push notifications', async () => {
+  render(<SettingsPage />)
+  await userEvent.click(await screen.findByRole('tab', { name: /alerts/i }))
+  expect(await screen.findByText('In-App Alert Preferences')).toBeInTheDocument()
+  expect(screen.queryByText(/push notifications/i)).toBeNull()
 })

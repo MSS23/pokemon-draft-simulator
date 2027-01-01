@@ -8,7 +8,12 @@ const h = vi.hoisted(() => ({
     removeFromWishlist: vi.fn(),
     markPokemonDrafted: vi.fn(),
   },
+  inviteCopied: vi.fn(),
+  refreshRoom: vi.fn(async () => {}),
   draft: {
+    joinDraft: vi.fn(),
+    pauseDraft: vi.fn(async () => {}),
+    skipNomination: vi.fn(),
     makePick: vi.fn(),
     getDraftState: vi.fn(async () => null),
     invalidateDraftStateCache: vi.fn(),
@@ -20,6 +25,7 @@ vi.mock('@/lib/notifications', () => ({ notify: h.notify }))
 vi.mock('@/lib/wishlist-service', () => ({ WishlistService: h.wishlist }))
 vi.mock('@/lib/draft-service', () => ({ DraftService: h.draft }))
 vi.mock('@/lib/supabase', () => ({ supabase: null }))
+vi.mock('@/lib/analytics', () => ({ analytics: { inviteCopied: h.inviteCopied } }))
 
 import { useDraftActions } from '@/hooks/useDraftActions'
 import { useDraftStore } from '@/stores/draftStore'
@@ -61,6 +67,7 @@ function renderActions(budgetFeasibility: Feasibility = null) {
     budgetFeasibility,
     shouldShowNotification: () => true,
     transformDraftState: vi.fn(() => state),
+    refreshRoom: h.refreshRoom,
     requestBrowserNotificationPermission: vi.fn(),
     authUser: { id: 'user_clerk' },
   }))
@@ -111,8 +118,57 @@ describe('useDraftActions', () => {
     })
     const { result } = renderActions()
     await act(async () => { await result.current.handleDraftPokemon(pokemon) })
-    // one post-pick refetch + one replay
-    expect(h.draft.getDraftState).toHaveBeenCalledTimes(2)
+    // one post-pick refetch, then the replay through the page's sequenced refresh
+    expect(h.draft.getDraftState).toHaveBeenCalledTimes(1)
+    expect(h.refreshRoom).toHaveBeenCalledTimes(1)
     expect(result.current.pendingRefreshRef.current).toBe(false)
+  })
+
+  it('refetches after a host action only through the page, which orders the answers', async () => {
+    const { result } = renderActions()
+    await act(async () => { await result.current.handlePauseDraft() })
+    expect(h.refreshRoom).toHaveBeenCalledTimes(1)
+    expect(h.draft.getDraftState).not.toHaveBeenCalled()
+  })
+
+  it('says "copied" only once the clipboard took the link, and records the invite', async () => {
+    let done: () => void = () => {}
+    const writeText = vi.fn(() => new Promise<void>(r => { done = r }))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { result } = renderActions()
+    const share = result.current.shareRoom()
+    expect(h.notify.success).not.toHaveBeenCalled()
+    done()
+    await share
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/join-draft?code=ABCDEF`)
+    expect(h.notify.success).toHaveBeenCalledTimes(1)
+    expect(h.inviteCopied).toHaveBeenCalledWith({ draftId: 'draft-uuid', roomCode: 'ABCDEF', channel: 'link' })
+  })
+
+  it('shows the link when the clipboard refuses', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) }, configurable: true })
+    const { result } = renderActions()
+    await act(async () => { await result.current.shareRoom() })
+    expect(h.notify.success).not.toHaveBeenCalled()
+    expect(h.inviteCopied).not.toHaveBeenCalled()
+    expect(h.notify.error).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('/join-draft?code=ABCDEF'), expect.anything())
+  })
+
+  it.each([[true, 'info', "You're watching as a spectator."], [false, 'success', "You've joined as Rockets"]] as const)(
+    'joining from the lobby with asSpectator=%s says what happened', async (asSpectator, kind, text) => {
+      h.draft.joinDraft.mockResolvedValue({ draftId: 'abcdef', teamId: '', asSpectator })
+      const { result } = renderActions()
+      act(() => result.current.setJoinTeamName('Rockets'))
+      await act(async () => { await result.current.handleJoinFromLink() })
+      expect(h.notify[kind]).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(text))
+      expect(h.notify[kind === 'info' ? 'success' : 'info']).not.toHaveBeenCalled()
+    })
+
+  it('shows why a nomination was not skipped, and rethrows so no success toast follows', async () => {
+    const message = 'Skipping a nomination is not available yet. Set a turn timer instead: an absent nominator is then skipped when it runs out.'
+    h.draft.skipNomination.mockRejectedValue(new Error(message))
+    const { result } = renderActions()
+    await act(async () => { await expect(result.current.handleSkipNomination(1)).rejects.toThrow() })
+    expect(h.notify.error).toHaveBeenCalledWith('Nomination Not Skipped', message, expect.anything())
   })
 })

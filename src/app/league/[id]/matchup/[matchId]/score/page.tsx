@@ -26,6 +26,7 @@ import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
 import { UserSessionService } from '@/lib/user-session'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
@@ -54,6 +55,7 @@ interface KOEvent {
 export default function MatchScorePage() {
   const params = useParams()
   const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const { user } = useAuth()
   const leagueId = params.id as string
   const matchId = params.matchId as string
@@ -90,7 +92,7 @@ export default function MatchScorePage() {
         }
 
         const leagueData = await LeagueService.getLeague(leagueId)
-        if (!leagueData) { router.push('/dashboard'); return }
+        if (!leagueData) { leaveUnreadable(); return }
         if (mounted) setLeague(leagueData)
 
         if (!supabase) throw new Error('Supabase not available')
@@ -100,7 +102,7 @@ export default function MatchScorePage() {
           .select('*')
           .eq('id', matchId)
           .single()
-        if (mErr || !m) { router.push(`/league/${leagueId}`); return }
+        if (mErr || !m) { leaveUnreadable(`/league/${leagueId}`); return }
 
         // Cross-conference opponents are not in this league's team list —
         // fetch the team row directly instead of redirecting.
@@ -114,7 +116,7 @@ export default function MatchScorePage() {
           resolveTeam(m.home_team_id),
           resolveTeam(m.away_team_id),
         ])
-        if (!home || !away) { router.push(`/league/${leagueId}`); return }
+        if (!home || !away) { leaveUnreadable(`/league/${leagueId}`); return }
 
         if (mounted) {
           setMatch({
@@ -169,7 +171,7 @@ export default function MatchScorePage() {
     }
     load()
     return () => { mounted = false }
-  }, [leagueId, matchId, router, user?.id])
+  }, [leagueId, matchId, router, user?.id, leaveUnreadable])
 
   // Realtime subscription to KO events for this match
   useEffect(() => {

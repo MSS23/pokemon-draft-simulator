@@ -15,6 +15,7 @@ import type { League, Match, Team } from '@/types'
 import { getTeamColor } from '@/utils/team-colors'
 import { createLogger } from '@/lib/logger'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { UserSessionService } from '@/lib/user-session'
 
 const log = createLogger('SchedulePage')
@@ -27,6 +28,7 @@ interface WeekGroup {
 export default function SchedulePage() {
   const params = useParams()
   const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const leagueId = params.id as string
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
@@ -71,7 +73,7 @@ export default function SchedulePage() {
       ])
 
       if (!leagueData) {
-        router.push('/dashboard')
+        leaveUnreadable()
         return
       }
 

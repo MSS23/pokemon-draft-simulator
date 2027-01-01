@@ -120,6 +120,12 @@ describe('/vgc-draft small labels', () => {
     expect(screen.queryByText('You (You)')).toBeNull()
   })
 
+  it.each([['You', 0, 'You win the series 1–0'], ['Kai', 1, 'Practice bot wins the series 1–0']] as const)('the headline reads right for %s when seat %s wins', async (name, winner, text) => {
+    finished(name)
+    fireEvent.click(await screen.findByRole('button', { name: winner === 0 ? 'I won' : 'Practice bot won' }))
+    expect(await screen.findByText(text)).toBeVisible()
+  })
+
   it('a named player keeps the name, and the type filter has room for "All types"', async () => {
     finished('Kai')
     expect((await screen.findAllByText('You (Kai)')).length).toBeGreaterThan(0)

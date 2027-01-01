@@ -42,6 +42,7 @@ export {
   undoLastPick,
   undoPickById,
   advanceTurn,
+  skipNomination,
   validatePokemonInFormat,
 } from './draft-picks-service'
 
@@ -91,6 +92,7 @@ import {
   undoLastPick as _undoLastPick,
   undoPickById as _undoPickById,
   advanceTurn as _advanceTurn,
+  skipNomination as _skipNomination,
   validatePokemonInFormat as _validatePokemonInFormat,
 } from './draft-picks-service'
 
@@ -133,6 +135,7 @@ import { syncServerClockOffset } from '@/lib/server-clock'
 
 // ─── Logger ────────────────────────────────────────────────────────────────
 const log = createLogger('DraftService')
+const DRAFT_LOAD_FAILED = 'Could not load the draft. Check your connection and try again.'
 
 /** Everyone in the room reads these rows, so auto_draft (which hints at a private queue) is left out. */
 const PARTICIPANT_COLUMNS = 'id, created_at, draft_id, user_id, display_name, team_id, is_host, is_admin, last_seen'
@@ -844,6 +847,7 @@ export class DraftService {
     }
   }
 
+  /** null = no such room, or a private one the caller may not see. A failed query throws. */
   static async getDraftState(roomCodeOrDraftId: string): Promise<DraftState | null> {
     if (!supabase) return null
 
@@ -873,7 +877,7 @@ export class DraftService {
 
       if (error) {
         log.error('Error fetching draft state:', error)
-        return null
+        throw new Error(DRAFT_LOAD_FAILED)
       }
 
       if (!data) {
@@ -892,7 +896,7 @@ export class DraftService {
       return result
     } catch (err) {
       log.error('Unexpected error in getDraftState:', err)
-      return null
+      throw new Error(DRAFT_LOAD_FAILED)
     }
   }
 
@@ -960,6 +964,7 @@ export class DraftService {
   static undoLastPick = _undoLastPick
   static undoPickById = _undoPickById
   static advanceTurn = _advanceTurn
+  static skipNomination = _skipNomination
   private static validatePokemonInFormat = _validatePokemonInFormat
 
   // Lifecycle

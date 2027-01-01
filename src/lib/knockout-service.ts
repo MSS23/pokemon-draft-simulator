@@ -6,6 +6,12 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('KnockoutService')
 
+/** Logs the database error and gives the text a page may show. */
+function loadError(error: unknown): Error {
+  log.error('Tournament read failed:', error)
+  return new Error('Could not load this tournament. Check your connection and try again.')
+}
+
 function mapMatchRow(m: MatchRow): Match {
   return {
     id: m.id,
@@ -96,7 +102,7 @@ export class KnockoutService {
       .eq('id', leagueId)
       .maybeSingle()
 
-    if (error) throw new Error(`Could not load tournament: ${error.message}`)
+    if (error) throw loadError(error)
     if (!data?.settings) return null
     const settings = data.settings as Record<string, unknown>
     if (!settings.tournament) return null
@@ -127,7 +133,7 @@ export class KnockoutService {
       .eq('id', leagueId)
       .maybeSingle()
 
-    if (leagueError) throw new Error(`Could not load tournament: ${leagueError.message}`)
+    if (leagueError) throw loadError(leagueError)
     if (!rawLeague) return null
 
     const leagueRow = rawLeague as unknown as LeagueRow & {
@@ -167,7 +173,7 @@ export class KnockoutService {
       .order('week_number')
       .order('match_number')
 
-    if (matchesError) throw new Error(`Could not load tournament matches: ${matchesError.message}`)
+    if (matchesError) throw loadError(matchesError)
 
     const teamMap = new Map(teams.map(t => [t.id, t]))
     const defaultTeam = (id: string): Team => ({

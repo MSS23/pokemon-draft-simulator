@@ -2,6 +2,7 @@
 // by itself, so this runs whether or not next.config wraps withSentryConfig.
 // No NEXT_PUBLIC_SENTRY_DSN = no-op.
 import * as Sentry from '@sentry/nextjs'
+import { isConsoleCrumb } from '@/lib/sentry-console'
 
 const isProduction =
   typeof window !== 'undefined' &&
@@ -40,6 +41,7 @@ function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent | null {
 }
 
 function scrubBreadcrumb(crumb: Sentry.Breadcrumb): Sentry.Breadcrumb | null {
+  if (isConsoleCrumb(crumb)) return null
   if (crumb.category === 'fetch' || crumb.category === 'xhr') {
     if (crumb.data && typeof crumb.data === 'object') {
       const data = crumb.data as Record<string, unknown>

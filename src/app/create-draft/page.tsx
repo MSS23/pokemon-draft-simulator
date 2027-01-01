@@ -1449,13 +1449,13 @@ function CreateDraftForm() {
                     : "A private room is created with a 6-character code. It is not listed and only people with the code can see it"}
                 </li>
                 <li>Share the code with your friends so they can join</li>
-                <li>Once everyone has joined, you (the host) start the draft</li>
+                <li>You (the host) can start the draft once 2 or more teams have joined</li>
                 <li>
                   {formData.draftType === "auction"
                     ? "Players nominate and bid on Pokemon in real-time"
                     : "Teams take turns picking Pokemon in snake order"}
                 </li>
-                <li>After all picks are made, your league season begins automatically</li>
+                <li>After all picks are made, create the season from the results page</li>
               </ol>
             </div>
           </div>

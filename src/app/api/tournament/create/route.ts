@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
   if (draftErr || !draftRow) {
     log.error('drafts insert failed', draftErr)
     return NextResponse.json(
-      { error: `Failed to create tournament lobby: ${draftErr?.message ?? 'unknown'}` },
+      { error: 'Could not create the tournament lobby. Try again.' },
       { status: 500 },
     )
   }
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     log.error('host team insert failed; rolling back', teamErr)
     await supabase.from('drafts').delete().eq('id', draftId)
     return NextResponse.json(
-      { error: `Failed to register host team: ${teamErr.message}` },
+      { error: 'Could not add your team to the tournament. Try again.' },
       { status: 500 },
     )
   }
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
     log.error('leagues insert failed; rolling back', leagueErr)
     await supabase.from('drafts').delete().eq('id', draftId)
     return NextResponse.json(
-      { error: `Failed to create tournament: ${leagueErr?.message ?? 'unknown'}` },
+      { error: 'Could not create the tournament. Try again.' },
       { status: 500 },
     )
   }

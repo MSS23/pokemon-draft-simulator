@@ -105,6 +105,25 @@ describe('/mock-draft page', () => {
     expect(window.localStorage.getItem(KEY)).toBeNull()
   })
 
+  it('moves focus to the results when the draft finishes, but not when a finished one is opened', async () => {
+    finishedMock('vgc-reg-i')
+    render(<MockDraftPage />)
+    await screen.findByRole('heading', { name: 'Your team' })
+    expect(document.activeElement).toBe(document.body)
+    cleanup()
+
+    const pool = poolFor('vgc-reg-i').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
+    const setup = { formatId: 'vgc-reg-i', draftType: 'points' as const, teams: 4, rosterSize: 6, budget: 100, userSeat: 0, seed: 3 }
+    let state = createMockDraft(setup, pool)
+    while (state.picks.length < 23) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id) // seat 0 has the last pick
+    window.localStorage.setItem(KEY, JSON.stringify({ setup, state, startedAt: Date.now(), notice: null, completedTracked: false }))
+    render(<MockDraftPage />)
+    const row = (await screen.findAllByRole('button', { name: /^Draft / })).find((b) => !(b as HTMLButtonElement).disabled)!
+    fireEvent.click(row)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm pick' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your team' })).toHaveFocus())
+  })
+
   it('resumes a valid save on the board', async () => {
     const pool = poolFor('vgc-reg-h').map((p) => ({ id: p.id, name: p.name, types: ['fire'], cost: p.cost, bst: p.stats.total }))
     const setup = { formatId: 'vgc-reg-h', draftType: 'points' as const, teams: 4, rosterSize: 6, budget: 100, userSeat: 1, seed: 3 }

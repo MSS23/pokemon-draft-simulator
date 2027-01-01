@@ -533,6 +533,38 @@ describe('DraftService', () => {
 
       expect(result).toBeNull()
     })
+
+    it('throws on a failed query, so it never reads as a missing room', async () => {
+      const maybeSingle = vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'canceling statement' } })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      vi.mocked(supabase).from.mockReturnValue({ select: () => ({ ilike: () => ({ maybeSingle }) }) } as any)
+      await expect(DraftService.getDraftState('FAIL01')).rejects.toThrow('Could not load the draft')
+      await expect(DraftService.getDraftState('FAIL01')).rejects.toThrow('Could not load the draft')
+    })
+  })
+
+  describe('skipNomination', () => {
+    beforeEach(() => {
+      vi.spyOn(DraftService, 'getDraftState').mockResolvedValue({ draft: { id: 'uuid-1' } } as any)
+    })
+    const rpc = (answer: unknown) => vi.mocked(supabase).rpc.mockResolvedValue(answer as any)
+
+    it('calls its own function, never host_skip_turn', async () => {
+      rpc({ data: { success: true, skipped: true }, error: null })
+      await DraftService.skipNomination('TEST01', 4)
+      expect(supabase!.rpc).toHaveBeenCalledExactlyOnceWith('host_skip_nomination', { p_draft_id: 'uuid-1', p_expected_turn: 4 })
+    })
+
+    it.each(['PGRST202', '42883'])('suggests a turn timer while the function is missing (%s)', async code => {
+      rpc({ data: null, error: { code, message: 'Could not find the function' } })
+      await expect(DraftService.skipNomination('TEST01', 4)).rejects.toThrow(/Set a turn timer instead/)
+    })
+
+    it('reports a skip the server did not make', async () => {
+      rpc({ data: { success: true, skipped: false, reason: 'Active auction in progress' }, error: null })
+      await expect(DraftService.skipNomination('TEST01', 4)).rejects.toThrow('Active auction in progress')
+    })
   })
 
   describe('startDraft', () => {

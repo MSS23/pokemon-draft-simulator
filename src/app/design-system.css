@@ -93,14 +93,22 @@ time {
 /* ---------- Focus ---------- */
 /* One visible ring for every focusable element, links included. Components with their own
    ring-* utilities keep them; this only replaces the browser default outline. */
-:where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible {
+:where(a, button, summary, input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
+}
+
+:where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible {
   border-radius: 6px;
 }
 
-:where(input, select, textarea):focus-visible {
-  outline: none;
+/* An element (or the label around a radio) that draws its own ring shows only that one. The outline
+   stays but transparent: forced-colors mode drops box-shadow rings and paints it instead. */
+:where(
+  [class*="focus-visible:ring-1"], [class*="focus-visible:ring-2"], [class*="focus:ring-1"], [class*="focus:ring-2"],
+  [class*="has-[:focus-visible]:ring-2"] *
+):focus-visible {
+  outline-color: transparent;
 }
 
 /* ---------- Surfaces ---------- */

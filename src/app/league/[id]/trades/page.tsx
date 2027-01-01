@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -21,6 +21,7 @@ import { buildTeamColorMap } from '@/utils/team-colors'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { supabase, type Database } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
@@ -86,7 +87,7 @@ function OfferClock({ due, timeZone }: { due: number; timeZone: string }) {
 
 export default function TradesPage() {
   const params = useParams()
-  const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const leagueId = params.id as string
   const { user } = useAuth()
 
@@ -151,7 +152,7 @@ export default function TradesPage() {
         setUserId(uid || null)
 
         const leagueData = await LeagueService.getLeague(leagueId)
-        if (!leagueData) { router.push('/dashboard'); return }
+        if (!leagueData) { leaveUnreadable(); return }
         setLeague(leagueData)
 
         // The draft's night-pause zone is the league's time zone for the weekly lock
@@ -204,7 +205,7 @@ export default function TradesPage() {
     }
 
     load()
-  }, [leagueId, router, user?.id, loadTrades])
+  }, [leagueId, user?.id, loadTrades, leaveUnreadable])
 
   /** Rosters and points of every team as they are now. An older answer never replaces a newer one. */
   const rosterSeq = useRef(0)

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => {
       getDraftState: vi.fn(async () => ({ draft: { id: 'draft-uuid' } })),
       getCurrentAuction: vi.fn(async (): Promise<unknown> => null),
       placeBid: vi.fn(async () => {}),
+      resolveAuction: vi.fn(async () => {}),
     },
     supabase: {
       channel: vi.fn(() => {
@@ -33,7 +34,8 @@ const h = vi.hoisted(() => {
 })
 
 vi.mock('@/lib/draft-service', () => ({ DraftService: h.draft }))
-vi.mock('@/lib/notifications', () => ({ notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
+vi.mock('@/lib/notifications', () => ({ notify }))
 vi.mock('@/lib/server-clock', () => ({ syncServerClockOffset: async () => 0 }))
 vi.mock('@/lib/supabase', () => ({
   supabase: h.supabase,
@@ -47,10 +49,10 @@ const team = (n: number) => ({ id: `t${n}`, name: `Team P${n}`, userName: `p${n}
 const teams = [team(1), team(2), team(3)]
 const sableye = { id: 'a5', pokemon_id: '302', pokemon_name: 'Sableye', nominated_by: 't1', current_bid: 10, current_bidder: 't1', auction_end: new Date(Date.now() + 30_000).toISOString(), status: 'active' as const }
 
-const render = () => renderHook(() => useDraftAuction({
-  isAuctionDraft: true, roomCode: 'ABCDEF', userId: 'u2', draftStatus: 'drafting', currentTurn: 7,
+const render = () => renderHook(({ draftStatus }) => useDraftAuction({
+  isAuctionDraft: true, roomCode: 'ABCDEF', userId: 'u2', draftStatus, currentTurn: 7,
   teams, userTeam: teams[1], selectedPokemon: null, setSelectedPokemon: () => {},
-}))
+}), { initialProps: { draftStatus: 'drafting' as 'drafting' | 'paused' } })
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
 describe('useDraftAuction live channel', () => {
@@ -187,6 +189,60 @@ describe('useDraftAuction live channel', () => {
     expect(h.draft.getCurrentAuction).toHaveBeenLastCalledWith('abcdef', { throwOnError: true })
     await act(async () => { release(sableye) })
     expect(result.current.currentAuction?.current_bid).toBe(10)
+  })
+})
+
+describe('closing a lot and pausing', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    h.draft.getDraftState.mockReset().mockResolvedValue({ draft: { id: 'draft-uuid' } })
+    h.draft.getCurrentAuction.mockReset().mockResolvedValue(sableye)
+    h.draft.placeBid.mockReset().mockResolvedValue(undefined)
+    h.draft.resolveAuction.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps asking the server to close the lot after a failed request', async () => {
+    const { result } = render()
+    await flush()
+    h.draft.resolveAuction.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    let closing: Promise<void>
+    await act(async () => { closing = result.current.handleAuctionTimeExpired() })
+    h.draft.getCurrentAuction.mockResolvedValue(null)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); await closing! })
+    expect(h.draft.resolveAuction).toHaveBeenCalledTimes(2)
+    expect(notify.info).toHaveBeenCalledWith('Auction Ended', expect.any(String), expect.anything())
+    expect(result.current.currentAuction).toBeNull()
+  })
+
+  it('loads the lot again on resume, with its extended end', async () => {
+    const { result, rerender } = render()
+    await flush()
+    rerender({ draftStatus: 'paused' })
+    await flush()
+    const extended = new Date(Date.now() + 300_000).toISOString()
+    h.draft.getCurrentAuction.mockResolvedValue({ ...sableye, auction_end: extended })
+    rerender({ draftStatus: 'drafting' })
+    await flush()
+    expect(result.current.currentAuction?.auction_end).toBe(extended)
+    expect(result.current.auctionTimeRemaining).toBe(300)
+  })
+
+  it.each(['Draft is paused', 'The draft is not active'])('explains a bid refused with "%s"', async message => {
+    const { result } = render()
+    await flush()
+    h.draft.placeBid.mockRejectedValue(new Error(message))
+    await act(async () => { await result.current.handlePlaceBid(11) })
+    expect(notify.warning).toHaveBeenCalledWith('Draft Paused', expect.stringContaining('host resumes'))
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('still shows other refusals as they are', async () => {
+    const { result } = render()
+    await flush()
+    h.draft.placeBid.mockRejectedValue(new Error('Auction is not active'))
+    await act(async () => { await result.current.handlePlaceBid(11) })
+    expect(notify.error).toHaveBeenCalledWith('Bid Failed', 'Auction is not active')
   })
 })
 

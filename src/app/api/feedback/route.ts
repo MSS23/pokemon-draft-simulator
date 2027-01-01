@@ -51,17 +51,19 @@ export async function POST(request: NextRequest) {
         footer: { text: 'Pokemon Draft Feedback' },
       }
 
-      await fetch(DISCORD_WEBHOOK_URL, {
+      const sent = await fetch(DISCORD_WEBHOOK_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ embeds: [embed] }),
       })
+      if (!sent.ok) {
+        log.error('Discord refused the feedback post', { status: sent.status })
+        return NextResponse.json({ error: 'Your feedback was not sent. Try again in a few minutes.' }, { status: 502 })
+      }
     } else {
-      // Webhook not configured — the submission is validated but goes nowhere.
-      // Log loudly so this is visible in monitoring rather than silently dropped.
-      log.warn('DISCORD_FEEDBACK_WEBHOOK_URL is not set — feedback accepted but not delivered', {
-        category, title,
-      })
+      // Nowhere to deliver it: say so, and log loudly so this is visible in monitoring.
+      log.error('DISCORD_FEEDBACK_WEBHOOK_URL is not set, so feedback cannot be delivered', { category })
+      return NextResponse.json({ error: 'Feedback is not available right now, so yours was not sent. Copy your text and try again later.' }, { status: 503 })
     }
 
     return NextResponse.json({ success: true })

@@ -21,6 +21,7 @@ import { isValidRoomCode, normalizeRoomCode } from "@/lib/room-utils";
 import { validateName } from "@/lib/profanity";
 import { deriveDisplayName, authUserNameSource } from "@/lib/display-name";
 import { analytics } from "@/lib/analytics";
+import { cn } from "@/lib/utils";
 
 const log = createLogger("JoinDraft");
 
@@ -30,6 +31,13 @@ function pickTimerLabel(seconds: number): string {
   if (seconds < 120) return `${seconds}s per pick`
   if (seconds < 7200) return `${Math.round(seconds / 60)} min per pick`
   return `${Math.round(seconds / 3600)}h per pick`
+}
+
+/** "Ash's Team" within the 50-character limit, or nothing when that name would be refused. */
+function suggestedTeamName(displayName: string): string {
+  const suffix = "'s Team";
+  const name = displayName.trim().slice(0, 50 - suffix.length).trimEnd() + suffix;
+  return displayName.trim() && validateName(name, { maxLength: 50 }).ok ? name : "";
 }
 
 export function JoinDraftForm() {
@@ -49,10 +57,12 @@ export function JoinDraftForm() {
     password: "",
   });
   const [requiresPassword, setRequiresPassword] = useState(false);
+  const teamNameEdited = useRef(false);
 
   const lookupSequence = useRef(0);
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, ...(field === "roomCode" ? { password: "" } : {}), [field]: value }));
+    if (field === "teamName") teamNameEdited.current = true;
     if (field === "roomCode") {
       lookupSequence.current++;
       setIsJoining(false);
@@ -80,7 +90,9 @@ export function JoinDraftForm() {
       if (request !== lookupSequence.current) return;
       if (!res.ok) {
         setDraftInfo(null);
-        setError(res.status === 404 ? "Draft room not found. Check the code with your host." : "Couldn’t load the room. Please try again.");
+        const message = res.status === 404 ? "Draft room not found. Check the code with your host." : "Couldn’t load the room. Please try again.";
+        setError(message);
+        analytics.joinFailed({ roomCode: formData.roomCode.trim(), error: message });
         return;
       }
       const info = await res.json();
@@ -154,6 +166,7 @@ export function JoinDraftForm() {
 
         // Check if auto-joined as spectator (draft was full/started)
         if (result.asSpectator) {
+          analytics.joinFailed({ roomCode: formData.roomCode, error: "No seat left" });
           router.push(
             `/draft/${formData.roomCode.toLowerCase()}?spectator=true`,
           );
@@ -163,6 +176,7 @@ export function JoinDraftForm() {
       }
     } catch (error) {
       log.error("Failed to join draft:", error);
+      analytics.joinFailed({ roomCode: formData.roomCode, error: error instanceof Error ? error.message : "" });
       setError(
         error instanceof Error
           ? error.message
@@ -225,6 +239,12 @@ export function JoinDraftForm() {
     loadUserProfile();
   }, [user, authLoading]);
 
+  // A suggestion only: never replaces what the user typed or cleared.
+  useEffect(() => {
+    if (teamNameEdited.current) return;
+    setFormData((prev) => ({ ...prev, teamName: suggestedTeamName(userDisplayName) }));
+  }, [userDisplayName]);
+
   // Depend on the id, not the user object: a new object identity per render
   // would re-run the lookup on every render.
   const userId = user?.id;
@@ -236,6 +256,14 @@ export function JoinDraftForm() {
       lookupDraft();
     }
   }, [formData.roomCode, authLoading, userId, lookupDraft]);
+
+  const viewedInfo = useRef<string | null>(null);
+  useEffect(() => {
+    const code = normalizeRoomCode(formData.roomCode);
+    if (authLoading || !draftInfo || viewedInfo.current === code) return;
+    viewedInfo.current = code;
+    analytics.inviteViewed({ roomCode: code, signedIn: !signedOut, status: draftInfo.status ?? "waiting", full: isRoomFull(draftInfo) });
+  }, [draftInfo, authLoading, signedOut, formData.roomCode]);
 
   if (signedOut) {
     return (
@@ -258,6 +286,22 @@ export function JoinDraftForm() {
     userDisplayName.trim() &&
     formData.roomCode.trim() &&
     formData.teamName.trim();
+
+  const status: string = draftInfo?.status ?? "waiting";
+  const full = isRoomFull(draftInfo);
+  const hasTeam = draftInfo?.hasTeam === true;
+  const canJoin = !!draftInfo && !hasTeam && status === "waiting" && !full;
+  const [roomTitle, roomHint] = hasTeam
+    ? ["You already have a team in this draft", "Open the room to carry on."]
+    : canJoin
+      ? ["Draft Found!", null]
+      : full
+        ? ["This draft is full", "Every seat is taken. You can still watch."]
+        : status === "completed"
+          ? ["This draft has finished", "You can still look at the room."]
+          : status === "active" || status === "paused"
+            ? ["This draft has already started", "New teams cannot join now. You can still watch."]
+            : ["This draft is closed", "New teams cannot join."];
 
   return (
     <SidebarLayout>
@@ -317,11 +361,12 @@ export function JoinDraftForm() {
 
                 {/* Draft Info */}
                 {draftInfo && (
-                  <div className="space-y-3 p-3 bg-success/10 rounded-lg border border-success/20">
-                    <h3 className="font-semibold text-success flex items-center gap-2">
+                  <div role="status" className={cn("space-y-3 p-3 rounded-lg border", canJoin || hasTeam ? "bg-success/10 border-success/20" : "bg-muted")}>
+                    <h3 className={cn("font-semibold flex items-center gap-2", (canJoin || hasTeam) && "text-success")}>
                       <Trophy className="h-4 w-4" />
-                      Draft Found!
+                      {roomTitle}
                     </h3>
+                    {roomHint && <p className="text-sm text-muted-foreground">{roomHint}</p>}
                     <div className="flex flex-wrap gap-2 [&>*]:whitespace-normal [&>*]:max-w-full">
                       <Badge
                         variant="secondary"
@@ -351,16 +396,20 @@ export function JoinDraftForm() {
                         <Trophy className="h-3 w-3" />
                         {draftInfo.pokemonPerTeam} Pokémon
                       </Badge>
+                      <Badge variant="secondary" className="justify-center">
+                        {full ? "Full" : STATUS_COPY[status] ?? status}
+                      </Badge>
                     </div>
-                    <p className="text-sm text-success/90 [overflow-wrap:anywhere]">
+                    <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
                       Created by: <strong>{draftInfo.createdBy}</strong>
                     </p>
                   </div>
                 )}
 
                 {/* User Identity */}
-                {draftInfo && (
+                {draftInfo && !hasTeam && (
                   <div id="tour-join-team" className="space-y-4">
+                    {canJoin && <>
                     <h3 className="font-semibold text-foreground flex items-center gap-2">
                       <Users className="h-5 w-5" />
                       Your Identity
@@ -407,6 +456,8 @@ export function JoinDraftForm() {
                         />
                       </div>
                     </div>
+
+                    </>}
 
                     {/* Password Field */}
                     {requiresPassword && (
@@ -467,7 +518,15 @@ export function JoinDraftForm() {
                 >
                   Cancel
                 </Button>
-                {draftInfo && (
+                {hasTeam && (
+                  <Button
+                    onClick={() => router.push(`/draft/${formData.roomCode.trim().toLowerCase()}`)}
+                    className="flex-1"
+                  >
+                    Open draft room
+                  </Button>
+                )}
+                {canJoin && (
                   <Button
                     onClick={() => handleJoinDraft(false)}
                     disabled={!isFormValid || isJoining}
@@ -490,6 +549,11 @@ interface PublicDraftInfo {
   status?: string;
   hasPassword?: boolean;
   formatName?: string;
+}
+
+/** Every seat of a room that has not started is taken. */
+function isRoomFull(info: PublicDraftInfo | null): boolean {
+  return !!info && (info.status ?? "waiting") === "waiting" && info.maxTeams != null && (info.currentTeams ?? 0) >= info.maxTeams;
 }
 
 const STATUS_COPY: Record<string, string> = {
@@ -516,8 +580,7 @@ function SignedOutInvite({
   const [entry, setEntry] = useState(roomCode);
   const code = normalizeRoomCode(entry);
   const editing = code !== roomCode;
-  const full = draftInfo?.status === "waiting" && draftInfo.maxTeams != null &&
-    (draftInfo.currentTeams ?? 0) >= draftInfo.maxTeams;
+  const full = isRoomFull(draftInfo);
   const returnTo = isValidRoomCode(code) ? `/join-draft?code=${encodeURIComponent(code)}` : "/join-draft";
   const query = `?redirect_url=${encodeURIComponent(returnTo)}`;
 

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-const { params, inviteViewedSignedOut, inviteSignupClicked } = vi.hoisted(() => ({
-  params: { value: 'code=abc123' }, inviteViewedSignedOut: vi.fn(), inviteSignupClicked: vi.fn(),
+const { params, inviteViewedSignedOut, inviteViewed, inviteSignupClicked } = vi.hoisted(() => ({
+  params: { value: 'code=abc123' }, inviteViewedSignedOut: vi.fn(), inviteViewed: vi.fn(), inviteSignupClicked: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -19,7 +19,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: null, loading
 vi.mock('@/lib/supabase', () => ({ supabase: null }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock('@/lib/logger', () => ({ createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }) }))
-vi.mock('@/lib/analytics', () => ({ analytics: { inviteViewedSignedOut, inviteSignupClicked } }))
+vi.mock('@/lib/analytics', () => ({ analytics: { inviteViewedSignedOut, inviteViewed, inviteSignupClicked, joinFailed: vi.fn() } }))
 
 import JoinDraftPage, { generateMetadata } from '@/app/join-draft/page'
 
@@ -45,6 +45,8 @@ describe('JoinDraftPage signed out', () => {
     expect(screen.queryByText(/must be signed in/i)).toBeNull()
     expect(fetch).toHaveBeenCalledWith('/api/draft/join?roomCode=abc123')
     expect(inviteViewedSignedOut).toHaveBeenCalledWith({ roomCode: 'ABC123' })
+    // Sent from an effect after the summary is on screen.
+    await waitFor(() => expect(inviteViewed).toHaveBeenCalledWith({ roomCode: 'ABC123', signedIn: false, status: 'waiting', full: false }))
   })
 
   it('lets visitors with a code preview a room before sign-in and correct it without a stale summary', async () => {

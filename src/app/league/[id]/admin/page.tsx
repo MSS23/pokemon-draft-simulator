@@ -28,6 +28,8 @@ import { LeagueLoadError } from '@/components/league/LeagueLoadError'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import type { ExtendedLeagueSettings, League, Team, Standing } from '@/types'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
+import { unreadableLeagueHref } from '@/lib/safe-redirect'
 import { UserSessionService } from '@/lib/user-session'
 import { overrideWinnerId } from '@/lib/league-schedule-view'
 import { STANDINGS_TIEBREAK_OPTIONS, isPlayoffMatch, matchScore, readStandingsTiebreak, type StandingsTiebreak } from '@/lib/league-standings'
@@ -48,7 +50,7 @@ export default function CommissionerPage() {
   const params = useParams()
   const router = useRouter()
   const leagueId = params.id as string
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
@@ -112,21 +114,16 @@ export default function CommissionerPage() {
   )
   const importErrors = [...(schedulePreview?.errors ?? []), ...(schedulePlan?.errors ?? [])]
 
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const loadData = useCallback(async () => {
     try {
-      let userId = user?.id
-      if (!userId) {
-        try {
-          const session = await UserSessionService.getOrCreateSession()
-          userId = session.userId
-        } catch { /* guest */ }
-      }
-
-      if (!userId) { router.push('/dashboard'); return }
+      const userId = user?.id
+      // Only a signed-in commissioner has anything here: sign in and come back.
+      if (!userId) { router.replace(unreadableLeagueHref(false)); return }
 
       const commCheck = await LeagueService.isLeagueCommissioner(leagueId, userId)
       setIsCommissioner(commCheck)
-      if (!commCheck) { router.push(`/league/${leagueId}`); return }
+      if (!commCheck) { leaveUnreadable(`/league/${leagueId}`); return }
 
       const [leagueData, matchesData, standingsData, tradesData, announcementsData] = await Promise.all([
         LeagueService.getLeague(leagueId),
@@ -136,7 +133,7 @@ export default function CommissionerPage() {
         CommissionerService.getAnnouncements(leagueId).catch(() => []),
       ])
 
-      if (!leagueData) { router.push('/dashboard'); return }
+      if (!leagueData) { leaveUnreadable(); return }
       setLeague(leagueData)
       // Initialize commissioner settings from league settings
       const settings = leagueData.settings || {}
@@ -154,9 +151,9 @@ export default function CommissionerPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [leagueId, router, user?.id])
+  }, [leagueId, router, user?.id, leaveUnreadable])
 
-  useEffect(() => { loadData() }, [loadData])
+  useEffect(() => { if (!authLoading) loadData() }, [loadData, authLoading])
 
   const handleOverrideMatch = async (matchId: string) => {
     try {

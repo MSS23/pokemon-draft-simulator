@@ -254,14 +254,17 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
             const p = byId.get(id)
             if (!p) return null
             return (
-              <li key={id} className={cn('flex items-center gap-1 text-sm', !legalIds.has(id) && 'opacity-60')}>
+              <li key={id} className={cn('flex flex-wrap items-center gap-1 text-sm', !legalIds.has(id) && 'opacity-60')}>
                 <span className="w-5 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                 <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="h-7 w-7 object-contain" />
-                <span className="min-w-0 flex-1 break-words">{formatPokemonName(p.name)}</span>
+                {/* No min-w-0: the longest word keeps its width and the buttons go to the next line instead. */}
+                <span className="flex-1">{formatPokemonName(p.name)}</span>
                 <span className="text-xs tabular-nums text-muted-foreground">{priceLabel(p.cost)}</span>
+                <span className="ml-auto flex gap-1">
                 <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Move ${formatPokemonName(p.name)} up`} disabled={i === 0} onClick={() => moveQueued(i, -1)}><ArrowUp className="h-4 w-4" /></Button>
                 <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Move ${formatPokemonName(p.name)} down`} disabled={i === queue.length - 1} onClick={() => moveQueued(i, 1)}><ArrowDown className="h-4 w-4" /></Button>
                 <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Remove ${formatPokemonName(p.name)} from queue`} onClick={() => toggleQueue(id)}><X className="h-4 w-4" /></Button>
+                </span>
               </li>
             )
           })}

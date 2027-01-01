@@ -57,7 +57,7 @@ export function MockRecap({ state, onTryAgain, onRunForReal }: MockRecapProps) {
     <div className="space-y-4">
       <Card className="border-primary">
         <CardHeader className="pb-2">
-          <CardTitle>Your team</CardTitle>
+          <CardTitle id="mock-results" role="heading" aria-level={2} tabIndex={-1} className="outline-none">Your team</CardTitle>
           <p className="text-sm text-muted-foreground">
             {state.tiers ? `${userRoster.length} Pokémon` : `${spent} of ${state.config.budget} points spent`}
           </p>

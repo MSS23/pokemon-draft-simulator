@@ -18,6 +18,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { LeagueService } from '@/lib/league-service'
+import { friendlyError } from '@/lib/friendly-error'
+import { notify } from '@/lib/notifications'
 import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 import { LeagueSettingsModal } from '@/components/league/LeagueSettingsModal'
 import { StartPlayoffsModal } from '@/components/league/StartPlayoffsModal'
@@ -328,17 +330,20 @@ export default function LeaguePage() {
   const handleChangeWeek = async (newWeek: number) => {
     if (!league || newWeek < 1 || newWeek > league.totalWeeks) return
     setViewingWeek(newWeek)
-    // Clear cached rosters from previous week
-    setFixtureRosters({})
     try {
-      const fixtures = await LeagueService.getWeekFixtures(leagueId, newWeek)
+      const [fixtures, sibFixtures] = await Promise.all([
+        LeagueService.getWeekFixtures(leagueId, newWeek),
+        siblingLeague ? LeagueService.getWeekFixtures(siblingLeague.id, newWeek) : null,
+      ])
+      // Clear cached rosters from previous week
+      setFixtureRosters({})
       setWeekFixtures(fixtures)
-      if (siblingLeague) {
-        const sibFixtures = await LeagueService.getWeekFixtures(siblingLeague.id, newWeek)
-        setSiblingFixtures(sibFixtures)
-      }
+      if (sibFixtures) setSiblingFixtures(sibFixtures)
     } catch (err) {
       log.error('Error loading week fixtures:', err)
+      // The matches on screen are still the previous week's, so the heading goes back to it.
+      setViewingWeek(viewingWeek)
+      notify.error('Could not open that week', friendlyError(err, 'Try again.'))
     }
   }
 

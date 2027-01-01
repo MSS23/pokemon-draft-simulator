@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { useViewerId } from '@/hooks/useViewerId'
+import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
@@ -61,6 +62,7 @@ interface WeekCell {
 export default function WeeklyResultsPage() {
   const params = useParams()
   const router = useRouter()
+  const leaveUnreadable = useLeaveUnreadableLeague()
   const viewerId = useViewerId()
   const leagueId = params.id as string
 
@@ -77,7 +79,7 @@ export default function WeeklyResultsPage() {
     const load = async () => {
       try {
         const leagueData = await LeagueService.getLeague(leagueId)
-        if (!leagueData) { router.push('/dashboard'); return }
+        if (!leagueData) { leaveUnreadable(); return }
         if (!mounted) return
         setLeague(leagueData)
 
@@ -177,7 +179,7 @@ export default function WeeklyResultsPage() {
     }
     void load()
     return () => { mounted = false }
-  }, [leagueId, router])
+  }, [leagueId, leaveUnreadable])
 
   // Sort teams by draft order (or division+draft order)
   const teamsSorted = useMemo(() => {

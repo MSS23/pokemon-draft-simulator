@@ -38,7 +38,7 @@ standings, trades, waivers, playoffs) or a tournament. Live at
 
 Next.js 15 (App Router) · React 18 · TypeScript · Supabase (Postgres, RLS,
 Realtime) · Clerk · Zustand · TanStack Query · Tailwind + Radix/shadcn ·
-Upstash rate limiting · Sentry · PostHog · next-pwa · Vitest · Playwright.
+Upstash rate limiting · Sentry · PostHog · Vitest · Playwright.
 Pokémon data ships as a pre-built National Dex index in `public/data/`
 (`npm run build:formats`), with `@pkmn/*` and `@smogon/calc` for sets/calcs.
 

@@ -117,7 +117,7 @@ test('mock draft: set up, pick, resume, finish, recap', async ({ page, proof }) 
       await confirm.click()
       if (pick < 6) await expect(page.getByText(`Your team (${pick}/6)`)).toBeVisible()
     }
-    await expect(page.getByRole('button', { name: 'Copy Showdown paste' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Export roster (species only)' })).toBeVisible({ timeout: 20_000 })
   })
 
   await test.step('recap: my six, Team HQ, paste, link to a real draft', async () => {
@@ -125,10 +125,10 @@ test('mock draft: set up, pick, resume, finish, recap', async ({ page, proof }) 
     await expect(page.getByRole('region', { name: /^Team HQ/ })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Run this draft with friends' })).toHaveAttribute('href', '/create-draft?format=vgc-reg-md')
     await proof('recap')
-    await page.getByRole('button', { name: 'Copy Showdown paste' }).click()
-    await expect(page.getByText('Showdown paste copied')).toBeVisible()
+    await page.getByRole('button', { name: 'Export roster (species only)' }).click()
+    await expect(page.getByText('Roster copied')).toBeVisible()
     const paste = await page.evaluate(() => navigator.clipboard.readText())
-    expect(paste.match(/Ability:/g) ?? paste.trim().split(/\n\s*\n/)).toHaveLength(6)
+    expect(paste.trim().split(/\n\s*\n/).slice(1)).toHaveLength(6) // after the "=== team ===" line
   })
 
   await test.step('try again starts over, quit returns to setup', async () => {

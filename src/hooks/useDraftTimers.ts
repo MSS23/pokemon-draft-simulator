@@ -57,6 +57,8 @@ interface UseDraftTimersParams {
   /** While paused: the frozen clock to show instead of 00:00. */
   pausedRemainingSeconds?: number
   isUserTurn: boolean
+  /** An auction lot is live: the nomination clock runs on (it still ticks the server) but makes no sound. */
+  muted?: boolean
   draftId?: string
   /** Whose personal auto-pick notice this is, and the names for everyone else's. */
   viewerTeamId?: string | null
@@ -82,6 +84,7 @@ export function useDraftTimers({
   isDrafting,
   pausedRemainingSeconds,
   isUserTurn,
+  muted = false,
   draftId,
   viewerTeamId,
   teams,
@@ -169,7 +172,7 @@ export function useDraftTimers({
   // Timer sound effects
   const lastSoundTimeRef = useRef<number | null>(null)
   useEffect(() => {
-    if (!isDrafting || timeLimit <= 0 || pickTimeRemaining <= 0) {
+    if (muted || !isDrafting || timeLimit <= 0 || pickTimeRemaining <= 0) {
       lastSoundTimeRef.current = null
       return
     }
@@ -187,13 +190,18 @@ export function useDraftTimers({
         draftSounds.play('rapid-tick')
       }
     }
-  }, [pickTimeRemaining, isDrafting, timeLimit])
+  }, [pickTimeRemaining, isDrafting, timeLimit, muted])
 
   // Buzzer when timer hits 0
   const buzzerFiredRef = useRef(false)
   useEffect(() => {
     if (!isDrafting || timeLimit <= 0) {
       buzzerFiredRef.current = false
+      return
+    }
+    // Counts as fired: a lot closing before the next turn arrives must not buzz for the old clock.
+    if (muted) {
+      buzzerFiredRef.current = true
       return
     }
     if (pickTimeRemaining === 0 && !buzzerFiredRef.current) {
@@ -203,7 +211,7 @@ export function useDraftTimers({
     if (pickTimeRemaining > 0) {
       buzzerFiredRef.current = false
     }
-  }, [pickTimeRemaining, isDrafting, timeLimit])
+  }, [pickTimeRemaining, isDrafting, timeLimit, muted])
 
   // Server time synchronization — shared, cached page-wide (see server-clock.ts)
   // so the whole draft page makes one /api/time call per 5 minutes, not one per

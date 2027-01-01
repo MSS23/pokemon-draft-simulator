@@ -1,9 +1,11 @@
 /** League hub: the other conference failing to load, and the tiebreak explanations on the table. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const service = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>))
+const notify = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }))
+vi.mock('@/lib/notifications', () => ({ notify }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'A' }), useRouter: () => ({ push: vi.fn() }), usePathname: () => '/league/A', useSearchParams: () => new URLSearchParams() }))
 vi.mock('next/dynamic', () => ({ default: () => () => null }))
 vi.mock('@/lib/supabase', () => ({ supabase: null }))
@@ -118,4 +120,15 @@ it('leads with Prep before the match and with Record result once it is due', asy
   showPage()
   await screen.findByRole('link', { name: 'Prep this match' })
   expect([inRow('Prep this match'), inRow('Record result')]).toEqual([true, false])
+})
+
+it('a week that cannot be read is an error and the heading stays on the week shown, never an empty week', async () => {
+  await myLeague([fixture('next', 1, 1)])
+  showPage()
+  const next = await screen.findByRole('button', { name: 'Next week' })
+  service.getWeekFixtures.mockRejectedValueOnce(new Error("Could not load this week's matches. Try again."))
+  fireEvent.click(next)
+  expect(next.parentElement).toHaveTextContent('Week 2')
+  await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Could not open that week', "Could not load this week's matches. Try again."))
+  await waitFor(() => expect(next.parentElement).toHaveTextContent('Week 1'))
 })

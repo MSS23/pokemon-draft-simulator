@@ -48,7 +48,7 @@ interface TeamWithDraft {
   owner_id: string | null
   budget_remaining: number
   draft_order: number
-  drafts: DraftRow
+  drafts: DraftRow & { teams?: { count: number }[] }
 }
 
 interface DraftSummary {
@@ -63,6 +63,7 @@ interface DraftSummary {
   created_at: string
   updated_at: string
   max_teams: number
+  teams_joined: number
   pokemon_per_team: number
   current_turn: number | null
   spectator_count: number
@@ -135,6 +136,7 @@ function buildDraftSummaries(
       created_at: draft.created_at,
       updated_at: draft.updated_at,
       max_teams: draft.max_teams,
+      teams_joined: draft.teams?.[0]?.count ?? 1, // the user's own team at least
       pokemon_per_team: pokemonPerTeam,
       current_turn: draft.current_turn,
       spectator_count: draft.spectator_count,
@@ -149,6 +151,9 @@ function buildDraftSummaries(
     }
   })
 }
+
+/** A draft starts with 2 or more teams; the host does not have to fill every seat. */
+const readyToStart = (d: DraftSummary) => d.status === 'setup' && d.is_host && d.teams_joined >= 2
 
 /* ── Fade-in animation helpers ── */
 const fadeUp = {
@@ -187,20 +192,16 @@ export default function DashboardPage() {
   const handleDeleteLeague = useCallback(async (leagueId: string) => {
     if (!user) return
     try {
-      const leagueDraftId = leagueStandings.find(s => s.league.id === leagueId)?.league.draftId
       await LeagueService.deleteLeague(leagueId, user.id)
-      setLeagueStandings(prev => prev.filter(s => s.league.id !== leagueId))
-      setUpcomingMatches(prev => prev.filter(m => m.league.id !== leagueId))
-      if (leagueDraftId) {
-        setDrafts(prev => prev.filter(d => d.draft_id !== leagueDraftId))
-      }
-      notify.success('League Deleted', 'The league and its draft have been removed.')
+      // The draft goes too, unless a sister conference still uses it: reload rather than guess.
+      setReload(value => value + 1)
+      notify.success('League Deleted', 'The league has been removed.')
     } catch (err) {
       notify.error('Failed to Delete', friendlyError(err, 'Could not delete league'))
     } finally {
       setDeletingLeagueId(null)
     }
-  }, [user, leagueStandings])
+  }, [user])
 
   const handleDeleteDraft = useCallback(async (draftId: string, roomCode: string) => {
     if (!user) return
@@ -232,7 +233,7 @@ export default function DashboardPage() {
           .select(`
             id, name, owner_id, budget_remaining, draft_order,
             drafts!inner(id, name, status, format, ruleset, room_code, host_id,
-              created_at, updated_at, max_teams, current_turn, spectator_count, settings, deleted_at)
+              created_at, updated_at, max_teams, current_turn, spectator_count, settings, deleted_at, teams(count))
           `)
           .eq('owner_id', user.id)
           .is('drafts.deleted_at', null)
@@ -337,9 +338,9 @@ export default function DashboardPage() {
             setTrades((data ?? []).map((row: { league_id: string }) => row.league_id))
           }
         } catch (err) {
-          setFetchError('Could not refresh league activity. Reload to try again.')
+          setFetchError('Could not load your leagues and matches.')
+          // The drafts above did load: keep them on the page next to the notice.
           log.error('Failed to load league data:', err)
-          throw err
         }
       } catch {
         setLoadError(true)
@@ -471,6 +472,7 @@ export default function DashboardPage() {
     .sort((a,b) => Number(b.match.status === 'in_progress') - Number(a.match.status === 'in_progress') ||
       (a.match.scheduledDate ?? '~').localeCompare(b.match.scheduledDate ?? '~'))[0]
   const featuredRoom = myTurn ?? (trade || nextMatch ? undefined : liveDrafts.find(d => d.room_code) ??
+    activeDrafts.find(d => readyToStart(d) && d.room_code) ??
     activeDrafts.find(d => d.status === 'setup' && d.is_host && d.room_code))
   const roomLabel = featuredRoom?.status === 'setup' ? 'setup' : 'live'
   const nomination = myTurn?.format === 'auction'
@@ -566,8 +568,9 @@ export default function DashboardPage() {
 
         {/* ═══════════════════ Error ═══════════════════ */}
         {fetchError && (
-          <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-sm text-destructive">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-sm text-destructive">
             {fetchError}
+            <Button variant="outline" size="sm" className="min-h-11 text-foreground sm:min-h-9" onClick={() => setReload(value => value + 1)}>Retry</Button>
           </div>
         )}
 
@@ -597,8 +600,10 @@ export default function DashboardPage() {
                   </div>
                   <h2 className="text-xl font-bold tracking-tight break-words">{featuredRoom.draft_name}</h2>
                   <p className="text-sm break-words">
-                    {featuredRoom.user_team_name} · {featuredRoom.picks_made}/{featuredRoom.pokemon_per_team} picks
-                    {!featuredRoom.tiered && ` · ${featuredRoom.budget_remaining} pts left`}
+                    {featuredRoom.user_team_name} · {featuredRoom.status === 'setup'
+                      ? `${featuredRoom.teams_joined}/${featuredRoom.max_teams} joined${readyToStart(featuredRoom) ? ' · Ready to start' : ''}`
+                      : `${featuredRoom.picks_made}/${featuredRoom.pokemon_per_team} picks`}
+                    {featuredRoom.status !== 'setup' && !featuredRoom.tiered && ` · ${featuredRoom.budget_remaining} pts left`}
                   </p>
                   {myTurn && openingTurns[myTurn.draft_id] === 'mine' && (
                     <p className="text-sm">{nomination ? auctionHint : 'You pick first. Select a Pokémon from the pool and confirm your pick to start the draft.'}</p>
@@ -784,7 +789,16 @@ export default function DashboardPage() {
                                       </div>
                                     )}
 
-                                    {draft.is_host && draft.status === 'setup' && draft.room_code && (
+                                    {readyToStart(draft) && (
+                                      <div className="flex items-center justify-between gap-2">
+                                        <p className="text-sm font-semibold">Ready to start</p>
+                                        <Button asChild size="sm" className="relative min-h-11 sm:min-h-9">
+                                          <Link href={`/draft/${draft.room_code.toLowerCase()}`} aria-label={`Open ${draft.draft_name}`}>Open</Link>
+                                        </Button>
+                                      </div>
+                                    )}
+
+                                    {draft.is_host && draft.status === 'setup' && draft.room_code && draft.teams_joined < draft.max_teams && (
                                       <div className="relative w-fit max-w-full">
                                         <InviteShareButton
                                           draftId={draft.draft_id}
@@ -792,6 +806,7 @@ export default function DashboardPage() {
                                           formatName={draft.format_name}
                                           draftType={draft.format}
                                           maxTeams={draft.max_teams}
+                                          seatsFilled={draft.teams_joined}
                                         />
                                       </div>
                                     )}
@@ -804,7 +819,7 @@ export default function DashboardPage() {
                                       </div>
                                       <div className="flex items-center gap-1 text-muted-foreground">
                                         <Users className="h-3 w-3" />
-                                        <span>{draft.max_teams} teams</span>
+                                        <span>{draft.status === 'setup' ? `${draft.teams_joined}/${draft.max_teams} joined` : `${draft.max_teams} teams`}</span>
                                       </div>
                                       <div className="flex-1" />
                                       <span className="font-medium tabular-nums text-foreground">
@@ -1137,7 +1152,7 @@ export default function DashboardPage() {
             <AlertDialogHeader>
               <AlertDialogTitle>Delete League?</AlertDialogTitle>
               <AlertDialogDescription>
-                This will permanently delete the league and all its matches, standings, and trade history. This cannot be undone.
+                This permanently deletes the league with its matches, standings and trade history. The draft it was made from is deleted too, with every team and pick, unless another conference&apos;s league still uses that draft. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

@@ -1,8 +1,12 @@
 'use client'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
+import { useAuth } from '@/contexts/AuthContext'
+
+/** First key part of queries that answer every viewer the same. */
+const SAME_FOR_EVERYONE = ['pokemon', 'pokemon-forms', 'prep-data', 'power-rules-pool']
 
 // Load the devtools only in development, and lazily — this keeps the ~large
 // devtools bundle out of the production client entirely.
@@ -41,6 +45,16 @@ export default function QueryProvider({
       },
     })
   )
+
+  // Row level security answers each viewer differently: sign-in, sign-out or an account switch drops every other
+  // answer, running requests included, and mounted queries read again. Before paint, so nobody sees the last one's.
+  const viewerId = useAuth().user?.id ?? null
+  const lastViewer = useRef(viewerId)
+  useLayoutEffect(() => {
+    if (lastViewer.current === viewerId) return
+    lastViewer.current = viewerId
+    void queryClient.resetQueries({ predicate: query => !SAME_FOR_EVERYONE.includes(String(query.queryKey[0])) })
+  }, [viewerId, queryClient])
 
   return (
     <QueryClientProvider client={queryClient}>

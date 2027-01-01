@@ -135,6 +135,17 @@ function mapLeagueRow(row: LeagueRow): League {
 
 export type MatchConfirmationStatus = 'pending' | 'confirmed' | 'disputed' | 'awaiting_approval'
 
+interface CreateLeagueConfig {
+  splitIntoConferences: boolean
+  leagueName?: string
+  totalWeeks: number
+  startDate?: Date
+  matchFormat?: 'best_of_1' | 'best_of_3'
+  maxMatchesPerWeek?: number
+  /** Fixed fixtures (from parseScheduleImport) instead of the random round robin. Single league only. */
+  fixedSchedule?: Pick<ImportedFixture, 'week' | 'homeTeamId' | 'awayTeamId' | 'date'>[]
+}
+
 export class LeagueService {
   /**
    * Create league(s) from a completed draft
@@ -143,16 +154,31 @@ export class LeagueService {
    */
   static async createLeagueFromDraft(
     draftId: string,
-    leagueConfig: {
-      splitIntoConferences: boolean
-      leagueName?: string
-      totalWeeks: number
-      startDate?: Date
-      matchFormat?: 'best_of_1' | 'best_of_3'
-      maxMatchesPerWeek?: number
-      /** Fixed fixtures (from parseScheduleImport) instead of the random round robin. Single league only. */
-      fixedSchedule?: Pick<ImportedFixture, 'week' | 'homeTeamId' | 'awayTeamId' | 'date'>[]
+    leagueConfig: CreateLeagueConfig
+  ): Promise<{ leagues: League[]; matches: Match[] }> {
+    const createdIds: string[] = []
+    try {
+      return await this.buildLeaguesFromDraft(draftId, leagueConfig, createdIds)
+    } catch (err) {
+      // A half-made league would make every retry say "already exists". Teams, matches and standings go with
+      // the league row; the draft stays. A failed clean-up never hides the error that caused it.
+      if (supabase && createdIds.length > 0) {
+        try {
+          const { error } = await supabase.from('leagues').delete().in('id', createdIds)
+          if (error) log.error('Could not remove a half-made league:', error)
+        } catch (cleanupError) {
+          log.error('Could not remove a half-made league:', cleanupError)
+        }
+      }
+      throw err
     }
+  }
+
+  /** The steps of createLeagueFromDraft. Every league row it inserts is added to `createdIds` at once. */
+  private static async buildLeaguesFromDraft(
+    draftId: string,
+    leagueConfig: CreateLeagueConfig,
+    createdIds: string[]
   ): Promise<{ leagues: League[]; matches: Match[] }> {
     if (!supabase) throw new Error('Supabase not configured')
     if (leagueConfig.fixedSchedule && leagueConfig.splitIntoConferences) {
@@ -222,7 +248,8 @@ export class LeagueService {
         `${leagueConfig.leagueName || draft.name} - Conference A`,
         'split_conference_a',
         conferenceATeams,
-        leagueConfig
+        leagueConfig,
+        createdIds
       )
       leagues.push(leagueA)
 
@@ -232,7 +259,8 @@ export class LeagueService {
         `${leagueConfig.leagueName || draft.name} - Conference B`,
         'split_conference_b',
         conferenceBTeams,
-        leagueConfig
+        leagueConfig,
+        createdIds
       )
       leagues.push(leagueB)
 
@@ -252,10 +280,11 @@ export class LeagueService {
       // those weeks are ever reached.
       const maxCrossWeek = crossMatches.reduce((max, m) => Math.max(max, m.weekNumber), 0)
       if (maxCrossWeek > leagueConfig.totalWeeks) {
-        await supabase
+        const { error: weeksError } = await supabase
           .from('leagues')
           .update({ total_weeks: maxCrossWeek })
           .in('id', [leagueA.id, leagueB.id])
+        if (weeksError) throw new Error('Failed to set the season length')
       }
     } else {
       // Create single league
@@ -264,7 +293,8 @@ export class LeagueService {
         leagueConfig.leagueName || `${draft.name} League`,
         'single',
         teams,
-        leagueConfig
+        leagueConfig,
+        createdIds
       )
       leagues.push(league)
 
@@ -299,7 +329,8 @@ export class LeagueService {
       startDate?: Date
       matchFormat?: 'best_of_1' | 'best_of_3'
       maxMatchesPerWeek?: number
-    }
+    },
+    createdIds: string[]
   ): Promise<League> {
     if (!supabase) throw new Error('Supabase not configured')
 
@@ -333,6 +364,7 @@ export class LeagueService {
       .single()
 
     if (leagueError || !league) throw new Error('Failed to create league')
+    createdIds.push(league.id)
 
     // Add teams to league
     const leagueTeams = teams.map((team, index) => ({
@@ -1379,7 +1411,13 @@ export class LeagueService {
   ): Promise<(Match & { homeTeam: Team; awayTeam: Team })[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    const { data: rawMatches } = await supabase
+    // A failed read is never "no fixtures": advancing the week would count it as all played.
+    const failed = (error: unknown) => {
+      log.error('Could not load week fixtures:', error)
+      return new Error("Could not load this week's matches. Try again.")
+    }
+
+    const { data: rawMatches, error } = await supabase
       .from('matches')
       .select(`
         *,
@@ -1390,14 +1428,14 @@ export class LeagueService {
       .eq('week_number', weekNumber)
       .order('match_number', { ascending: true })
 
-    if (!rawMatches) return []
+    if (error || !rawMatches) throw failed(error)
 
     // Cast to access joined relations since Supabase Relationships config is empty
     const matches = rawMatches as unknown as MatchWithTeams[]
 
     const crossSourceId = await this.crossConferenceSourceId(leagueId)
     if (crossSourceId) {
-      const { data: cross } = await supabase
+      const { data: cross, error: crossError } = await supabase
         .from('matches')
         .select(`
           *,
@@ -1408,6 +1446,7 @@ export class LeagueService {
         .eq('week_number', weekNumber)
         .like('notes', '%Cross-conference%')
         .order('match_number', { ascending: true })
+      if (crossError) throw failed(crossError)
       matches.push(...((cross ?? []) as unknown as MatchWithTeams[]))
     }
 
@@ -1786,7 +1825,7 @@ export class LeagueService {
 
     if (error) {
       log.error('Error fetching public leagues:', error)
-      return []
+      throw new Error('Failed to fetch public leagues')
     }
 
     if (!data) return []
@@ -1882,26 +1921,23 @@ export class LeagueService {
 
     const nextWeek = league.current_week + 1
 
-    // Check if season is complete
-    if (nextWeek > league.total_weeks) {
-      // Mark league as completed
-      await supabase
-        .from('leagues')
-        .update({
-          status: 'completed',
-          end_date: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', leagueId)
-    } else {
-      // Advance to next week
-      await supabase
-        .from('leagues')
-        .update({
-          current_week: nextWeek,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', leagueId)
+    // Past the last week the season is complete. The write counts only if the league is still where it was read.
+    const now = new Date().toISOString()
+    const { data: saved, error: saveError } = await supabase
+      .from('leagues')
+      .update(nextWeek > league.total_weeks
+        ? { status: 'completed', end_date: now, updated_at: now }
+        : { current_week: nextWeek, updated_at: now })
+      .eq('id', leagueId)
+      .eq('current_week', league.current_week)
+      .eq('status', league.status)
+      .select('id')
+    if (saveError) {
+      log.error('Could not advance the week:', saveError)
+      throw new Error('Could not advance the week. Try again.')
+    }
+    if (!saved?.length) {
+      throw new Error('The week was not advanced: someone else already moved it, or you are not the commissioner. Reload the page.')
     }
   }
 
@@ -2372,6 +2408,35 @@ export class LeagueService {
       throw new Error('Only the league admin can delete this league')
     }
 
+    // Read before anything is deleted: the draft goes with its last league only, because deleting it
+    // cascades to every other league made from it (the sister conference).
+    const { data: siblings, error: siblingsError } = await supabase
+      .from('leagues')
+      .select('id')
+      .eq('draft_id', league.draft_id)
+      .neq('id', leagueId)
+      .limit(1)
+    if (siblingsError || !siblings) {
+      log.error('Could not check for other leagues of this draft:', siblingsError)
+      throw new Error('Could not check for other leagues from this draft, so nothing was deleted. Try again.')
+    }
+
+    // Cross-conference fixtures are stored under one conference only and would go with it.
+    if (siblings.length > 0) {
+      const [members, fixtures] = await Promise.all([
+        supabase.from('league_teams').select('team_id').eq('league_id', leagueId),
+        supabase.from('matches').select('home_team_id, away_team_id').eq('league_id', leagueId),
+      ])
+      if (members.error || fixtures.error) {
+        log.error('Could not check for shared fixtures:', members.error ?? fixtures.error)
+        throw new Error('Could not check for shared fixtures, so nothing was deleted. Try again.')
+      }
+      const own = new Set(members.data.map(m => m.team_id))
+      if (fixtures.data.some(m => !own.has(m.home_team_id) || !own.has(m.away_team_id))) {
+        throw new Error('This conference holds the matches it shares with the other conference. Delete the other conference first.')
+      }
+    }
+
     // Delete the league first (references draft_id)
     const { error } = await supabase
       .from('leagues')
@@ -2381,6 +2446,8 @@ export class LeagueService {
     if (error) {
       throw new Error(`Failed to delete league: ${error?.message || 'Unknown error'}`)
     }
+
+    if (siblings.length > 0) return
 
     // Also delete the associated draft so it no longer appears on the dashboard
     const { error: draftErr } = await supabase

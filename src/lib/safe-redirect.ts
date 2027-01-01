@@ -40,3 +40,9 @@ export function sanitizeRedirect(raw: string | string[] | null | undefined, fall
 
   return value
 }
+
+/** Where a league page goes when its league cannot be read: signed out, sign in and come back here; else the dashboard. */
+export function unreadableLeagueHref(signedIn: boolean): string {
+  if (signedIn) return '/dashboard'
+  return `/sign-in?redirect_url=${encodeURIComponent(window.location.pathname + window.location.search)}`
+}

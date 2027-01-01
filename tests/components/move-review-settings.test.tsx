@@ -51,3 +51,13 @@ it('keeps both off when the check fails, and a league that already uses them can
   fireEvent.change(screen.getByLabelText('Claim order'), { target: { value: 'fcfs' } })
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ waiverPriority: 'fcfs' })))
 })
+
+it('warns that weekly claims stop after the first match while in-season claims are off', async () => {
+  rpc.mockResolvedValue({ data: true, error: null })
+  const { unmount } = show({ waiverPriority: 'inverse_standings' })
+  expect(await screen.findByRole('alert')).toHaveTextContent('every weekly claim is refused once the first match has been played')
+  unmount()
+  show({ waiverPriority: 'inverse_standings', allowInSeasonWaivers: true })
+  expect(await screen.findByText(/^Next run:/)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+})

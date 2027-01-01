@@ -186,12 +186,16 @@ export default function DraftRoomPage() {
   // Owed-pick queue of wishlist_then_skip drafts (get_current_team_id reads the same rows).
   const makeupQueueRef = useRef<string[] | null>(null)
   const refreshSeqRef = useRef(0)
+  /** Sequence number of the newest answer on screen; the page load gives way to it. */
+  const appliedSeqRef = useRef(0)
   const [makeupQueue, setMakeupQueue] = useState<string[] | null>(null)
 
   // Real draft state from Supabase
   const [draftState, setDraftState] = useState<DraftUIState | null>(null)
   const [, startTransition] = useTransition()
-  const [error, setError] = useState('')
+  // 'missing' = no such room or a private one (RLS hides it, both read the same); 'failed' = the load broke.
+  const [loadError, setLoadError] = useState<'missing' | 'failed' | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
   // --- Session hook ---
   const {
@@ -364,7 +368,7 @@ export default function DraftRoomPage() {
     const s = (dbState.draft.settings ?? {}) as Record<string, unknown>
     const clockHash = JSON.stringify([s.turnClockSegments, s.turnResumedAt, s.turnPausedAt, s.pausedRemainingSeconds, s.quietHours, s.skipPenaltySeconds, s.timeLimit])
     const penalties = dbState.teams.map(t => `${t.id}:${(t as { timeout_penalty_pending?: boolean }).timeout_penalty_pending ? 1 : 0}`).join(',')
-    const dbStateHash = `${dbState.draft.current_turn}|${dbState.draft.status}|${pickIds}|${teamBudgets}|${participantList}|${dbState.draft.turn_started_at || ''}|${clockHash}|${penalties}|${makeupQueueRef.current?.join(',') ?? ''}`
+    const dbStateHash = `${currentUserId}|${dbState.draft.current_turn}|${dbState.draft.status}|${pickIds}|${teamBudgets}|${participantList}|${dbState.draft.turn_started_at || ''}|${clockHash}|${penalties}|${makeupQueueRef.current?.join(',') ?? ''}`
 
     if (prevTransformedStateRef.current?.dbStateHash === dbStateHash) {
       return prevTransformedStateRef.current.uiState
@@ -484,14 +488,19 @@ export default function DraftRoomPage() {
     return uiState
   }, [roomCode])
 
-  /** Re-read draft_owed_picks (skip drafts only) so the next transform resolves make-up turns. */
-  const refreshMakeupQueue = useCallback(async (dbState: DBDraftState) => {
-    if ((dbState.draft.settings as Record<string, unknown> | null)?.timeoutAction !== 'wishlist_then_skip') {
+  /** Reads draft_owed_picks (skip drafts only). Changes nothing: the caller may still drop this answer as stale. */
+  const readMakeupQueue = useCallback(async (dbState: DBDraftState): Promise<string[] | null> =>
+    (dbState.draft.settings as Record<string, unknown> | null)?.timeoutAction === 'wishlist_then_skip'
+      ? fetchMakeupQueue(dbState.draft.id)
+      : null, [])
+
+  /** Call right before transformDraftState, which resolves make-up turns from it. */
+  const applyMakeupQueue = useCallback((queue: string[] | null) => {
+    if (queue === null) {
       makeupQueueRef.current = null
       setMakeupQueue(null)
       return
     }
-    const queue = await fetchMakeupQueue(dbState.draft.id)
     if (queue.join(',') !== (makeupQueueRef.current ?? []).join(',') || makeupQueueRef.current === null) {
       makeupQueueRef.current = queue
       setMakeupQueue(queue)
@@ -512,30 +521,6 @@ export default function DraftRoomPage() {
     pokemon,
   })
 
-  // --- Timers hook (quiet hours, penalty limit and pause segments: src/lib/draft-clock.ts) ---
-  const {
-    pickTimeRemaining,
-    handleAutoSkip,
-    isQuietPaused,
-    quietResumesAt,
-    isPenaltyTurn,
-    turnLimitSec,
-  } = useDraftTimers({
-    turnStartedAt: draftState?.draft?.turn_started_at,
-    timeLimit: draftState?.draftSettings?.timeLimit || 0,
-    isDrafting: draftState?.status === 'drafting',
-    pausedRemainingSeconds: draftState?.status === 'paused' ? draftState.draftSettings?.pausedRemainingSeconds : undefined,
-    isUserTurn: isUserTurn || false,
-    draftId: draftState?.draft?.id,
-    viewerTeamId: draftState?.userTeamId,
-    teams: draftState?.teams,
-    roomCode,
-    quietHours: draftState?.draftSettings?.quietHours,
-    skipPenaltySeconds: draftState?.draftSettings?.skipPenaltySeconds,
-    penaltyPending: currentTeam?.penaltyPending ?? false,
-    turnClock: draftState?.draftSettings?.turnClock,
-  })
-
   // --- Actions hook ---
   const actions = useDraftActions({
     draftState,
@@ -551,6 +536,7 @@ export default function DraftRoomPage() {
     budgetFeasibility,
     shouldShowNotification,
     transformDraftState,
+    refreshRoom: () => refreshRoom(),
     requestBrowserNotificationPermission: () => turnNotifications.requestBrowserNotificationPermission(),
     authUser: authUser ?? null,
   })
@@ -566,6 +552,31 @@ export default function DraftRoomPage() {
     userTeam: userTeam || null,
     selectedPokemon: actions.selectedPokemon,
     setSelectedPokemon: actions.setSelectedPokemon,
+  })
+
+  // --- Timers hook (quiet hours, penalty limit and pause segments: src/lib/draft-clock.ts) ---
+  const {
+    pickTimeRemaining,
+    handleAutoSkip,
+    isQuietPaused,
+    quietResumesAt,
+    isPenaltyTurn,
+    turnLimitSec,
+  } = useDraftTimers({
+    turnStartedAt: draftState?.draft?.turn_started_at,
+    timeLimit: draftState?.draftSettings?.timeLimit || 0,
+    isDrafting: draftState?.status === 'drafting',
+    pausedRemainingSeconds: draftState?.status === 'paused' ? draftState.draftSettings?.pausedRemainingSeconds : undefined,
+    isUserTurn: isUserTurn || false,
+    muted: auction.currentAuction?.status === 'active',
+    draftId: draftState?.draft?.id,
+    viewerTeamId: draftState?.userTeamId,
+    teams: draftState?.teams,
+    roomCode,
+    quietHours: draftState?.draftSettings?.quietHours,
+    skipPenaltySeconds: draftState?.draftSettings?.skipPenaltySeconds,
+    penaltyPending: currentTeam?.penaltyPending ?? false,
+    turnClock: draftState?.draftSettings?.turnClock,
   })
 
   // --- Card click / details-modal action (L1: auction nominators select) ---
@@ -585,43 +596,48 @@ export default function DraftRoomPage() {
 
   // --- Realtime (stays in page.tsx due to tight coupling with pickInFlightRef) ---
   const [needsSnapshot, setNeedsSnapshot] = useState(false)
+  // Every refetch of the room goes through here (realtime, polling, host actions).
+  const refreshRoom = async () => {
+    if (!roomCode) return
+    if (actions.pickInFlightRef.current) {
+      // Replayed by useDraftActions once the pick settles.
+      actions.pendingRefreshRef.current = true
+      log.info('Skipping realtime refresh — pick in flight')
+      return
+    }
+    const seq = ++refreshSeqRef.current
+    const pickSeq = actions.pickSeqRef.current
+    try {
+      DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
+      const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
+      if (dbState) {
+        const queue = await readMakeupQueue(dbState)
+        // A newer refresh already started: its answer wins, drop this one.
+        if (seq !== refreshSeqRef.current) return
+        // A pick started and finished while this fetch was out: this answer is
+        // pre-pick, and the pick's own refetch already applied newer state.
+        if (pickSeq !== actions.pickSeqRef.current && !actions.pickInFlightRef.current) return
+        // A pick began while this fetch was out: it would wipe the optimistic pick.
+        if (actions.pickInFlightRef.current) {
+          actions.pendingRefreshRef.current = true
+          return
+        }
+        appliedSeqRef.current = seq
+        startTransition(() => {
+          applyMakeupQueue(queue)
+          setDraftState(transformDraftState(dbState, userId))
+          setLoadError(null)
+          if (navigator.onLine) setNeedsSnapshot(false)
+        })
+      }
+    } catch (error) {
+      log.error('Error refreshing state:', error)
+    }
+  }
   const realtimeResult = useDraftRealtime(draftState?.draft?.id || null, userId, {
     enabled: !!draftState?.draft?.id,
     refreshDebounce: 300,
-    onRefreshNeeded: async () => {
-      if (!roomCode) return
-      if (actions.pickInFlightRef.current) {
-        // Replayed by useDraftActions once the pick settles.
-        actions.pendingRefreshRef.current = true
-        log.info('Skipping realtime refresh — pick in flight')
-        return
-      }
-      const seq = ++refreshSeqRef.current
-      const pickSeq = actions.pickSeqRef.current
-      try {
-        DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-        const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
-        if (dbState) {
-          await refreshMakeupQueue(dbState)
-          // A newer refresh already started: its answer wins, drop this one.
-          if (seq !== refreshSeqRef.current) return
-          // A pick started and finished while this fetch was out: this answer is
-          // pre-pick, and the pick's own refetch already applied newer state.
-          if (pickSeq !== actions.pickSeqRef.current && !actions.pickInFlightRef.current) return
-          // A pick began while this fetch was out: it would wipe the optimistic pick.
-          if (actions.pickInFlightRef.current) {
-            actions.pendingRefreshRef.current = true
-            return
-          }
-          startTransition(() => {
-            setDraftState(transformDraftState(dbState, userId))
-            if (navigator.onLine) setNeedsSnapshot(false)
-          })
-        }
-      } catch (error) {
-        log.error('Error refreshing state:', error)
-      }
-    },
+    onRefreshNeeded: refreshRoom,
     onStatusChange: (newStatus) => {
       if (newStatus === 'completed') {
         draftSounds.play('celebration')
@@ -714,25 +730,32 @@ export default function DraftRoomPage() {
 
     const loadDraftState = async () => {
       if (!roomCode) return
+      const seq = ++refreshSeqRef.current
 
       try {
         const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
 
         if (!mounted || abortController.signal.aborted) return
 
+        // This runs again when sign-in resolves, with the room already live: a newer answer wins.
+        if (seq < appliedSeqRef.current) return
+
         if (!dbState) {
-          setError('Draft room not found')
+          setLoadError('missing')
           return
         }
 
-        await refreshMakeupQueue(dbState)
-        if (!mounted || abortController.signal.aborted) return
+        const queue = await readMakeupQueue(dbState)
+        if (!mounted || abortController.signal.aborted || seq < appliedSeqRef.current) return
+        appliedSeqRef.current = seq
+        applyMakeupQueue(queue)
         const newState = transformDraftState(dbState, userId)
         setDraftState(prev => prev === newState ? prev : newState)
+        setLoadError(null)
       } catch (err) {
         if (!mounted || abortController.signal.aborted) return
         log.error('Error loading draft state:', err)
-        setError('Failed to load draft room')
+        if (seq >= appliedSeqRef.current) setLoadError('failed')
       }
     }
 
@@ -742,7 +765,7 @@ export default function DraftRoomPage() {
       mounted = false
       abortController.abort()
     }
-  }, [roomCode, userId, transformDraftState, router, refreshMakeupQueue])
+  }, [roomCode, userId, transformDraftState, router, readMakeupQueue, applyMakeupQueue, loadAttempt])
 
   // --- Session activity heartbeat ---
   useEffect(() => {
@@ -868,7 +891,9 @@ export default function DraftRoomPage() {
     const body = `${teams.length}/${maxTeams} teams are in the lobby.`
     notify.success(title, body)
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && !document.hasFocus()) {
-      new Notification(title, { body, icon: '/icons/icon-192x192.png', tag: `draft-lobby-${roomCode}` })
+      try {
+        new Notification(title, { body, icon: '/icons/icon-192x192.png', tag: `draft-lobby-${roomCode}` })
+      } catch { /* native notification not supported */ }
     }
   }, [draftState?.status, draftState?.teams, draftState?.draftSettings.maxTeams, draftState?.userTeamId, roomCode])
 
@@ -1117,16 +1142,31 @@ export default function DraftRoomPage() {
   // RENDER
   // ============================================================
 
-  if (error) {
+  if (loadError) {
+    const canTryCode = loadError === 'missing' && /^[A-Z0-9]{6}$/.test(roomCode)
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
           <CardHeader>
-            <CardTitle>Error</CardTitle>
-            <CardDescription>{error}</CardDescription>
+            <CardTitle>{loadError === 'missing' ? 'Draft room not found' : 'Could not load the draft room'}</CardTitle>
+            <CardDescription>
+              {loadError === 'failed'
+                ? 'Check your connection and try again.'
+                : `This room is private or doesn't exist.${canTryCode ? ' If you were invited, join with the room code.' : ''}`}
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push('/')} className="w-full">
+          <CardContent className="space-y-3">
+            {loadError === 'failed' && (
+              <Button onClick={() => { setLoadError(null); setLoadAttempt(n => n + 1) }} className="w-full">
+                Try again
+              </Button>
+            )}
+            {canTryCode && (
+              <Button onClick={() => router.push(`/join-draft?code=${roomCode}`)} className="w-full">
+                Join with this code
+              </Button>
+            )}
+            <Button variant={loadError === 'failed' || canTryCode ? 'outline' : 'default'} onClick={() => router.push('/')} className="w-full">
               Go Home
             </Button>
           </CardContent>
@@ -1268,6 +1308,7 @@ export default function DraftRoomPage() {
       onResetDraft={actions.handleResetDraft}
       onDeleteDraft={actions.handleDeleteDraft}
       onAdvanceTurn={isAuctionDraft ? undefined : actions.handleAdvanceTurn}
+      onSkipNomination={isHost && isAuctionDraft && !draftState.draftSettings.timeLimit && !auction.currentAuction ? actions.handleSkipNomination : undefined}
       onSetTimer={actions.handleSetTimer}
       onEnableProxyPicking={actions.noopCallback}
       onDisableProxyPicking={actions.noopCallback}
@@ -1488,7 +1529,7 @@ export default function DraftRoomPage() {
             )}
 
             <div className="mt-3 text-xs text-muted-foreground">
-              {!isHost && !isAdmin && 'The host starts the draft once everyone has joined.'}
+              {!isHost && !isAdmin && 'The host can start the draft any time once 2 or more teams have joined.'}
               {(isHost || isAdmin) && draftState.teams.length < 2 && (
                 <>
                   You need at least 2 teams to start. Trying it out on your own?{' '}

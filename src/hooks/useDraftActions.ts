@@ -14,6 +14,7 @@ import { teamIdForTurn } from '@/utils/draft'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
+import { inviteUrl } from '@/components/draft/InviteShareButton'
 
 const log = createLogger('useDraftActions')
 
@@ -93,6 +94,7 @@ export interface DraftActionsResult {
   handleDeleteDraft: () => Promise<void>
   handleShuffleDraftOrder: () => Promise<void>
   handleAdvanceTurn: () => Promise<void>
+  handleSkipNomination: (turn: number) => Promise<void>
   handleRemoveTeam: (teamId: string) => Promise<void>
   handleSetTimer: (seconds: number) => Promise<void>
   handleUndoLastPick: () => Promise<void>
@@ -102,7 +104,7 @@ export interface DraftActionsResult {
   handleAddToWishlist: (pokemon: Pokemon) => Promise<void>
   handleRemoveFromWishlist: (pokemon: Pokemon) => Promise<void>
   copyRoomCode: () => void
-  shareRoom: () => void
+  shareRoom: () => Promise<void>
   handleRequestNotificationPermission: () => void
   noopCallback: () => Promise<void>
   // UI state exposed for page
@@ -144,6 +146,8 @@ interface UseDraftActionsParams {
   budgetFeasibility: { maxAffordableCost: number; remainingSlots: number; unsafeIds: ReadonlySet<string> } | null
   shouldShowNotification: (key: string, dedupWindowMs?: number) => boolean
   transformDraftState: (dbState: DBDraftState, currentUserId: string) => DraftUIState
+  /** The page's sequenced refetch: an older response never overwrites a newer one. */
+  refreshRoom: () => Promise<void>
   requestBrowserNotificationPermission: () => void
   authUser: { id: string } | null
 }
@@ -162,6 +166,7 @@ export function useDraftActions({
   budgetFeasibility,
   shouldShowNotification,
   transformDraftState,
+  refreshRoom,
   requestBrowserNotificationPermission,
   authUser,
 }: UseDraftActionsParams): DraftActionsResult {
@@ -212,6 +217,9 @@ export function useDraftActions({
   const userIdRef = useLatest(userId)
   const isSpectatorRef = useLatest(isSpectator)
   const notifyRef = useLatest(notify)
+  const refreshRoomRef = useLatest(refreshRoom)
+  // After a write the room is re-read at once, so it is right even if realtime is down.
+  const refreshDraftState = useCallback(() => refreshRoomRef.current(), [refreshRoomRef])
 
   useEffect(() => {
     draftStateRef.current = draftState
@@ -521,18 +529,10 @@ export function useDraftActions({
       // refreshes were suppressed; catch up once.
       if (pendingRefreshRef.current) {
         pendingRefreshRef.current = false
-        try {
-          DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-          const freshState = await DraftService.getDraftState(roomCode.toLowerCase())
-          if (freshState) {
-            setDraftState(transformDraftState(freshState, userId))
-          }
-        } catch (refreshErr) {
-          log.warn('Failed to replay skipped refresh after pick:', refreshErr)
-        }
+        await refreshDraftState()
       }
     }
-  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, setDraftState])
+  }, [isUserTurn, draftState, currentTeam, userTeam, userId, roomCode, shouldShowNotification, transformDraftState, setDraftState, refreshDraftState])
 
   const handleSetPreDraft = useCallback((pokemon: Pokemon) => {
     const state = draftStateRef.current
@@ -550,11 +550,18 @@ export function useDraftActions({
     notify.success('Room Code Copied!', `${roomCode} copied to clipboard`)
   }, [roomCode])
 
-  const shareRoom = useCallback(() => {
-    const shareUrl = `${window.location.origin}/join-draft?code=${roomCode}`
-    navigator.clipboard.writeText(shareUrl)
+  const shareDraftId = draftState?.draft.id
+  const shareRoom = useCallback(async () => {
+    const shareUrl = inviteUrl(window.location.origin, roomCode)
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+    } catch {
+      notify.error('Could not copy the link', `Copy it by hand: ${shareUrl}`, { duration: 20000 })
+      return
+    }
+    if (shareDraftId) analytics.inviteCopied({ draftId: shareDraftId, roomCode, channel: 'link' })
     notify.success('Share Link Copied!', 'Invite link copied to clipboard')
-  }, [roomCode])
+  }, [roomCode, shareDraftId])
 
   const startDraft = useCallback(async () => {
     if (!draftState || !draftState.teams || draftState.teams.length < 2) {
@@ -570,13 +577,7 @@ export function useDraftActions({
       // Don't rely on the realtime echo of our own write: the postgres_changes
       // subscription can still be registering right after page load, and a
       // missed event leaves the host stuck on "Waiting".
-      try {
-        DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-        const freshState = await DraftService.getDraftState(roomCode.toLowerCase())
-        if (freshState) setDraftState(transformDraftState(freshState, userId))
-      } catch (refreshErr) {
-        log.warn('Failed to refresh state after start:', refreshErr)
-      }
+      await refreshDraftState()
       setShowOrderReveal(true)
       setTimeout(() => { setIsStarting(false) }, 1000)
     } catch (err) {
@@ -584,20 +585,9 @@ export function useDraftActions({
       notify.error('Failed to Start Draft', friendlyError(err, 'Failed to start draft. Please try again.'))
       setIsStarting(false)
     }
-  }, [draftState, roomCode, isStarting, setDraftState, transformDraftState, userId])
+  }, [draftState, roomCode, isStarting, refreshDraftState])
 
-  // Host controls re-read state after a write so the button/badge flip even if
-  // realtime is down, and rethrow so DraftControls only toasts success on success.
-  const refreshDraftState = useCallback(async () => {
-    try {
-      DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-      const fresh = await DraftService.getDraftState(roomCode.toLowerCase())
-      if (fresh) setDraftState(transformDraftState(fresh, userId))
-    } catch (err) {
-      log.warn('Failed to refresh state after host action:', err)
-    }
-  }, [roomCode, setDraftState, transformDraftState, userId])
-
+  // Host controls rethrow so DraftControls only toasts success on success.
   const handlePauseDraft = useCallback(async () => {
     try {
       await DraftService.pauseDraft(roomCode.toLowerCase())
@@ -662,11 +652,7 @@ export function useDraftActions({
       setIsShuffling(true)
       await DraftService.shuffleDraftOrder(roomCode.toLowerCase())
 
-      const updatedState = await DraftService.getDraftState(roomCode.toLowerCase())
-      if (updatedState) {
-        const newState = transformDraftState(updatedState, userId)
-        setDraftState(prev => prev === newState ? prev : newState)
-      }
+      await refreshDraftState()
 
       notify.success('Draft Order Shuffled!', 'Team draft order has been randomized. Check the Draft Order section.')
     } catch (err) {
@@ -675,7 +661,7 @@ export function useDraftActions({
     } finally {
       setIsShuffling(false)
     }
-  }, [roomCode, userId, transformDraftState, isShuffling, setDraftState])
+  }, [roomCode, isShuffling, refreshDraftState])
 
   const handleAdvanceTurn = useCallback(async () => {
     try {
@@ -686,6 +672,18 @@ export function useDraftActions({
       throw err
     }
   }, [roomCode])
+
+  const handleSkipNomination = useCallback(async (turn: number) => {
+    try {
+      await DraftService.skipNomination(roomCode.toLowerCase(), turn)
+    } catch (err) {
+      log.error('Error skipping nomination:', err)
+      notify.error('Nomination Not Skipped', friendlyError(err, 'Failed to skip the nomination'), { duration: 8000 })
+      throw err
+    } finally {
+      await refreshDraftState()
+    }
+  }, [roomCode, refreshDraftState])
 
   const handleViewResults = useCallback(() => {
     router.push(`/draft/${roomCode}/results`)
@@ -769,22 +767,22 @@ export function useDraftActions({
     try {
       const { grantDraftAccess } = await import('@/lib/draft-access')
       grantDraftAccess(roomCode, false)
-      await DraftService.joinDraft({
+      const joined = await DraftService.joinDraft({
         roomCode: roomCode.toLowerCase(),
         userId: authUser.id,
         teamName: joinTeamName.trim(),
       })
-      DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-      const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
-      if (dbState) {
-        setDraftState(transformDraftState(dbState, authUser.id))
+      await refreshDraftState()
+      if (joined.asSpectator) {
+        notify.info('Watching the draft', "The draft is full or has started. You're watching as a spectator.")
+      } else {
+        notify.success('Joined!', `You've joined as ${joinTeamName.trim()}`)
       }
-      notify.success('Joined!', `You've joined as ${joinTeamName.trim()}`)
     } catch (err) {
       log.error('Error joining from link:', err)
       notify.error('Failed to Join', friendlyError(err, 'Could not join draft'))
     }
-  }, [authUser?.id, joinTeamName, roomCode, transformDraftState, setDraftState])
+  }, [authUser?.id, joinTeamName, roomCode, refreshDraftState])
 
   const handleRequestNotificationPermission = useCallback(() => {
     requestBrowserNotificationPermission()
@@ -806,6 +804,7 @@ export function useDraftActions({
     handleDeleteDraft,
     handleShuffleDraftOrder,
     handleAdvanceTurn,
+    handleSkipNomination,
     handleRemoveTeam,
     handleSetTimer,
     handleUndoLastPick,
