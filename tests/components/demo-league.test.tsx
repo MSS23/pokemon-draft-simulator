@@ -1,5 +1,6 @@
 /** The demo season is over: its pages offer results, never prep, and every tab can be found on a phone. */
 import { afterEach, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -35,4 +36,11 @@ it('points to the tabs past the edge while there are some', () => {
   expect(strip.className).toMatch(/\bpeer\b/)
   expect(screen.getByTestId('more-tabs').getAttribute('class')).toContain('peer-data-[more-right]:flex')
   expect(strip.nextElementSibling).toBe(screen.getByTestId('more-tabs'))
+})
+
+it('shows the draft recap, which loads on its own', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  render(<QueryClientProvider client={new QueryClient()}><DemoLeague section="recap" /></QueryClientProvider>)
+  expect(await screen.findByText('Grading the draft…', {}, { timeout: 5000 })).toBeInTheDocument()
+  vi.unstubAllGlobals()
 })

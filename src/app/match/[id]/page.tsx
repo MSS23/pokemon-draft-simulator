@@ -1,6 +1,6 @@
 'use client'
 
-import { shownReplayUrl } from '@/lib/showdown-replay'
+import { shownReplayUrl } from '@/lib/replay-url'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, Trophy, Users, Calendar, Crown, Clock, CheckCircle, AlertTriangle, ExternalLink } from 'lucide-react'

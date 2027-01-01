@@ -9,7 +9,7 @@
  */
 
 import { matchScore } from '@/lib/league-standings'
-import { shownReplayUrl } from '@/lib/showdown-replay'
+import { shownReplayUrl } from '@/lib/replay-url'
 import { parseYouTubeUrl } from '@/lib/match-video'
 import { pasteField } from '@/lib/pokepaste-parser'
 import type { RevealedSet } from '@/lib/showdown-replay'

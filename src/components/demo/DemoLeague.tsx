@@ -1,11 +1,10 @@
 'use client'
 
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ChevronRight, Eye, Trophy } from 'lucide-react'
-import { DraftRecap } from '@/components/draft/DraftRecap'
 import { PlayoffBracket } from '@/components/league/PlayoffBracket'
 import { ShareCard } from '@/components/league/ShareCard'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
@@ -15,19 +14,22 @@ import { HQCard, LoadingLine, MonChip, SectionHeader } from '@/components/team-h
 import { Button } from '@/components/ui/button'
 import { loadFailed } from '@/components/ui/load-failed'
 import { ScrollStrip } from '@/components/ui/scroll-strip'
-import { useDraftRecapData, type RecapInput } from '@/hooks/useDraftRecapData'
 import {
   DEMO_BRACKET, DEMO_LEADERS, DEMO_LEAGUE, DEMO_MATCHES, DEMO_MY_TEAM, DEMO_SCHEDULE, DEMO_SECTIONS, DEMO_STANDINGS, DEMO_TEAMS,
-  demoHref, demoPlayoffCard, demoPrepHref, demoStandingsCard, demoTeam, demoTeamIndex,
+  demoHref, demoPlayoffCard, demoStandingsCard, demoTeam, demoTeamIndex,
   type DemoSection, type DemoStanding,
 } from '@/lib/demo-league'
-import { prepTarget, teamFixtures } from '@/lib/league-schedule-view'
+import { teamFixtures } from '@/lib/league-schedule-view'
 import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
 
-// The prep tools (damage calc included) load only when that section opens.
+// The prep tools (damage calc included) and the recap load only when their section opens.
 const PrepWorkspace = dynamic(() => import('@/components/prep/PrepWorkspace').then(m => m.PrepWorkspace, loadFailed), {
   loading: () => <div className="page-wide"><LoadingLine text="Loading matchup prep…" /></div>,
+})
+
+const DemoRecap = dynamic(() => import('./DemoRecap').then(m => m.DemoRecap, loadFailed), {
+  loading: () => <LoadingLine text="Loading the draft recap…" />,
 })
 
 const SECTION_LABELS: Record<DemoSection, string> = {
@@ -38,7 +40,6 @@ const signColour = (n: number) => (n > 0 ? 'text-green-700 dark:text-green-400' 
 const GRID = 'grid-cols-[2rem_minmax(0,1fr)_2.5rem_2.5rem_3.5rem_4rem_1.75rem]'
 const STANDINGS_CARD = demoStandingsCard()
 const PLAYOFF_CARD = demoPlayoffCard()
-const RECAP_TEAMS: RecapInput[] = DEMO_TEAMS.map(t => ({ id: t.id, name: t.name, coach: t.coach, picks: t.picks }))
 const PREP_PICKS = DEMO_TEAMS.flatMap(t => t.picks.map(p => ({ id: p.id, teamId: t.id, pokemonId: p.pokemonId, pokemonName: p.name, cost: p.cost })))
 const loadDemoPicks = async (teamId: string, opponentId: string) => PREP_PICKS.filter(p => p.teamId === teamId || p.teamId === opponentId)
 const opponentsOf = (teamId: string) => DEMO_MATCHES.filter(m => m.homeTeamId === teamId || m.awayTeamId === teamId).map(m => (m.homeTeamId === teamId ? m.awayTeamId : m.homeTeamId))
@@ -174,34 +175,6 @@ function Bracket() {
   )
 }
 
-function Recap() {
-  const data = useDraftRecapData(RECAP_TEAMS, DEMO_LEAGUE.formatId)
-  const next = prepTarget(DEMO_SCHEDULE, DEMO_MY_TEAM)
-  const { mons } = data
-  const undrafted = useMemo(() => {
-    const drafted = new Set(PREP_PICKS.map(p => p.pokemonId))
-    return mons?.filter(p => !drafted.has(p.id))
-  }, [mons])
-  return (
-    <DraftRecap
-      {...data}
-      draftName={DEMO_LEAGUE.name}
-      formatId={DEMO_LEAGUE.formatId}
-      draftType="points"
-      budget={DEMO_LEAGUE.budget}
-      viewerTeamId={DEMO_MY_TEAM}
-      steps={{
-        kind: 'room',
-        build: `${demoPrepHref(DEMO_MY_TEAM, opponentsOf(DEMO_MY_TEAM)[0])}&tab=build`,
-        prep: next?.kind === 'match' ? demoPrepHref(DEMO_MY_TEAM, next.opponentId) : demoHref('standings'),
-        prepLabel: next?.label ?? 'View final standings',
-      }}
-      freeAgentsHref={null}
-      previewAgents={undrafted}
-    />
-  )
-}
-
 /** "Pallet Town": a finished season anyone can look around. Nothing here reads or writes the database. */
 export function DemoLeague({ section }: { section: DemoSection }) {
   return (
@@ -245,7 +218,7 @@ export function DemoLeague({ section }: { section: DemoSection }) {
         {section === 'schedule' && <Schedule />}
         {section === 'teams' && <Teams />}
         {section === 'bracket' && <Bracket />}
-        {section === 'recap' && <Recap />}
+        {section === 'recap' && <DemoRecap firstOpponent={opponentsOf(DEMO_MY_TEAM)[0]} />}
       </div>
       {section === 'prep' && (
         <Suspense>
