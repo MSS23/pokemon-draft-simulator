@@ -2,9 +2,6 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { Pokemon } from '@/types'
 
-vi.mock('@/hooks/useOptimisticUpdates', () => ({
-  usePendingActionFeedback: () => ({ getPendingActionStatus: () => null }),
-}))
 vi.mock('@/hooks/usePokemonImage', () => ({
   usePokemonImage: () => ({
     imageUrl: '/x.png', isLoading: false, hasError: false,

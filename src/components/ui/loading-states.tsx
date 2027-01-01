@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { useLate } from '@/hooks/useLate'
 import { Loader2, Zap, Users, Trophy } from 'lucide-react'
 
@@ -220,32 +220,6 @@ export function DraftRoomLoading() {
       title="Loading Draft Room..."
       description="Connecting to the draft and syncing team data. This should only take a moment."
     />
-  )
-}
-
-// Team Status Loading
-export function TeamStatusSkeleton() {
-  return (
-    <Card className="animate-pulse">
-      <CardHeader>
-        <div className="h-6 bg-muted rounded w-32 mb-2" />
-        <div className="h-4 bg-muted rounded w-48" />
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="flex items-center justify-between p-3 bg-muted/60 rounded">
-            <div className="flex items-center gap-3">
-              <div className="h-8 w-8 bg-muted rounded-full" />
-              <div className="space-y-1">
-                <div className="h-4 bg-muted rounded w-24" />
-                <div className="h-3 bg-muted rounded w-16" />
-              </div>
-            </div>
-            <div className="h-6 w-12 bg-muted rounded" />
-          </div>
-        ))}
-      </CardContent>
-    </Card>
   )
 }
 

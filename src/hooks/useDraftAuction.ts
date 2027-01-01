@@ -5,8 +5,7 @@ import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
-import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
-import { getServerClockOffsetMs, syncServerClockOffset } from '@/lib/server-clock'
+import { getServerClockOffsetMs } from '@/lib/server-clock'
 import { lotPause } from '@/lib/auction-pause'
 import { auctionNominatorTeamId } from '@/utils/draft'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -28,8 +27,6 @@ export interface AuctionState {
 
 export interface DraftAuctionResult {
   currentAuction: AuctionState | null
-  /** Seconds left; stands still while the lot is paused. */
-  auctionTimeRemaining: number
   /** When the live lot's clock stopped (server time); null while it runs. */
   auctionPausedAt: string | null
   canNominate: boolean
@@ -84,8 +81,6 @@ export function useDraftAuction({
   setSelectedPokemon,
 }: UseDraftAuctionParams): DraftAuctionResult {
   const [currentAuction, setCurrentAuction] = useState<AuctionState | null>(null)
-  const [auctionTimeRemaining, setAuctionTimeRemaining] = useState(0)
-  const serverClockOffsetMs = useRef(0)
 
   // Bumped by every live auction event, so a fetch that started before the
   // event cannot overwrite it with an older answer.
@@ -230,43 +225,6 @@ export function useDraftAuction({
     [pause.paused, pause.at],
   )
 
-  useEffect(() => {
-    if (!isAuctionDraft || currentAuction?.status !== 'active') {
-      setAuctionTimeRemaining(0)
-      return
-    }
-    if (auctionPausedAt) {
-      setAuctionTimeRemaining(calculateDeadlineTimeRemaining({
-        deadline: currentAuction.auction_end,
-        nowMs: Date.parse(auctionPausedAt),
-      }))
-      return
-    }
-
-    let cancelled = false
-    const update = () => setAuctionTimeRemaining(calculateDeadlineTimeRemaining({
-      deadline: currentAuction.auction_end,
-      serverClockOffsetMs: serverClockOffsetMs.current,
-    }))
-    // Shared, cached clock sync (server-clock.ts): re-running this effect on
-    // every bid no longer costs a /api/time call per client.
-    const syncClock = async () => {
-      const offset = await syncServerClockOffset()
-      if (!cancelled) {
-        serverClockOffsetMs.current = offset
-        update()
-      }
-    }
-
-    update()
-    syncClock()
-    const interval = setInterval(update, 1000)
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [currentAuction?.auction_end, currentAuction?.status, auctionPausedAt, isAuctionDraft, roomCode])
-
   // Calculate current nominating team for auction drafts
   const currentNominatingTeam = useMemo(() => {
     if (!isAuctionDraft || !teams.length || currentAuction) return null
@@ -374,7 +332,6 @@ export function useDraftAuction({
 
   return {
     currentAuction,
-    auctionTimeRemaining,
     auctionPausedAt,
     canNominate,
     nominationUserTeam,

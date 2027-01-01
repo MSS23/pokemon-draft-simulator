@@ -17,7 +17,7 @@ import dynamic from 'next/dynamic'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
 import { useFormePricedPool } from '@/hooks/useFormePricedPool'
-import { useLeagueRules } from '@/hooks/useLeagueRules'
+import { useFormePricing } from '@/hooks/useFormePricing'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -28,18 +28,15 @@ import { UserSessionService } from '@/lib/user-session'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
-import { SeasonActions } from '@/components/draft/SeasonActions'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
-import { DraftRoomLoading, TeamStatusSkeleton } from '@/components/ui/loading-states'
+import { RoomSkeleton } from '@/components/draft/room/RoomSkeleton'
 import { EnhancedErrorBoundary } from '@/components/ui/enhanced-error-boundary'
-import { useTurnNotifications } from '@/hooks/useTurnNotifications'
 import { useDraftRealtime } from '@/hooks/useDraftRealtime'
 import { DraftRealtimeContext } from './DraftRealtimeContext'
 import { TurnStateOverlay } from '@/components/draft/TurnStateOverlay'
 import { OnTheClockHero } from '@/components/draft/OnTheClockHero'
 import { PausedDraftBanner } from '@/components/draft/PausedDraftBanner'
 import { PickRevealOverlay } from '@/components/draft/PickRevealOverlay'
-import { DraftBoard } from '@/components/draft/DraftBoard'
 import { ConnectionPill } from '@/components/draft/ConnectionStatus'
 import { useRoomConnection } from '@/hooks/useRoomConnection'
 import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
@@ -51,21 +48,18 @@ import { useDraftSession } from '@/hooks/useDraftSession'
 import { useDraftActions, type DraftUIState } from '@/hooks/useDraftActions'
 import { copyText } from '@/lib/copy-text'
 import { useDraftAuction } from '@/hooks/useDraftAuction'
-import { useDraftTimers } from '@/hooks/useDraftTimers'
+import { useLatest } from '@/hooks/useLatest'
 import { useDraftActivity } from '@/hooks/useDraftActivity'
 
 // Critical components - load immediately
-import PokemonGrid from '@/components/pokemon/PokemonGrid'
+import { RoomClock, ClockValue } from '@/components/draft/room/RoomClock'
+import { RoomPool } from '@/components/draft/room/RoomPool'
 import TeamRoster from '@/components/team/TeamRoster'
-import PokemonDetailsModal from '@/components/pokemon/PokemonDetailsModal'
-import DraftActivitySidebar from '@/components/draft/DraftActivitySidebar'
-import { AuthModal } from '@/components/auth/AuthModal'
 import SoundToggle from '@/components/draft/SoundToggle'
-import { DraftTour } from '@/components/draft/DraftTour'
 import { usePickAlerts, usePickAlertSetting } from '@/hooks/usePickAlerts'
 import { NotificationPrompt } from '@/components/draft/NotificationPrompt'
 import { PickAlertsSwitch } from '@/components/draft/PickAlertsSwitch'
-import { turnOffPush } from '@/lib/push-notifications'
+import { requestNotificationPermission, turnOffPush } from '@/lib/push-notifications'
 import { createLogger } from '@/lib/logger'
 import { isFeatureEnabled } from '@/lib/env'
 import { getChatAccess, isChatWritable } from '@/lib/draft-chat'
@@ -89,32 +83,23 @@ import { announceAutoPick, claimAutoPickNotice, pickFromTick } from '@/lib/auto-
 import { useOwnAutoPicks } from '@/hooks/useOwnAutoPicks'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
 import { PickFeed } from '@/components/draft/room/PickFeed'
-import { TypeChart } from '@/components/draft/room/TypeChart'
 import { MobileTabBar, type RoomTab } from '@/components/draft/room/MobileTabBar'
-import { TeamHQPanel } from '@/components/draft/hq/TeamHQPanel'
 import { usePrepData } from '@/hooks/usePrepData'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { HotkeyHelp } from '@/components/draft/room/HotkeyHelp'
 import { TeamNeeds } from '@/components/draft/room/TeamNeeds'
-import { learnsetKey } from '@/lib/team-analysis'
 import { useJustPicked } from '@/components/draft/room/useJustPicked'
 import {
   buildFeed,
-  DEFAULT_POOL_FILTERS,
-  filterPool,
   nextUpTeams,
   picksUntilTeam,
-  type PoolFilters,
 } from '@/components/draft/room/room-logic'
 import type { Pokemon } from '@/types'
 
 const log = createLogger('DraftPage')
 
 // Heavy components - lazy load with loading states
-const DraftConfirmationModal = dynamic(() => import('@/components/draft/DraftConfirmationModal'), {
-  ssr: false,
-  loading: () => <div className="h-64 bg-muted rounded-lg animate-pulse" />
-})
+const DraftConfirmationModal = dynamic(() => import('@/components/draft/DraftConfirmationModal'), { ssr: false })
 
 const DraftControls = dynamic(() => import('@/components/draft/DraftControls'), {
   ssr: false,
@@ -158,6 +143,26 @@ const DraftOrderReveal = dynamic(() => import('@/components/draft/DraftOrderReve
 
 const ConfettiCelebration = dynamic(() => import('@/components/draft/ConfettiCelebration'), { ssr: false })
 
+const SeasonActions = dynamic(() => import('@/components/draft/SeasonActions').then(m => m.SeasonActions), { ssr: false })
+
+const PokemonDetailsModal = dynamic(() => import('@/components/pokemon/PokemonDetailsModal'), { ssr: false })
+
+const DraftActivitySidebar = dynamic(() => import('@/components/draft/DraftActivitySidebar'), { ssr: false })
+
+const AuthModal = dynamic(() => import('@/components/auth/AuthModal').then(m => m.AuthModal), { ssr: false })
+
+const DraftTour = dynamic(() => import('@/components/draft/DraftTour').then(m => m.DraftTour), { ssr: false })
+
+// Board views: fetched once the pool is up (loadBoardViews), so a tab opens at once.
+const loadDraftBoard = () => import('@/components/draft/DraftBoard').then(m => m.DraftBoard)
+const loadTeamHQ = () => import('@/components/draft/hq/TeamHQPanel').then(m => m.TeamHQPanel)
+const loadTypeChart = () => import('@/components/draft/room/TypeChart').then(m => m.TypeChart)
+const loadBoardViews = () => { void Promise.all([loadDraftBoard(), loadTeamHQ(), loadTypeChart()]).catch(() => {}) }
+const boardLoading = () => <div className="h-64 bg-muted rounded-lg animate-pulse" />
+const DraftBoard = dynamic(loadDraftBoard, { ssr: false, loading: boardLoading })
+const TeamHQPanel = dynamic(loadTeamHQ, { ssr: false, loading: boardLoading })
+const TypeChart = dynamic(loadTypeChart, { ssr: false, loading: boardLoading })
+
 // Stable empty array to prevent infinite re-renders (React #185)
 const EMPTY_ARRAY: never[] = []
 const EMPTY_TEAMS: DraftUIState['teams'] = []
@@ -177,7 +182,6 @@ export default function DraftRoomPage() {
   const [boardExpanded, setBoardExpanded] = useState(false)
   const [boardView, setBoardView] = useState<'board' | 'teams' | 'hq'>('board')
   const [isQueueSheetOpen, setIsQueueSheetOpen] = useState(false)
-  const [poolFilters, setPoolFilters] = useState<PoolFilters>(DEFAULT_POOL_FILTERS)
   const mobileViews = useRef<HTMLDivElement>(null)
   const handleTabChange = useCallback((tab: RoomTab) => {
     setActiveTab(tab)
@@ -308,8 +312,8 @@ export default function DraftRoomPage() {
     true
   )
   // Separate Mega / forme pricing adds formes to the pool; exclusivity takes drafted species' siblings out.
-  const { rules: leagueRules } = useLeagueRules(draftState?.draft?.id)
-  const { pokemon, formeLocks } = useFormePricedPool(basePokemon, leagueRules.formePricing, formatId, allDraftedIds)
+  const formePricing = useFormePricing(draftState?.draftSettings?.formePricing)
+  const { pokemon, formeLocks } = useFormePricedPool(basePokemon, formePricing, formatId, allDraftedIds)
   const takenIds = useMemo(
     () => (Object.keys(formeLocks).length ? [...allDraftedIds, ...Object.keys(formeLocks)] : allDraftedIds),
     [allDraftedIds, formeLocks]
@@ -321,7 +325,8 @@ export default function DraftRoomPage() {
   }, [pokemon])
 
   const availablePokemon = useMemo(() => {
-    return pokemon?.filter(p => p.isLegal && !takenIds.includes(p.id)) || []
+    const taken = new Set(takenIds)
+    return pokemon?.filter(p => p.isLegal && !taken.has(p.id)) || []
   }, [pokemon, takenIds])
 
   // Budget feasibility
@@ -331,7 +336,7 @@ export default function DraftRoomPage() {
     const remainingSlots = maxPokemon - (userTeam.picks.length || 0)
     if (remainingSlots <= 0) return null
 
-    const { exclusive, groups } = leagueRules.formePricing
+    const { exclusive, groups } = formePricing
     const species = exclusive ? groups : {}
     const availableCosts = openSlotCosts(availablePokemon, species)
 
@@ -353,7 +358,7 @@ export default function DraftRoomPage() {
         ? undefined
         : unsafePicks(availablePokemon, species, userTeam.budgetRemaining, remainingSlots),
     }
-  }, [userTeam, availablePokemon, draftState?.draftSettings, leagueRules.formePricing])
+  }, [userTeam, availablePokemon, draftState?.draftSettings, formePricing])
 
   const userTierUsage = useMemo(
     () => getTierUsage(userTeam?.pickTiers || []),
@@ -473,6 +478,7 @@ export default function DraftRoomPage() {
           timeoutAction: s.timeoutAction === 'wishlist_then_skip' ? 'wishlist_then_skip' : 'autopick',
           priceCaps: Array.isArray(s.priceCaps) ? (s.priceCaps as PriceCap[]) : undefined,
           turnClock: { turnClockSegments: s.turnClockSegments, turnResumedAt: s.turnResumedAt, turnPausedAt: s.turnPausedAt },
+          formePricing: s.formePricing,
         }
       })(),
       timeRemaining: dbState.draft.settings?.timeLimit ?? 0,
@@ -539,7 +545,7 @@ export default function DraftRoomPage() {
     shouldShowNotification,
     transformDraftState,
     refreshRoom: () => refreshRoom(),
-    requestBrowserNotificationPermission: () => turnNotifications.requestBrowserNotificationPermission(),
+    requestBrowserNotificationPermission: requestNotificationPermission,
     authUser: authUser ?? null,
   })
 
@@ -557,31 +563,7 @@ export default function DraftRoomPage() {
     setSelectedPokemon: actions.setSelectedPokemon,
   })
 
-  // --- Timers hook (quiet hours, penalty limit and pause segments: src/lib/draft-clock.ts) ---
-  const {
-    pickTimeRemaining,
-    handleAutoSkip,
-    isQuietPaused,
-    quietResumesAt,
-    isPenaltyTurn,
-    turnLimitSec,
-  } = useDraftTimers({
-    turnStartedAt: draftState?.draft?.turn_started_at,
-    timeLimit: draftState?.draftSettings?.timeLimit || 0,
-    isDrafting: draftState?.status === 'drafting',
-    pausedRemainingSeconds: draftState?.status === 'paused' ? draftState.draftSettings?.pausedRemainingSeconds : undefined,
-    isUserTurn: isUserTurn || false,
-    muted: auction.currentAuction?.status === 'active',
-    draftId: draftState?.draft?.id,
-    viewerTeamId: draftState?.userTeamId,
-    teams: draftState?.teams,
-    roomCode,
-    quietHours: draftState?.draftSettings?.quietHours,
-    skipPenaltySeconds: draftState?.draftSettings?.skipPenaltySeconds,
-    penaltyPending: currentTeam?.penaltyPending ?? false,
-    turnClock: draftState?.draftSettings?.turnClock,
-  })
-
+  const [needsSnapshot, setNeedsSnapshot] = useState(false)
   // --- Card click / details-modal action (L1: auction nominators select) ---
   const pickAction = resolvePokemonPickAction({
     status: draftState?.status,
@@ -597,8 +579,19 @@ export default function DraftRoomPage() {
     setIsDetailsOpen(false)
   }, [setSelectedPokemon, setIsDetailsOpen])
 
+  // One function for the life of the room, so a pick or a new turn does not render every card again.
+  // It reads the state at the time of the click.
+  const openCardRef = useLatest((p: Pokemon) => {
+    if (!needsSnapshot && pickAction === 'draft') actions.handleInitiateDraft(p)
+    else if (!needsSnapshot && pickAction === 'nominate') handleSelectForNomination(p)
+    else actions.handleViewDetails(p)
+  })
+  const openCard = useCallback((p: Pokemon) => openCardRef.current(p), [openCardRef])
+  const preDraftIdRef = useLatest(actions.preDraftPokemonId)
+  const { handleClearPreDraft } = actions
+  const clearPreDraftCard = useCallback((p: Pokemon) => { if (p.id === preDraftIdRef.current) handleClearPreDraft() }, [preDraftIdRef, handleClearPreDraft])
+
   // --- Realtime (stays in page.tsx due to tight coupling with pickInFlightRef) ---
-  const [needsSnapshot, setNeedsSnapshot] = useState(false)
   // Every refetch of the room goes through here (realtime, polling, host actions).
   const refreshRoom = async () => {
     if (!roomCode) return
@@ -716,22 +709,8 @@ export default function DraftRoomPage() {
   const measureClock = useMeasuredHeight('--draft-clock-height')
   useVisualViewportTop()
 
-  // --- Turn notifications ---
+  // --- Turn notifications (time warnings: RoomClock) ---
   const [alertsOn, setAlertsOn] = usePickAlertSetting(userId)
-  const turnNotifications = useTurnNotifications({
-    isUserTurn: isUserTurn || false,
-    pickTimeRemaining,
-    draftStatus: draftState?.status || 'waiting',
-    enableBrowserNotifications: true,
-    warningThreshold: 10,
-    isConnected: connection === 'live',
-    currentTurn: draftState?.currentTurn,
-    onAutoSkip: handleAutoSkip,
-    draftName: `Draft ${roomCode}`,
-    roomCode,
-    muted: isQuietPaused || needsSnapshot || isAuctionDraft || isSpectator || !alertsOn,
-    timeLimit: turnLimitSec
-  })
 
   // --- Draft completion celebration ---
   const [showCelebration, setShowCelebration] = useState(false)
@@ -1007,7 +986,6 @@ export default function DraftRoomPage() {
     return `${latest.teamName} picked ${picked ? formatPokemonName(picked.name) : 'a Pokémon'}`
   }, [feedEntries, justPicked, pokemonById])
 
-  const draftedIdSet = useMemo(() => new Set(takenIds), [takenIds])
   const takenByMap = useMemo(() => {
     const ids = Object.keys(formeLocks)
     if (!ids.length) return draftedByTeamMap
@@ -1018,27 +996,28 @@ export default function DraftRoomPage() {
     }
     return map
   }, [draftedByTeamMap, formeLocks, pokemonById])
-  // Movepools (about 410 KB) load after the viewer's first pick (team needs) or on first focus of the "Learns move" box.
-  const [learnsWanted, setLearnsWanted] = useState(false)
-  const wantLearns = useCallback(() => setLearnsWanted(true), [])
-  const { data: prepData } = usePrepData(learnsWanted || poolFilters.learns != null || !!userTeam?.picks.length, getPrepRules(formatId).dataSource)
-  const moveOptions = useMemo(
-    () => (prepData ? Object.entries(prepData.moves).map(([id, m]) => ({ id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)) : undefined),
-    [prepData]
-  )
-  const learnsetFor = useMemo(
-    () => (prepData ? (p: Pokemon) => prepData.learnsets[learnsetKey(p.name)]?.moves : undefined),
-    [prepData]
-  )
-  const poolForGrid = useMemo(
-    () => filterPool(legalPokemon, poolFilters, { maxAffordableCost: budgetFeasibility?.maxAffordableCost, unsafeIds: budgetFeasibility?.unsafeIds, draftedIds: draftedIdSet, learnsetFor }),
-    [legalPokemon, poolFilters, budgetFeasibility?.maxAffordableCost, budgetFeasibility?.unsafeIds, draftedIdSet, learnsetFor]
-  )
+  // Movepools (about 410 KB) for team needs, once the viewer has a pick. The pool's "Learns move" box asks for its own.
+  const { data: prepData } = usePrepData(!!userTeam?.picks.length, getPrepRules(formatId).dataSource)
   const minPokemonCost = useMemo(
     () => (availablePokemon.length ? Math.min(...availablePokemon.map(p => p.cost)) : undefined),
     [availablePokemon]
   )
   const showBudget = draftState?.draftSettings?.scoringSystem !== 'tiered'
+  const maxAffordable = budgetFeasibility?.maxAffordableCost
+  const poolSummary = useMemo(() => isLive && userTeam && !isSpectator && (
+    <>
+      {showBudget && <>{userTeam.budgetRemaining} pts · </>}
+      {showBudget && maxAffordable !== undefined && maxAffordable < userTeam.budgetRemaining && maxAffordable > 0 &&
+        <span className="md:hidden">max {maxAffordable} · </span>}
+      {Math.max(0, maxPicks - userTeam.picks.length)} slots left
+    </>
+  ), [isLive, userTeam, isSpectator, showBudget, maxAffordable, maxPicks])
+  const poolReady = !!pokemon && !!draftState
+  useEffect(() => {
+    if (!isLive || !poolReady) return
+    const id = setTimeout(loadBoardViews, 2000)
+    return () => clearTimeout(id)
+  }, [isLive, poolReady])
 
   // --- Team HQ: any team's roster (price paid as cost), the viewer's team by default ---
   const [hqTeamId, setHqTeamId] = useState<string | null>(null)
@@ -1206,8 +1185,8 @@ export default function DraftRoomPage() {
     )
   }
 
-  if (!roomCode) {
-    return <DraftRoomLoading />
+  if (!roomCode || !draftState) {
+    return <RoomSkeleton roomCode={roomCode} connection={connection} />
   }
 
   // Handle draft completion - show results page
@@ -1284,19 +1263,13 @@ export default function DraftRoomPage() {
     userTeamId: draftState?.userTeamId,
     currentTurn: roomCurrentTurn,
     maxRounds: maxPicks,
-    // With a lot open its own clock counts; the nomination clock and the night pause wait for the next turn.
-    timeRemaining: auction.currentAuction ? auction.auctionTimeRemaining : pickTimeRemaining,
     timeLimit: draftState?.draftSettings?.timeLimit || (auction.currentAuction ? 60 : 0),
     // An open lot's own clock decides: its row and the draft's status arrive separately.
     draftStatus: draftState?.status === 'paused' && auction.currentAuction && !auction.auctionPausedAt ? 'drafting' as const
       : draftState?.status === 'drafting' && auction.auctionPausedAt ? 'paused' as const
       : draftState?.status || 'drafting' as const,
     makeupQueue,
-    isQuietPaused: isQuietPaused && !auction.currentAuction,
-    quietResumesAt,
     quietTimeZone: draftState?.draftSettings?.quietHours?.timeZone,
-    isPenaltyTurn,
-    turnLimitSec,
   }
 
   const queuePanel = (
@@ -1325,7 +1298,7 @@ export default function DraftRoomPage() {
   )
 
   const hostControls = draftState && (isHost || isAdmin) && !isSpectator && (
-    <DraftControls
+    <ClockValue>{clock => <DraftControls
       draftStatus={draftState?.status}
       currentTurn={draftState?.currentTurn}
       totalTeams={draftState?.teams?.length || 0}
@@ -1333,7 +1306,7 @@ export default function DraftRoomPage() {
       teams={draftState?.teams || []}
       isHost={isHost}
       isAdmin={isAdmin}
-      timeRemaining={pickTimeRemaining}
+      timeRemaining={clock.pickTimeRemaining}
       onStartDraft={actions.startDraft}
       onShuffleDraftOrder={actions.handleShuffleDraftOrder}
       onPauseDraft={actions.handlePauseDraft}
@@ -1356,7 +1329,7 @@ export default function DraftRoomPage() {
       canUndo={canUndoLastPick(draftState?.draftSettings?.allowUndos, draftState?.teams || [])}
       notificationsEnabled={typeof Notification !== 'undefined' && Notification.permission === 'granted'}
       maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam || 6}
-    />
+    />}</ClockValue>
   )
 
   const viewToggle = (className: string) => (
@@ -1390,6 +1363,38 @@ export default function DraftRoomPage() {
 
   return (
     <DraftRealtimeContext.Provider value={realtimeResult}>
+    <RoomClock
+      // Quiet hours, penalty limit and pause segments: src/lib/draft-clock.ts.
+      timers={{
+        turnStartedAt: draftState.draft.turn_started_at,
+        timeLimit: draftState.draftSettings.timeLimit || 0,
+        isDrafting: draftState.status === 'drafting',
+        pausedRemainingSeconds: draftState.status === 'paused' ? draftState.draftSettings.pausedRemainingSeconds : undefined,
+        isUserTurn: isUserTurn || false,
+        muted: auction.currentAuction?.status === 'active',
+        draftId: draftState.draft.id,
+        viewerTeamId: draftState.userTeamId,
+        teams: draftState.teams,
+        roomCode,
+        quietHours: draftState.draftSettings.quietHours,
+        skipPenaltySeconds: draftState.draftSettings.skipPenaltySeconds,
+        penaltyPending: currentTeam?.penaltyPending ?? false,
+        turnClock: draftState.draftSettings.turnClock,
+      }}
+      alerts={{
+        isUserTurn: isUserTurn || false,
+        draftStatus: draftState.status,
+        enableBrowserNotifications: true,
+        warningThreshold: 10,
+        isConnected: connection === 'live',
+        currentTurn: draftState.currentTurn,
+        draftName: `Draft ${roomCode}`,
+        roomCode,
+        muted: needsSnapshot || isAuctionDraft || isSpectator || !alertsOn,
+      }}
+      lot={auction.currentAuction}
+      lotPausedAt={auction.auctionPausedAt}
+    >
     <div
       className="min-h-screen bg-background transition-colors duration-500 draft-room-mobile overflow-x-clip max-w-[100vw]"
       data-turn-state={isUserTurn ? 'active' : 'waiting'}
@@ -1614,7 +1619,16 @@ export default function DraftRoomPage() {
             {/* Phones: fixed, above every dialog, sheet and pick reveal. Overlays keep below `--pinned-top` (globals.css). */}
             <div ref={measureClock} id="tour-draft-progress" data-draft-clock className={cn('bg-background py-1 md:sticky md:top-[var(--app-header-height,56px)] md:z-30 md:py-2',
               'max-md:fixed max-md:inset-x-0 max-md:top-[max(var(--app-header-height,56px),var(--vv-top,0px))] max-md:z-[90] max-md:px-2')}>
-              <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps} />
+              {/* With a lot open its own clock counts; the nomination clock and the night pause wait for the next turn. */}
+              <ClockValue>{clock => (
+                <OnTheClockHero compact viewerTurn={viewerTurnLabel(picksUntilViewer)} {...heroProps}
+                  timeRemaining={auction.currentAuction ? clock.lotTimeRemaining : clock.pickTimeRemaining}
+                  isQuietPaused={clock.isQuietPaused && !auction.currentAuction}
+                  quietResumesAt={clock.quietResumesAt}
+                  isPenaltyTurn={clock.isPenaltyTurn}
+                  turnLimitSec={clock.turnLimitSec}
+                />
+              )}</ClockValue>
             </div>
             {/* One slot, one height: the banner replaces the presence row and stays under the clock while scrolling. */}
             <div data-connection-slot className={cn('mb-1 h-9 md:mb-2', roomDown && 'sticky top-[var(--pinned-top)] z-20 bg-background md:top-[calc(var(--app-header-height,56px)+var(--draft-clock-height,5rem))]')}>
@@ -1657,25 +1671,19 @@ export default function DraftRoomPage() {
         {/* Team Rosters (lobby); during the draft they live in the board's Teams view */}
         {!isLive && (
           <div id="tour-team-rosters" className="mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {draftState ? (
-              (draftState?.teams || []).map((team) => (
-                <EnhancedErrorBoundary key={team.id}>
-                  <TeamRoster
-                    team={team}
-                    isCurrentTeam={team.id === draftState?.currentTeam}
-                    isUserTeam={team.id === draftState?.userTeamId}
-                    showTurnIndicator={false}
-                    maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
-                    scoringSystem={draftState?.draftSettings?.scoringSystem}
-                    tierConfig={draftState?.draftSettings?.tierConfig}
-                  />
-                </EnhancedErrorBoundary>
-              ))
-            ) : (
-              Array.from({ length: 4 }).map((_, i) => (
-                <TeamStatusSkeleton key={`skeleton-${i}`} />
-              ))
-            )}
+            {draftState.teams.map((team) => (
+              <EnhancedErrorBoundary key={team.id}>
+                <TeamRoster
+                  team={team}
+                  isCurrentTeam={team.id === draftState?.currentTeam}
+                  isUserTeam={team.id === draftState?.userTeamId}
+                  showTurnIndicator={false}
+                  maxPokemonPerTeam={draftState?.draftSettings?.pokemonPerTeam}
+                  scoringSystem={draftState?.draftSettings?.scoringSystem}
+                  tierConfig={draftState?.draftSettings?.tierConfig}
+                />
+              </EnhancedErrorBoundary>
+            ))}
           </div>
         )}
 
@@ -1686,7 +1694,7 @@ export default function DraftRoomPage() {
             isLive && activeTab !== 'board' && 'hidden md:grid'
           )}>
             <div className="lg:col-span-2">
-              <SpectatorMode
+              <ClockValue>{clock => <SpectatorMode
                 currentPhase={draftState?.status === 'waiting' ? 'setup' :
                              draftState?.status === 'paused' ? 'paused' :
                              draftState?.status === 'drafting' && !isAuctionDraft ? 'drafting' :
@@ -1696,7 +1704,7 @@ export default function DraftRoomPage() {
                   type: 'bid',
                   teamName: currentTeam?.name || 'Unknown',
                   pokemonName: auction.currentAuction.pokemon_name,
-                  timeRemaining: auction.auctionTimeRemaining,
+                  timeRemaining: clock.lotTimeRemaining,
                   paused: !!auction.auctionPausedAt
                 } : isUserTurn && draftState?.status === 'drafting' ? {
                   type: 'pick',
@@ -1705,7 +1713,7 @@ export default function DraftRoomPage() {
                 } : undefined}
                 recentActivity={recentActivity}
                 onRequestNotifications={() => setShowNotifications(true)}
-              />
+              />}</ClockValue>
             </div>
             <div className="lg:col-span-1">
               <AuctionNotifications
@@ -1731,18 +1739,18 @@ export default function DraftRoomPage() {
                 {auction.currentAuction ? (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     <div className="lg:col-span-2">
-                      <AuctionBiddingInterface
+                      <ClockValue>{clock => <AuctionBiddingInterface
                         currentAuction={auction.currentAuction}
                         pokemon={pokemon?.find(p => p.id === auction.currentAuction!.pokemon_id) || null}
                         userTeamId={draftState?.userTeamId}
                         teams={draftState?.teams || []}
-                        timeRemaining={auction.auctionTimeRemaining}
+                        timeRemaining={clock.lotTimeRemaining}
                         paused={!!auction.auctionPausedAt}
                         isUserTurn={true}
                         openSlots={userTeam ? Math.max(0, maxPicks - userTeam.picks.length) : 0}
                         minBid={showBudget ? 1 : 0}
                         onPlaceBid={auction.handlePlaceBid}
-                      />
+                      />}</ClockValue>
                     </div>
                     <div>
                       <AuctionTimer
@@ -1766,14 +1774,6 @@ export default function DraftRoomPage() {
                   />
                 )}
               </div>
-          </div>
-        )}
-
-        {/* Loading Notice */}
-        {!draftState && (
-          <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg px-3 py-2">
-            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-primary flex-shrink-0"></div>
-            Connecting to draft room...
           </div>
         )}
 
@@ -1880,34 +1880,22 @@ export default function DraftRoomPage() {
           isLive && activeTab !== 'pool' && 'hidden md:block'
         )}>
           <EnhancedErrorBoundary>
-            <PokemonGrid
-              pokemon={poolForGrid}
-              poolControls={{
-                value: poolFilters,
-                onChange: setPoolFilters,
-                availableTotal: availablePokemon.length,
-                summary: isLive && userTeam && !isSpectator && (
-                  <>
-                    {showBudget && <>{userTeam.budgetRemaining} pts · </>}
-                    {showBudget && budgetFeasibility != null && budgetFeasibility.maxAffordableCost < userTeam.budgetRemaining && budgetFeasibility.maxAffordableCost > 0 &&
-                      <span className="md:hidden">max {budgetFeasibility.maxAffordableCost} · </span>}
-                    {Math.max(0, maxPicks - userTeam.picks.length)} slots left
-                  </>
-                ),
-                canFilterAffordable: !!userTeam && showBudget && budgetFeasibility != null,
-                moveOptions,
-                onLearnsFocus: wantLearns,
-              }}
-              onViewDetails={needsSnapshot ? actions.handleViewDetails : pickAction === 'draft' ? actions.handleInitiateDraft : pickAction === 'nominate' ? handleSelectForNomination : actions.handleViewDetails}
-              onQuickDraft={undefined}
+            <RoomPool
+              pokemon={legalPokemon}
+              formatId={formatId}
+              availableTotal={availablePokemon.length}
+              summary={poolSummary}
+              canFilterAffordable={!!userTeam && showBudget && budgetFeasibility != null}
+              affordableCost={maxAffordable}
+              onViewDetails={openCard}
               onAddToWishlist={actions.handleAddToWishlist}
               onRemoveFromWishlist={actions.handleRemoveFromWishlist}
               onPreDraft={!isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !!draftState?.userTeamId && !isSpectator ? actions.handleSetPreDraft : undefined}
-              onClearPreDraft={!isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !!draftState?.userTeamId && !isSpectator ? (p) => { if (p.id === actions.preDraftPokemonId) actions.handleClearPreDraft() } : undefined}
+              onClearPreDraft={!isUserTurn && draftState?.status === 'drafting' && !isAuctionDraft && !!draftState?.userTeamId && !isSpectator ? clearPreDraftCard : undefined}
               preDraftPokemonId={actions.preDraftPokemonId}
               draftedPokemonIds={takenIds}
               wishlistPokemonIds={wishlistPokemonIds}
-              isLoading={pokemonLoading || !draftState}
+              isLoading={pokemonLoading}
               cardSize="md"
               showFilters={true}
               showCost={true}
@@ -2064,6 +2052,7 @@ export default function DraftRoomPage() {
       {/* Draft Room Tour */}
       <DraftTour />
     </div>
+    </RoomClock>
     </DraftRealtimeContext.Provider>
   )
 }

@@ -69,6 +69,8 @@ export interface DraftUIState {
     priceCaps?: PriceCap[]
     /** Server-owned pause/resume segments for the current turn (056). */
     turnClock?: TurnClockState | null
+    /** settings.formePricing as stored; read it with useFormePricing. */
+    formePricing?: unknown
   }
   timeRemaining: number
   draft: {

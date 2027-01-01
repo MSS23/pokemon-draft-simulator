@@ -1,6 +1,6 @@
 'use client'
 
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ATTACK_TYPES, DEFAULT_POOL_FILTERS, type PoolFilters } from './room-logic'
@@ -56,6 +56,8 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
     key => key !== 'query' && value[key] !== DEFAULT_POOL_FILTERS[key]
   ).length
   const active = filterCount > 0 || !!value.query || !!learnsText
+  // About 900 options: not again for every key typed in the search.
+  const moveOptionList = useMemo(() => moveOptions?.map(m => <option key={m.id} value={m.name} />), [moveOptions])
   const num = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? null : Number(s))
 
   return (
@@ -133,7 +135,7 @@ export const PoolQuickFilters = memo(function PoolQuickFilters({
               </button>
             )}
             <datalist id="pool-learns-moves">
-              {moveOptions?.map(m => <option key={m.id} value={m.name} />)}
+              {moveOptionList}
             </datalist>
             {learnsText && !value.learns && (
               <span id="pool-learns-hint" className="sr-only">Pick a move from the list to filter.</span>

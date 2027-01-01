@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo } from 'react'
+import { useCallback, useEffect, useRef, useMemo } from 'react'
 import { useDraftStore } from '@/stores/draftStore'
 import { selectUserWishlist } from '@/stores/selectors'
 import { WishlistService } from '@/lib/wishlist-service'
@@ -19,6 +19,27 @@ interface UseWishlistSyncOptions {
   enabled?: boolean
 }
 
+async function readDraftUuid(roomCode: string): Promise<string | null> {
+  if (!supabase) return null
+
+  const { data, error } = await supabase
+    .from('drafts')
+    .select('id')
+    .eq('room_code', roomCode)
+    .single()
+
+  if (error) {
+    log.error('Error loading draft UUID:', error)
+    return null
+  }
+
+  if (!data) {
+    return null
+  }
+
+  return (data as { id: string }).id
+}
+
 export function useWishlistSync({
   draftId,
   participantId,
@@ -34,34 +55,16 @@ export function useWishlistSync({
   )
   const userWishlist = useDraftStore(wishlistSelector)
   const channelRef = useRef<RealtimeChannel | null>(null)
-  const draftUuidRef = useRef<string | null>(null)
+  const draftUuidRef = useRef<Promise<string | null> | null>(null)
 
-  // Helper function to get draft UUID from room code
-  const getDraftUuid = async (roomCode: string): Promise<string | null> => {
-    // Return cached UUID if available
-    if (draftUuidRef.current) return draftUuidRef.current
-    if (!supabase) return null
-
-    const { data, error } = await supabase
-      .from('drafts')
-      .select('id')
-      .eq('room_code', roomCode)
-      .single()
-
-    if (error) {
-      log.error('Error loading draft UUID:', error)
-      return null
-    }
-
-    if (!data) {
-      return null
-    }
-
-    // Cache and return
-    const uuid = (data as { id: string }).id
-    draftUuidRef.current = uuid
-    return uuid
-  }
+  // The first load and the channel ask at the same moment: one read serves both. A failed read is not kept.
+  const getDraftUuid = useCallback((roomCode: string): Promise<string | null> => {
+    const reading = draftUuidRef.current ??= readDraftUuid(roomCode).catch(() => null).then(uuid => {
+      if (!uuid) draftUuidRef.current = null
+      return uuid
+    })
+    return reading
+  }, [])
 
   // Initialize wishlist data
   useEffect(() => {
@@ -110,7 +113,7 @@ export function useWishlistSync({
     }
 
     loadInitialWishlist()
-  }, [draftId, enabled, setWishlistItems])
+  }, [draftId, enabled, setWishlistItems, getDraftUuid])
 
   // Set up real-time subscription
   useEffect(() => {
@@ -123,7 +126,7 @@ export function useWishlistSync({
       try {
         // Refetch all wishlist items to ensure consistency
         if (!supabase || cancelled) return
-        const uuid = draftUuidRef.current || await getDraftUuid(draftId)
+        const uuid = await getDraftUuid(draftId)
         if (!uuid || cancelled) return
         const { data, error } = await supabase
           .from('wishlist_items')
@@ -238,7 +241,7 @@ export function useWishlistSync({
         channelRef.current = null
       }
     }
-  }, [draftId, enabled, setWishlistItems])
+  }, [draftId, enabled, setWishlistItems, getDraftUuid])
 
   // Helper functions for common operations
   const addToWishlist = async (pokemon: import('@/types').Pokemon) => {

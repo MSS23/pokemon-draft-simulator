@@ -6,9 +6,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatPokemonName, getPokemonCardClass, getTypeTextColor } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
-import { usePendingActionFeedback } from '@/hooks/useOptimisticUpdates'
 import { usePokemonImage } from '@/hooks/usePokemonImage'
-import { Clock, AlertCircle, Heart, Zap, Lock, Bookmark } from 'lucide-react'
+import { Heart, Zap, Lock, Bookmark } from 'lucide-react'
 
 interface PokemonCardProps {
   pokemon: Pokemon
@@ -67,13 +66,6 @@ const PokemonCard = ({
   className,
   draftedByTeamName,
 }: PokemonCardProps) => {
-  const { getPendingActionStatus } = usePendingActionFeedback()
-  const pendingPick = getPendingActionStatus('pick', pokemon.id.toString())
-  const pendingBid = getPendingActionStatus('bid', pokemon.id.toString())
-  const pendingNominate = getPendingActionStatus('nominate', pokemon.id.toString())
-  const isPending = !!(pendingPick || pendingBid || pendingNominate)
-  const pendingAction = pendingPick || pendingBid || pendingNominate
-
   const {
     imageUrl,
     isLoading,
@@ -145,9 +137,7 @@ const PokemonCard = ({
         isUnaffordable && 'opacity-75 border-orange-300 dark:border-orange-600',
         isUnsafe && !isUnaffordable && 'opacity-75 border-red-400 dark:border-red-500',
         !isDisabled && !isDrafted && 'cursor-pointer',
-        isPreDrafted && !isPending && 'ring-2 ring-purple-500/80 border-purple-400 dark:border-purple-500',
-        isPending && 'ring-4 ring-yellow-400/80 animate-pulse',
-        pendingAction?.status === 'failed' && 'ring-4 ring-red-400/80',
+        isPreDrafted && 'ring-2 ring-purple-500/80 border-purple-400 dark:border-purple-500',
         className
       )}
     >
@@ -163,26 +153,6 @@ const PokemonCard = ({
 
       {/* Card background — more translucent to let type color through */}
       <div className="absolute inset-0 bg-white/70 dark:bg-card/80" />
-
-      {/* Pending Action Indicator */}
-      {isPending && (
-        <div className="absolute top-2 left-2 z-10">
-          <div className={cn(
-            "flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium shadow-lg",
-            pendingAction?.status === 'pending' && "bg-yellow-100 text-yellow-800 border border-yellow-300",
-            pendingAction?.status === 'failed' && "bg-red-100 text-red-800 border border-red-300"
-          )}>
-            {pendingAction?.status === 'pending' && <Clock className="h-3 w-3 animate-spin" />}
-            {pendingAction?.status === 'failed' && <AlertCircle className="h-3 w-3" />}
-            <span>
-              {pendingPick && 'Picking...'}
-              {pendingBid && 'Bidding...'}
-              {pendingNominate && 'Nominating...'}
-              {pendingAction?.status === 'failed' && 'Failed'}
-            </span>
-          </div>
-        </div>
-      )}
 
       {/* Wishlist Button */}
       {showWishlistButton && !isDisabled && (

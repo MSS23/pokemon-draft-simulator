@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useEffect, type ReactNode } from 'react'
+import { useRef, useState, useEffect, useMemo, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Pokemon } from '@/types'
 import PokemonCard from './PokemonCard'
@@ -157,6 +157,9 @@ export default function VirtualizedPokemonGrid({
     return () => window.removeEventListener('resize', handleResize)
   }, [cardSize])
 
+  const drafted = useMemo(() => new Set(draftedPokemonIds), [draftedPokemonIds])
+  const queued = useMemo(() => new Set(wishlistPokemonIds), [wishlistPokemonIds])
+
   // Calculate row data - group Pokemon into rows
   const rows: Pokemon[][] = []
   for (let i = 0; i < pokemon.length; i += columnCount) {
@@ -234,8 +237,8 @@ export default function VirtualizedPokemonGrid({
                     onRemoveFromWishlist={onRemoveFromWishlist}
                     onPreDraft={onPreDraft}
                     onClearPreDraft={onClearPreDraft}
-                    isDrafted={draftedPokemonIds.includes(p.id)}
-                    isInWishlist={wishlistPokemonIds.includes(p.id)}
+                    isDrafted={drafted.has(p.id)}
+                    isInWishlist={queued.has(p.id)}
                     isPreDrafted={preDraftPokemonId === p.id}
                     isUnaffordable={
                       isTiered && tierConfig

@@ -2,24 +2,12 @@
  * Environment Configuration
  *
  * Centralized access to environment variables and feature flags.
- * Uses Zod for validation. Throws in production when required vars missing.
+ * Throws in production when required vars missing. No Zod here: the draft room imports this file.
  */
 
-import { z } from 'zod'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('Env')
-
-// Zod schema for required Supabase env vars
-const supabaseEnvSchema = z.object({
-  NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
-})
-
-const envResult = supabaseEnvSchema.safeParse({
-  NEXT_PUBLIC_SUPABASE_URL: (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim(),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim(),
-})
 
 export const env = {
   // Supabase
@@ -85,11 +73,10 @@ export function validateEnv(): { isValid: boolean; missing: string[] } {
     log.warn(`Optional environment variables not set: ${unset.join(', ')}`)
   }
 
-  if (envResult.success) {
-    return { isValid: true, missing: [] }
-  }
-
-  const missing = envResult.error.issues.map((i) => i.path.join('.'))
+  const missing: string[] = []
+  try { new URL(env.supabase.url) } catch { missing.push('NEXT_PUBLIC_SUPABASE_URL') }
+  if (!env.supabase.anonKey) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY')
+  if (missing.length === 0) return { isValid: true, missing }
 
   // Demo mode in development skips validation
   if (env.app.isDemoMode && env.app.isDevelopment) {

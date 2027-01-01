@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useDeferredValue, useRef, type ReactNode } from 'react'
+import { memo, useCallback, useState, useMemo, useDeferredValue, useRef, type ComponentProps, type ReactNode } from 'react'
 import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
 import { DEFAULT_POOL_FILTERS, type PoolFilters } from '@/components/draft/room/room-logic'
 import { POOL_SEARCH_ID, PoolQuickFilters, type PoolQuickFiltersProps } from '@/components/draft/room/PoolQuickFilters'
@@ -20,6 +20,7 @@ import { Slider } from '@/components/ui/slider'
 import { Search, SearchX, Filter, SortAsc, SortDesc, AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PokemonGridSkeleton } from '@/components/ui/loading-states'
+import { PoolCardsSkeleton } from '@/components/draft/room/RoomSkeleton'
 import VirtualizedPokemonGrid, { PoolCell } from './VirtualizedPokemonGrid'
 import { formatPokemonName } from '@/utils/pokemon'
 import { TierDefinition } from '@/types'
@@ -90,6 +91,73 @@ const SORT_OPTIONS: { value: string; label: string; sort: SortOption; direction:
   { value: 'speed-asc', label: 'Speed (Slow-Fast)', sort: 'speed', direction: 'asc' },
 ]
 
+/**
+ * The cards, virtualized above 100. Memo: a key typed in the search renders the grid twice, first for the
+ * field and then for the results, and only the second may reach the cards.
+ */
+const PoolCards = memo(function PoolCards(props: ComponentProps<typeof VirtualizedPokemonGrid>) {
+  const {
+    pokemon, onViewDetails, onQuickDraft, onAddToWishlist, onRemoveFromWishlist, onPreDraft, onClearPreDraft, preDraftPokemonId,
+    draftedPokemonIds, wishlistPokemonIds, cardSize = 'md', showCost, showStats, showWishlistButton, showQuickDraft,
+    budgetRemaining, maxAffordableCost, unsafeIds, draftedByTeamMap = {}, isTiered, tierConfig, tierUsage = {}, highlightedId,
+  } = props
+  if (pokemon.length > 100) return <VirtualizedPokemonGrid {...props} />
+
+  const drafted = new Set(draftedPokemonIds)
+  const queued = new Set(wishlistPokemonIds)
+  const gridCols = {
+    sm: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8',
+    md: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7',
+    lg: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'
+  }
+
+  return (
+    <div data-pool-grid className={cn(
+      'grid gap-2 sm:gap-3 md:gap-4 lg:gap-5 xl:gap-6',
+      'auto-rows-max',
+      gridCols[cardSize]
+    )}>
+      {pokemon.map((p) => (
+        <PoolCell key={p.id} id={p.id} highlighted={highlightedId === p.id}>
+        <PokemonCard
+          pokemon={p}
+          onViewDetails={onViewDetails}
+          onQuickDraft={onQuickDraft}
+          onAddToWishlist={onAddToWishlist}
+          onRemoveFromWishlist={onRemoveFromWishlist}
+          onPreDraft={onPreDraft}
+          onClearPreDraft={onClearPreDraft}
+          isDrafted={drafted.has(p.id)}
+          isInWishlist={queued.has(p.id)}
+          isPreDrafted={preDraftPokemonId === p.id}
+          isUnaffordable={
+            isTiered && tierConfig
+              ? (() => {
+                  const tier = getPokemonTier(p.cost, tierConfig.tiers)
+                  if (!tier) return true
+                  return (tierUsage[tier.name.toUpperCase()] || 0) >= tier.slotsPerTeam
+                })()
+              : budgetRemaining !== undefined && p.cost > budgetRemaining
+          }
+          isUnsafe={
+            !isTiered &&
+            maxAffordableCost !== undefined &&
+            (p.cost > maxAffordableCost || !!unsafeIds?.has(p.id)) &&
+            (budgetRemaining === undefined || p.cost <= budgetRemaining)
+          }
+          showCost={showCost}
+          showStats={showStats}
+          showWishlistButton={showWishlistButton}
+          showQuickDraft={showQuickDraft}
+          size={cardSize}
+          draftedByTeamName={draftedByTeamMap[p.id]}
+        />
+        </PoolCell>
+      ))}
+    </div>
+  )
+})
+
 export default function PokemonGrid({
   pokemon,
   onViewDetails,
@@ -141,13 +209,13 @@ export default function PokemonGrid({
 
   const sortValue = `${sortBy}-${sortDirection}`
 
-  const handleSortChange = (value: string) => {
+  const handleSortChange = useCallback((value: string) => {
     const option = SORT_OPTIONS.find(o => o.value === value)
     if (option) {
       setSortBy(option.sort)
       setSortDirection(option.direction)
     }
-  }
+  }, [])
 
   // Clear all filters and sorting
   const clearAllFilters = () => {
@@ -354,10 +422,10 @@ export default function PokemonGrid({
     return [...wishlisted, ...rest]
   }, [filteredAndSortedPokemon, wishlistPokemonIds])
 
-  const availableCount = useMemo(() =>
-    displayPokemon.filter(p => !draftedPokemonIds.includes(p.id)).length,
-    [displayPokemon, draftedPokemonIds]
-  )
+  const availableCount = useMemo(() => {
+    const drafted = new Set(draftedPokemonIds)
+    return displayPokemon.filter(p => !drafted.has(p.id)).length
+  }, [displayPokemon, draftedPokemonIds])
 
   const { availableTotal: _total, summary: _summary, ...quickFilters } = poolControls ?? ({} as NonNullable<typeof poolControls>)
   const poolFiltered = !!poolControls && (activeFilterCount > 0 ||
@@ -379,13 +447,24 @@ export default function PokemonGrid({
   })
   const highlighted = highlightedId ? byId(highlightedId) : undefined
 
-  const gridCols = {
-    sm: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8',
-    md: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7',
-    lg: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'
-  }
+  // Kept between keys typed in the search: a closed Select still renders its 14 options.
+  const inRoom = !!poolControls
+  const sortControl = useMemo(() => (
+    <Select value={sortValue} onValueChange={handleSortChange}>
+      <SelectTrigger aria-label="Sort Pokémon" className={inRoom ? "h-11 w-[7.25rem] md:w-[155px]" : "h-12 w-full sm:w-[180px]"}>
+        <SelectValue placeholder="Sort by..." />
+      </SelectTrigger>
+      <SelectContent>
+        {SORT_OPTIONS.map(option => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ), [sortValue, handleSortChange, inRoom])
 
-  if (isLoading) {
+  if (isLoading && !poolControls) {
     return (
       <div className={cn('space-y-4', className)}>
         <div className="space-y-4">
@@ -404,21 +483,6 @@ export default function PokemonGrid({
     )
   }
 
-  const sortControl = (
-    <Select value={sortValue} onValueChange={handleSortChange}>
-      <SelectTrigger aria-label="Sort Pokémon" className={poolControls ? "h-11 w-[7.25rem] md:w-[155px]" : "h-12 w-full sm:w-[180px]"}>
-        <SelectValue placeholder="Sort by..." />
-      </SelectTrigger>
-      <SelectContent>
-        {SORT_OPTIONS.map(option => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-
   return (
     <div className={cn(poolControls ? 'space-y-2' : 'space-y-4 md:space-y-5 lg:space-y-6', className)}>
       {poolControls && (
@@ -426,7 +490,7 @@ export default function PokemonGrid({
           <h2 className="font-semibold">
             <span className="max-md:sr-only">Pokémon pool</span><span aria-hidden="true" className="md:hidden">Pool</span>
             <span role="status" className="ml-2 font-normal text-muted-foreground">
-              {poolControls.availableTotal} available
+              {isLoading ? 'Loading…' : `${poolControls.availableTotal} available`}
               {poolFiltered && <span className="ml-2 font-semibold text-foreground">Filtered: {availableCount}</span>}
             </span>
           </h2>
@@ -707,8 +771,8 @@ export default function PokemonGrid({
       {/* Pokemon Grid - Virtualized for large lists */}
       <span role="status" className="sr-only">{highlighted ? `${formatPokemonName(highlighted.name)}, ${highlighted.cost} points` : ''}</span>
       <div ref={boxRef} tabIndex={-1} className="focus-visible:outline-none focus-visible:ring-0">
-      {displayPokemon.length > 100 ? (
-        <VirtualizedPokemonGrid
+      {isLoading ? <PoolCardsSkeleton /> : (
+        <PoolCards
           highlightedId={highlightedId}
           pokemon={displayPokemon}
           onViewDetails={onViewDetails}
@@ -733,54 +797,10 @@ export default function PokemonGrid({
           tierConfig={tierConfig}
           tierUsage={tierUsage}
         />
-      ) : (
-        <div data-pool-grid className={cn(
-          'grid gap-2 sm:gap-3 md:gap-4 lg:gap-5 xl:gap-6',
-          'auto-rows-max',
-          gridCols[cardSize]
-        )}>
-          {displayPokemon.map((p) => (
-            <PoolCell key={p.id} id={p.id} highlighted={highlightedId === p.id}>
-            <PokemonCard
-              pokemon={p}
-              onViewDetails={onViewDetails}
-              onQuickDraft={onQuickDraft}
-              onAddToWishlist={onAddToWishlist}
-              onRemoveFromWishlist={onRemoveFromWishlist}
-              onPreDraft={onPreDraft}
-              onClearPreDraft={onClearPreDraft}
-              isDrafted={draftedPokemonIds.includes(p.id)}
-              isInWishlist={wishlistPokemonIds.includes(p.id)}
-              isPreDrafted={preDraftPokemonId === p.id}
-              isUnaffordable={
-                isTiered && tierConfig
-                  ? (() => {
-                      const tier = getPokemonTier(p.cost, tierConfig.tiers)
-                      if (!tier) return true
-                      return (tierUsage[tier.name.toUpperCase()] || 0) >= tier.slotsPerTeam
-                    })()
-                  : budgetRemaining !== undefined && p.cost > budgetRemaining
-              }
-              isUnsafe={
-                !isTiered &&
-                maxAffordableCost !== undefined &&
-                (p.cost > maxAffordableCost || !!unsafeIds?.has(p.id)) &&
-                (budgetRemaining === undefined || p.cost <= budgetRemaining)
-              }
-              showCost={showCost}
-              showStats={showStats}
-              showWishlistButton={showWishlistButton}
-              showQuickDraft={showQuickDraft}
-              size={cardSize}
-              draftedByTeamName={draftedByTeamMap[p.id]}
-            />
-            </PoolCell>
-          ))}
-        </div>
       )}
       </div>
 
-      {displayPokemon.length === 0 && (
+      {displayPokemon.length === 0 && !isLoading && (
         <div className="flex flex-col items-center rounded-xl border border-dashed bg-muted/30 px-6 py-12 text-center">
           <SearchX className="mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
           <h3 className="font-semibold text-foreground">No Pokemon match these filters</h3>

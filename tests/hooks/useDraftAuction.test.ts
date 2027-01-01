@@ -43,13 +43,20 @@ vi.mock('@/lib/supabase', () => ({
 }))
 
 import { useDraftAuction } from '@/hooks/useDraftAuction'
+import { useLotClock } from '@/hooks/useLotClock'
 import { auctionNominatorTeamId } from '@/utils/draft'
 
 const team = (n: number) => ({ id: `t${n}`, name: `Team P${n}`, userName: `p${n}`, draftOrder: n, picks: [], budgetRemaining: 100, pickCosts: [] })
 const teams = [team(1), team(2), team(3)]
 const sableye = { id: 'a5', pokemon_id: '302', pokemon_name: 'Sableye', nominated_by: 't1', current_bid: 10, current_bidder: 't1', auction_end: new Date(Date.now() + 30_000).toISOString(), status: 'active' as const }
 
-const render = () => renderHook(({ draftStatus }) => useDraftAuction({
+/** The lot and its clock, put together as RoomClock does. */
+const useLot = (params: Parameters<typeof useDraftAuction>[0]) => {
+  const auction = useDraftAuction(params)
+  return { ...auction, auctionTimeRemaining: useLotClock(auction.currentAuction, auction.auctionPausedAt) }
+}
+
+const render = () => renderHook(({ draftStatus }) => useLot({
   isAuctionDraft: true, roomCode: 'ABCDEF', userId: 'u2', draftStatus, currentTurn: 7,
   teams, userTeam: teams[1], selectedPokemon: null, setSelectedPokemon: () => {},
 }), { initialProps: { draftStatus: 'drafting' as 'drafting' | 'paused' } })
@@ -259,7 +266,7 @@ describe('closing a lot and pausing', () => {
 describe('the clock while the draft is paused', () => {
   const at = (ms: number) => new Date(Date.now() + ms).toISOString()
   type Props = { draftStatus: 'drafting' | 'paused'; turnPausedAt?: string }
-  const open = (initialProps: Props) => renderHook((p: Props) => useDraftAuction({
+  const open = (initialProps: Props) => renderHook((p: Props) => useLot({
     isAuctionDraft: true, roomCode: 'ABCDEF', userId: 'u2', currentTurn: 7, ...p,
     teams, userTeam: teams[1], selectedPokemon: null, setSelectedPokemon: () => {},
   }), { initialProps })
