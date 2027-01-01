@@ -11,6 +11,7 @@ import PokemonDetailsModal from '@/components/pokemon/PokemonDetailsModal'
 import { Search, Filter, Eye, Users } from 'lucide-react'
 import { Pokemon } from '@/types'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
+import { cn } from '@/lib/utils'
 import { WaiverService } from '@/lib/waiver-service'
 
 interface SpectatorDraftGridProps {
@@ -188,9 +189,10 @@ export default memo(function SpectatorDraftGrid({ draftId, customFormatId, forma
 
           {/* Pokemon Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 max-h-96 overflow-y-auto">
-            {(showAll ? filteredPokemon : filteredPokemon.slice(0, FIRST_CARDS)).map((pokemon) => (
+            {(showAll ? filteredPokemon : filteredPokemon.slice(0, FIRST_CARDS)).map((pokemon, i) => (
               // Cards outside the scroll box are not styled, painted or animated; the clip margin keeps the hover lift whole.
-              <div key={pokemon.id} className="relative h-[200px] [content-visibility:auto] [overflow-clip-margin:40px]">
+              // The first ones always are, or their lazy sprites would not load before the pool is on screen.
+              <div key={pokemon.id} className={cn('relative h-[200px]', i >= FIRST_CARDS && '[content-visibility:auto] [overflow-clip-margin:40px]')}>
                 <PokemonCard
                   pokemon={pokemon}
                   onViewDetails={handleViewDetails}

@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { 
   Eye, 
   Users, 
@@ -236,8 +235,8 @@ export default function SpectatorMode({
               <p>{currentPhase === 'setup' ? 'Waiting for the host to start the draft.' : 'No recent activity'}</p>
             </div>
           ) : (
-            <ScrollArea className={cn(
-              'transition-all duration-300',
+            <div tabIndex={0} role="region" aria-label="Recent activity" className={cn(
+              'overflow-y-auto transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               isExpanded ? 'h-64' : 'h-32'
             )}>
               <div className="space-y-1">
@@ -268,7 +267,7 @@ export default function SpectatorMode({
                   </div>
                 ))}
               </div>
-            </ScrollArea>
+            </div>
           )}
         </div>
 
