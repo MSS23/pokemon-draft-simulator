@@ -33,6 +33,7 @@ describe('mock board practice controls', () => {
     expect(screen.getByText('Your team (0/6)')).toBeVisible()
     const confirm = within(screen.getByRole('group', { name: 'Confirm pick' }))
     expect(confirm.getByText(/70 pts left/)).toBeVisible()
+    expect(screen.queryByText(/online/i)).toBeNull() // bots are not players who can be away
     fireEvent.click(confirm.getByRole('button', { name: 'Confirm pick' }))
     expect(screen.getByText('Your team (1/6)')).toBeVisible()
     expect(search).toHaveValue('')

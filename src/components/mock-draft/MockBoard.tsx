@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { HotkeyHelp } from '@/components/draft/room/HotkeyHelp'
-import { PresenceRow } from '@/components/draft/room/PresenceRow'
 import { TeamNeeds } from '@/components/draft/room/TeamNeeds'
 import { usePoolKeyboard } from '@/hooks/useDraftHotkeys'
 import { useTurnTitleFlash } from '@/hooks/useTurnTitleFlash'
@@ -282,14 +281,8 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
     <div ref={board} data-mock-board className="space-y-3">
       {notice && <p className="rounded-xl border bg-muted/50 px-4 py-2 text-sm">{notice}</p>}
 
-      {/* Everyone is on this device: bots are always here, you are while the page is open. */}
-      {!done && (
-        <PresenceRow
-          rows={state.teams.map((team, i) => ({ teamId: String(i), name: team.name, presence: 'online', isViewer: false, onClock: i === seat }))}
-        />
-      )}
-
       <div className="sticky top-[var(--app-header-height,56px)] z-20 space-y-2 bg-background py-2">
+        <div className="relative">
         <div
           role="status"
           aria-live="polite"
@@ -308,7 +301,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
               <p className="text-xs text-muted-foreground" data-testid="picks-until-turn">{untilMine === 1 ? '1 pick until your turn' : `${untilMine} picks until your turn`}</p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <div className={cn('flex shrink-0 items-center gap-1 sm:gap-2', pendingMon && 'invisible')}>
             {!state.tiers && <span className="text-sm tabular-nums lg:hidden">{userTeam.budgetRemaining} pts</span>}
             {userTurn && timer > 0 && <Badge variant="outline" aria-label="Seconds left">{secondsLeft}s</Badge>}
             {roster.length > 0 && (
@@ -320,6 +313,27 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
             {onQuit && <Button variant="ghost" size="sm" className="h-11 px-2" aria-expanded={confirmQuit} onClick={() => setConfirmQuit((v) => !v)}>Quit</Button>}
           </div>
         </div>
+        {/* Over the turn box, so the list below stays where the visitor tapped it. */}
+        {pendingMon && (
+          <div ref={confirmBox} tabIndex={-1} role="group" aria-label="Confirm pick" aria-describedby="confirm-pick-text" className="absolute inset-x-0 top-0 z-10 flex min-h-full items-center justify-between gap-2 rounded-xl border border-primary bg-card px-3 py-2 max-[359px]:px-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <PokemonSprite pokemonId={pendingMon.id} pokemonName={pendingMon.name} className="h-9 w-9 shrink-0 object-contain max-sm:hidden" lazy={false} />
+              <p id="confirm-pick-text" className="min-w-0 break-words text-xs leading-tight sm:text-sm">
+                Draft <strong>{formatPokemonName(pendingMon.name)}</strong> for {priceLabel(pendingMon.cost)}
+                {!state.tiers && <span className="text-muted-foreground"> · {userTeam.budgetRemaining - pendingMon.cost} pts left</span>}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {timer > 0 && <Badge variant="outline" aria-label="Seconds left">{secondsLeft}s</Badge>}
+              <Button variant="outline" size="sm" className="h-11 max-[359px]:px-2" onClick={() => {
+                setPending(null)
+                poolScroll.current?.querySelector<HTMLElement>(`[data-pool-id="${pendingMon.id}"] button`)?.focus({ preventScroll: true })
+              }}>Cancel</Button>
+              <Button size="sm" className="h-11 max-[359px]:px-2" onClick={confirmPick}>Confirm pick</Button>
+            </div>
+          </div>
+        )}
+        </div>
 
         {confirmQuit && onQuit && (
           <div role="group" aria-label="Quit mock draft" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/60 px-3 py-2">
@@ -327,25 +341,6 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
             <div className="flex gap-2">
               <Button variant="outline" size="sm" className="h-11" onClick={() => setConfirmQuit(false)}>Keep drafting</Button>
               <Button variant="destructive" size="sm" className="h-11" onClick={onQuit}>Quit draft</Button>
-            </div>
-          </div>
-        )}
-
-        {pendingMon && (
-          <div ref={confirmBox} tabIndex={-1} role="group" aria-label="Confirm pick" aria-describedby="confirm-pick-text" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-primary/5 px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <PokemonSprite pokemonId={pendingMon.id} pokemonName={pendingMon.name} className="h-9 w-9 object-contain" lazy={false} />
-              <p id="confirm-pick-text" className="min-w-0 break-words text-sm">
-                Draft <strong>{formatPokemonName(pendingMon.name)}</strong> for {priceLabel(pendingMon.cost)}
-                {!state.tiers && <span className="text-muted-foreground"> · {userTeam.budgetRemaining - pendingMon.cost} pts left</span>}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="h-11" onClick={() => {
-                setPending(null)
-                poolScroll.current?.querySelector<HTMLElement>(`[data-pool-id="${pendingMon.id}"] button`)?.focus({ preventScroll: true })
-              }}>Cancel</Button>
-              <Button size="sm" className="h-11" onClick={confirmPick}>Confirm pick</Button>
             </div>
           </div>
         )}

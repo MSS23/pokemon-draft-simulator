@@ -72,6 +72,25 @@ test('the header menus load on demand, open on the first tap and can be left aga
   await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused()
 })
 
+for (const width of [320, 390, 1280]) {
+  test(`choosing a Pokemon in the mock draft does not move the list at ${width}`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await blockRemote(page, baseURL)
+    await page.goto('/mock-draft?quick=1', { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => localStorage.getItem('mock-draft:v1'), null, { timeout: 20_000 })
+    const row = page.getByRole('button', { name: /^Draft / }).first()
+    const before = (await row.boundingBox())!.y
+    await row.click()
+    const box = page.getByRole('group', { name: 'Confirm pick' })
+    await expect(box).toBeVisible()
+    expect((await row.boundingBox())!.y).toBeCloseTo(before, 0)
+    const views = page.getByRole('group', { name: 'Mock draft views' })
+    const edge = (await box.boundingBox())!
+    if (await views.isVisible()) expect(edge.y + edge.height).toBeLessThanOrEqual((await views.boundingBox())!.y)
+    await page.screenshot({ path: `${process.env.GATE_ARTIFACTS}/screenshots/mock-confirm-${width}.png` })
+  })
+}
+
 test('the first wizard step keeps its button clear of the phone nav, signed out', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await blockRemote(page, baseURL)

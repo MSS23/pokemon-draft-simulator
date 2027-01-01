@@ -19,7 +19,7 @@ const SCREENS: { name: string; path: string; ready: string; mock: (page: Page) =
   { name: 'about', path: '/about', ready: 'h1', mock: none },
   { name: 'formats', path: '/formats/vgc-reg-md', ready: 'h1', mock: none },
   { name: 'demo', path: '/demo/pallet-town', ready: 'table, [data-vs-banner], h2', mock: none },
-  { name: 'mock-quick', path: '/mock-draft?quick=1', ready: 'text=/Your roster|Your team|On the clock/i', mock: none },
+  { name: 'mock-quick', path: '/mock-draft?quick=1', ready: 'text=/^Your pick$/', mock: none },
   { name: 'league-home', path: LEAGUE, ready: '[data-vs-banner]', mock: league, signedIn: true },
   { name: 'league-teams', path: `${LEAGUE}/teams`, ready: '[data-slant-roster]', mock: league, signedIn: true },
   { name: 'league-team', path: `${LEAGUE}/team/${MY_TEAM}`, ready: '[data-slant-roster]', mock: league, signedIn: true },
