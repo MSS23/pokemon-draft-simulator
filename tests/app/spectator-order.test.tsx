@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import SpectateRoomPage from '@/app/spectate/[id]/page'
 
 const mocks = vi.hoisted(() => ({ room: vi.fn() }))
+vi.mock('@/hooks/usePokemon', () => ({ usePokemonIndexById: () => ({}) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useParams: () => ({ id: 'ABC123' }) }))
 vi.mock('@/hooks/useDraftRealtime', () => ({ useDraftStateWithRealtime: mocks.room }))
 vi.mock('@/lib/draft-picks-service', () => ({ fetchMakeupQueue: async () => ['blue'] }))

@@ -8,6 +8,7 @@ import { PrepWorkspace, type PrepPick } from '@/components/prep/PrepWorkspace'
 import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { DraftService, type DraftState } from '@/lib/draft-service'
 import { createLogger } from '@/lib/logger'
 import { UserSessionService } from '@/lib/user-session'
@@ -23,6 +24,8 @@ export default function DraftPrepPage() {
   const params = useParams()
   const id = (params.id as string) ?? ''
   const { user } = useAuth()
+  // Starts the catalogue now: the workspace needs it as soon as the rest has loaded.
+  usePokemonIndexById()
 
   const [state, setState] = useState<DraftState | null>(null)
   const [sessionId, setUserId] = useState<string | null>(null)

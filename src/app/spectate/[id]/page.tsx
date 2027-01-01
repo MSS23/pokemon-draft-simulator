@@ -18,6 +18,7 @@ import { ArrowLeft, Eye, RefreshCw, Monitor } from "lucide-react";
 import { useDraftStateWithRealtime } from "@/hooks/useDraftRealtime";
 import { ConnectionPill } from "@/components/draft/ConnectionStatus";
 import { useRoomConnection } from "@/hooks/useRoomConnection";
+import { usePokemonIndexById } from "@/hooks/usePokemon";
 import SpectatorDraftGrid from "@/components/spectator/SpectatorDraftGrid";
 import SpectatorMode from "@/components/draft/SpectatorMode";
 import TeamRoster from "@/components/team/TeamRoster";
@@ -29,6 +30,8 @@ import type { DraftEvent } from "@/lib/draft-realtime";
 export default function SpectateRoomPage() {
   const params = useParams();
   const router = useRouter();
+  // Starts the catalogue now: the rosters need it as soon as the draft has loaded.
+  usePokemonIndexById();
   const roomCode = (params.id as string)?.toLowerCase();
 
   // Validate room code format (should be 6 characters, not a UUID)

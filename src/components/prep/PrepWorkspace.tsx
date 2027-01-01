@@ -58,7 +58,8 @@ const GameNotebook = dynamic(() => import('./GameNotebook').then(m => m.GameNote
 /** Notes under this key that may not have reached the account yet: their tab must mount, because mounting sends them. */
 function hasUnsent(prefix: string): boolean {
   try {
-    return Object.keys(localStorage).some(k => k.startsWith(prefix) && !localStorage.getItem(k)?.includes('"dirty":false'))
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+      .some(k => k.startsWith(prefix) && !localStorage.getItem(k)?.includes('"dirty":false'))
   } catch { return false }
 }
 

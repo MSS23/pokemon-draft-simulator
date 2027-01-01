@@ -7,6 +7,7 @@ import { PrepWorkspace, type PrepPick } from '@/components/prep/PrepWorkspace'
 import { Button } from '@/components/ui/button'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePokemonIndexById } from '@/hooks/usePokemon'
 import { loadFormatId } from '@/lib/league-format'
 import { LeagueService } from '@/lib/league-service'
 import { nextOpponent } from '@/lib/league-schedule-view'
@@ -34,6 +35,8 @@ export default function PrepPage() {
   const router = useRouter()
   const leagueId = params.id as string
   const { user } = useAuth()
+  // Starts the catalogue now: the workspace needs it as soon as the rest has loaded.
+  usePokemonIndexById()
 
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [schedule, setSchedule] = useState<Schedule>([])
@@ -52,14 +55,14 @@ export default function PrepPage() {
         if (!uid) {
           try { uid = (await UserSessionService.getOrCreateSession()).userId } catch { /* guest without a session */ }
         }
-        const [leagueData, scheduleData] = await Promise.all([
-          LeagueService.getLeague(leagueId),
+        const leagueRead = LeagueService.getLeague(leagueId)
+        const [leagueData, scheduleData, draftFormat] = await Promise.all([
+          leagueRead,
           LeagueService.getFullSchedule(leagueId),
+          leagueRead.then(found => found && loadFormatId(found)),
         ])
         if (cancelled) return
         if (!leagueData) { setNotFound(true); return }
-        const draftFormat = await loadFormatId(leagueData)
-        if (cancelled) return
         setUserId(uid ?? null)
         setLeague(leagueData)
         setSchedule(scheduleData)

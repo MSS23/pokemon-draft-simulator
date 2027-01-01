@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
 // K-05: a non-room-code id disables the realtime hook, so isLoading never clears; the page must show the error.
+vi.mock('@/hooks/usePokemon', () => ({ usePokemonIndexById: () => ({}) }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: '00000000-0000-0000-0000-000000000000' }),
   useRouter: () => ({ push: vi.fn() }),

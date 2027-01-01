@@ -81,7 +81,8 @@ const TeamRoster = memo(function TeamRoster({
           <div className="flex items-center gap-1.5 min-w-0">
             <PokeballIcon size="sm" color={teamColor.hex} className="flex-shrink-0" />
             {isCurrentTeam && showTurnIndicator && (
-              <Crown className="h-4 w-4 text-yellow-500 flex-shrink-0 animate-pulse" />
+              // The span pulses, not the icon: an animated <svg> keeps the main thread busy on every frame.
+              <span className="flex-shrink-0 animate-pulse"><Crown className="h-4 w-4 text-yellow-500" /></span>
             )}
             <span className="font-bold text-sm truncate">{team.name}</span>
             {isUserTeam && (

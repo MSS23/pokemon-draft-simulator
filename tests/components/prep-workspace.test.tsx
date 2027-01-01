@@ -55,6 +55,9 @@ vi.mock('@/lib/draft-service', () => ({ DraftService: { getDraftState: (id: stri
 import DraftPrepPage from '@/app/draft/[id]/prep/page'
 import { PrepWorkspace } from '@/components/prep/PrepWorkspace'
 
+/** The first use of a tab also loads its module. */
+const TAB_CODE = { timeout: 10_000 }
+
 const renderPage = () =>
   render(<QueryClientProvider client={new QueryClient()}><DraftPrepPage /></QueryClientProvider>)
 
@@ -62,6 +65,8 @@ const selected = (label: string) => {
   const select = screen.getByLabelText(label) as HTMLSelectElement
   return select.options[select.selectedIndex].text
 }
+
+vi.setConfig({ testTimeout: 20_000 })
 
 describe('/draft/[id]/prep (no league)', () => {
   beforeEach(() => { localStorage.clear(); nav.search = ''; getDraftState.mockClear() })
@@ -108,6 +113,45 @@ describe('/draft/[id]/prep (no league)', () => {
   })
 })
 
+describe('tools that load with their tab', () => {
+  const rosters = [
+    { id: 'p1', teamId: 't1', pokemonId: '445', pokemonName: 'Garchomp' },
+    { id: 'p2', teamId: 't2', pokemonId: '727', pokemonName: 'Incineroar' },
+  ]
+  const loadPicks = async () => rosters
+  const open = async () => {
+    nav.search = 'team=t1&opponent=t2'
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PrepWorkspace teams={[{ id: 't1', name: 'Alpha' }, { id: 't2', name: 'Bravo' }]} storeKey="prep:l1:user_a" loadPicks={loadPicks} basePath="/prep" needTeamsText="" />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Matchup overview')
+  }
+  const go = async (name: string) => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name }))
+  }
+  beforeEach(() => { localStorage.clear() })
+
+  it('Practice mounts when opened and then keeps its state behind other tabs', async () => {
+    await open()
+    expect(screen.queryByText(/^Practice · Turn/)).toBeNull()
+    await go('Practice')
+    expect(await screen.findByText(/^Practice · Turn 1/, {}, TAB_CODE)).toBeVisible()
+    await go('Speed tiers')
+    expect(await screen.findByRole('tab', { name: 'Speed tiers', selected: true })).toBeTruthy()
+    expect(screen.getByText(/^Practice · Turn 1/)).toBeInTheDocument()
+  })
+
+  it.each([[true, 1], [false, 0]])('notes saved on this device with dirty=%s mount their tab at once: %i', async (dirty, count) => {
+    localStorage.setItem('prep:l1:user_a:practice:t1:t2', JSON.stringify({ book: { value: { field: ['', '', '', ''], actions: [{}, {}, {}, {}], history: [], note: 'x' } }, version: 1, dirty }))
+    await open()
+    if (count) expect(await screen.findByText(/^Practice · Turn/, {}, TAB_CODE)).toBeInTheDocument()
+    else expect(screen.queryByText(/^Practice · Turn/)).toBeNull()
+  })
+})
+
 describe('switching account while the workspace stays open on the same matchup', () => {
   const teams = [{ id: 't1', name: 'Alpha' }, { id: 't2', name: 'Bravo' }]
   const rosters = [
@@ -147,7 +191,7 @@ describe('switching account while the workspace stays open on the same matchup',
     nav.search = `team=t1&opponent=t2&tab=${tab}`
     const { rerender } = render(as('user_a'))
     // The tab's own code loads when it opens.
-    await waitFor(() => { expect(visiblePanel().getByText('My team (Showdown)')).toBeTruthy(); field() })
+    await waitFor(() => { expect(visiblePanel().getByText('My team (Showdown)')).toBeTruthy(); field() }, TAB_CODE)
     type(field())
     rerender(as('user_a'))
     expect(field()).toHaveValue(SECRET) // an ordinary re-render keeps the edit

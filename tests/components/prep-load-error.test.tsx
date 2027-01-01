@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 // Stable like Next's router: the page's load effect depends on it.
 const router = vi.hoisted(() => ({ replace: () => {}, push: () => {} }))
+vi.mock('@/hooks/usePokemon', () => ({ usePokemonIndexById: () => ({}) }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'league-1' }),
   useRouter: () => router,
