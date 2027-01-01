@@ -18,11 +18,14 @@ import { Generations } from '@smogon/calc'
 import type { StatKey } from '@/lib/matchup-calc'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { parsePokePaste, toPokePaste } from '@/lib/pokepaste-parser'
+import { matchMon, readName } from './build-items'
 import { expandHiddenPower } from './flags'
 import { STAT_RULES, type Investment, type PrepRules, type StatSystem } from './format-rules'
 import { toId } from './ids'
 import { convertInvestment, equivalentSpread, evToSp, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
 import type { PrepData, PrepMon } from './types'
+
+export { matchMon }
 
 export const MAX_CHOSEN = 6
 export const MAX_BRING = 4
@@ -123,8 +126,8 @@ export function readBuild(raw: unknown, rules: PrepRules): BuildState {
       const o = s as Record<string, unknown>
       const tera = teraType(o.tera)
       sets[id] = {
-        item: typeof o.item === 'string' ? o.item.slice(0, 60) : '',
-        ability: typeof o.ability === 'string' ? o.ability.slice(0, 60) : '',
+        item: readName(o.item),
+        ability: readName(o.ability),
         nature: typeof o.nature === 'string' && NATURE_NAMES.includes(o.nature) ? o.nature : undefined,
         // A total over the cap is kept (validateSet flags it, the tabs ignore it).
         ...readSpread(o, from, rules),
@@ -230,19 +233,6 @@ export function pastedInvestment({ evs, ivs, statSystem }: Pick<PokemonSet, 'evs
   const total = investedTotal(invest)
   if (total <= rules.total) return { invest, note: 'EVs converted to Stat Points ((EV + 4) / 8)' }
   return { invest, note: `EVs converted to Stat Points ((EV + 4) / 8): ${total} SP, over ${rules.total}, fix it before the calc uses it` }
-}
-
-/** Roster Pokemon a pasted species name refers to: exact match, then a single unambiguous form. */
-export function matchMon<M extends Pick<PrepMon, 'name'>>(species: string, mons: M[]): M | undefined {
-  const id = toId(species)
-  if (!id) return undefined
-  const exact = mons.filter(m => toId(m.name) === id)
-  if (exact.length) return exact.length === 1 ? exact[0] : undefined
-  // Only allow a form boundary. Mew must never match Mewtwo.
-  const baseOf = (base: string, form: string) => form.split(/[- ]/).some((_, i, parts) =>
-    i > 0 && toId(parts.slice(0, i).join('')) === base)
-  const forms = mons.filter(m => baseOf(id, m.name) || baseOf(toId(m.name), species))
-  return forms.length === 1 ? forms[0] : undefined
 }
 
 export interface ImportResult {

@@ -25,19 +25,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { LeagueStatsService } from '@/lib/league-stats-service'
 import { MatchKOService } from '@/lib/match-ko-service'
-import { TeamIdentityModal } from '@/components/league/TeamIdentityModal'
-import { AIAccessControl } from '@/lib/ai-access-control'
 import { LoadingScreen } from '@/components/ui/loading-states'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuth } from '@/contexts/AuthContext'
 import { useViewerId } from '@/hooks/useViewerId'
 // UserSessionService used for guest ID fallback
 import { SlantedRoster } from '@/components/pokemon/SlantedTypePanel'
 import { useRosterNotes } from '@/components/draft/hq/useRosterNotes'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { getPrepRules } from '@/lib/prep/format-rules'
 import { matchupNotesKey, sanitizeNotes } from '@/lib/prep/matchup-doc'
-import { matchMon, readBuild } from '@/lib/prep/team-builder'
+import { buildItems, matchMon } from '@/lib/prep/build-items'
 import { pickPrice } from '@/lib/trade-rules'
 import {
   ArrowLeft,
@@ -72,6 +68,7 @@ const log = createLogger('LeagueTeamPage')
 
 type ViewerRole = 'owner' | 'opponent' | 'spectator'
 
+const TeamIdentityModal = dynamic(() => import('@/components/league/TeamIdentityModal').then(m => m.TeamIdentityModal), { ssr: false })
 const SpreadConverter = dynamic(() => import('@/components/prep/build/SpreadConverter').then(m => m.SpreadConverter))
 
 export default function TeamDetailPage() {
@@ -92,9 +89,10 @@ export default function TeamDetailPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
-  const [canAnalyzeTeams, setCanAnalyzeTeams] = useState(false)
-  const [accessChecked, setAccessChecked] = useState(false)
-  const [viewerRole, setViewerRole] = useState<ViewerRole>('spectator')
+  const [league, setLeague] = useState<Awaited<ReturnType<typeof LeagueService.getLeague>>>(null)
+  const viewerRole: ViewerRole = !authUser || !team ? 'spectator'
+    : team.ownerId === authUser.id ? 'owner'
+    : league?.teams.some(t => t.ownerId === authUser.id) ? 'opponent' : 'spectator'
   const [identityModalOpen, setIdentityModalOpen] = useState(false)
 
   // Owner only: saved where Matchup Prep reads pasted sets, so an import survives a reload and seeds Build.
@@ -120,14 +118,6 @@ export default function TeamDetailPage() {
     result: 'W' | 'L' | 'D'
   }>>([])
 
-  // Only for the league header and tabs: the team page still works when this read fails.
-  const [league, setLeague] = useState<Awaited<ReturnType<typeof LeagueService.getLeague>>>(null)
-  useEffect(() => {
-    let cancelled = false
-    LeagueService.getLeague(leagueId).then(found => { if (!cancelled) setLeague(found) }).catch(err => log.error('Failed to load the league header:', err))
-    return () => { cancelled = true }
-  }, [leagueId])
-
   const loadTeamData = useCallback(async () => {
     try {
       setIsLoading(true)
@@ -136,168 +126,121 @@ export default function TeamDetailPage() {
       const { supabase } = await import('@/lib/supabase')
       if (!supabase) throw new Error('Supabase not available')
 
-      // Determine viewer identity (Clerk only — team ownership requires sign-in)
-      const userId = authUser?.id ?? null
-
-      // Load team
-      const { data: teamData, error: teamError } = await supabase
-        .from('teams')
-        .select('*')
-        .eq('id', teamId)
-        .single()
-
-      if (teamError) throw teamError.code === 'PGRST116' ? new Error('Team not found') : teamError
-      const mappedTeam = mapTeamRowFull(teamData as Parameters<typeof mapTeamRowFull>[0])
-      setTeam(mappedTeam)
-
-      // Determine viewer role
-      if (userId && mappedTeam.ownerId === userId) {
-        setViewerRole('owner')
-      } else if (userId) {
-        // Check if user owns another team in this league
-        const { data: leagueTeams } = await supabase
-          .from('league_teams')
-          .select('team_id')
-          .eq('league_id', leagueId)
-
-        if (leagueTeams) {
-          const leagueTeamIds = leagueTeams.map(lt => lt.team_id)
-          const { data: userTeams } = await supabase
-            .from('teams')
-            .select('id')
-            .eq('owner_id', userId)
-            .in('id', leagueTeamIds)
-
-          if (userTeams && userTeams.length > 0) {
-            setViewerRole('opponent')
-          } else {
-            setViewerRole('spectator')
-          }
-        }
+      const readPicks = async () => {
+        const { data } = await supabase
+          .from('picks')
+          .select('*')
+          .eq('team_id', teamId)
+          .order('pick_order', { ascending: true })
+        return (data || []).map((p): Pick => ({
+          id: p.id,
+          draftId: p.draft_id,
+          teamId: p.team_id,
+          pokemonId: p.pokemon_id,
+          pokemonName: p.pokemon_name,
+          cost: p.cost,
+          tierName: p.tier_name,
+          pickOrder: p.pick_order,
+          round: p.round,
+          createdAt: p.created_at,
+        }))
       }
-
-      // Load picks
-      const { data: picksData } = await supabase
-        .from('picks')
-        .select('*')
-        .eq('team_id', teamId)
-        .order('pick_order', { ascending: true })
-
-      setPicks((picksData || []).map(p => ({
-        id: p.id,
-        draftId: p.draft_id,
-        teamId: p.team_id,
-        pokemonId: p.pokemon_id,
-        pokemonName: p.pokemon_name,
-        cost: p.cost,
-        tierName: p.tier_name,
-        pickOrder: p.pick_order,
-        round: p.round,
-        createdAt: p.created_at,
-      })))
-
-      // Load advanced stats
-      const statsData = await LeagueStatsService.getAdvancedTeamStats(teamId)
-      setStats(statsData)
-
-      // Load form, best-effort: without it the card is left out
-      const formData = await LeagueStatsService.getTeamForm(teamId).catch(() => null)
-      setForm(formData)
-
-      // Load KO/death stats per Pokemon
-      try {
+      const picksRead = readPicks()
+      const readKOStats = async () => {
         const [teamStatuses, deathCounts] = await Promise.all([
-          MatchKOService.getTeamPokemonStatuses(teamId, leagueId),
+          picksRead.then(roster => MatchKOService.getTeamPokemonStatuses(teamId, leagueId, roster.map(p => p.id))),
           MatchKOService.getDeathCounts(leagueId),
         ])
-
-        const koStatsMap = new Map<string, { kills: number; deaths: number; matchesPlayed: number }>()
-        for (const status of teamStatuses) {
-          if (!status.pickId) continue
-          koStatsMap.set(status.pickId, {
-            kills: status.totalKos,
-            deaths: deathCounts.get(status.pickId) || 0,
-            matchesPlayed: status.matchesPlayed,
-          })
-        }
-        setPokemonKOStats(koStatsMap)
-      } catch (err) {
-        log.warn('Failed to load KO stats:', err)
+        return new Map(teamStatuses.flatMap(({ pickId, totalKos, matchesPlayed }) => (pickId
+          ? [[pickId, { kills: totalKos, deaths: deathCounts.get(pickId) || 0, matchesPlayed }] as const]
+          : [])))
       }
-
-      // Load match history
-      setFixtures([])
-      setNextMatch(null)
-      setMatchHistory([])
-      try {
-        const { data: matchRows } = await supabase
+      const readMatches = async () => {
+        const { data } = await supabase
           .from('matches')
-          .select('*')
+          .select('id, week_number, status, home_team_id, away_team_id, home_score, away_score, winner_team_id, notes')
           .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
           .eq('league_id', leagueId)
           .order('week_number', { ascending: false })
-
-        if (matchRows && matchRows.length > 0) {
-          const opponentIds = matchRows.map(m =>
-            m.home_team_id === teamId ? m.away_team_id : m.home_team_id
-          )
-          const { data: oppTeams } = await supabase
-            .from('teams')
-            .select('id, name')
-            .in('id', [...new Set(opponentIds)])
-
-          const teamNameMap = new Map((oppTeams || []).map(t => [t.id, t.name]))
-          const toFixture = (m: typeof matchRows[number]): Fixture => {
-            const opponentId = m.home_team_id === teamId ? m.away_team_id : m.home_team_id
-            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || "Unknown" }
-          }
-          setFixtures(matchRows.filter(m => m.status !== "cancelled").map(toFixture))
-          // Latest week first, so the last open one is next.
-          const next = matchRows.filter(m => m.status === 'scheduled' || m.status === 'in_progress').at(-1)
-          setNextMatch(next ? toFixture(next) : null)
-          const completed = matchRows.filter(m => m.status === "completed")
-          const scored = await LeagueService.addGameWins(completed.map(m => ({ id: m.id, notes: m.notes, status: m.status,
-            homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
-            winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })))
-          setMatchHistory(completed.map((m, i) => {
-            const isHome = m.home_team_id === teamId
-            const opponentId = isHome ? m.away_team_id : m.home_team_id
-            const series = reportedSeries(scored[i])
-            const games = series ? (isHome ? series : [...series].reverse()).join('–') : null
-            const myScore = (isHome ? m.home_score : m.away_score) ?? 0
-            const theirScore = (isHome ? m.away_score : m.home_score) ?? 0
-            const result = m.winner_team_id === null ? 'D' : m.winner_team_id === teamId ? 'W' : 'L'
-            return { matchId: m.id, weekNumber: m.week_number, opponentId, opponentName: teamNameMap.get(opponentId) || 'Unknown', games, myScore, theirScore, result }
-          }))
-        }
-      } catch (err) {
-        log.warn('Failed to load match history:', err)
+        return data ?? []
       }
 
-      // Check AI analysis access
-      const accessInfo = await AIAccessControl.getLeagueAccessInfo(leagueId)
-      setCanAnalyzeTeams(accessInfo.canAnalyzeTeams)
-      setAccessChecked(true)
+      // All at once. Only the team and its stats can fail the page.
+      const [teamRow, roster, statsData, koStats, matchRows, leagueData] = await Promise.all([
+        supabase.from('teams').select('*').eq('id', teamId).single(),
+        picksRead,
+        // A failure is thrown below, after "no such team" has had its say.
+        LeagueStatsService.getAdvancedTeamStats(teamId).catch((err: unknown) => ({ failed: err })),
+        readKOStats().catch(err => { log.warn('Failed to load KO stats:', err); return new Map<string, never>() }),
+        readMatches(),
+        // Header, tabs, opponent names and "Opponent": the page still works without it.
+        LeagueService.getLeague(leagueId).catch(err => { log.error('Failed to load the league header:', err); return null }),
+      ])
+      if (teamRow.error) throw teamRow.error.code === 'PGRST116' ? new Error('Team not found') : teamRow.error
+      if (statsData && 'failed' in statsData) throw statsData.failed
+
+      // A cross-conference opponent is not in this league's team list.
+      const names = new Map((leagueData?.teams ?? []).map(t => [t.id, t.name]))
+      const opponentOf = (m: typeof matchRows[number]) => (m.home_team_id === teamId ? m.away_team_id : m.home_team_id)
+      const unnamed = [...new Set(matchRows.map(opponentOf))].filter(id => !names.has(id))
+      if (unnamed.length > 0) {
+        const { data: others } = await supabase.from('teams').select('id, name').in('id', unnamed)
+        for (const t of others ?? []) names.set(t.id, t.name)
+      }
+      const toFixture = (m: typeof matchRows[number]): Fixture => ({
+        matchId: m.id, weekNumber: m.week_number, opponentId: opponentOf(m), opponentName: names.get(opponentOf(m)) || 'Unknown',
+      })
+      // Latest week first, so the last open one is next.
+      const next = matchRows.filter(m => m.status === 'scheduled' || m.status === 'in_progress').at(-1)
+
+      setTeam(mapTeamRowFull(teamRow.data as Parameters<typeof mapTeamRowFull>[0]))
+      setLeague(leagueData)
+      setPicks(roster)
+      setStats(statsData)
+      setPokemonKOStats(koStats)
+      setFixtures(matchRows.filter(m => m.status !== 'cancelled').map(toFixture))
+      setNextMatch(next ? toFixture(next) : null)
+      setMatchHistory([])
+
+      // The History tab: nothing on the first screen waits for it.
+      const completed = matchRows.filter(m => m.status === 'completed')
+      LeagueService.addGameWins(completed.map(m => ({ id: m.id, notes: m.notes, status: m.status,
+        homeTeamId: m.home_team_id, awayTeamId: m.away_team_id,
+        winnerTeamId: m.winner_team_id, homeScore: m.home_score, awayScore: m.away_score })))
+        .then(scored => setMatchHistory(completed.map((m, i) => {
+          const isHome = m.home_team_id === teamId
+          const series = reportedSeries(scored[i])
+          const games = series ? (isHome ? series : [...series].reverse()).join('–') : null
+          const myScore = (isHome ? m.home_score : m.away_score) ?? 0
+          const theirScore = (isHome ? m.away_score : m.home_score) ?? 0
+          const result = m.winner_team_id === null ? 'D' : m.winner_team_id === teamId ? 'W' : 'L'
+          return { ...toFixture(m), games, myScore, theirScore, result }
+        })))
+        .catch(err => log.warn('Failed to load match history:', err))
     } catch (err) {
       log.error('Error loading team data:', err)
       setError(friendlyError(err, 'Failed to load team'))
     } finally {
       setIsLoading(false)
     }
-  }, [teamId, leagueId, authUser?.id])
+  }, [teamId, leagueId])
 
   useEffect(() => {
     loadTeamData()
   }, [loadTeamData])
 
+  // Form is on the owner's Stats tab. Best-effort: without it the card is left out.
+  const teamName = team?.name
+  useEffect(() => {
+    if (!isOwner || !teamName) return
+    let live = true
+    LeagueStatsService.getTeamForm(teamId, undefined, teamName).catch(() => null).then(found => { if (live) setForm(found) })
+    return () => { live = false }
+  }, [isOwner, teamId, teamName])
+
+  // The server checks who may ask.
   const handleAnalyzeTeam = async () => {
     if (!stats) return
-
-    // Double-check access before making API call
-    if (!canAnalyzeTeams) {
-      toast.error('AI analysis is only available to league participants')
-      return
-    }
 
     try {
       setIsAnalyzing(true)
@@ -335,12 +278,12 @@ export default function TeamDetailPage() {
 
   // Item and note of each of my Pokemon: the build for my next match first, then my pasted sets.
   const mine = useMemo(() => {
-    const build = readBuild(rawBuild, getPrepRules(null)) // items read the same under every format
+    const built = buildItems(rawBuild)
     const names = picks.map(p => ({ id: p.id, name: p.pokemonName.toLowerCase() }))
     const pasted = new Map(importedSets.map(set => [matchMon(set.name, names)?.id, set.item]))
     const matchNotes = sanitizeNotes(rawNotes).mons
     return new Map(picks.map(p => [p.id, {
-      item: build.sets[p.id]?.item || pasted.get(p.id) || '',
+      item: built.get(p.id) || pasted.get(p.id) || '',
       noted: !!(matchNotes[p.id]?.trim() || draftNotes[p.pokemonId]?.text?.trim()),
     }]))
   }, [rawBuild, rawNotes, draftNotes, importedSets, picks])
@@ -495,7 +438,7 @@ export default function TeamDetailPage() {
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
       {league && (
-        <LeagueNav settings={league.settings} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
+        <LeagueNav settings={league.settings} draftId={league.draftId} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
           teamCount={league.teams.length} myTeamId={league.teams.find(t => !!viewerId && t.ownerId === viewerId)?.id} />
       )}
       {!league && <h1 className="sr-only">{team.name}</h1>}
@@ -610,48 +553,29 @@ export default function TeamDetailPage() {
                 <Brain className="h-5 w-5 text-purple-500" />
                 AI Team Analysis
               </CardTitle>
-              {canAnalyzeTeams ? (
-                <Button
-                  onClick={handleAnalyzeTeam}
-                  disabled={isAnalyzing}
-                  size="sm"
-                >
-                  {isAnalyzing ? (
-                    <>
-                      <Zap className="mr-2 h-4 w-4 animate-pulse" />
-                      Analyzing...
-                    </>
-                  ) : (
-                    <>
-                      <Brain className="mr-2 h-4 w-4" />
-                      {analysis ? 'Re-analyze' : 'Analyze Team'}
+              <Button
+                onClick={handleAnalyzeTeam}
+                disabled={isAnalyzing}
+                size="sm"
+              >
+                {isAnalyzing ? (
+                  <>
+                    <Zap className="mr-2 h-4 w-4 animate-pulse" />
+                    Analyzing...
+                  </>
+                ) : (
+                  <>
+                    <Brain className="mr-2 h-4 w-4" />
+                    {analysis ? 'Re-analyze' : 'Analyze Team'}
                   </>
                 )}
               </Button>
-            ) : (
-              accessChecked && (
-                <Badge variant="secondary" className="text-xs">
-                  Participants Only
-                </Badge>
-              )
-            )}
             </div>
             <CardDescription>
-              {canAnalyzeTeams
-                ? 'Get AI-powered insights on your team\'s strengths, weaknesses, and recommendations'
-                : 'AI analysis is only available to league participants'}
+              Get AI-powered insights on your team&apos;s strengths, weaknesses, and recommendations
             </CardDescription>
           </CardHeader>
-          {!canAnalyzeTeams && accessChecked ? (
-            <CardContent>
-              <Alert>
-                <Brain className="h-4 w-4" />
-                <AlertDescription>
-                  AI team analysis is restricted to league participants. Spectators can view draft analysis on public drafts from the draft results page.
-                </AlertDescription>
-              </Alert>
-            </CardContent>
-          ) : analysis && (
+          {analysis && (
             <CardContent className="space-y-4">
               {/* Playstyle */}
               <div>
@@ -917,20 +841,22 @@ export default function TeamDetailPage() {
       </div>
 
       {/* Team identity edit modal */}
-      <TeamIdentityModal
-        isOpen={identityModalOpen}
-        onClose={() => setIdentityModalOpen(false)}
-        team={{
-          id: team.id,
-          name: team.name,
-          logoUrl: team.logoUrl,
-          abbreviation: team.abbreviation,
-          coachDisplayName: team.coachDisplayName,
-          discordHandle: team.discordHandle,
-          divisionName: team.divisionName,
-        }}
-        onSaved={() => { router.refresh(); window.location.reload() }}
-      />
+      {identityModalOpen && (
+        <TeamIdentityModal
+          isOpen
+          onClose={() => setIdentityModalOpen(false)}
+          team={{
+            id: team.id,
+            name: team.name,
+            logoUrl: team.logoUrl,
+            abbreviation: team.abbreviation,
+            coachDisplayName: team.coachDisplayName,
+            discordHandle: team.discordHandle,
+            divisionName: team.divisionName,
+          }}
+          onSaved={() => { router.refresh(); window.location.reload() }}
+        />
+      )}
     </div>
   )
 }

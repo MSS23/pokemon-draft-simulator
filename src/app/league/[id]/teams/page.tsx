@@ -21,15 +21,21 @@ import { getTeamColor } from '@/utils/team-colors'
 
 async function loadTeams(leagueId: string) {
   if (!supabase) throw new Error('Supabase not available')
-  const league = await LeagueService.getLeague(leagueId)
+  const leagueRead = LeagueService.getLeague(leagueId)
+  const standingsRead = LeagueService.getStandings(leagueId, null)
+  // Awaited below; until then a failure must not count as unhandled.
+  standingsRead.catch(() => {})
+  const league = await leagueRead
   if (!league) return null
+  const tiebreak = readStandingsTiebreak(league.settings)
   const [standings, results, picks] = await Promise.all([
-    LeagueService.getStandings(leagueId),
-    LeagueService.getStandingsMatchData(leagueId),
+    standingsRead,
+    // The default order is the saved one; only the other needs the matches.
+    tiebreak === 'ko_diff' ? { matches: [], games: [] } : LeagueService.getStandingsMatchData(leagueId),
     supabase.from('picks').select('id, team_id, pokemon_id, pokemon_name, cost, tier_name').in('team_id', league.teams.map(t => t.id)).order('pick_order'),
   ])
   if (picks.error) throw picks.error
-  const ranked = rankStandings(standings, results.matches, readStandingsTiebreak(league.settings), results.games)
+  const ranked = rankStandings(standings, results.matches, tiebreak, results.games)
   // Table order; a team without a standings row yet keeps its draft order at the end.
   const teams = league.teams.map((team, index) => {
     const at = ranked.findIndex(r => r.row.teamId === team.id)
@@ -72,7 +78,7 @@ export default function LeagueTeamsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <LeagueNav settings={league.settings} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
+      <LeagueNav settings={league.settings} draftId={league.draftId} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
         teamCount={league.teams.length} myTeamId={myTeamId} />
       <div className="page-wide">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">

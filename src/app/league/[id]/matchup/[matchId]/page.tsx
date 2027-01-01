@@ -2,7 +2,6 @@
 import { seasonRecord } from '@/lib/league-standings'
 import { isMatchDue, matchFacts, matchSeries } from '@/lib/league-schedule-view'
 import { VsBanner } from '@/components/league/VsBanner'
-import { ShareCard } from '@/components/league/ShareCard'
 import { useLeagueRules } from '@/hooks/useLeagueRules'
 import { FixtureClock } from '@/components/league/FixtureClock'
 import { RescheduleProposals } from '@/components/league/RescheduleProposals'
@@ -11,6 +10,7 @@ import { matchVideo } from '@/lib/match-video'
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +19,6 @@ import { loadPublicFormatId } from '@/lib/league-format'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { pickPrice } from '@/lib/trade-rules'
 import { MatchKOService } from '@/lib/match-ko-service'
-import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { ArrowLeft, Swords } from 'lucide-react'
@@ -29,12 +28,16 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { MatchHistory } from '@/components/league/MatchHistory'
-import { MatchupAnalysis } from '@/components/league/MatchupAnalysis'
 import { ScoutingHighlights } from '@/components/league/ScoutingHighlights'
 import { SlantedRoster } from '@/components/pokemon/SlantedTypePanel'
-import { SpectatorMatch } from '@/components/league/SpectatorMatch'
 import { KoLine } from '@/components/league/KoLine'
 import { createLogger } from '@/lib/logger'
+
+// Below the rosters, or behind a button: their code (the analysis alone brings the damage calc) never holds up the match.
+const MatchupAnalysis = dynamic(() => import('@/components/league/MatchupAnalysis').then(m => m.MatchupAnalysis), { ssr: false, loading: () => <div className="min-h-screen" /> })
+const SpectatorMatch = dynamic(() => import('@/components/league/SpectatorMatch').then(m => m.SpectatorMatch), { ssr: false })
+const ShareCard = dynamic(() => import('@/components/league/ShareCard').then(m => m.ShareCard), { ssr: false, loading: () => <div className="min-h-96" /> })
+const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal), { ssr: false })
 
 const log = createLogger('MatchupPreview')
 
@@ -62,33 +65,33 @@ export default function MatchupPreviewPage() {
   const [matchGames, setMatchGames] = useState<Awaited<ReturnType<typeof MatchKOService.getMatchGames>>>([])
 
   useEffect(() => {
+    if (!user?.id || !league) return
+    let live = true
+    LeagueService.isLeagueCommissioner(leagueId, user.id, league)
+      .then(result => { if (live) setIsCommissioner(result) })
+      .catch(() => { if (live) setIsCommissioner(false) })
+    return () => { live = false }
+  }, [user?.id, leagueId, league])
+
+  useEffect(() => {
+    let live = true
     const load = async () => {
       try {
         setIsLoading(true)
-        // Get current user
-        const userId = user?.id
-        setIsCommissioner(false)
-        setMatchGames([])
-
-        // Check commissioner status
-        if (userId) {
-          LeagueService.isLeagueCommissioner(leagueId, userId)
-            .then(setIsCommissioner)
-            .catch(() => setIsCommissioner(false))
+        // All at once; the records and the per-game results are best-effort (a cross-conference opponent may have no standings row here).
+        const first = supabase && {
+          match: supabase.from('matches').select('*').eq('id', matchId).single().then(answer => answer),
+          records: LeagueService.getStandings(leagueId, null).then(rows => new Map(rows.map(r => [r.teamId, seasonRecord(r)]))).catch(() => new Map<string, string>()),
+          games: MatchKOService.getMatchGames(matchId).catch(() => []),
         }
-
-        // Load league
         const leagueData = await LeagueService.getLeague(leagueId)
+        if (!live) return
         if (!leagueData) { leaveUnreadable(); return }
         setLeague(leagueData)
 
-        // Load match
-        if (!supabase) throw new Error('Supabase not available')
-        const { data: matchData, error: matchErr } = await supabase
-          .from('matches')
-          .select('*')
-          .eq('id', matchId)
-          .single()
+        if (!supabase || !first) throw new Error('Supabase not available')
+        const { data: matchData, error: matchErr } = await first.match
+        if (!live) return
         if (matchErr && matchErr.code !== 'PGRST116') throw matchErr
         if (!matchData) { leaveUnreadable(`/league/${leagueId}`); return }
 
@@ -101,10 +104,19 @@ export default function MatchupPreviewPage() {
           if (teamError) throw new Error('Could not load this match. Try again.')
           return row ? mapTeamRowFull(row) : null
         }
-        const [homeTeam, awayTeam] = await Promise.all([
+        const [homeTeam, awayTeam, { data: picks }, formatId, seasonRecords, games] = await Promise.all([
           resolveTeam(matchData.home_team_id),
           resolveTeam(matchData.away_team_id),
+          supabase
+            .from('picks')
+            .select('*')
+            .in('team_id', [matchData.home_team_id, matchData.away_team_id])
+            .order('pick_order', { ascending: true }),
+          loadPublicFormatId(leagueData).catch(() => null),
+          first.records,
+          first.games,
         ])
+        if (!live) return
         if (!homeTeam || !awayTeam) { leaveUnreadable(`/league/${leagueId}`); return }
 
         const [fullMatch] = await LeagueService.addGameWins([{
@@ -128,22 +140,11 @@ export default function MatchupPreviewPage() {
           homeTeam,
           awayTeam,
         }])
+        if (!live) return
         setMatch(fullMatch)
-
-        // Season records for the share card, best-effort (a cross-conference opponent may have none here).
-        LeagueService.getStandings(leagueId)
-          .then(rows => setRecords(new Map(rows.map(r => [r.teamId, seasonRecord(r)]))))
-          .catch(() => {})
-
-        // Per-game results (Bo3/Bo5 breakdown), best-effort
-        MatchKOService.getMatchGames(matchId).then(setMatchGames).catch(() => {})
-
-        // Load picks for both teams
-        const { data: picks } = await supabase
-          .from('picks')
-          .select('*')
-          .in('team_id', [homeTeam.id, awayTeam.id])
-          .order('pick_order', { ascending: true })
+        setRecords(seasonRecords)
+        setMatchGames(games)
+        setFormat(formatId && getPrepRules(formatId).label)
 
         const allPicks = (picks || []).map(p => ({
           id: p.id,
@@ -164,19 +165,19 @@ export default function MatchupPreviewPage() {
         // KOs and availability on the panels, best-effort: the rosters do not wait for them.
         setStatuses([])
         for (const team of [homeTeam, awayTeam]) {
-          MatchKOService.getTeamPokemonStatuses(team.id, leagueId).then(rows => setStatuses(prev => [...prev, ...rows])).catch(() => {})
+          MatchKOService.getTeamPokemonStatuses(team.id, leagueId, allPicks.filter(p => p.teamId === team.id).map(p => p.id))
+            .then(rows => { if (live) setStatuses(prev => [...prev, ...rows]) }).catch(() => {})
         }
-        setFormat(null)
-        loadPublicFormatId(leagueData).then(id => setFormat(id && getPrepRules(id).label)).catch(() => {})
       } catch (err) {
         log.error('Failed to load matchup:', err)
       } finally {
-        setIsLoading(false)
+        if (live) setIsLoading(false)
       }
     }
 
-    load()
-  }, [leagueId, matchId, router, user?.id, leaveUnreadable])
+    void load()
+    return () => { live = false }
+  }, [leagueId, matchId, leaveUnreadable])
 
   const teamColorMap = useMemo(() => {
     if (!league) return new Map<string, TeamColorSet>()
@@ -331,7 +332,7 @@ export default function MatchupPreviewPage() {
       </div>
 
       {/* Match Recorder Modal */}
-      {canRecord && (
+      {canRecord && showRecorder && (
         <MatchRecorderModal
           isOpen={showRecorder}
           onClose={() => setShowRecorder(false)}

@@ -9,7 +9,7 @@ import { CARRY_OVER_NOTE, FixtureClock } from '@/components/league/FixtureClock'
  * Deep features (stats, trades, free agents) live on dedicated sub-pages.
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
@@ -18,15 +18,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
-import { LeagueService } from '@/lib/league-service'
+import { LeagueService, type LeagueSchedule } from '@/lib/league-service'
+import { withSettingDefaults } from '@/lib/league-settings'
 import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
-import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
-import { LeagueSettingsModal } from '@/components/league/LeagueSettingsModal'
 import { StartPlayoffsModal } from '@/components/league/StartPlayoffsModal'
 // COST: the playoffs render only when a bracket exists — lazy-load so
 // non-playoff visitors don't ship the chunk.
 const LeaguePlayoffs = dynamic(() => import('@/components/league/LeaguePlayoffs').then(m => m.LeaguePlayoffs), { ssr: false })
+// Dialogs are rendered only while open, so their code loads on the first tap.
+const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal), { ssr: false })
+const LeagueSettingsModal = dynamic(() => import('@/components/league/LeagueSettingsModal').then(m => m.LeagueSettingsModal), { ssr: false })
 const LeagueMvp = dynamic(() => import('@/components/league/LeagueMvp').then(m => m.LeagueMvp), { ssr: false })
 import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
@@ -57,7 +59,7 @@ import { formatPokemonName } from '@/utils/pokemon'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import type { League, Match, Standing, Team, Pick, ExtendedLeagueSettings } from '@/types'
 import type { PickRow } from '@/types/supabase-helpers'
-import { CommissionerService, type Announcement } from '@/lib/commissioner-service'
+import type { Announcement } from '@/lib/commissioner-service'
 import { createLogger } from '@/lib/logger'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { countryFlag } from '@/lib/countries'
@@ -68,6 +70,9 @@ import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
 
 const log = createLogger('LeaguePage')
+
+type RosterMon = globalThis.Pick<Pick, 'id' | 'teamId' | 'pokemonId' | 'pokemonName'>
+type FixtureRosters = { home: RosterMon[]; away: RosterMon[] }
 
 export default function LeaguePage() {
   const params = useParams()
@@ -83,7 +88,6 @@ export default function LeaguePage() {
   const [awayTeamPicks, setAwayTeamPicks] = useState<Pick[]>([])
   const [viewingWeek, setViewingWeek] = useState<number | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
-  const [userTeamId, setUserTeamId] = useState<string | null>(null)
   const [showSchedule, setShowSchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // The commissioner menu on the other league pages links here with ?settings=1.
@@ -105,8 +109,10 @@ export default function LeaguePage() {
   const [playoffTournament, setPlayoffTournament] = useState<Tournament | null>(null)
   const [showStartPlayoffs, setShowStartPlayoffs] = useState(false)
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
-  const [fixtureRosters, setFixtureRosters] = useState<Record<string, { home: Pick[]; away: Pick[] }>>({})
-  const [fullSchedule, setFullSchedule] = useState<{ weekNumber: number; matches: (Match & { homeTeam: Team; awayTeam: Team })[] }[]>([])
+  // null until the first read has settled: the banner is taller with the rosters, so the page waits for them.
+  const [fixtureRosters, setFixtureRosters] = useState<Record<string, FixtureRosters> | null>(null)
+  const [rosterVersion, setRosterVersion] = useState(0)
+  const [fullSchedule, setFullSchedule] = useState<LeagueSchedule>([])
   // Standings row whose schedule is open. undefined = default (the viewer's own team).
   const [openScheduleTeamId, setOpenScheduleTeamId] = useState<string | null | undefined>(undefined)
   const [ownerFlags, setOwnerFlags] = useState<Map<string, string>>(new Map())
@@ -116,6 +122,9 @@ export default function LeaguePage() {
   const [board, setBoard] = useState<'standings' | 'mvp'>('standings')
 
   const { user } = useAuth()
+  const [guestId, setGuestId] = useState<string | null>(null)
+  const viewerId = user?.id ?? guestId
+  const userTeamId = (viewerId && league?.teams.find(t => t.ownerId === viewerId)?.id) || null
   const queryClient = useQueryClient()
 
   const tiebreak = readStandingsTiebreak(leagueSettings)
@@ -164,152 +173,135 @@ export default function LeaguePage() {
       // league team owners + commissioner only.
       .channel(`league-roster-invalidate:${leagueId}`, { config: { private: true } })
       .on('broadcast', { event: 'trade_update' }, () => {
-        // Clear cached rosters — the auto-load effect will re-fetch
-        setFixtureRosters({})
+        setRosterVersion(v => v + 1)
       })
       .subscribe()
 
     return () => { supabase.removeChannel(channel) }
   }, [leagueId])
 
-  // Determine commissioner status and user's team
+  // Signed out, the viewer is the guest of this browser.
   useEffect(() => {
-    const checkUserRole = async () => {
-      let userId = user?.id
-      if (!userId) {
-        try {
-          const session = await UserSessionService.getOrCreateSession()
-          userId = session.userId
-        } catch { return }
-      }
-      if (!userId) return
-      try {
-        const result = await LeagueService.isLeagueCommissioner(leagueId, userId)
-        setIsCommissioner(result)
-      } catch {
-        setIsCommissioner(false)
-      }
-      // Find user's team in this league
-      if (league) {
-        const myTeam = league.teams.find(t => t.ownerId === userId)
-        setUserTeamId(myTeam?.id || null)
-      }
-    }
-    void checkUserRole()
-  }, [user?.id, leagueId, league])
+    if (user?.id) return
+    let live = true
+    UserSessionService.getOrCreateSession().then(session => { if (live) setGuestId(session.userId) }).catch(() => {})
+    return () => { live = false }
+  }, [user?.id])
 
-  // Auto-load rosters for all fixtures when week changes
   useEffect(() => {
-    if (weekFixtures.length === 0 || !supabase) return
+    if (!viewerId || !league) return
+    let live = true
+    LeagueService.isLeagueCommissioner(leagueId, viewerId, league)
+      .then(result => { if (live) setIsCommissioner(result) })
+      .catch(() => { if (live) setIsCommissioner(false) })
+    return () => { live = false }
+  }, [viewerId, leagueId, league])
+
+  // Rosters of the fixtures on screen: again for another week and after a trade.
+  useEffect(() => {
+    if (weekFixtures.length === 0) return
+    let live = true
     const loadAllRosters = async () => {
-      const teamIds = weekFixtures.flatMap(m => [m.homeTeamId, m.awayTeamId])
-      const uniqueTeamIds = [...new Set(teamIds)]
-      try {
-        const { data: allPicks } = await supabase
+      let picks: RosterMon[] = []
+      if (supabase) {
+        const { data, error } = await supabase
           .from('picks')
-          .select('*')
-          .in('team_id', uniqueTeamIds)
+          .select('id, team_id, pokemon_id, pokemon_name')
+          .in('team_id', [...new Set(weekFixtures.flatMap(m => [m.homeTeamId, m.awayTeamId]))])
           .order('pick_order')
-
-        const mapPick = (p: PickRow): Pick => ({
-          id: p.id, draftId: p.draft_id, teamId: p.team_id,
-          pokemonId: p.pokemon_id, pokemonName: p.pokemon_name,
-          cost: p.cost, pickOrder: p.pick_order, round: p.round,
-          createdAt: p.created_at,
-        })
-        // A failed read still resolves the cards (empty rosters), never an endless spinner.
-        const mapped = (allPicks ?? []).map(mapPick)
-        const rostersByMatch: Record<string, { home: Pick[]; away: Pick[] }> = {}
-        for (const match of weekFixtures) {
-          rostersByMatch[match.id] = {
-            home: mapped.filter(p => p.teamId === match.homeTeamId),
-            away: mapped.filter(p => p.teamId === match.awayTeamId),
-          }
-        }
-        setFixtureRosters(rostersByMatch)
-      } catch (err) {
-        log.error('Failed to load fixture rosters:', err)
+        if (error) log.error('Failed to load fixture rosters:', error)
+        picks = (data ?? []).map(p => ({ id: p.id, teamId: p.team_id, pokemonId: p.pokemon_id, pokemonName: p.pokemon_name }))
       }
+      // A failed read still resolves the cards (empty rosters), never an endless spinner.
+      if (live) setFixtureRosters(Object.fromEntries(weekFixtures.map(m => [m.id, {
+        home: picks.filter(p => p.teamId === m.homeTeamId),
+        away: picks.filter(p => p.teamId === m.awayTeamId),
+      }])))
     }
-    loadAllRosters()
-  }, [weekFixtures])
+    void loadAllRosters()
+    return () => { live = false }
+  }, [weekFixtures, rosterVersion])
+
+  // Another account opens a fresh copy of the page (league layout): the old one stops reading.
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+
+  const loadSiblingTables = useCallback(async (sibling: League, week: number) => {
+    try {
+      const [sibStandings, sibFixtures] = await Promise.all([
+        LeagueService.getStandings(sibling.id, null),
+        LeagueService.getWeekFixtures(sibling.id, week, sibling),
+      ])
+      setSiblingStandings(sibStandings)
+      setSiblingFixtures(sibFixtures)
+    } catch (err) {
+      log.warn('Other conference unavailable:', err)
+      setSiblingFailed(true)
+    }
+  }, [])
 
   const loadLeagueData = useCallback(async () => {
     try {
       setIsLoading(true)
       setError(null)
 
-      const leagueData = await LeagueService.getLeague(leagueId)
+      // All of it at once. The schedule also holds this week's matches and what strength of schedule needs.
+      const leagueRead = LeagueService.getLeague(leagueId)
+      const scheduleRead = LeagueService.getFullSchedule(leagueId, leagueRead)
+      const standingsRead = LeagueService.getStandings(leagueId, scheduleRead)
+      // Handled by the awaits below; this keeps the later ones from counting as unhandled when an earlier one fails.
+      void Promise.allSettled([scheduleRead, standingsRead])
+
+      const leagueData = await leagueRead
       if (!leagueData) { setError('League not found'); return }
-      setLeague(leagueData)
-
-      const standingsData = await LeagueService.getStandings(leagueId)
-      setStandings(standingsData)
-
       const currentWeek = leagueData.currentWeek || 1
-      const fixtures = await LeagueService.getWeekFixtures(leagueId, currentWeek)
-      setWeekFixtures(fixtures)
-
-      const settings = await LeagueService.getLeagueSettings(leagueId)
-      setLeagueSettings(settings)
+      const settings = withSettingDefaults(leagueData.settings)
+      const [schedule, standingsRows, sibling, playoffs] = await Promise.all([
+        scheduleRead,
+        standingsRead,
+        // This conference's page must still render when the other one cannot be read.
+        leagueData.leagueType === 'split_conference_a' || leagueData.leagueType === 'split_conference_b'
+          ? LeagueService.getSiblingConference(leagueId, leagueData).catch(err => {
+              log.warn('Other conference unavailable:', err)
+              return 'failed' as const
+            })
+          : null,
+        LeagueService.getPlayoffState(leagueId, settings).catch(() => null),
+      ])
+      if (!mounted.current) return
 
       // Record / game difference / head-to-head ordering is computed client-side.
       if (readStandingsTiebreak(settings) !== 'ko_diff') {
         try {
-          setStandingsData(await LeagueService.getStandingsMatchData(leagueId))
+          setStandingsData(await LeagueService.getStandingsMatchData(leagueId, schedule))
         } catch (err) {
           log.warn('Standings match data unavailable:', err)
           setStandingsData({ matches: [], games: [], gamesUnavailable: true })
         }
       }
 
-      const canAdvanceWeek = await LeagueService.canAdvanceWeek(leagueId, leagueData.currentWeek || 1)
-      setCanAdvance(canAdvanceWeek)
-
-      // Full season schedule
-      try {
-        const schedule = await LeagueService.getFullSchedule(leagueId)
-        setFullSchedule(schedule)
-      } catch { /* non-critical */ }
-
-      // Sibling conference
-      if (leagueData.leagueType !== 'single') {
-        // Its own try: this conference's page must still render when the other one cannot be read.
-        try {
-          const sibling = await LeagueService.getSiblingConference(leagueId)
-          setSiblingLeague(sibling)
-          if (sibling) {
-            const [sibStandings, sibFixtures] = await Promise.all([
-              LeagueService.getStandings(sibling.id),
-              LeagueService.getWeekFixtures(sibling.id, leagueData.currentWeek || 1),
-            ])
-            setSiblingStandings(sibStandings)
-            setSiblingFixtures(sibFixtures)
-          }
-          setSiblingFailed(false)
-        } catch (err) {
-          log.warn('Other conference unavailable:', err)
-          setSiblingFailed(true)
-        }
+      const fixtures = schedule.find(w => w.weekNumber === currentWeek)?.matches ?? []
+      setLeague(leagueData)
+      setLeagueSettings(settings)
+      setStandings(standingsRows)
+      setFullSchedule(schedule)
+      setWeekFixtures(fixtures)
+      setCanAdvance(fixtures.length > 0 && fixtures.every(m => m.status === 'completed'))
+      setAnnouncements((leagueData.settings as { announcements?: Announcement[] } | null)?.announcements ?? [])
+      setPlayoffTournament(playoffs)
+      setSiblingFailed(sibling === 'failed')
+      if (sibling !== 'failed') {
+        setSiblingLeague(sibling)
+        // At the foot of the page, so nothing waits for it.
+        if (sibling) void loadSiblingTables(sibling, currentWeek)
       }
-
-      // Announcements
-      try {
-        const anns = await CommissionerService.getAnnouncements(leagueId)
-        setAnnouncements(anns)
-      } catch { /* ignore */ }
-
-      // Playoff state
-      try {
-        setPlayoffTournament(await LeagueService.getPlayoffState(leagueId))
-      } catch { /* No playoffs yet */ }
     } catch (err) {
       log.error('Error loading league data:', err)
       setError(friendlyError(err, 'Failed to load league'))
     } finally {
       setIsLoading(false)
     }
-  }, [leagueId])
+  }, [leagueId, loadSiblingTables])
 
   useEffect(() => { loadLeagueData() }, [loadLeagueData])
 
@@ -333,8 +325,8 @@ export default function LeaguePage() {
     setViewingWeek(newWeek)
     try {
       const [fixtures, sibFixtures] = await Promise.all([
-        LeagueService.getWeekFixtures(leagueId, newWeek),
-        siblingLeague ? LeagueService.getWeekFixtures(siblingLeague.id, newWeek) : null,
+        LeagueService.getWeekFixtures(leagueId, newWeek, league),
+        siblingLeague ? LeagueService.getWeekFixtures(siblingLeague.id, newWeek, siblingLeague) : null,
       ])
       // Clear cached rosters from previous week
       setFixtureRosters({})
@@ -367,7 +359,7 @@ export default function LeaguePage() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading || (!error && weekFixtures.length > 0 && !fixtureRosters)) {
     return <LoadingScreen title="Loading League..." description="Fetching standings and fixtures." />
   }
 
@@ -486,7 +478,7 @@ export default function LeaguePage() {
   const due = !!upcoming && isMatchDue(upcoming, league.currentWeek || 1)
   const bannerSide = (team: Team, side: 'home' | 'away') => {
     const standing = standings.find(s => s.teamId === team.id)
-    return { name: team.name, color: teamHex(team.id), detail: standing && seasonRecord(standing), mons: fixtureRosters[featured!.id]?.[side] }
+    return { name: team.name, color: teamHex(team.id), detail: standing && seasonRecord(standing), mons: fixtureRosters?.[featured!.id]?.[side] }
   }
   const base = '/league/' + leagueId
   const completedThisWeek = weekFixtures.filter(m => m.status === 'completed').length
@@ -752,7 +744,7 @@ export default function LeaguePage() {
               {weekFixtures.map(match => {
                 const homeColors = teamColorMap.get(match.homeTeamId)
                 const awayColors = teamColorMap.get(match.awayTeamId)
-                const rosters = fixtureRosters[match.id]
+                const rosters = fixtureRosters?.[match.id]
                 const isUserInMatch = userTeamId === match.homeTeamId || userTeamId === match.awayTeamId
                 const canRecord = (match.status === 'scheduled' || match.status === 'in_progress') && (isUserInMatch || isCommissioner)
 

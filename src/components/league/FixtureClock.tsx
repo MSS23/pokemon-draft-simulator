@@ -21,9 +21,9 @@ export function fixtureTime(date: string | null, now: number) {
 export function FixtureClock({ match, carryNote = true }: { match: Match; carryNote?: boolean }) {
   const [alerts, setAlerts] = useState(false)
   const [message, setMessage] = useState('')
-  const [now, tick] = useState(0)
+  // Only shown after a client-side load, so the first render may read the clock: starting empty moved the page below it.
+  const [now, tick] = useState(Date.now)
   useEffect(() => {
-    tick(Date.now())
     const timer = setInterval(() => tick(Date.now()), 30000)
     return () => clearInterval(timer)
   }, [])
@@ -33,7 +33,7 @@ export function FixtureClock({ match, carryNote = true }: { match: Match; carryN
     catch { setAlerts(false) }
   }, [key])
   useEffect(() => {
-    if (!alerts || !now || !match.scheduledDate || match.status !== 'scheduled' || !supabase) return
+    if (!alerts || !match.scheduledDate || match.status !== 'scheduled' || !supabase) return
     const time = Date.parse(match.scheduledDate)
     const minutes = Math.ceil((time - now) / 60000)
     if (!(minutes > 0 && minutes <= 60) || time % 86400000 === 0) return
@@ -68,7 +68,7 @@ export function FixtureClock({ match, carryNote = true }: { match: Match; carryN
       setMessage('')
     } catch { setMessage('Could not save alerts on this device.') }
   }
-  if (!now || match.status !== 'scheduled') return null
+  if (match.status !== 'scheduled') return null
   const start = Date.parse(match.scheduledDate ?? '')
   const timed = Number.isFinite(start) && start % 86400000 !== 0
   function calendar() {

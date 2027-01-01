@@ -486,7 +486,7 @@ export class LeagueStatsService {
    * Get team form indicator (last 5 matches, of the weeks before `beforeWeek` when it is given).
    * A failed read throws: it is not "no results yet".
    */
-  static async getTeamForm(teamId: string, beforeWeek?: number): Promise<TeamFormIndicator | null> {
+  static async getTeamForm(teamId: string, beforeWeek?: number, knownName?: string): Promise<TeamFormIndicator | null> {
     const cacheKey = this.viewerKey(`form:${teamId}:${beforeWeek ?? 'all'}`)
     const cached = this.getCache<TeamFormIndicator>(cacheKey)
     if (cached) return cached
@@ -504,11 +504,13 @@ export class LeagueStatsService {
       if (beforeWeek !== undefined) completed = completed.lt('week_number', beforeWeek)
       // COST: team lookup and recent-matches lookup are independent — parallel.
       const [teamResponse, matchesResponse] = await Promise.all([
-        supabase
-          .from('teams')
-          .select('id, name')
-          .eq('id', teamId)
-          .maybeSingle(),
+        knownName
+          ? { data: { id: teamId, name: knownName }, error: null }
+          : supabase
+              .from('teams')
+              .select('id, name')
+              .eq('id', teamId)
+              .maybeSingle(),
         completed.order('week_number', { ascending: false }).limit(5),
       ])
       const failed = teamResponse?.error ?? matchesResponse?.error
@@ -633,14 +635,14 @@ export class LeagueStatsService {
     }
 
     try {
-      // COST: previously 6 sequential Supabase reads (~6 round-trips). Five of
-      // them are mutually independent — fire those in one batch, then issue the
-      // single dependent kosGiven query once we have pickIds.
+      // COST: all of these are independent of each other, so they go in one batch.
       const [
         teamResponse,
         standingResponse,
         picksResponse,
         pokemonStatusesResponse,
+        given,
+        taken,
       ] = await Promise.all([
         db
           .from('teams')
@@ -664,6 +666,9 @@ export class LeagueStatsService {
           .from('team_pokemon_status')
           .select('pick_id, status')
           .eq('team_id', teamId),
+        // KO rows name the team a Pokemon played for, so a trade or a drop later moves nothing.
+        db.from('match_pokemon_kos').select('ko_count').eq('scorer_team_id', teamId),
+        db.from('match_pokemon_kos').select('*').eq('team_id', teamId),
       ])
       const failedRead = [teamResponse, standingResponse, picksResponse, pokemonStatusesResponse]
         .find((r) => r?.error && r.error.code !== 'PGRST116')
@@ -677,11 +682,6 @@ export class LeagueStatsService {
       const pickIds = picks?.map((p) => p.id) || []
       const pokemonStatuses = pokemonStatusesResponse?.data
 
-      // KO rows name the team a Pokemon played for, so a trade or a drop later moves nothing.
-      const [given, taken] = await Promise.all([
-        db.from('match_pokemon_kos').select('ko_count').eq('scorer_team_id', teamId),
-        db.from('match_pokemon_kos').select('*').eq('team_id', teamId),
-      ])
       if (given.error || taken.error) throw new Error('Could not load the KO totals.')
       const kosGiven = given.data ?? []
       const kosTaken = (taken.data ?? []).filter((ko) => victimKey(ko)) // a kill tally has no victim

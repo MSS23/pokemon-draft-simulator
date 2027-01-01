@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Trophy, Loader2 } from 'lucide-react'
 import { LeagueStatsService } from '@/lib/league-stats-service'
+import { useNearScreen } from '@/hooks/useNearScreen'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { getTeamColor } from '@/lib/team-colors'
 
@@ -47,8 +48,10 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
   const [leaders, setLeaders] = useState<KillLeader[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [ref, near] = useNearScreen<HTMLDivElement>()
 
   useEffect(() => {
+    if (!near) return
     let mounted = true
     setLoading(true)
     LeagueStatsService.getLeaguePokemonStats(leagueId)
@@ -63,10 +66,10 @@ export function KillLeadersCard({ leagueId, teams, limit = 8, className }: KillL
       .catch(() => { if (mounted) setError(true) })
       .finally(() => { if (mounted) setLoading(false) })
     return () => { mounted = false }
-  }, [leagueId, limit])
+  }, [leagueId, limit, near])
 
   return (
-    <Card className={className}>
+    <Card ref={ref} className={className}>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <Trophy className="h-4 w-4 text-amber-500" />

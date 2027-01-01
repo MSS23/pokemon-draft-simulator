@@ -241,10 +241,12 @@ export class MatchKOService {
    *
    * @param teamId - Team UUID
    * @param leagueId - League UUID
+   * @param pickIds - The team's picks, when the caller has just read them
    */
   static async getTeamPokemonStatuses(
     teamId: string,
-    leagueId: string
+    leagueId: string,
+    pickIds?: string[]
   ): Promise<TeamPokemonStatus[]> {
     if (!supabase) {
       throw new Error('Supabase client not initialized')
@@ -252,19 +254,23 @@ export class MatchKOService {
 
     // Key on the roster's picks, not team_pokemon_status.team_id: a trade moves
     // picks.team_id but leaves the status row naming the old team.
-    const { data: picks, error: picksError } = await supabase
-      .from('picks')
-      .select('id')
-      .eq('team_id', teamId)
-    if (picksError) {
-      throw new Error(`Failed to get team Pokemon statuses: ${picksError.message || 'Unknown error'}`)
+    let ids = pickIds
+    if (!ids) {
+      const { data: picks, error: picksError } = await supabase
+        .from('picks')
+        .select('id')
+        .eq('team_id', teamId)
+      if (picksError) {
+        throw new Error(`Failed to get team Pokemon statuses: ${picksError.message || 'Unknown error'}`)
+      }
+      ids = (picks ?? []).map(p => p.id)
     }
-    if (!picks || picks.length === 0) return []
+    if (ids.length === 0) return []
 
     const { data, error } = await supabase
       .from('team_pokemon_status')
       .select('id, pick_id, pokemon_id, pokemon_name, team_id, league_id, status, total_kos, matches_played, matches_won, death_match_id, death_date, death_details, notes, created_at, updated_at')
-      .in('pick_id', picks.map(p => p.id))
+      .in('pick_id', ids)
       .eq('league_id', leagueId)
       .order('created_at', { ascending: true })
 

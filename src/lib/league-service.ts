@@ -37,6 +37,8 @@ import { loadDroppedPicks, scorerKey, victimKey } from './dropped-picks'
 import { pickKeys, hasGameReport, ownerAtMatch, scoredMatch, scoutGames, type LegacyTotals, type PastTrade, type ScoutMatchRow } from './scouting'
 import { RescheduleUnavailableError, type RescheduleAction } from './match-reschedule'
 import { createLogger } from '@/lib/logger'
+import { leagueCommissionerId } from './league-commissioner'
+import { withSettingDefaults } from './league-settings'
 import { isTestRoom, listedName } from './public-listing'
 
 const log = createLogger('LeagueService')
@@ -133,6 +135,10 @@ function mapLeagueRow(row: LeagueRow): League {
     updatedAt: row.updated_at,
   }
 }
+
+export type LeagueSchedule = { weekNumber: number; matches: (Match & { homeTeam: Team; awayTeam: Team })[] }[]
+/** What the cross-conference lookups need to know about a league. */
+type LeagueHead = Pick<League, 'draftId' | 'leagueType'>
 
 export type MatchConfirmationStatus = 'pending' | 'confirmed' | 'disputed' | 'awaiting_approval'
 
@@ -586,30 +592,38 @@ export class LeagueService {
   /**
    * Completed matches (cross-conference ones included) and per-game winners
    * for client-side standings (rankStandings in league-standings.ts).
+   * `schedule`: the full schedule when the caller has it, which holds the same matches.
    */
   static async getStandingsMatchData(
-    leagueId: string
+    leagueId: string,
+    schedule?: LeagueSchedule
   ): Promise<{ matches: StandingsMatch[]; games: StandingsGame[]; gamesUnavailable: boolean }> {
     if (!supabase) throw new Error('Supabase not configured')
-    const crossSourceId = await this.crossConferenceSourceId(leagueId)
-    const cols = 'id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score, notes'
-    const ownQuery = supabase.from('matches').select(cols).eq('league_id', leagueId).eq('status', 'completed')
-    const crossQuery = crossSourceId
-      ? supabase.from('matches').select(cols).eq('league_id', crossSourceId).eq('status', 'completed')
-          .like('notes', '%Cross-conference%')
-      : null
-    const [own, cross] = await Promise.all([ownQuery, crossQuery])
-    if (own.error) throw new Error(`Failed to load matches: ${own.error.message}`)
-    const matches: StandingsMatch[] = [...(own.data ?? []), ...(cross?.data ?? [])].map(m => ({
-      id: m.id,
-      homeTeamId: m.home_team_id,
-      awayTeamId: m.away_team_id,
-      status: m.status,
-      winnerTeamId: m.winner_team_id,
-      homeScore: m.home_score,
-      awayScore: m.away_score,
-      notes: m.notes,
-    }))
+    const read = async (): Promise<StandingsMatch[]> => {
+      const crossSourceId = await this.crossConferenceSourceId(leagueId)
+      const cols = 'id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score, notes'
+      const ownQuery = supabase!.from('matches').select(cols).eq('league_id', leagueId).eq('status', 'completed')
+      const crossQuery = crossSourceId
+        ? supabase!.from('matches').select(cols).eq('league_id', crossSourceId).eq('status', 'completed')
+            .like('notes', '%Cross-conference%')
+        : null
+      const [own, cross] = await Promise.all([ownQuery, crossQuery])
+      if (own.error) throw new Error(`Failed to load matches: ${own.error.message}`)
+      return [...(own.data ?? []), ...(cross?.data ?? [])].map(m => ({
+        id: m.id,
+        homeTeamId: m.home_team_id,
+        awayTeamId: m.away_team_id,
+        status: m.status,
+        winnerTeamId: m.winner_team_id,
+        homeScore: m.home_score,
+        awayScore: m.away_score,
+        notes: m.notes,
+      }))
+    }
+    const matches: StandingsMatch[] = schedule
+      ? schedule.flatMap(w => w.matches).filter(m => m.status === 'completed')
+        .map(({ id, homeTeamId, awayTeamId, status, winnerTeamId, homeScore, awayScore, notes }) => ({ id, homeTeamId, awayTeamId, status, winnerTeamId, homeScore, awayScore, notes }))
+      : await read()
     if (matches.length === 0) return { matches, games: [], gamesUnavailable: false }
     const { data: gameRows, error: gamesError } = await supabase
       .from('match_games')
@@ -845,8 +859,9 @@ export class LeagueService {
   /**
    * Get standings for a league, with strength-of-schedule (SoS) computed
    * at read time from the matches table. SoS = average opponent winning%.
+   * `schedule`: the full schedule the caller is reading anyway, or null for a page that shows no SoS.
    */
-  static async getStandings(leagueId: string): Promise<(Standing & { team: Team })[]> {
+  static async getStandings(leagueId: string, schedule?: Promise<LeagueSchedule> | null): Promise<(Standing & { team: Team })[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
     const { data: rawStandings, error: standingsError } = await supabase
@@ -868,12 +883,15 @@ export class LeagueService {
     // Wrapped in try/catch so SoS is best-effort — the standings response is
     // still returned (without strengthOfSchedule) if the matches read fails.
     const opponentMap = new Map<string, string[]>()
-    if (standings.length > 0) {
+    if (standings.length > 0 && schedule !== null) {
       try {
-        const { data: completed } = await supabase
-          .from('matches')
-          .select('home_team_id, away_team_id, status, league_id, notes')
-          .eq('league_id', leagueId)
+        const completed = schedule
+          ? (await schedule).flatMap(w => w.matches).filter(m => m.leagueId === leagueId)
+            .map(m => ({ home_team_id: m.homeTeamId, away_team_id: m.awayTeamId, status: m.status, notes: m.notes }))
+          : (await supabase
+              .from('matches')
+              .select('home_team_id, away_team_id, status, league_id, notes')
+              .eq('league_id', leagueId)).data
 
         for (const m of completed ?? []) {
           if (m.status !== 'completed' || isPlayoffMatch(m.notes)) continue
@@ -1389,12 +1407,13 @@ export class LeagueService {
   /**
    * Get the sibling conference league (e.g. Conference B when viewing Conference A)
    * Returns null if this is a single league (not split into conferences)
+   * `known`: the league when the caller has it.
    */
-  static async getSiblingConference(leagueId: string): Promise<(League & { teams: Team[] }) | null> {
+  static async getSiblingConference(leagueId: string, known?: LeagueHead): Promise<(League & { teams: Team[] }) | null> {
     if (!supabase) throw new Error('Supabase not configured')
 
     // First get this league to find its draft_id and type
-    const currentLeague = await this.getLeague(leagueId)
+    const currentLeague = known ?? await this.getLeague(leagueId)
     if (!currentLeague) return null
 
     // Only split conferences have siblings
@@ -1468,7 +1487,8 @@ export class LeagueService {
    */
   static async getWeekFixtures(
     leagueId: string,
-    weekNumber: number
+    weekNumber: number,
+    known?: LeagueHead
   ): Promise<(Match & { homeTeam: Team; awayTeam: Team })[]> {
     if (!supabase) throw new Error('Supabase not configured')
 
@@ -1494,7 +1514,7 @@ export class LeagueService {
     // Cast to access joined relations since Supabase Relationships config is empty
     const matches = rawMatches as unknown as MatchWithTeams[]
 
-    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    const crossSourceId = await this.crossConferenceSourceId(leagueId, known)
     if (crossSourceId) {
       const { data: cross, error: crossError } = await supabase
         .from('matches')
@@ -1543,40 +1563,25 @@ export class LeagueService {
       throw new Error('League not found')
     }
 
-    // Cast to ExtendedLeagueSettings since the JSON column stores extended fields
-    const s = league.settings as unknown as Partial<ExtendedLeagueSettings> | null
-
-    // Spread the raw settings FIRST so non-whitelisted keys (playoff, tournament,
-    // announcements, waiver config, roomCode, ...) survive read-modify-write saves.
-    return {
-      ...(s ?? {}),
-      matchFormat: s?.matchFormat ?? 'best_of_3',
-      pointsPerWin: s?.pointsPerWin ?? 3,
-      pointsPerDraw: s?.pointsPerDraw ?? 1,
-      commissionerId: s?.commissionerId ?? undefined,
-      freeAgentPicksAllowed: s?.freeAgentPicksAllowed ?? 3,
-      enableTrades: s?.enableTrades ?? true,
-      tradeDeadlineWeek: s?.tradeDeadlineWeek ?? undefined,
-      weeklyTradeDeadline: s?.weeklyTradeDeadline ?? true,
-      adminOverrideTradeDeadline: s?.adminOverrideTradeDeadline ?? false,
-      requireCommissionerApproval: s?.requireCommissionerApproval ?? false,
-    }
+    return withSettingDefaults(league.settings)
   }
 
   /**
-   * Get the commissioner user ID for a league.
-   * Checks settings first, falls back to the draft host_id.
+   * Get the commissioner user ID for a league: settings first, else the draft host.
+   * `known`: the league when the caller has it, so only the draft host may need a read.
    */
-  static async getCommissionerId(leagueId: string): Promise<string | null> {
+  static async getCommissionerId(leagueId: string, known?: Pick<League, 'draftId'> & { settings?: unknown }): Promise<string | null> {
     if (!supabase) throw new Error('Supabase not configured')
 
-    // Check settings first
-    const settings = await this.getLeagueSettings(leagueId)
-    if (settings.commissionerId) return settings.commissionerId
-
-    // Fallback: look up draft host_id
-    const league = await this.getLeague(leagueId)
-    if (!league) return null
+    let league = known
+    if (!league) {
+      const { data, error } = await supabase.from('leagues').select('draft_id, settings').eq('id', leagueId).single()
+      if (error && error.code !== 'PGRST116') throw new Error('Could not load this league. Try again.')
+      if (!data) throw new Error('League not found')
+      league = { draftId: data.draft_id, settings: data.settings }
+    }
+    const named = leagueCommissionerId(league.settings, null)
+    if (named) return named
 
     const { data: draft, error } = await supabase
       .from('drafts')
@@ -1592,8 +1597,8 @@ export class LeagueService {
    * Check if a user is the league commissioner.
    * Compares against both auth user ID and guest session ID.
    */
-  static async isLeagueCommissioner(leagueId: string, userId: string): Promise<boolean> {
-    const commissionerId = await this.getCommissionerId(leagueId)
+  static async isLeagueCommissioner(leagueId: string, userId: string, known?: Pick<League, 'draftId'> & { settings?: unknown }): Promise<boolean> {
+    const commissionerId = await this.getCommissionerId(leagueId, known)
     return commissionerId === userId
   }
 
@@ -1638,10 +1643,10 @@ export class LeagueService {
 
   /**
    * Season playoff bracket in league settings JSONB; null when there is none, and for a knockout tournament,
-   * whose own bracket is `settings.tournament`.
+   * whose own bracket is `settings.tournament`. `known`: the league's settings when the caller has just read them.
    */
-  static async getPlayoffState(leagueId: string): Promise<Tournament | null> {
-    const settings = await this.getLeagueSettings(leagueId)
+  static async getPlayoffState(leagueId: string, known?: unknown): Promise<Tournament | null> {
+    const settings = known ?? await this.getLeagueSettings(leagueId)
     const { playoff: state, tournament } = settings as Record<string, unknown>
     return state && !tournament ? importTournament(JSON.stringify(state)) : null
   }
@@ -2226,12 +2231,9 @@ export class LeagueService {
   }
 
   /**
-   * Get full season schedule grouped by week
+   * Get full season schedule grouped by week. `known`: the league when the caller has it or is reading it.
    */
-  static async getFullSchedule(leagueId: string): Promise<{
-    weekNumber: number
-    matches: (Match & { homeTeam: Team; awayTeam: Team })[]
-  }[]> {
+  static async getFullSchedule(leagueId: string, known?: LeagueHead | Promise<LeagueHead | null>): Promise<LeagueSchedule> {
     if (!supabase) throw new Error('Supabase not configured')
 
     // A failed read is never an empty schedule.
@@ -2254,7 +2256,7 @@ export class LeagueService {
 
     const matches = rawMatches as unknown as MatchWithTeams[]
 
-    const crossSourceId = await this.crossConferenceSourceId(leagueId)
+    const crossSourceId = await this.crossConferenceSourceId(leagueId, known)
     if (crossSourceId) {
       const { data: cross, error: crossError } = await supabase
         .from('matches')
@@ -2441,15 +2443,19 @@ export class LeagueService {
    * matches are stored under Conference A only, so Conference B also reads A's
    * rows marked "Cross-conference" (each one involves a B team).
    */
-  static async crossConferenceSourceId(leagueId: string): Promise<string | null> {
+  static async crossConferenceSourceId(leagueId: string, known?: LeagueHead | Promise<LeagueHead | null>): Promise<string | null> {
     if (!supabase) return null
-    const { data: own, error } = await supabase
-      .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()
-    if (error) throw new Error(`Failed to load league: ${error.message}`)
-    if (!own || own.league_type !== 'split_conference_b') return null
+    const readHead = async (): Promise<LeagueHead | null> => {
+      const { data, error } = await supabase
+        .from('leagues').select('draft_id, league_type').eq('id', leagueId).maybeSingle()
+      if (error) throw new Error(`Failed to load league: ${error.message}`)
+      return data && { draftId: data.draft_id, leagueType: data.league_type }
+    }
+    const own = await (known ?? readHead())
+    if (!own || own.leagueType !== 'split_conference_b') return null
     const { data: sibling, error: siblingError } = await supabase
       .from('leagues').select('id')
-      .eq('draft_id', own.draft_id).eq('league_type', 'split_conference_a').maybeSingle()
+      .eq('draft_id', own.draftId).eq('league_type', 'split_conference_a').maybeSingle()
     if (siblingError) throw new Error(`Failed to load league: ${siblingError.message}`)
     return sibling?.id ?? null
   }

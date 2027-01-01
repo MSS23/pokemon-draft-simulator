@@ -141,14 +141,14 @@ it.each(['getHeadToHeadRecord', 'getTeamForm'])('says so and offers a retry when
 
 it('looks back from its own week in a recap, and from today before the match', async () => {
   await show()
-  await waitFor(() => expect(stats.getTeamForm.mock.calls).toEqual([['h', undefined], ['a', undefined]]))
+  await waitFor(() => expect(stats.getTeamForm.mock.calls).toEqual([['h', undefined, 'Heroes'], ['a', undefined, 'Ladies']]))
   expect(stats.getHeadToHeadRecord).toHaveBeenCalledWith('h', 'a', undefined)
   cleanup()
   stats.getTeamForm.mockClear()
   db.match = row({ week_number: 1, status: 'completed', winner_team_id: 'h' })
   await show()
   expect(await screen.findByText('Before Week 1.')).toBeVisible()
-  expect(stats.getTeamForm.mock.calls).toEqual([['h', 1], ['a', 1]])
+  expect(stats.getTeamForm.mock.calls).toEqual([['h', 1, 'Heroes'], ['a', 1, 'Ladies']])
   expect(stats.getHeadToHeadRecord).toHaveBeenLastCalledWith('h', 'a', 1)
   // The only match report is from week 1 itself.
   await waitFor(() => expect(document.querySelector('[data-scouting="Ladies"]')).toHaveTextContent('No match reports yet.'))

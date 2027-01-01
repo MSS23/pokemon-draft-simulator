@@ -132,3 +132,24 @@ it('a week that cannot be read is an error and the heading stays on the week sho
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Could not open that week', "Could not load this week's matches. Try again."))
   await waitFor(() => expect(next.parentElement).toHaveTextContent('Week 1'))
 })
+
+it('reads the league and its schedule once, and takes this week, the settings and the announcements from them', async () => {
+  await myLeague([{ ...fixture('done', 1, 1), status: 'completed' }, fixture('later', 2, 2)])
+  const league = await service.getLeague()
+  service.getLeague = vi.fn().mockResolvedValue({ ...league, settings: { announcements: [{ id: 'n', title: 'Deadline moved', body: '', pinned: true }] } })
+  service.isLeagueCommissioner.mockResolvedValue(true)
+  showPage()
+  expect(await screen.findByText('Deadline moved')).toBeVisible()
+  // Every match of week 1 has a result.
+  expect(await screen.findByRole('button', { name: 'Advance to Week 2' })).toBeVisible()
+  expect(service.getLeague).toHaveBeenCalledOnce()
+  expect(service.getFullSchedule).toHaveBeenCalledOnce()
+  for (const repeat of ['getWeekFixtures', 'getLeagueSettings', 'canAdvanceWeek']) expect(service[repeat]).not.toHaveBeenCalled()
+})
+
+it('a schedule that cannot be read is an error with a retry, never a league without matches', async () => {
+  service.getFullSchedule.mockRejectedValueOnce(new Error('Could not load the schedule. Try again.'))
+  showPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect((await screen.findAllByText('Ember Knights')).length).toBeGreaterThan(0)
+})

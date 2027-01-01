@@ -26,6 +26,8 @@ interface LeagueNavProps {
    *  trimmed (no My team, no Moves) and shows a "Viewing only" pill. */
   myTeamId?: string | null
   settings?: LeagueSettings | null
+  /** With `settings`: the commissioner lookup then reads at most the draft's host. */
+  draftId?: string
   onSettingsClick?: () => void
 }
 
@@ -61,6 +63,7 @@ export function LeagueNav({
   isCommissioner: isCommissionerProp,
   myTeamId,
   settings,
+  draftId,
   onSettingsClick,
 }: LeagueNavProps) {
   const params = useParams()
@@ -75,11 +78,11 @@ export function LeagueNav({
   useEffect(() => {
     if (isCommissionerProp !== undefined || !userId || !leagueId) return
     let cancelled = false
-    LeagueService.isLeagueCommissioner(leagueId, userId)
+    LeagueService.isLeagueCommissioner(leagueId, userId, draftId ? { draftId, settings } : undefined)
       .then((result) => { if (!cancelled) setResolvedCommissioner(result) })
       .catch(() => { /* not a commissioner as far as the nav can tell */ })
     return () => { cancelled = true }
-  }, [isCommissionerProp, userId, leagueId])
+  }, [isCommissionerProp, userId, leagueId, draftId, settings])
 
   const isCommissioner = isCommissionerProp ?? resolvedCommissioner
 

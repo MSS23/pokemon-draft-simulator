@@ -4,6 +4,7 @@ import {
   toggleBring4, toggleChosen, usableSet, validateSet,
   type BuildState,
 } from '@/lib/prep/team-builder'
+import { buildItems } from '@/lib/prep/build-items'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { evToSp, spToEv } from '@/lib/prep/stats'
 import type { PrepData, PrepMon } from '@/lib/prep/types'
@@ -236,4 +237,15 @@ it('avoids prefix collisions and ambiguous forms when applying a shared team', (
   const paste = importTeamPaste('Mew @ Leftovers\n\nRotom @ Choice Scarf\n\nRotom-Wash @ Sitrus Berry', roster, EMPTY_BUILD, RULES)
   expect(paste.state.chosen).toEqual(['b'])
   expect(paste.skipped).toHaveLength(2)
+})
+
+describe('buildItems', () => {
+  it.each([
+    null, 'junk', { v: 0, sets: { p1: { item: 'Leftovers' } } }, { v: 2, sets: 'no' },
+    { v: 1, sets: { p1: { item: 'Leftovers' }, p2: { item: 5 }, p3: { item: 'x'.repeat(80) } } },
+    { v: 2, statSystem: 'ev', sets: { p1: { item: 'Choice Scarf', invest: { hp: 252 } } } },
+  ])('gives the items readBuild gives: %j', raw => {
+    const full = Object.entries(readBuild(raw, RULES).sets).map(([id, set]) => [id, set.item])
+    expect([...buildItems(raw)]).toEqual(full)
+  })
 })

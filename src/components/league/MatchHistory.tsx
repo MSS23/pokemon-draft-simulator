@@ -19,8 +19,8 @@ export function MatchHistory({ match }: { match: Match & { homeTeam: Team; awayT
     queryFn: async () => {
       const [h2h, home, away] = await Promise.all([
         LeagueStatsService.getHeadToHeadRecord(homeTeam.id, awayTeam.id, beforeWeek),
-        LeagueStatsService.getTeamForm(homeTeam.id, beforeWeek),
-        LeagueStatsService.getTeamForm(awayTeam.id, beforeWeek),
+        LeagueStatsService.getTeamForm(homeTeam.id, beforeWeek, homeTeam.name),
+        LeagueStatsService.getTeamForm(awayTeam.id, beforeWeek, awayTeam.name),
       ])
       return { h2h, forms: [{ team: homeTeam, form: home }, { team: awayTeam, form: away }] }
     },
