@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { configure, act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const dataDir = join(__dirname, '..', '..', 'public', 'data')
@@ -52,6 +52,10 @@ const matrixRows = () => within(screen.getByRole('table', { name: 'Threat matrix
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))))
 afterEach(() => { cleanup(); localStorage.clear() })
+
+// A tab's module loads with its first use.
+configure({ asyncUtilTimeout: 10_000 })
+vi.setConfig({ testTimeout: 20_000 })
 
 describe('threat matrix', () => {
   it('shows every pair, then only my Build once there is one, with a toggle back', async () => {

@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { DamageInput } from '@/lib/matchup-calc'
@@ -96,6 +96,10 @@ beforeEach(() => {
   }))
 })
 afterEach(() => vi.unstubAllGlobals())
+
+// A tab's module loads with its first use.
+configure({ asyncUtilTimeout: 10_000 })
+vi.setConfig({ testTimeout: 20_000 })
 
 describe('usePrepData', () => {
   const hook = (enabled: boolean, formatId: string | null) => {

@@ -195,10 +195,13 @@ describe('MatchupDoc section nav', () => {
     leagueNav.setAttribute('data-league-nav', '')
     Object.defineProperty(leagueNav, 'offsetHeight', { value: 45 })
     document.body.appendChild(leagueNav)
+    // As in a browser: observe() reports the first size.
+    vi.stubGlobal('ResizeObserver', class { constructor(private report: () => void) {} observe() { this.report() } disconnect() {} })
     try {
       render(<MatchupDoc {...props()} />)
       expect(screen.getByRole('navigation', { name: 'Matchup doc sections' }).style.top).toBe('101px')
     } finally {
+      vi.unstubAllGlobals()
       leagueNav.remove()
     }
   })
