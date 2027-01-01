@@ -57,6 +57,8 @@ Load times of the main screens on a slow phone: `e2e/perf.gate.ts` (measures onl
 - **League page bundles:** never import `team-builder`, `matchup-calc` or `league-rules/schema` values directly in a league page; use `prep/build-items` and `useLeagueRules`. `LEAGUE_RULES_OFF` must equal `readLeagueRules({})` (tested).
 - **Prep:** import `@smogon/calc` only from the Damage calc code; elsewhere `@smogon/calc/dist/data/*`. Calc state is in `src/lib/prep/calc-state.ts`, the trainer's server schema in `trainer-schema.ts`.
 - **Draft room:** only `RoomClock` / `ClockValue` read the room clock; never pass seconds through `page.tsx`. `RoomPool` is memoised: give it stable props. `RoomSkeleton` has the live room's heights and holds the preloads; change both together. `env.ts` has no zod, because it ships to every page.
+- **Reading before Clerk answers** (`src/lib/clerk-supabase-token.ts`): only plain reads skip the wait, and only when every `__client_uat*` cookie is `0` on a live instance with no `__session*` cookie. A missing cookie, writes, RPCs and Realtime wait. If Clerk then reports a session, `checkSignedOutReads` reloads the page once.
+- **Layout on mount:** `useMeasuredHeight` must not read a height on mount; the ResizeObserver reports it before paint. `countries()` is a function: call it only where the list is shown.
 - **Spectator pool:** keep the props of `SpectatorDraftGrid` stable, because the page re-renders every second. Cards after the first 20 use `content-visibility`.
 - **Endless animations:** transform or opacity only, and never directly on an `<svg>`; animate a wrapper.
 - **Images:** the Next image optimiser is off (`images.unoptimized`; `/_next/image` is a 404), because anyone could run up its cost.
