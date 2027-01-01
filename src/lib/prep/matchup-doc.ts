@@ -146,9 +146,11 @@ export function superEffectiveVia(attacker: PrepMon, defender: PrepMon, data: Pr
   }
 
   const best = new Map<string, HitVia & { score: number }>()
+  const cells = new Map<string, ReturnType<typeof typeCell>>() // a movepool has about 50 moves but at most 18 types
   for (const c of candidates) {
     const stab = own.has(c.type)
-    const cell = typeCell(defender, c.type as PokemonTypeName)
+    const cell = cells.get(c.type) ?? typeCell(defender, c.type as PokemonTypeName)
+    cells.set(c.type, cell)
     if (cell.mult <= 1) continue
     // A plain STAB type outranks any move of that type; otherwise the highest base power wins.
     const score = c.move ? c.move[1].basePower : Infinity

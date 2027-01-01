@@ -21,14 +21,16 @@ const ISO_ALPHA2_CODES = [
   'YT','ZA','ZM','ZW',
 ] as const
 
-const regionNames = typeof Intl !== 'undefined' && 'DisplayNames' in Intl
+// Made on first use: pages that only show flags load this file too.
+let names: Intl.DisplayNames | null | undefined
+const regionNames = () => (names ??= typeof Intl !== 'undefined' && 'DisplayNames' in Intl
   ? new Intl.DisplayNames(['en'], { type: 'region' })
-  : null
+  : null)
 
 export function countryName(code: string): string {
   if (!code) return ''
   try {
-    return regionNames?.of(code.toUpperCase()) || code.toUpperCase()
+    return regionNames()?.of(code.toUpperCase()) || code.toUpperCase()
   } catch {
     return code.toUpperCase()
   }
@@ -43,6 +45,6 @@ export function countryFlag(code: string | null | undefined): string {
 }
 
 /** [{ code, name, flag }], sorted by English name — for the settings dropdown. */
-export const COUNTRIES = ISO_ALPHA2_CODES
+export const countries = () => ISO_ALPHA2_CODES
   .map(code => ({ code, name: countryName(code), flag: countryFlag(code) }))
   .sort((a, b) => a.name.localeCompare(b.name))

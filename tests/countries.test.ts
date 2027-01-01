@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { COUNTRIES, countryFlag, countryName } from '@/lib/countries'
+import { countries, countryFlag, countryName } from '@/lib/countries'
 
 describe('countries', () => {
   it('builds regional-indicator flag emoji from ISO codes (case-insensitive)', () => {
@@ -21,6 +21,7 @@ describe('countries', () => {
   })
 
   it('exposes a sorted dropdown list with flags', () => {
+    const COUNTRIES = countries()
     expect(COUNTRIES.length).toBeGreaterThan(200)
     const names = COUNTRIES.map(c => c.name)
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))

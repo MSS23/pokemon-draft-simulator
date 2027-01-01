@@ -212,7 +212,10 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
   useEffect(() => startTransition(() => setRest(true)), [])
 
   // Keep the active chip in view in the sideways-scrolling nav (phones), without moving the page.
+  const shownChip = useRef(active)
   useEffect(() => {
+    if (shownChip.current === active) return // the first chip is in view already; measuring would force a layout while the page opens
+    shownChip.current = active
     const list = navList.current
     const chip = list?.querySelector<HTMLElement>(`[data-nav="${active}"]`)
     if (list && chip && list.scrollWidth > list.clientWidth) {

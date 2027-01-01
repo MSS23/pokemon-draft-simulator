@@ -20,7 +20,7 @@ import { useClerk } from '@clerk/nextjs'
 import { toast } from 'sonner'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
-import { COUNTRIES } from '@/lib/countries'
+import { countries } from '@/lib/countries'
 import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
 import { profileSaveFields } from '@/lib/profile-save'
 import { readMyProfile, readProfileVisibility, saveProfileVisibility, type ProfileVisibility } from '@/lib/my-profile'
@@ -36,6 +36,8 @@ interface UserProfile {
   twitch_channel: string | null
   nationality: string | null
 }
+
+const COUNTRIES = countries()
 
 const VISIBILITY: { value: ProfileVisibility; label: string; text: string }[] = [
   { value: 'public', label: 'Public', text: 'Anyone with the link can see your profile page, signed in or not.' },

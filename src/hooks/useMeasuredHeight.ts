@@ -15,8 +15,8 @@ export function useMeasuredHeight(cssVar: `--${string}`): (el: HTMLElement | nul
       return
     }
     const measure = () => root.style.setProperty(cssVar, `${el.offsetHeight}px`)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
+    // The observer reports the first size after layout and before paint; reading it here would force a layout (400 ms on a slow phone).
+    if (typeof ResizeObserver === 'undefined') return measure()
     observer.current = new ResizeObserver(measure)
     observer.current.observe(el)
   }, [cssVar])
