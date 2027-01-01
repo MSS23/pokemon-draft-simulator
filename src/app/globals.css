@@ -623,15 +623,6 @@
     background-clip: text;
   }
 
-  /* Energy pulse — for live/active states */
-  .energy-pulse {
-    animation: energyPulse 2s ease-in-out infinite;
-  }
-  @keyframes energyPulse {
-    0%, 100% { box-shadow: 0 0 0 0 hsl(var(--energy) / 0.3); }
-    50% { box-shadow: 0 0 0 8px hsl(var(--energy) / 0); }
-  }
-
   /* On-the-clock banner of the spectator page (DraftProgress): compositor only */
   @keyframes clockBreathe { 50% { transform: scale(1.02); } }
   @keyframes clockGlow { 50% { opacity: 1; } }
@@ -679,15 +670,6 @@
   @media (prefers-reduced-motion: reduce) {
     .animate-pickReveal { animation-duration: 1.6s; }
     .animate-pickRevealStaggerIn { animation: none; opacity: 1; transform: none; }
-  }
-
-  /* Pick button pulse — compositor-only, active turn only */
-  [data-turn-state='active'] .pick-button-primary {
-    animation: pick-pulse 1.5s ease-in-out infinite;
-  }
-  @keyframes pick-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(74,222,128,0.4); }
-    50% { box-shadow: 0 0 0 8px rgba(74,222,128,0); }
   }
 
   /* Inactive panel dimming — compositor-only (opacity only, no layout) */

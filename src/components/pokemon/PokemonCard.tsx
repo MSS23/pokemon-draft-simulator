@@ -248,7 +248,7 @@ const PokemonCard = ({
         {!hasError ? (
           <>
             {isLoading && (
-              <div className="absolute inset-0 m-3 rounded-xl bg-gray-100/60 dark:bg-muted/40 animate-pulse" />
+              <div className="absolute inset-0 m-3 rounded-xl bg-gray-100/60 dark:bg-muted/40" />
             )}
             {/* Animated sprites use their natural aspect ratio within the size cap. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}

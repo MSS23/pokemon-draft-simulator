@@ -2,9 +2,10 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { Pokemon } from '@/types'
 
+const image = vi.hoisted(() => ({ loading: false }))
 vi.mock('@/hooks/usePokemonImage', () => ({
   usePokemonImage: () => ({
-    imageUrl: '/x.png', isLoading: false, hasError: false,
+    imageUrl: '/x.png', isLoading: image.loading, hasError: false,
     handleImageError: vi.fn(), handleImageLoad: vi.fn(),
   }),
 }))
@@ -40,4 +41,11 @@ describe('PokemonCard keyboard handling', () => {
     fireEvent.keyDown(screen.getByRole('article'), { key: 'Enter' })
     expect(onViewDetails).toHaveBeenCalledWith(pokemon)
   })
+})
+
+it('does not animate while its picture waits: off-screen cards never load theirs', () => {
+  image.loading = true
+  const { container } = render(<PokemonCard pokemon={pokemon} />)
+  image.loading = false
+  expect(container.querySelector('[class*="animate-"]')).toBeNull()
 })

@@ -1471,7 +1471,7 @@ export default function DraftRoomPage() {
         {draftState?.status === 'waiting' && (
           <div className="mb-4 rounded-lg border border-dashed border-blue-300 dark:border-blue-700 bg-blue-50/30 dark:bg-blue-950/10 p-4">
             <div className="flex items-center gap-2 mb-3">
-              <Clock className="h-4 w-4 text-blue-500 animate-pulse" />
+              <span className="animate-pulse"><Clock className="h-4 w-4 text-blue-500" /></span>
               <span className="font-semibold text-sm">
                 {draftState.teams.length}/{draftState.draftSettings.maxTeams} Teams
               </span>
