@@ -58,6 +58,12 @@ function generateSecureGuestId(): string {
   return `guest-${Date.now()}-${Math.random().toString(36).substr(2, 9)}-${Math.random().toString(36).substr(2, 9)}`
 }
 
+/** The stored guest. An account's id never counts: it would outlive its sign-in and show its team to a visitor. */
+function storedGuest(): UserSession | null {
+  const session = JSON.parse(localStorage.getItem(USER_SESSION_KEY) ?? 'null') as UserSession | null
+  return session && !session.isAuthenticated && session.userId?.startsWith('guest-') ? session : null
+}
+
 export class UserSessionService {
   /**
    * Get or create a persistent user session
@@ -76,16 +82,9 @@ export class UserSessionService {
       }
     }
 
-    // Clerk is now the primary auth provider. Authenticated user info is managed
-    // by AuthContext (via Clerk's useUser hook) and cached in localStorage by
-    // components that call this service. This method checks localStorage for an
-    // existing session (either Clerk-sourced or previously fetched guest).
-
-    // Check localStorage for existing session (Clerk-authenticated or guest)
     try {
-      const stored = localStorage.getItem(USER_SESSION_KEY)
-      if (stored) {
-        const session = JSON.parse(stored) as UserSession
+      const session = storedGuest()
+      if (session) {
         session.lastActivity = new Date().toISOString()
         localStorage.setItem(USER_SESSION_KEY, JSON.stringify(session))
         return session
@@ -113,6 +112,7 @@ export class UserSessionService {
           lastActivity: new Date().toISOString(),
           isAuthenticated: data.isAuthenticated
         }
+        if (session.isAuthenticated) return session // true now; stored, it would outlive the sign-in
         // Cache in localStorage for display purposes (displayName, lastActivity)
         // The authoritative session is the httpOnly cookie — this is just a display cache
         localStorage.setItem(USER_SESSION_KEY, JSON.stringify(session))
@@ -168,16 +168,13 @@ export class UserSessionService {
   }
 
   /**
-   * Get current user session without creating a new one
+   * Get the stored guest session without creating a new one
    */
   static getCurrentSession(): UserSession | null {
     if (typeof window === 'undefined') return null
 
     try {
-      const stored = localStorage.getItem(USER_SESSION_KEY)
-      if (stored) {
-        return JSON.parse(stored) as UserSession
-      }
+      return storedGuest()
     } catch (error) {
       log.warn('Failed to get current user session:', error)
     }

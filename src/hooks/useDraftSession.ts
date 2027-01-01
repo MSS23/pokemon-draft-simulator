@@ -38,7 +38,7 @@ export function useDraftSession({
   isSpectatorParam,
   participants,
 }: UseDraftSessionParams): DraftSessionResult {
-  const { user: authUser } = useAuth()
+  const { user: authUser, loading } = useAuth()
 
   const [showJoinAuthModal, setShowJoinAuthModal] = useState(false)
   const [isJoiningFromLink, setIsJoiningFromLink] = useState(false)
@@ -48,14 +48,16 @@ export function useDraftSession({
     if (authUser?.id) {
       return authUser.id
     }
+    // An account's id left in this browser is a hint while Clerk loads. After that, signed out, it is somebody else's.
+    const usable = (id?: string) => !!id && (loading || id.startsWith('guest-'))
 
     const participation = UserSessionService.getDraftParticipation(roomCode?.toLowerCase() || '')
-    if (participation && participation.userId) {
+    if (participation && usable(participation.userId)) {
       return participation.userId
     }
 
     const currentSession = UserSessionService.getCurrentSession()
-    if (currentSession && currentSession.userId) {
+    if (currentSession && usable(currentSession.userId)) {
       return currentSession.userId
     }
 
@@ -75,7 +77,7 @@ export function useDraftSession({
     }
 
     return guestId
-  }, [authUser?.id, roomCode])
+  }, [authUser?.id, loading, roomCode])
 
   const isAdmin = useMemo(() => {
     if (!participants || !userId) return false

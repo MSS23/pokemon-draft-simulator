@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { UserSessionService } from '@/lib/user-session'
 import type { DraftParticipation } from '@/lib/user-session'
 
@@ -72,6 +72,27 @@ describe('UserSessionService', () => {
 
       expect(session.displayName).toBe('FallbackUser')
       expect(session.isAuthenticated).toBe(false)
+    })
+  })
+
+  describe('an account is never the guest of this browser', () => {
+    const KEY = 'pokemon-draft-user-session'
+    const account = { userId: 'user_a', displayName: 'A', createdAt: '', lastActivity: '', isAuthenticated: true }
+    const server = (answer: object) => vi.stubGlobal('fetch', vi.fn(async () => Response.json(answer)))
+    afterEach(() => vi.unstubAllGlobals())
+
+    it.each([['as an account', account], ['marked as a guest', { ...account, isAuthenticated: false }]])('ignores one that was stored %s', async (_, stored) => {
+      localStorage.setItem(KEY, JSON.stringify(stored))
+      server({ userId: 'guest-9', isAuthenticated: false })
+      expect(UserSessionService.getCurrentSession()).toBeNull()
+      expect((await UserSessionService.getOrCreateSession()).userId).toBe('guest-9')
+      expect(localStorage.getItem(KEY)).not.toContain('user_a')
+    })
+
+    it('passes on the account the server sees now, and does not store it', async () => {
+      server({ userId: 'user_a', isAuthenticated: true })
+      expect(await UserSessionService.getOrCreateSession()).toMatchObject({ userId: 'user_a', isAuthenticated: true })
+      expect(localStorage.getItem(KEY)).toBeNull()
     })
   })
 
@@ -417,7 +438,7 @@ describe('UserSessionService', () => {
   describe('getUserIdForDraft', () => {
     it('should return userId from current session if exists', () => {
       const storedSession = {
-        userId: 'user-123',
+        userId: 'guest-123',
         displayName: 'TestUser',
         createdAt: '2025-01-01T00:00:00Z',
         lastActivity: '2025-01-01T00:00:00Z',
@@ -427,7 +448,7 @@ describe('UserSessionService', () => {
 
       const userId = UserSessionService.getUserIdForDraft('draft-1')
 
-      expect(userId).toBe('user-123')
+      expect(userId).toBe('guest-123')
     })
 
     it('should generate new userId if no session exists', () => {

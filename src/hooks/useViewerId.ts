@@ -10,7 +10,8 @@ export function useViewerId(): string | null {
     if (user?.id) return
     let cancelled = false
     UserSessionService.getOrCreateSession()
-      .then(session => { if (!cancelled) setGuestId(session.userId) })
+      // An account counts only while Clerk says so.
+      .then(session => { if (!cancelled && !session.isAuthenticated) setGuestId(session.userId) })
       .catch(() => { /* no session: a visitor */ })
     return () => { cancelled = true }
   }, [user?.id])

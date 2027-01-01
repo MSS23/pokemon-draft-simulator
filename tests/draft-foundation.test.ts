@@ -169,3 +169,22 @@ describe('ViewerRole derivation in useDraftSession', () => {
     expect(result.current.isSpectator).toBe(false)
   })
 })
+
+describe('an account that is no longer signed in', () => {
+  it('is a hint while Clerk loads, and nobody after that', async () => {
+    const { useAuth } = await import('@/contexts/AuthContext')
+    const { UserSessionService } = await import('@/lib/user-session')
+    const { useDraftSession } = await import('@/hooks/useDraftSession')
+    vi.mocked(UserSessionService.getDraftParticipation).mockReturnValue({ userId: 'user_host' } as never)
+    const participants = [{ userId: 'user_host', is_admin: true, team_id: 't', is_host: true }]
+    const useRoom = () => useDraftSession({ roomCode: 'ABCD09', isHostParam: false, isSpectatorParam: false, participants })
+    ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: null, loading: true })
+    const { result, rerender } = renderHook(useRoom)
+    expect(result.current.isHost).toBe(true)
+    ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: null, loading: false })
+    rerender()
+    expect(result.current).toMatchObject({ isHost: false, isAdmin: false, viewerRole: 'lobby' })
+    expect(result.current.userId).toMatch(/^guest-/)
+    vi.mocked(UserSessionService.getDraftParticipation).mockReturnValue(null)
+  })
+})
