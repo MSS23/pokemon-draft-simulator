@@ -1,187 +1,56 @@
 import { NextResponse } from 'next/server'
-import { cookies } from 'next/headers'
-import { createServiceRoleClient } from '@/lib/supabase-server'
-import { createLogger } from '@/lib/logger'
-import { guarded } from '@/lib/api-guard'
-import { z } from 'zod'
 import { auth } from '@clerk/nextjs/server'
+import { z } from 'zod'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { createServiceRoleClient } from '@/lib/supabase-server'
+import { guarded } from '@/lib/api-guard'
+import { isPushEndpoint, vapidKeys } from '@/lib/web-push'
 
-const log = createLogger('PushSubscribeAPI')
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
 
-const GUEST_COOKIE_NAME = 'guest-session-id'
-
-const subscribeSchema = z.object({
-  endpoint: z.string().url(),
-  p256dh: z.string().min(1),
-  auth: z.string().min(1),
-  // user_id is now optional. For Clerk users we always derive it server-side
-  // from the session. For guests we derive it from the httpOnly cookie. The
-  // body field, if present, is ignored — kept for backwards compatibility.
-  user_id: z.string().min(1).optional(),
-  platform: z.string().default('web'),
+const bytes = (length: number) => z.string().max(200).refine(v => Buffer.from(v, 'base64url').length === length, 'Not a push key')
+const device = z.object({
+  endpoint: z.string().max(2048).refine(isPushEndpoint, 'Not a known push service'),
+  auth: bytes(16),
 })
+const newDevice = device.extend({ p256dh: bytes(65) })
 
-const unsubscribeSchema = z.object({
-  endpoint: z.string().url(),
-})
-
-// Service-role client. push_subscriptions has self-only RLS that requires
-// clerk_user_id() = user_id. Guest users (cookie-derived id) cannot pass
-// that check from the anon client, and we already validate identity here
-// server-side, so we bypass RLS deliberately.
-//
-// NOTE: push_subscriptions is created by a pending migration and is not
-// yet present in the generated Database<> type — cast to any so we can
-// query it. Once the type generator is re-run we can drop the cast.
-function getSupabase() {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return createServiceRoleClient() as any
-  } catch {
-    return null
-  }
+const invalid = () => NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+/** Whether pushes can be sent: the keys are set and draft_push_turns exists (20270103150000, not in the generated types). */
+async function canSend(): Promise<boolean> {
+  if (!vapidKeys()) return false
+  const { error } = await (createServiceRoleClient() as unknown as SupabaseClient).from('draft_push_turns').select('turn').limit(1)
+  return !error
 }
 
-/**
- * POST /api/push/subscribe
- * Store or update a push subscription.
- */
+/** Whether the page may offer push alerts at all. Says nothing about why not. */
+export const GET = guarded('PushSubscribeAPI', async () =>
+  NextResponse.json({ enabled: await canSend() }, { headers: { 'Cache-Control': 'no-store' } }))
+
+/** Saves this device for the signed-in account; an address that was another account's becomes this one's. */
 export const POST = guarded('PushSubscribeAPI', async (request: Request) => {
-  const supabase = getSupabase()
-  if (!supabase) {
-    return NextResponse.json({ error: 'Service unavailable' }, { status: 503 })
-  }
-
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const parsed = subscribeSchema.safeParse(body)
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 }
-    )
-  }
-
-  const { endpoint, p256dh, auth: authToken, platform } = parsed.data
-
-  // SEC-AUDIT (vibe-security): always derive user_id server-side, never
-  // trust the body field. For Clerk users → session identity. For guests
-  // → httpOnly cookie identity (same one /api/guest/session sets). Without
-  // either, refuse the request.
-  const { userId: clerkUserId } = await auth()
-  let resolvedUserId: string | null = clerkUserId ?? null
-  if (!resolvedUserId) {
-    const cookieStore = await cookies()
-    const guestCookie = cookieStore.get(GUEST_COOKIE_NAME)
-    if (guestCookie?.value) {
-      resolvedUserId = guestCookie.value
-    }
-  }
-  if (!resolvedUserId) {
-    return NextResponse.json(
-      { error: 'No session identity — sign in or call /api/guest/session first.' },
-      { status: 401 }
-    )
-  }
-
-  try {
-    // Upsert by endpoint (unique constraint) so re-subscribing updates the record
-    const { error } = await supabase
-      .from('push_subscriptions')
-      .upsert(
-        {
-          endpoint,
-          p256dh,
-          auth: authToken,
-          user_id: resolvedUserId,
-          platform,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'endpoint' }
-      )
-
-    if (error) {
-      log.error('Failed to store push subscription', { error: error.message, user_id: resolvedUserId })
-      return NextResponse.json({ error: 'Failed to store subscription' }, { status: 500 })
-    }
-
-    log.info('Push subscription stored', { user_id: resolvedUserId, platform })
-    return NextResponse.json({ success: true })
-  } catch (err) {
-    log.error('Unexpected error storing push subscription', err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
+  // Never the guest cookie: it is the caller's own text, so anyone could ask for another guest's alerts.
+  const { userId } = await auth()
+  if (!userId) return NextResponse.json({ error: 'Sign in to get alerts on this device.' }, { status: 401 })
+  const parsed = newDevice.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return invalid()
+  if (!await canSend()) return NextResponse.json({ error: 'Push alerts are not available.' }, { status: 503 })
+  const { error } = await createServiceRoleClient().from('push_subscriptions')
+    .upsert({ ...parsed.data, user_id: userId, platform: 'web', updated_at: new Date().toISOString() }, { onConflict: 'endpoint' })
+  if (error) throw new Error(error.message)
+  return NextResponse.json({ success: true })
 })
 
 /**
- * DELETE /api/push/subscribe
- * Remove a push subscription by endpoint.
+ * Removes this device. Needs no session, because signing out is when it is called: the device proves itself with
+ * the `auth` secret, which only it and our server hold.
  */
 export const DELETE = guarded('PushSubscribeAPI', async (request: Request) => {
-  const supabase = getSupabase()
-  if (!supabase) {
-    return NextResponse.json({ error: 'Service unavailable' }, { status: 503 })
-  }
-
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  }
-
-  const parsed = unsubscribeSchema.safeParse(body)
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 }
-    )
-  }
-
-  const { endpoint } = parsed.data
-
-  // SEC-AUDIT: ownership check. Without this, anyone who learns another
-  // user's endpoint URL could delete their subscription. We require either
-  // a Clerk session OR the guest cookie that originally created the
-  // subscription, and we filter the DELETE by `user_id` so a stolen
-  // endpoint can only be deleted by its owner.
-  const { userId: clerkUserId } = await auth()
-  let resolvedUserId: string | null = clerkUserId ?? null
-  if (!resolvedUserId) {
-    const cookieStore = await cookies()
-    const guestCookie = cookieStore.get(GUEST_COOKIE_NAME)
-    if (guestCookie?.value) {
-      resolvedUserId = guestCookie.value
-    }
-  }
-  if (!resolvedUserId) {
-    return NextResponse.json(
-      { error: 'No session identity — sign in or call /api/guest/session first.' },
-      { status: 401 }
-    )
-  }
-
-  try {
-    const { error } = await supabase
-      .from('push_subscriptions')
-      .delete()
-      .eq('endpoint', endpoint)
-      .eq('user_id', resolvedUserId)
-
-    if (error) {
-      log.error('Failed to remove push subscription', { error: error.message })
-      return NextResponse.json({ error: 'Failed to remove subscription' }, { status: 500 })
-    }
-
-    log.info('Push subscription removed', { endpoint, user_id: resolvedUserId })
-    return NextResponse.json({ success: true })
-  } catch (err) {
-    log.error('Unexpected error removing push subscription', err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
+  const parsed = device.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return invalid()
+  const { error } = await createServiceRoleClient().from('push_subscriptions')
+    .delete().eq('endpoint', parsed.data.endpoint).eq('auth', parsed.data.auth)
+  if (error) throw new Error(error.message)
+  return NextResponse.json({ success: true })
 })

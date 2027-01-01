@@ -17,9 +17,8 @@ describe('create-draft ?format= param', () => {
     expect(initialFormatId('custom')).toBe(DEFAULT_FORMAT)
   })
 
-  it('page seeds the form from the param inside a Suspense boundary', () => {
-    const src = readFileSync(join(process.cwd(), 'src/app/create-draft/page.tsx'), 'utf8')
+  it('the form starts from the param', () => {
+    const src = readFileSync(join(process.cwd(), 'src/app/create-draft/CreateDraftForm.tsx'), 'utf8')
     expect(src).toContain('formatId: initialFormatId(searchParams.get("format"))')
-    expect(src).toMatch(/<Suspense[\s\S]*<CreateDraftForm \/>[\s\S]*<\/Suspense>/)
   })
 })

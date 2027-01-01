@@ -345,7 +345,7 @@ async function season({ ps, by, id, code, pool }) {
   const r2 = await match(m2); check('league: the commissioner approves one side', r2.status === 'completed' && r2.w === m2.a)
   const m3 = week[2]
   await send(owner(m3.h), m3, 'h', win(m3)); const v = await send(owner(m3.a), m3, 'a', { ...win(m3), series: [2, 1] })
-  if (has(69) && build === 'new') {
+  if (has(69) && (build === 'new' || v.status === 'disputed')) { // an old version that sends the series is disputed too
     check('league: 2-0 against 2-1 with equal KOs is disputed', v.status === 'disputed')
     const w = await send(owner(m3.a), m3, 'a', win(m3)); check('league: correcting the series confirms it', w.status === 'confirmed', w.status)
   } else note(`2-0 against 2-1: ${v.status}`)

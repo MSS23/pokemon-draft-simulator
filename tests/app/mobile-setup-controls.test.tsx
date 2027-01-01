@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render as rtlRender, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
-import CreateDraftPage from '@/app/create-draft/page'
+import { CreateDraftForm } from '@/app/create-draft/CreateDraftForm'
 import JoinTournamentPage from '@/app/join-tournament/page'
 
 // The root layout wraps every page in QueryProvider; the create-draft rule editors use react-query.
@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals())
 it('lets the host type multi-digit settings one digit at a time', async () => {
   vi.stubGlobal('scrollTo', vi.fn())
   const user = userEvent.setup()
-  render(<CreateDraftPage />)
+  render(<CreateDraftForm />)
   const next = () => screen.getByRole('button', { name: 'Next' })
   await user.click(screen.getByRole('button', { name: 'Custom Draft' }))
   await user.click(screen.getByRole('button', { name: 'Points Draft' }))
@@ -67,7 +67,7 @@ it('only enables tournament entry for a complete alphanumeric room code', async 
 it('offers Quick Draft and Custom Draft before revealing specialist presets', async () => {
   vi.stubGlobal('scrollTo', vi.fn())
   const user = userEvent.setup()
-  render(<CreateDraftPage />)
+  render(<CreateDraftForm />)
   expect(screen.getByRole('button', { name: /Quick Draft/ })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Custom Draft' })).toBeVisible()
   expect(screen.queryByRole('button', { name: /League Season/ })).toBeNull()

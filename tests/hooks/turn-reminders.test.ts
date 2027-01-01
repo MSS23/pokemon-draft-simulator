@@ -1,5 +1,6 @@
 import { renderHook, act } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as push from '@/lib/push-notifications'
 import { useTurnNotifications } from '@/hooks/useTurnNotifications'
 
 vi.mock('@/lib/draft-sounds', () => ({ draftSounds: { play: vi.fn() } }))
@@ -47,6 +48,31 @@ it('drops stale warnings when the room disconnects or pauses', async () => {
   rerender({ ...initialProps, isConnected: false })
   await tick()
   rerender({ ...initialProps, muted: true })
+  await tick()
+  expect(showNotification).not.toHaveBeenCalled()
+})
+
+it('leaves the first reminder to the push only while the push is known to be on', async () => {
+  const { showNotification } = setup()
+  const on = vi.spyOn(push, 'isPushOn')
+  on.mockResolvedValue(true)
+  const { rerender } = renderHook(useTurnNotifications, { initialProps: options })
+  await tick()
+  expect(showNotification).not.toHaveBeenCalled()
+  on.mockResolvedValue(false) // turned off in another tab
+  rerender({ ...options, currentTurn: 9 })
+  await tick()
+  expect(showNotification).toHaveBeenCalledTimes(1)
+})
+
+it('shows no reminder when the turn ends while the push is being checked', async () => {
+  const { showNotification } = setup()
+  let answer = (_: boolean) => {}
+  vi.spyOn(push, 'isPushOn').mockReturnValue(new Promise(r => { answer = r }))
+  const { rerender } = renderHook(useTurnNotifications, { initialProps: options })
+  await tick()
+  rerender({ ...options, isUserTurn: false })
+  answer(false)
   await tick()
   expect(showNotification).not.toHaveBeenCalled()
 })

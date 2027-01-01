@@ -161,6 +161,7 @@ const isPublicApiRoute = createRouteMatcher([
   '/api/formats',       // Format list reads — public catalog (not /formats/sync)
   '/api/guest/(.*)',    // SEC-06: guest session endpoint — must be public for unauthenticated guests
   '/api/webhooks/(.*)', // Signed by the sender (Svix); verified in the route, never Clerk-session gated
+  '/api/push/subscribe', // Identity checked in the route; removing a device happens while signing out
   '/api/pb/(.*)',       // Guest 1v1 Picks & Bans rooms: seat tokens, validated by the route
 ])
 

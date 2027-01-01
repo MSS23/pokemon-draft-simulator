@@ -129,13 +129,14 @@ export function reportMissingServerEnv(): string[] {
 }
 
 /**
- * Settings the app runs without, each turning something off: shared rate limits (UPSTASH_*), deleting data
- * when an account is removed in Clerk, error reports, feedback. Names go to the log and /api/monitoring only.
+ * Settings the app runs without, each turning something off: the sliding-window rate limits (UPSTASH_*; without it the database counts, migration 073), deleting data
+ * when an account is removed in Clerk, error reports, feedback, pick alerts to a locked phone (VAPID, all three). Names go to the log and /api/monitoring only.
  */
 export function missingOptionalEnv(): string[] {
   if (typeof window !== 'undefined') return []
   return [
     'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'CLERK_WEBHOOK_SIGNING_SECRET',
     'NEXT_PUBLIC_SENTRY_DSN', 'DISCORD_FEEDBACK_WEBHOOK_URL',
+    'NEXT_PUBLIC_VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT',
   ].filter((key) => !process.env[key])
 }

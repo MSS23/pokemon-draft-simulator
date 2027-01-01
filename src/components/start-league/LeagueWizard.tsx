@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Check, Info } from 'lucide-react'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
@@ -21,6 +21,7 @@ import {
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { validateName } from '@/lib/profanity'
 import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
+import { HIDE_WHILE_RESTORING, setRestoring, SHOW_WHILE_RESTORING } from '@/lib/restoring'
 import { cn } from '@/lib/utils'
 import { claimWizard, savedWizardOwner, saveWizard, WIZARD_KEY } from '@/lib/wizard-storage'
 
@@ -115,16 +116,21 @@ async function requestRoom(sent: WizardState, budget: number): Promise<Room> {
 }
 
 /** Format, draft, invite. Choices survive a refresh and the sign-in detour; an account is only needed to create the room. */
-export function LeagueWizard() {
+export function LeagueWizard({ signedIn = null }: { signedIn?: boolean | null }) {
   const { user } = useAuth()
   // A new account starts a new wizard: what the last one typed never stays on screen or gets saved again.
-  return <Wizard key={user?.id ?? 'signed-out'} />
+  return <Wizard key={user?.id ?? 'signed-out'} signedIn={signedIn} />
 }
 
-function Wizard() {
+/** What the server renders, and what a visitor without a saved setup starts with. */
+const FRESH = newWizard()
+
+function Wizard({ signedIn }: { signedIn: boolean | null }) {
   const { user, loading: authLoading } = useAuth()
   const userId = user?.id ?? null
-  const [state, setState] = useState<WizardState | null>(null)
+  /** Null until the saved setup is read; nothing is saved or changed before that. */
+  const [loaded, setState] = useState<WizardState | null>(null)
+  const state = loaded ?? FRESH
   const [pool, setPool] = useState<{ formatId: string; costs: number[] | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -133,7 +139,7 @@ function Wizard() {
   /** The custom roster field is open; what is typed in it, null once it is left. */
   const [customRoster, setCustomRoster] = useState(false)
   const [rosterText, setRosterText] = useState<string | null>(null)
-  const saveKey = state?.room ? discordKey(userId, state.room.draftId) : null
+  const saveKey = state.room ? discordKey(userId, state.room.draftId) : null
   const discord = useSyncExternalStore(onDiscordSave, () => (saveKey && discordSaves.get(saveKey)) || NO_SAVE, () => NO_SAVE)
   const heading = useRef<HTMLHeadingElement>(null)
 
@@ -142,20 +148,25 @@ function Wizard() {
     live = me
     return () => { if (live === me) live = null }
   }, [userId])
-  useEffect(() => {
+  // Before paint, so a saved setup never shows the empty form first.
+  useLayoutEffect(() => {
     // An account's saved setup waits until we know who is here.
-    if (authLoading && savedWizardOwner()) return
-    const saved = readWizard(claimWizard(userId))
-    setState(s => s ?? saved)
+    const waiting = authLoading && !!savedWizardOwner()
+    setRestoring(waiting)
+    if (!waiting) {
+      const saved = readWizard(claimWizard(userId))
+      setState(s => s ?? saved)
+    }
+    return () => setRestoring(false)
   }, [authLoading, userId])
   useEffect(() => {
-    if (state) saveWizard(state, userId)
-  }, [state, userId])
+    if (loaded) saveWizard(loaded, userId)
+  }, [loaded, userId])
 
   const accountName: string | undefined = user?.user_metadata?.display_name
   useEffect(() => {
     if (accountName) setState(s => (s && !s.coachName ? { ...s, coachName: accountName.slice(0, WIZARD_NAME_MAX) } : s))
-  }, [accountName, state === null]) // eslint-disable-line react-hooks/exhaustive-deps -- fill once per load, not after the coach clears it
+  }, [accountName, loaded === null]) // eslint-disable-line react-hooks/exhaustive-deps -- fill once per load, not after the coach clears it
 
   /** A server reply changes the wizard on screen, or its saved copy when the host has left the page. False: another account is here now. */
   const settle = (change: (s: WizardState) => WizardState): boolean => {
@@ -218,9 +229,8 @@ function Wizard() {
     void follow(creation)
   }, [authLoading, userId]) // eslint-disable-line react-hooks/exhaustive-deps -- pick up a creation once, when we know who is here
 
-  const formatId = state?.formatId
+  const formatId = state.formatId
   useEffect(() => {
-    if (!formatId) return
     let live = true
     fetchPokemonForFormat(formatId)
       .then(mons => { if (live) setPool({ formatId, costs: mons.map(m => m.cost) }) })
@@ -228,12 +238,10 @@ function Wizard() {
     return () => { live = false }
   }, [formatId])
 
-  const roster = state ? wizardRoster(state) : 0
+  const roster = wizardRoster(state)
   const rosterFits = roster >= WIZARD_ROSTER.min && roster <= WIZARD_ROSTER.max
   const costs = pool?.formatId === formatId ? pool?.costs ?? null : null
-  const suggested = useMemo(() => (costs && state && rosterFits ? suggestedBudget(costs, state.teams, roster) : null), [costs, state, roster, rosterFits])
-
-  if (!state) return <div className="page-narrow"><LoadingLine text="Loading your setup…" /></div>
+  const suggested = useMemo(() => (costs && rosterFits ? suggestedBudget(costs, state.teams, roster) : null), [costs, state, roster, rosterFits])
 
   const set = (patch: Partial<WizardState>) => { setError(null); setState(s => s && { ...s, ...patch }) }
   const go = (step: WizardStep) => {
@@ -287,11 +295,13 @@ function Wizard() {
   )
 
   return (
-    <div className="page-narrow space-y-4 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <>
+    {!loaded && <div className={cn('page-narrow', SHOW_WHILE_RESTORING)}><LoadingLine text="Loading your setup…" /></div>}
+    <div className={cn(HIDE_WHILE_RESTORING, 'page-narrow space-y-4 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]')}>
       <div>
         <h1 className="page-title">Start a league</h1>
         <p className="text-sm text-muted-foreground">Three steps to an invite link.</p>
-        {!state.room && state.step === 1 && !user && <Notice className="mt-2">Set up now, sign in at the end.</Notice>}
+        {!state.room && state.step === 1 && !user && !(authLoading && signedIn) && <Notice className="mt-2">Set up now, sign in at the end.</Notice>}
       </div>
 
       <ol aria-label="Progress" className="flex items-center gap-2">
@@ -341,7 +351,9 @@ function Wizard() {
         </HQCard>
       ) : (
         <HQCard aria-labelledby="wizard-heading" className="p-4 sm:p-6">
+          {/* method=dialog: a tap on Next before React has started does nothing instead of reloading the page. */}
           <form
+            method="dialog"
             className="space-y-5"
             onSubmit={e => {
               e.preventDefault()
@@ -426,9 +438,11 @@ function Wizard() {
                     {back(2)}
                     {user
                       ? <Button type="submit" disabled={pricing} className="min-h-11 flex-1 sm:flex-none sm:px-8">{busy ? 'Creating…' : pricing ? 'Checking prices…' : 'Get invite link'}</Button>
-                      : <Button asChild className="min-h-11 flex-1 sm:flex-none sm:px-8" aria-disabled={authLoading}><Link href="/sign-in?redirect_url=%2Fstart-league">Sign in to get the link</Link></Button>}
+                      : authLoading
+                        ? <Button type="button" disabled className="min-h-11 flex-1 sm:flex-none sm:px-8">Checking your account…</Button>
+                        : <Button asChild className="min-h-11 flex-1 sm:flex-none sm:px-8"><Link href="/sign-in?redirect_url=%2Fstart-league">Sign in to get the link</Link></Button>}
                   </div>
-                  {!user && <Notice>A free account owns the room. Your choices are kept while you sign in.</Notice>}
+                  {!user && !(authLoading && signedIn) && <Notice>A free account owns the room. Your choices are kept while you sign in.</Notice>}
                 </>
               )}
             </fieldset>
@@ -441,5 +455,6 @@ function Wizard() {
         </p>
       )}
     </div>
+    </>
   )
 }

@@ -36,6 +36,8 @@ export default function PrivacyPage() {
           <li><strong>Error reports</strong> — when error monitoring is enabled, sent to Sentry for debugging (stack traces, browser info, URL). Identifiers and tokens are scrubbed before sending.</li>
           <li><strong>Usage statistics</strong> — which pages are opened and which actions are used (for example &quot;draft started&quot;), sent to PostHog with your browser type and connection data. If you are signed in they are linked to your account ID, never to your name or email. PostHog stores nothing on your device and does not record your screen.</li>
           <li><strong>Feedback</strong> — messages you submit with the feedback button are forwarded to a private Discord channel so we can read them.</li>
+          <li><strong>Pick alerts</strong> — if you turn them on for a device, we save its push address and send a short alert without names through your browser&apos;s push service (Google, Apple, Mozilla or Microsoft). Your account ID is kept on the device meanwhile. Turning alerts off or signing out removes both.</li>
+          <li><strong>Abuse limits</strong> — we count some requests (for example creating a draft) per account or connection. Only a scrambled code is stored, never your IP address, and it is removed after the limit has passed.</li>
           <li><strong>Connection timestamps</strong> — <code>last_seen</code> used for online/offline status during drafts.</li>
         </ul>
 

@@ -2,9 +2,9 @@
  * Public player career data: profile basics, aggregate record, titles won,
  * and season-by-season history (finish + drafted roster).
  *
- * Everything read here is world-readable under RLS (user_profiles exposes
- * display fields only; user_league_history / picks are public), so this
- * works for the signed-in /profile page AND the public /player/[userId] page.
+ * The player's profile visibility (migration 071) is enforced by RLS: for anyone it
+ * hides the player from, user_profiles and user_league_history return no rows,
+ * the same as for a player who does not exist. Used by /profile and /player/[userId].
  */
 
 import { supabase } from './supabase'
@@ -105,17 +105,9 @@ export class PlayerProfileService {
       history.order('end_date', { ascending: false, nullsFirst: false }).limit(50),
     ])
 
-    // Pre-migration fallback: retry without the nationality column so the
-    // page still renders before 20260824140000 is applied.
-    let profileRow = profileRes.data as Record<string, unknown> | null
-    if (!profileRow && profileRes.error) {
-      const retry = await supabase
-        .from('user_profiles')
-        .select('user_id, display_name, username, avatar_url, bio, favorite_pokemon')
-        .eq('user_id', userId)
-        .maybeSingle()
-      profileRow = retry.data ? { ...(retry.data as Record<string, unknown>), nationality: null } : null
-    }
+    // A failed read is not "no such player" and not an empty record.
+    if (profileRes.error || historyRes.error) throw new Error('Could not load this player right now. Please try again.')
+    const profileRow = profileRes.data
 
     const rows = ((historyRes.data ?? []) as unknown as HistoryRow[])
 
@@ -154,21 +146,15 @@ export class PlayerProfileService {
       picks: picksByTeam.get(r.team_id) ?? [],
     }))
 
-    const p = profileRow as {
-      user_id: string; display_name: string | null; username: string | null
-      avatar_url: string | null; bio: string | null; nationality: string | null
-      favorite_pokemon: string | null
-    } | null
-
     return {
-      profile: p ? {
-        userId: p.user_id,
-        displayName: p.display_name || p.username || 'Trainer',
-        username: p.username,
-        avatarUrl: p.avatar_url,
-        bio: p.bio,
-        nationality: p.nationality,
-        favoritePokemon: p.favorite_pokemon,
+      profile: profileRow ? {
+        userId: profileRow.user_id,
+        displayName: profileRow.display_name || profileRow.username || 'Trainer',
+        username: profileRow.username,
+        avatarUrl: profileRow.avatar_url,
+        bio: profileRow.bio,
+        nationality: profileRow.nationality,
+        favoritePokemon: profileRow.favorite_pokemon,
       } : null,
       record: {
         wins: rows.reduce((s, x) => s + x.wins, 0),
@@ -181,7 +167,7 @@ export class PlayerProfileService {
     }
   }
 
-  /** owner_id → nationality for a set of users (for flag badges on standings). */
+  /** owner_id → nationality for a set of users (for flag badges on standings). A player whose profile is hidden from the viewer has no flag. */
   static async getNationalities(userIds: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>()
     if (!supabase || userIds.length === 0) return map

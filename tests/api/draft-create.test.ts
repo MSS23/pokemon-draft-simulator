@@ -47,7 +47,7 @@ vi.mock('@/lib/supabase-server', () => ({
 
 import { POST } from '@/app/api/draft/create/route'
 
-// Exactly what src/app/create-draft/page.tsx sends for a default points draft.
+// Exactly what src/app/create-draft/CreateDraftForm.tsx sends for a default points draft.
 function pagePayload() {
   return {
     name: "Ash's Draft",

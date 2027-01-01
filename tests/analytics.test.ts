@@ -63,7 +63,7 @@ describe('analytics', () => {
     ['Team name "password not found" is already taken', 'team_name_taken'],
     ['Username "Ash" is already in this draft', 'display_name_taken'],
     ['Incorrect password.', 'password'],
-    ['Too many incorrect passwords. Try again in a minute.', 'rate_limited'],
+    ['Too many password attempts. Try again in a minute.', 'rate_limited'],
     ['Draft room not found.', 'not_found'],
     ['This tournament has already started.', 'started'],
     ['boom Ash', 'other'],

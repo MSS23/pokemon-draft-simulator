@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import MockDraftPage from '@/app/mock-draft/page'
+import { MockDraft } from '@/components/mock-draft/MockDraft'
 import { createMockDraft, type MockPokemon } from '@/lib/mock-draft/engine'
 
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
@@ -9,7 +9,7 @@ vi.mock('@/lib/pokemon-api', async (original) => ({ ...await original<typeof imp
 
 const pool: MockPokemon[] = Array.from({ length: 50 }, (_, i) => ({ id: String(i + 1), name: `Mon${i + 1}`, types: ['water'], cost: 1 + (i % 5), bst: 300 + i }))
 const open = async () => {
-  render(<QueryClientProvider client={new QueryClient()}><MockDraftPage /></QueryClientProvider>)
+  render(<QueryClientProvider client={new QueryClient()}><MockDraft /></QueryClientProvider>)
   await act(async () => {})
 }
 const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })

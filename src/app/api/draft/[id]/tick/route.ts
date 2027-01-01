@@ -4,6 +4,7 @@ import { auth } from '@clerk/nextjs/server'
 import { processDraftTick } from '@/lib/draft-tick'
 import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
 import { createServiceRoleClient } from '@/lib/supabase-server'
+import { pushDraftTurn } from '@/lib/draft-push'
 import { createLogger } from '@/lib/logger'
 
 // Needs the service-role client (Node-only). Never cache.
@@ -84,6 +85,9 @@ export async function POST(
     const result = await processDraftTick(id)
     if (result.action === 'auto_picked' || result.action === 'skipped') {
       afterResponse(() => announceDraftProgress(createServiceRoleClient(), id))
+    }
+    if (['auto_picked', 'skipped', 'auction_resolved', 'nomination_skipped'].includes(result.action)) {
+      afterResponse(() => pushDraftTurn(createServiceRoleClient(), id))
     }
     // detail can carry raw RPC error text; only the committed pick, which the whole
     // room sees anyway, is meant for the client toast. `reason` is for the picking team, signed in.

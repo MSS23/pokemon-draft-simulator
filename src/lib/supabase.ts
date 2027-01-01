@@ -1569,6 +1569,14 @@ export type Database = {
         Args: Record<string, never>
         Returns: Database['public']['Tables']['user_profiles']['Row'][]
       }
+      get_profile_visibility: {
+        Args: Record<string, never>
+        Returns: 'public' | 'league_only' | 'private'
+      }
+      set_profile_visibility: {
+        Args: { p_visibility: 'public' | 'league_only' | 'private' }
+        Returns: undefined
+      }
       discord_claim_post_key: {
         Args: { p_draft_id: string; p_key: string; p_keep?: number }
         Returns: boolean

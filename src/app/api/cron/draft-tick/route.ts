@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { processDraftTick, type TickResult } from '@/lib/draft-tick'
 import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
+import { pushDraftTurn } from '@/lib/draft-push'
 import { runLeagueUpkeep } from '@/lib/league-upkeep'
 import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest) {
           const result = await processDraftTick(id)
           results.push(result)
           // After the time limit nothing waits for the others: one of them may never answer.
-          if (timeUp) await announce([result])
+          if (timeUp) await Promise.all([announce([result]), result.action !== 'not_active' && pushDraftTurn(db, id)])
         } catch (err) {
           failures.push({ draftId: id, error: err instanceof Error ? err.message : String(err) })
         }
@@ -108,6 +109,13 @@ export async function GET(request: NextRequest) {
     afterResponse(() => announce(inTime))
     // Drafts still in progress at the time limit finish, and are announced, after the response.
     afterResponse(() => sweep)
+    // Every running draft, not only those that moved: a turn that began in the night pause is announced when it ends.
+    afterResponse(async () => {
+      const running = inTime.filter((r) => r.action !== 'not_active')
+      for (let i = 0; i < running.length; i += PARALLEL_DRAFTS) {
+        await Promise.all(running.slice(i, i + PARALLEL_DRAFTS).map((r) => pushDraftTurn(db, r.draftId)))
+      }
+    })
 
     afterResponse(() => runLeagueUpkeep(db))
 

@@ -65,6 +65,7 @@ import { DraftTour } from '@/components/draft/DraftTour'
 import { usePickAlerts, usePickAlertSetting } from '@/hooks/usePickAlerts'
 import { NotificationPrompt } from '@/components/draft/NotificationPrompt'
 import { PickAlertsSwitch } from '@/components/draft/PickAlertsSwitch'
+import { turnOffPush } from '@/lib/push-notifications'
 import { createLogger } from '@/lib/logger'
 import { isFeatureEnabled } from '@/lib/env'
 import { getChatAccess, isChatWritable } from '@/lib/draft-chat'
@@ -1382,8 +1383,8 @@ export default function DraftRoomPage() {
   const roomDown = connection === 'reconnecting' || connection === 'offline'
   const pickAlerts = draftState?.status === 'drafting' && !isSpectator && !!draftState.userTeamId && (
     <div className="space-y-2">
-      <PickAlertsSwitch on={alertsOn} onChange={setAlertsOn} />
-      {alertsOn && <NotificationPrompt />}
+      <PickAlertsSwitch on={alertsOn} onChange={on => { setAlertsOn(on); if (!on) void turnOffPush().catch(() => {}) }} />
+      {alertsOn && <NotificationPrompt userId={authUser?.id} />}
     </div>
   )
 

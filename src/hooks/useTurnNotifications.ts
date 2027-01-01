@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { draftSounds } from '@/lib/draft-sounds'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
-import { remainingLabel, requestNotificationPermission, showTurnReminder } from '@/lib/push-notifications'
+import { isPushOn, remainingLabel, requestNotificationPermission, showTurnReminder } from '@/lib/push-notifications'
 
 const log = createLogger('UseTurnNotifications')
 
@@ -68,8 +68,14 @@ export function useTurnNotifications({
       if (threshold === 600) draftSounds.play('tick')
       if (threshold !== Infinity) notify.warning('Time running out', message, { duration: 5000 })
       close.current?.()
+      // The push already said that the turn began; the time warnings are this page's own.
       if (enableBrowserNotifications && !document.hasFocus()) {
-        close.current = showTurnReminder(roomCode, draftName + ' · Your pick', message, left)
+        let over = false
+        let closeShown: (() => void) | undefined
+        close.current = () => { over = true; closeShown?.() }
+        void (threshold === Infinity ? isPushOn() : Promise.resolve(false)).then(pushed => {
+          if (!pushed && !over) closeShown = showTurnReminder(roomCode, draftName + ' · Your pick', message, left)
+        })
       }
     }, 100)
     return () => clearTimeout(id)

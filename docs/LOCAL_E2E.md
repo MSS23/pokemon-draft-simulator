@@ -130,11 +130,12 @@ Needs Docker Desktop and about 10 minutes:
 
 ```bash
 node scripts/live-rehearsal/run.mjs            # everything; stops its own stack at the end (--keep leaves it running)
+REHEARSAL_OLD=<commit> node scripts/live-rehearsal/run.mjs   # when production runs that commit instead of origin/main
 ```
 
 It has its own project (`draft-rehearsal`, ports 56420 to 56422, config in the temp folder), so other local Supabase projects are left alone. `node scripts/live-rehearsal/stack.mjs up | reset | stop | down` controls it; `down` also deletes its data, and only its own.
 
-The run starts at migration 065 with production-like data (`seed.sql`), applies 066 to 070 one at a time and plays both app versions after each step. Each part also runs alone on the running stack:
+The run starts at migration 065 with production-like data (`seed.sql`), applies 066 to 074 one at a time and plays both app versions after each step. Each part also runs alone on the running stack:
 
 | Part | What it proves |
 |---|---|
@@ -144,4 +145,4 @@ The run starts at migration 065 with production-like data (`seed.sql`), applies 
 | `access.mjs` | guest, stranger, coach and host against every table, view, RPC and Realtime topic of private rooms |
 | `load.mjs [--drafts=20] [--clients=8] [--limits=500,100] [--lookup=ilike\|in]` | latency, lost events, slowest queries and sequential scans. `--limits` is Realtime's row events per second for the whole project (local default and Supabase Free 100, Pro 500) |
 
-Logs and results are in `node_modules/.cache/live-rehearsal`. The last line of each log names the failed checks. A new migration after 070 is not picked up by itself: add it to the list in `upgrade.mjs` and `run.mjs`.
+Logs and results are in `node_modules/.cache/live-rehearsal`. The last line of each log names the failed checks. A new migration after 074 is not picked up by itself: add it to the list in `upgrade.mjs` and `run.mjs`.

@@ -52,7 +52,7 @@ for (const { t } of kinds.filter(k => k.k === 'r' && columnOf(k.t))) {
 const actors = { guest: anonClient(), stranger: signedClient(STRANGER), coach: signedClient(L.coach), host: signedClient(L.host) }
 const members = Object.entries(worlds).map(([name, w]) => ({ name, w, coach: signedClient(w.coach), host: signedClient(w.host) }))
 // Not everything is for every member: these are somebody's own, or for the server only.
-const OWN = { _: '', wishlist_items: 'own queue', wishlists: 'own queue', waiver_claims: 'own claims until processed', auto_draft_opt_ins: 'own', bids: 'server only', chat_rate_events: 'server only', discord_settings: 'server only',
+const OWN = { _: '', wishlist_items: 'own queue', wishlists: 'own queue', waiver_claims: 'own claims until processed', auto_draft_opt_ins: 'own', pokemon_match_results: 'server only', pokemon_match_results_old: 'server only', draft_push_turns: 'server only', bids: 'server only', chat_rate_events: 'server only', discord_settings: 'server only',
   draft_passwords: 'server only', user_draft_summary: 'own', push_subscriptions: 'own' }
 const count = async (db, t, filter) => { let q = db.from(t).select(t === 'match_score_tally' ? 'match_id' : columnOf(t), { count: 'exact', head: false }).limit(1); q = filter(q); const { count: n, error } = await q; return error ? (/permission denied/.test(error.message) ? 'denied' : `error ${error.message}`) : n }
 const keys = {}
@@ -166,7 +166,7 @@ const acted = answers.filter(a => a.wrote)
 check('rpc: no call by a guest or a stranger writes anything', !acted.length, [...new Set(acted.map(a => `${a.name}: ${a.wrote}`))].join('; '))
 // Yes or no, or an id, about ids the caller must already know; nothing about a room itself. Reported, not failed.
 const SMALL = /^stranger (is_league_commissioner|is_league_team|get_current_team_id|resolve_auction|increment_pokemon_match_stats)\b/
-const HARMLESS = /^(guest|stranger) (clerk_user_id|whoami|get_my_profile|tally_match_score|league_moves_ready)\b/
+const HARMLESS = /^(guest|stranger) (clerk_user_id|whoami|get_my_profile|tally_match_score|league_moves_ready|profile_visibility|get_profile_visibility)\b/
 const told = answers.filter(a => !a.answer.startsWith('ERROR') && !HARMLESS.test(a.name) && !/^\[?\{?"?r"?:? ?(false|null)|"r":(false|null)\}|^null$|"success" ?: ?false/.test(a.answer))
 const small = told.filter(a => SMALL.test(a.name)), big = told.filter(a => !SMALL.test(a.name))
 if (small.length) note(`small answers to a stranger who knows the ids: ${[...new Set(small.map(a => a.name.split(' ')[1]))].join(', ')}`)

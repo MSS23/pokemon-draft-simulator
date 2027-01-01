@@ -10,6 +10,7 @@ import { UserSessionService } from '@/lib/user-session'
 import type { DraftRow, TeamRow, ParticipantRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
+import { notifyDiscord } from '@/lib/discord-notify'
 import { resumedTurnStartedAt } from '@/lib/draft-timer'
 import { getServerClockOffsetMs } from '@/lib/server-clock'
 import { changeDraftSettings } from '@/lib/league-rules/settings-write'
@@ -141,6 +142,7 @@ export async function startDraft(roomCodeOrDraftId: string): Promise<void> {
     return
   }
 
+  notifyDiscord('turn', draftUuid)
   try {
     analytics.draftStarted({
       draftId: roomCodeOrDraftId,

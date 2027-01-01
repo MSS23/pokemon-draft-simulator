@@ -295,7 +295,7 @@ test.describe('Smoke: auth-gated routes (unauthenticated)', () => {
     expect(status).toBeLessThan(500)
 
     // Signed out: either middleware redirects to sign-in or the page shows
-    // its gate (src/app/create-draft/page.tsx "Create free account").
+    // its gate (src/app/create-draft/CreateDraft.tsx "Create free account").
     if (!/\/sign-in/i.test(finalUrl)) {
       await expect(page.locator('body')).toContainText(/create free account/i, { timeout: 10_000 })
     }

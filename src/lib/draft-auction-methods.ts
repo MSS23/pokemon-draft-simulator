@@ -8,6 +8,7 @@ import { changeDraftSettings } from '@/lib/league-rules/settings-write'
 import { supabase } from './supabase'
 import type { AuctionRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
+import { notifyDiscord } from '@/lib/discord-notify'
 import type { DraftState } from './draft-service'
 
 const log = createLogger('DraftAuctionMethods')
@@ -200,7 +201,9 @@ export async function resolveAuction(draftId: string, auctionId: string): Promis
   // finalized this auction, or when it is not yet expired — not an error.
   if (data && !data.resolved) {
     log.info('resolve_auction no-op', { reason: data.reason })
+    return
   }
+  notifyDiscord('turn', internalId)
 }
 
 /**

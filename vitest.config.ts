@@ -5,6 +5,8 @@ export default defineConfig({
   // Next compiles JSX with the automatic runtime; match it so .tsx tests run.
   esbuild: { jsx: 'automatic' },
   test: {
+    // The PGlite and whole-page tests need over 5 s while the other files run; a test that timed out also spoils the next one.
+    testTimeout: 30_000,
     globals: true,
     environment: 'happy-dom',
     setupFiles: ['./tests/setup.ts'],

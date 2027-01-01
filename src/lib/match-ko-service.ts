@@ -73,7 +73,8 @@ export class MatchKOService {
     }
     for (const row of rows) if (row.is_death) await this.markPokemonDead(row.pick_id!, matchId)
 
-    // shortcut: a corrected winner does not move matches_won; needs a recount in SQL.
+    // Before migration 072 only: from then on the database counts when the match itself is saved, for every way of
+    // recording and for a corrected winner too, and this RPC does nothing. Remove once 072 is applied.
     if (recordedBefore) return
     for (const pick of picks) {
       await this.updatePokemonMatchStats(pick.id, pick.teamId === winnerTeamId)
@@ -294,30 +295,7 @@ export class MatchKOService {
       p_won: won,
     })
 
-    // If RPC doesn't exist, use manual update
-    if (error && (error.code === '42883' || error.code === 'PGRST202')) {
-      const { data: current, error: fetchError } = await supabase
-        .from('team_pokemon_status')
-        .select('matches_played, matches_won')
-        .eq('pick_id', pickId)
-        .single()
-
-      if (fetchError) {
-        throw new Error(`Failed to fetch Pokemon stats: ${fetchError.message}`)
-      }
-
-      const { error: updateError } = await supabase
-        .from('team_pokemon_status')
-        .update({
-          matches_played: (current.matches_played || 0) + 1,
-          matches_won: won ? (current.matches_won || 0) + 1 : current.matches_won,
-        })
-        .eq('pick_id', pickId)
-
-      if (updateError) {
-        throw new Error(`Failed to update Pokemon match stats: ${updateError.message}`)
-      }
-    } else if (error) {
+    if (error) {
       throw new Error(`Failed to update Pokemon match stats: ${error?.message || 'Unknown error'}`)
     }
   }

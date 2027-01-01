@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { InMemoryRateLimiter, getClientId, applyRateLimit } from '@/lib/rate-limit'
 
@@ -353,4 +353,129 @@ describe('applyRateLimit (Redis failure)', () => {
     const res = await limit(apiRequest('/api/formats', { 'x-forwarded-for': '203.0.113.71' }, 'GET'), 'r')
     expect(res).toBeNull()
   })
+})
+
+describe('applyRateLimit (shared limits in the database)', () => {
+  const ip = { 'x-forwarded-for': '203.0.113.80' }
+  const reply = (allowed: boolean, retry_after = 0) => Response.json([{ allowed, retry_after }])
+
+  async function load(fetchImpl: typeof fetch) {
+    vi.resetModules()
+    vi.stubEnv('UPSTASH_REDIS_REST_URL', '')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example')
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key')
+    const fetchMock = vi.fn(fetchImpl)
+    vi.stubGlobal('fetch', fetchMock)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { applyRateLimit: limit } = await import('@/lib/rate-limit')
+    return { limit, fetchMock, errors }
+  }
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('429s on the first refusal with the true wait, and sends no raw address', async () => {
+    const { limit, fetchMock } = await load(async () => reply(false, 1234))
+    const res = await limit(apiRequest('/api/draft/create', ip), 'req-1')
+    expect(res?.status).toBe(429)
+    expect(res?.headers.get('Retry-After')).toBe('1234')
+    expect(res?.headers.get('X-RateLimit-Limit')).toBe('10')
+    expect(await res?.json()).toEqual({
+      error: 'Rate limit exceeded', message: 'Too many requests. Please try again later.', retryAfter: 1234, requestId: 'req-1',
+    })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://db.example/rest/v1/rpc/hit_rate_limit')
+    expect(JSON.parse(String(init?.body))).toEqual({ p_key: expect.stringMatching(/^[0-9a-f]{64}$/), p_limit: 10, p_window_seconds: 3600 })
+  })
+
+  it('gives each account and each rule its own key', async () => {
+    const { limit, fetchMock } = await load(async () => reply(true))
+    await limit(apiRequest('/api/draft/create', ip), 'r', 'user_a')
+    await limit(apiRequest('/api/draft/create', ip), 'r', 'user_b')
+    await limit(apiRequest('/api/tournament/create-from-draft', ip), 'r', 'user_a')
+    const keys = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).p_key)
+    expect(new Set(keys).size).toBe(3)
+  })
+
+  it('does not ask the database for polling, autosave, ticks, nudges or sprites', async () => {
+    const { limit, fetchMock } = await load(async () => reply(false, 60))
+    for (const path of ['/api/draft/abc/tick', '/api/user/prep', '/api/user/game-notes', '/api/discord/notify', '/api/pb/rooms/ABC123', '/api/pokemon/25', '/api/guest/session']) {
+      expect(await limit(apiRequest(path, ip), 'r')).toBeNull()
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the function is missing', async () => new Response('{}', { status: 404 })],
+    ['the database is down', async () => { throw new Error('network') }],
+    ['the reply is not ours', async () => Response.json({})],
+  ])('uses the in-memory limit and logs once when %s', async (_why, fetchImpl) => {
+    const { limit, errors } = await load(fetchImpl as typeof fetch)
+    const statuses: number[] = []
+    for (let i = 0; i < 31; i++) statuses.push((await limit(apiRequest('/api/draft/create', ip), 'r'))?.status ?? 200)
+    expect(statuses.slice(0, 30).every(s => s === 200)).toBe(true)
+    expect(statuses[30]).toBe(429)
+    expect(errors).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up on a database that does not answer after about a second', async () => {
+    const { limit } = await load((_url, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('timeout')))
+    }))
+    const started = Date.now()
+    expect(await limit(apiRequest('/api/draft/create', ip), 'r')).toBeNull()
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  it('a retry after the stated wait gets through, and refused retries neither ask the database nor count', async () => {
+    vi.useFakeTimers()
+    try {
+      let windowEnds = 0
+      let hits = 0
+      const { limit, fetchMock } = await load(async () => {
+        if (Date.now() >= windowEnds) { windowEnds = Date.now() + 3_600_000; hits = 0 }
+        hits++
+        return reply(hits <= 3, Math.ceil((windowEnds - Date.now()) / 1000))
+      })
+      const send = () => limit(apiRequest('/api/feedback', ip), 'r')
+      for (let i = 0; i < 3; i++) expect(await send()).toBeNull()
+      vi.advanceTimersByTime(3_540_000)
+      for (let i = 0; i < 50; i++) expect((await send())?.headers.get('Retry-After')).toBe('60')
+      expect(fetchMock).toHaveBeenCalledTimes(4)
+      vi.advanceTimersByTime(30_000)
+      expect((await send())?.headers.get('Retry-After')).toBe('30')
+      vi.advanceTimersByTime(30_000)
+      for (let i = 0; i < 3; i++) expect(await send()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets 16 players on one wifi look a room up and join', async () => {
+    const hits = new Map<string, number>()
+    const { limit } = await load(async (_url, init) => {
+      const { p_key, p_limit } = JSON.parse(String(init?.body))
+      hits.set(p_key, (hits.get(p_key) ?? 0) + 1)
+      return reply(hits.get(p_key)! <= p_limit, 60)
+    })
+    for (let player = 0; player < 16; player++) {
+      for (let lookup = 0; lookup < 5; lookup++) expect(await limit(apiRequest('/api/draft/join?roomCode=abc123', ip, 'GET'), 'r')).toBeNull()
+      expect(await limit(apiRequest('/api/draft/join', ip), 'r', `user_${player}`)).toBeNull()
+    }
+  })
+})
+
+it('the in-memory 429 says when the oldest request leaves the window', async () => {
+  vi.useFakeTimers()
+  try {
+    const ip = { 'x-forwarded-for': '203.0.113.90' }
+    for (let i = 0; i < 9; i++) await applyRateLimit(apiRequest('/api/feedback', ip), 'r')
+    vi.advanceTimersByTime(600_000)
+    const res = await applyRateLimit(apiRequest('/api/feedback', ip), 'r')
+    expect(res?.headers.get('Retry-After')).toBe('3000')
+  } finally {
+    vi.useRealTimers()
+  }
 })

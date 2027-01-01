@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useCallback } from 'react'
 import { useUser, useClerk } from '@clerk/nextjs'
 import { claimWizard } from '@/lib/wizard-storage'
+import { turnOffPush } from '@/lib/push-notifications'
 
 interface AuthUser {
   id: string
@@ -71,7 +72,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Here, not in signOut: Clerk's own menu, account deletion and an expired session also end a session.
   const userId = clerkUser?.id ?? null
   useEffect(() => {
-    if (isLoaded) claimWizard(userId)
+    if (!isLoaded) return
+    claimWizard(userId)
+    void turnOffPush(userId).catch(() => {}) // tried again on the next page load
   }, [isLoaded, userId])
 
   // Clerk handles sign-in UI — redirect to its hosted/embedded sign-in page.

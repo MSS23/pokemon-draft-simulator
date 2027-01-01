@@ -5,7 +5,7 @@ import { Redis } from '@upstash/redis/cloudflare'
 import { NextResponse, type NextRequest } from 'next/server'
 
 // ============================================================================
-// RATE LIMITING — Upstash Redis (with in-memory fallback)
+// RATE LIMITING — Upstash Redis, else the database for `shared` rules, else in-memory
 // ============================================================================
 
 export class InMemoryRateLimiter {
@@ -30,6 +30,12 @@ export class InMemoryRateLimiter {
     return true
   }
 
+  /** How long until isAllowed would say yes again, for a key it just refused. */
+  retryAfterMs(key: string, limit: number, windowMs: number): number {
+    const timestamps = this.requests.get(key)?.timestamps ?? []
+    return (timestamps[timestamps.length - limit] ?? Date.now()) + windowMs - Date.now()
+  }
+
   get size(): number {
     return this.requests.size
   }
@@ -40,24 +46,30 @@ interface RateLimitRule {
   window: number
   /** Upstash key prefix. Rules without one are in-memory only. */
   prefix?: string
+  /**
+   * Without Upstash, count in the database so the limit holds across server instances. One extra round
+   * trip per request: only for rare, abuse-sensitive calls, never polling, autosave, ticks or sprites.
+   */
+  shared?: boolean
 }
 
 // SEC-AUDIT (vibe-security): Map matches REAL routes under src/app/api/**.
 // First matching prefix wins, so put narrower paths above broader ones.
 export const RATE_LIMITS: Record<string, RateLimitRule> = {
-  '/api/draft/create': { limit: 10, window: 3600000, prefix: 'rl:drafts' },
-  '/api/draft/join': { limit: 30, window: 60000, prefix: 'rl:joins' },
-  '/api/tournament/create': { limit: 10, window: 3600000, prefix: 'rl:tournaments' },
+  '/api/draft/create': { limit: 10, window: 3600000, prefix: 'rl:drafts', shared: true },
+  // Room lookups are signed out, so a league night on one wifi shares a bucket: 16 players, 5 calls each.
+  '/api/draft/join': { limit: 90, window: 60000, prefix: 'rl:joins', shared: true },
+  '/api/tournament/create': { limit: 10, window: 3600000, prefix: 'rl:tournaments', shared: true },
   '/api/user/prep': { limit: 480, window: 60000, prefix: 'rl:prep' }, // Multiple independent editors autosave.
   '/api/user/game-notes': { limit: 240, window: 60000, prefix: 'rl:game-notes' }, // 350 ms autosave plus reads
-  '/api/user/export': { limit: 5, window: 3600000, prefix: 'rl:export' },
-  '/api/user': { limit: 5, window: 60000, prefix: 'rl:user' },   // 5/min — tight: delete is destructive
-  '/api/ai': { limit: 10, window: 3600000, prefix: 'rl:ai' },    // 10/hr — AI analysis is expensive
-  '/api/sheets': { limit: 10, window: 60000, prefix: 'rl:sheets' }, // public proxy — prevent free use as a CSV fetcher
-  '/api/feedback': { limit: 3, window: 3600000, prefix: 'rl:feedback' }, // Discord webhook spam guard
-  '/api/replay': { limit: 30, window: 60000, prefix: 'rl:replay' }, // each call fetches a Showdown replay upstream
+  '/api/user/export': { limit: 5, window: 3600000, prefix: 'rl:export', shared: true },
+  '/api/user': { limit: 5, window: 60000, prefix: 'rl:user', shared: true },   // 5/min — tight: delete is destructive
+  '/api/ai': { limit: 10, window: 3600000, prefix: 'rl:ai', shared: true },    // 10/hr — AI analysis is expensive
+  '/api/sheets': { limit: 10, window: 60000, prefix: 'rl:sheets', shared: true }, // public proxy — prevent free use as a CSV fetcher
+  '/api/feedback': { limit: 3, window: 3600000, prefix: 'rl:feedback', shared: true }, // Discord webhook spam guard
+  '/api/replay': { limit: 30, window: 60000, prefix: 'rl:replay', shared: true }, // each call fetches a Showdown replay upstream
   '/api/discord': { limit: 120, window: 60000, prefix: 'rl:discord' }, // fire-and-forget nudges after picks and results
-  '/api/pb/rooms/create': { limit: 20, window: 3600000, prefix: 'rl:pb-create' }, // guest 1v1 rooms: rematches reuse the room
+  '/api/pb/rooms/create': { limit: 20, window: 3600000, prefix: 'rl:pb-create', shared: true }, // guest 1v1 rooms: rematches reuse the room
   '/api/pb': { limit: 240, window: 60000, prefix: 'rl:pb' }, // 2 s polling (30/min per tab) plus actions; two players may share an IP
   // CDN-cached roster fan-out: high ceiling so bursts never 429, still caps
   // random-id misses that fetch PokeAPI upstream; in-memory to avoid a Redis
@@ -87,8 +99,10 @@ try {
     }
   } else if (process.env.NODE_ENV === 'production' && process.env.NEXT_PHASE !== 'phase-production-build') {
     // Per-isolate memory resets on recycle and is not shared across regions,
-    // so brute-force/spam limits do not hold at scale without Redis.
-    console.error('[RateLimit] UPSTASH_REDIS_REST_URL/TOKEN unset in production; using per-instance in-memory limits')
+    // so brute-force/spam limits do not hold at scale without Redis or the database.
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      console.error('[RateLimit] UPSTASH_REDIS_REST_* and SUPABASE_SERVICE_ROLE_KEY unset in production; using per-instance in-memory limits')
+    }
   }
 } catch (err) {
   console.error('[RateLimit] Failed to initialize Upstash Redis:', err)
@@ -96,6 +110,45 @@ try {
 }
 
 const inMemoryLimiter = new InMemoryRateLimiter()
+
+/** Shared rules only: when a refused key may ask again. Until then this instance answers without the database. */
+const refusedUntil = new Map<string, number>()
+
+const DB_TIMEOUT_MS = 1000
+let dbFailureLogged = false
+
+/**
+ * One hit on the limit all instances share (hit_rate_limit, migration 073). Returns the seconds to wait,
+ * 0 when allowed, or null when the database cannot say: no key, not migrated, down or slow.
+ * Plain fetch, because supabase-js would add its whole bundle to the middleware.
+ */
+export async function hitSharedLimit(key: string, rule: Pick<RateLimitRule, 'limit' | 'window'>): Promise<number | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  if (!url || !serviceKey) return null
+  try {
+    // Keyed with the secret: a plain hash of an IPv4 address can be reversed by trying them all.
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${serviceKey}|${key}`))
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+    const res = await fetch(`${url}/rest/v1/rpc/hit_rate_limit`, {
+      method: 'POST',
+      headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_key: hash, p_limit: rule.limit, p_window_seconds: Math.ceil(rule.window / 1000) }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(DB_TIMEOUT_MS),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const [row] = await res.json() as { allowed: boolean; retry_after: number }[]
+    if (typeof row?.allowed !== 'boolean') throw new Error('unexpected reply')
+    return row.allowed ? 0 : row.retry_after
+  } catch (err) {
+    if (!dbFailureLogged) {
+      dbFailureLogged = true
+      console.error('[RateLimit] Shared limits unavailable (is migration 073 applied?); using per-instance in-memory limits:', err)
+    }
+    return null
+  }
+}
 
 /**
  * Bucket key. Only the verified Clerk userId (from auth()) or the
@@ -136,10 +189,20 @@ export async function applyRateLimit(
   const isRead = request.method === 'GET' || request.method === 'HEAD'
   const limiter = rule.prefix ? upstashLimiters?.[rule.prefix] : undefined
 
+  const hitMemory = () => {
+    // 3x the limit since in-memory state resets between serverless invocations
+    const allowed = inMemoryLimiter.isAllowed(memoryKey, limit * 3, windowMs)
+    if (!allowed) retryAfterMs = inMemoryLimiter.retryAfterMs(memoryKey, limit * 3, windowMs)
+    return allowed
+  }
+
   let isAllowed: boolean
+  let retryAfterMs = windowMs
   if (limiter) {
     try {
-      isAllowed = (await limiter.limit(clientId)).success
+      const result = await limiter.limit(clientId)
+      isAllowed = result.success
+      if (!isAllowed) retryAfterMs = result.reset - Date.now()
     } catch (err) {
       if (!isRead) {
         // Fail closed: a Redis outage must not reopen brute-force/spam routes.
@@ -150,26 +213,43 @@ export async function applyRateLimit(
         )
       }
       console.warn('[RateLimit] Redis call failed; falling back to in-memory for GET:', err)
-      isAllowed = inMemoryLimiter.isAllowed(memoryKey, limit * 3, windowMs)
+      isAllowed = hitMemory()
+    }
+  } else if (rule.shared) {
+    const refusedMs = (refusedUntil.get(memoryKey) ?? 0) - Date.now()
+    if (refusedMs > 0) {
+      isAllowed = false
+      retryAfterMs = refusedMs
+    } else {
+      const wait = await hitSharedLimit(memoryKey, rule)
+      // Memory counts only when the database cannot, so a refused request never uses up the local allowance.
+      isAllowed = wait === null ? hitMemory() : wait === 0
+      if (wait) retryAfterMs = wait * 1000
+      if (!isAllowed) {
+        refusedUntil.set(memoryKey, Date.now() + retryAfterMs)
+        // Full: forget the oldest one. The database still refuses it.
+        if (refusedUntil.size > 10000) refusedUntil.delete(refusedUntil.keys().next().value!)
+      }
     }
   } else {
-    // 3x the limit since in-memory state resets between serverless invocations
-    isAllowed = inMemoryLimiter.isAllowed(memoryKey, limit * 3, windowMs)
+    isAllowed = hitMemory()
   }
 
   if (isAllowed) return null
+
+  const retryAfter = Math.max(1, Math.ceil(retryAfterMs / 1000))
 
   return NextResponse.json(
     {
       error: 'Rate limit exceeded',
       message: 'Too many requests. Please try again later.',
-      retryAfter: Math.ceil(windowMs / 1000),
+      retryAfter,
       requestId,
     },
     {
       status: 429,
       headers: {
-        'Retry-After': String(Math.ceil(windowMs / 1000)),
+        'Retry-After': String(retryAfter),
         'X-RateLimit-Limit': String(limit),
         'X-RateLimit-Remaining': '0',
         'X-Request-Id': requestId,

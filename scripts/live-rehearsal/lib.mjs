@@ -135,6 +135,8 @@ export async function player(id, build = 'new') {
 }
 export const players = (ids, build) => Promise.all(ids.map(id => player(id, build)))
 
+/** What production runs: origin/main, or REHEARSAL_OLD=<commit> when a commit from dev is live. */
+export const OLD_REF = process.env.REHEARSAL_OLD ?? 'origin/main'
 const built = new Map()
 function bundle(which) {
   if (!built.has(which)) built.set(which, build(which))
@@ -148,7 +150,7 @@ async function build(which) {
   if (which === 'old') {
     const dir = join(CACHE, `old-${process.pid}`)
     mkdirSync(dir, { recursive: true })
-    const tar = execFileSync('git', ['archive', '--format=tar', 'origin/main', 'src'], { cwd: ROOT, maxBuffer: 1 << 30 })
+    const tar = execFileSync('git', ['archive', '--format=tar', OLD_REF, 'src'], { cwd: ROOT, maxBuffer: 1 << 30 })
     execFileSync('tar', ['-xf', '-'], { cwd: dir, input: tar })
     src = join(dir, 'src')
   }

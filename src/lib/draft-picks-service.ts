@@ -412,6 +412,7 @@ export async function undoLastPick(draftId: string, userId: string): Promise<voi
   if (!result?.success) {
     throw new Error(result?.error || 'Failed to undo pick')
   }
+  notifyDiscord('turn', draftState.draft.id)
 }
 
 /**

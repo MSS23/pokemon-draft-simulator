@@ -1,4 +1,4 @@
-// Part 1: applies 066-070 to production-like data. For each: time, locks, effect on live traffic, rows kept,
+// Part 1: applies 066-074 to production-like data. For each: time, locks, effect on live traffic, rows kept,
 // running it twice, and the documented rollback (executed in a transaction that is then undone).
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,7 +23,7 @@ const policy = (before, file, ...list) => list.map(([p, t]) => `DROP POLICY IF E
   pick({ before, file }, new RegExp(`CREATE POLICY\\s+"?${p}"?\\s+ON[^;]*;`, 'i'), p).replace(/'\s*;$/, ';')).join('\n') // one older file creates its policies inside EXECUTE '...'
 const drop = list => list.split(/,\s*(?![^(]*\))/).map(f => `DROP FUNCTION public.${f};`).join('\n')
 
-const M066 = '20261229120000', M067 = '20261231120000', M068 = '20261231130000', M069 = '20270101120000', M070 = '20270102120000'
+const M066 = '20261229120000', M067 = '20261231120000', M068 = '20261231130000', M069 = '20270101120000', M070 = '20270102120000', M071 = '20270103120000', M072 = '20270103130000', M073 = '20270103140000', M074 = '20270103150000'
 const OPEN = ['teams', 'participants', 'picks', 'pokemon_tiers', 'auctions', 'draft_results', 'spectator_events', 'leagues', 'league_teams', 'matches', 'standings', 'trades',
   'team_pokemon_status', 'weekly_summaries', 'weekly_highlights', 'match_games', 'match_pokemon_kos', 'trade_approvals', 'bids', 'draft_result_teams']
 // Each list follows its rollback_sql text, in that order.
@@ -68,13 +68,26 @@ const rollback = {
   ],
   // Word for word: this rollback_sql is runnable as it stands.
   [M070]: () => [text(files.find(f => f.startsWith(M070))).match(/'(GRANT INSERT, UPDATE, DELETE[^']*)'/)[1]],
+  [M071]: () => [
+    'DROP POLICY user_profiles_select_member ON public.user_profiles; DROP POLICY user_profiles_select ON public.user_profiles; CREATE POLICY user_profiles_select ON public.user_profiles FOR SELECT USING (true);',
+    pick({ before: M071, file: '20260324114032' }, /CREATE VIEW user_league_history AS[^;]*;/i, 'user_league_history').replace(/^CREATE VIEW user_league_history AS/i, 'CREATE OR REPLACE VIEW public.user_league_history WITH (security_invoker = on) AS'),
+    drop('set_profile_visibility(text), get_profile_visibility(), my_draft_mates(), profile_visibility(jsonb)'),
+  ],
+  [M072]: () => [
+    'DROP TRIGGER matches_record_pokemon ON public.matches; DROP FUNCTION public.matches_record_pokemon(); DROP TABLE public.pokemon_match_results, public.pokemon_match_results_old; DROP FUNCTION public.pokemon_match_results_apply();',
+    fn(M072, '20261130220200', 'increment_pokemon_match_stats'),
+    'DROP POLICY team_pokemon_status_update_recorder ON public.team_pokemon_status; DROP TRIGGER team_pokemon_status_client_columns ON public.team_pokemon_status; DROP FUNCTION public.team_pokemon_status_client_columns();',
+  ],
+  [M073]: () => [drop('hit_rate_limit(text, integer, integer)'), 'DROP TABLE public.rate_limit_hits;'],
+  // Word for word, as 070.
+  [M074]: () => [text(files.find(f => f.startsWith(M074))).match(/'(DROP TRIGGER drafts_clear_push_turns[^']*)'/)[1]],
 }
 /** The DROP and ALTER statements that rollback_sql spells out. */
 const written = name => (texts[name].match(/(DROP TRIGGER|DROP FUNCTION|DROP TABLE|ALTER TABLE)[^;]*;/g) ?? [])
   .map(s => s.startsWith('DROP FUNCTION') ? drop(s.slice(14, -1)) : s)
 const texts = Object.fromEntries([['066', M066]].map(([n, id]) => [n, text(files.find(f => f.startsWith(id))).split('INSERT INTO public._migrations').at(-1)]))
 // Left behind on purpose, or harmless, according to the rollback texts.
-const stays = { '066': [/is_league_commissioner/], '067': [], '068': [], '069': [/dropped_/, /can_view_custom_format/, /get_my_profile/, /submitted_series/, /dropped_pick|dropped_scorer/, /^grant user_profiles/, /idx_drafts_custom_format/], '070': [] }
+const stays = { '066': [/is_league_commissioner/], '067': [], '068': [], '069': [/dropped_/, /can_view_custom_format/, /get_my_profile/, /submitted_series/, /dropped_pick|dropped_scorer/, /^grant user_profiles/, /idx_drafts_custom_format/], '070': [], '071': [], '072': [], '073': [], '074': [] }
 
 // ---- Snapshots ----------------------------------------------------------------------------------
 const CATALOG = `SELECT json_object_agg(k, v ORDER BY k) FROM (
@@ -116,9 +129,9 @@ async function traffic(work) {
 }
 
 const saved = name => join(CACHE, `catalog-before-${name}.json`) // kept for the rollback, which may run in a later process
-for (const id of [M066, M067, M068, M069, M070]) {
+for (const id of [M066, M067, M068, M069, M070, M071, M072, M073, M074]) {
   const file = files.find(f => f.startsWith(id))
-  const name = { [M066]: '066', [M067]: '067', [M068]: '068', [M069]: '069', [M070]: '070' }[id]
+  const name = { [M066]: '066', [M067]: '067', [M068]: '068', [M069]: '069', [M070]: '070', [M071]: '071', [M072]: '072', [M073]: '073', [M074]: '074' }[id]
   if (only && !only.includes(name)) continue
   if (!file) { check(`${name} is present`, false); continue }
   if (await one(`SELECT 1 x FROM _migrations WHERE name LIKE '${name}%'`)) { note(`${name} is already applied, skipped`); continue }
@@ -168,15 +181,15 @@ for (const id of [M066, M067, M068, M069, M070]) {
 }
 
 // ---- Rollback, last one first, in one transaction that is undone -------------------------------
-const NAMES = ['066', '067', '068', '069', '070']
-if (await one(`SELECT 1 x FROM _migrations WHERE name LIKE '070%'`) && NAMES.every(n => existsSync(saved(n)))) {
+const NAMES = ['066', '067', '068', '069', '070', '071', '072', '073', '074']
+if (await one(`SELECT 1 x FROM _migrations WHERE name LIKE '074%'`) && NAMES.every(n => existsSync(saved(n)))) {
   const before = Object.fromEntries(NAMES.map(n => [n, JSON.parse(readFileSync(saved(n), 'utf8'))]))
   const result = await sql(['BEGIN;', 'SET LOCAL client_min_messages = error;',
-    ...[M070, M069, M068, M067, M066].flatMap(id => [...rollback[id](), `SELECT 'CATALOG';`, CATALOG]), 'ROLLBACK;'].join('\n')).catch(e => e)
-  check('the documented rollbacks run, 070 to 066', !(result instanceof Error), result.message ?? '')
+    ...[M074, M073, M072, M071, M070, M069, M068, M067, M066].flatMap(id => [...rollback[id](), `SELECT 'CATALOG';`, CATALOG]), 'ROLLBACK;'].join('\n')).catch(e => e)
+  check('the documented rollbacks run, 074 to 066', !(result instanceof Error), result.message ?? '')
   if (!(result instanceof Error)) result.split('CATALOG\n').slice(1).forEach((json, i) => {
-    const name = ['070', '069', '068', '067', '066'][i]
-    const left = changed(before[name], JSON.parse(json)).filter(k => !['070', '069', '068', '067', '066'].slice(0, i + 1).some(n => stays[n].some(s => s.test(k))))
+    const name = ['074', '073', '072', '071', '070', '069', '068', '067', '066'][i]
+    const left = changed(before[name], JSON.parse(json)).filter(k => !['074', '073', '072', '071', '070', '069', '068', '067', '066'].slice(0, i + 1).some(n => stays[n].some(s => s.test(k))))
     check(`${name} rollback restores the schema`, !left.length, left.map(k => `${k}: was ${before[name][k]}, now ${JSON.parse(json)[k]}`).join('; ').slice(0, 1800))
   })
 }

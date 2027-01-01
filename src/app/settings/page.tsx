@@ -23,7 +23,7 @@ import { friendlyError } from '@/lib/friendly-error'
 import { COUNTRIES } from '@/lib/countries'
 import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
 import { profileSaveFields } from '@/lib/profile-save'
-import { readMyProfile } from '@/lib/my-profile'
+import { readMyProfile, readProfileVisibility, saveProfileVisibility, type ProfileVisibility } from '@/lib/my-profile'
 
 interface UserProfile {
   user_id: string
@@ -36,6 +36,12 @@ interface UserProfile {
   twitch_channel: string | null
   nationality: string | null
 }
+
+const VISIBILITY: { value: ProfileVisibility; label: string; text: string }[] = [
+  { value: 'public', label: 'Public', text: 'Anyone with the link can see your profile page, signed in or not.' },
+  { value: 'league_only', label: 'League only', text: 'You, and signed-in people who play in or host a draft or league with you. Spectators do not count.' },
+  { value: 'private', label: 'Private', text: 'Only you. To everyone else your profile page looks like it does not exist.' },
+]
 
 /** One form per account: another account never starts from this one's values. */
 export default function SettingsPage() {
@@ -52,21 +58,29 @@ function SettingsForm() {
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [profileExists, setProfileExists] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [visibility, setVisibility] = useState<ProfileVisibility | null>(null) // null: the database does not enforce a choice yet
+  const [savedVisibility, setSavedVisibility] = useState<ProfileVisibility | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const loadProfile = useCallback(async (userId: string) => {
     if (!supabase) return
 
     // No row is the normal first-run state for a new Clerk account.
-    const { data, error } = await readMyProfile(userId)
+    const [{ data, error }, seenBy] = await Promise.all([
+      readMyProfile(userId),
+      readProfileVisibility().catch((err: unknown) => ({ failed: err })),
+    ])
+    const visibilityFailed = seenBy !== null && typeof seenBy === 'object'
 
     // A failed read is not a new account: the blank form would save over the real profile.
-    setLoadFailed(!!error)
-    if (error) {
-      createLogger('SettingsPage').error('Load profile error:', error)
+    setLoadFailed(!!error || visibilityFailed)
+    if (error || visibilityFailed) {
+      createLogger('SettingsPage').error('Load profile error:', error ?? seenBy)
       setLoading(false)
       return
     }
+    setVisibility(seenBy)
+    setSavedVisibility(seenBy)
 
     setProfileExists(!!data)
     if (data) {
@@ -98,27 +112,49 @@ function SettingsForm() {
   async function handleSaveProfile() {
     if (!profile || !supabase) return
     setSaving(true)
+    let fieldsSaved = false, visibilitySaved = false
     try {
       const fields = profileSaveFields(profile)
+      const newVisibility = visibility !== savedVisibility ? visibility : null
+      // VISIBILITY goes from open to closed. Closing is saved first, opening last and only once the other
+      // fields are saved: nothing old or new is ever shown to more people than the form says.
+      const order = VISIBILITY.map(o => o.value)
+      const opens = !!newVisibility && !!savedVisibility && order.indexOf(newVisibility) < order.indexOf(savedVisibility)
+      const saveVisibility = async () => {
+        if (!newVisibility) return
+        await saveProfileVisibility(newVisibility)
+        setSavedVisibility(newVisibility)
+        visibilitySaved = true
+      }
+      if (profileExists && !opens) await saveVisibility()
       // Not an upsert: PostgREST's ON CONFLICT DO UPDATE also SETs user_id,
       // which authenticated may not UPDATE (42501). Update the existing row,
       // or insert the first one; fall back to update if another tab inserted it.
       let { error: dbError } = profileExists
         ? await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id)
-        : await supabase.from('user_profiles').insert({ user_id: profile.user_id, ...fields })
+        : await supabase.from('user_profiles').insert({
+            user_id: profile.user_id, ...fields,
+            ...(newVisibility && { preferences: { privacy: { profileVisibility: newVisibility } } }),
+          })
+      const inserted = !profileExists && !dbError // the first row holds the choice too
+      if (inserted) setSavedVisibility(visibility)
       if (!profileExists && dbError?.code === '23505' && /user_id/.test(`${dbError.message} ${dbError.details ?? ''}`)) {
+        if (!opens) await saveVisibility();
         ({ error: dbError } = await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id))
       }
-      if (!dbError) setProfileExists(true)
-      if (dbError) {
-        if (dbError.code === '23505') { toast.error('That username is already taken'); return }
-        throw dbError
-      }
+      if (dbError) throw dbError
+      fieldsSaved = true
+      setProfileExists(true)
+      if (opens && !inserted) await saveVisibility()
 
       toast.success('Profile saved!')
     } catch (err) {
-      createLogger('SettingsPage').error('Save profile error:', err)
-      toast.error(friendlyError(err, 'Failed to save profile'))
+      const taken = !fieldsSaved && (err as { code?: string } | null)?.code === '23505'
+      if (!taken) createLogger('SettingsPage').error('Save profile error:', err)
+      const saved = fieldsSaved ? 'Your profile fields were saved, but not who can see them.'
+        : visibilitySaved ? 'Who can see your profile was saved, but not the other fields.'
+        : 'Nothing was saved.'
+      toast.error(`${saved} ${taken ? 'That username is already taken' : friendlyError(err, 'Please try again.')}`)
     } finally {
       setSaving(false)
     }
@@ -193,9 +229,38 @@ function SettingsForm() {
           <TabsContent value="profile" className="mt-6">
             <Card>
               <CardContent className="p-[var(--card-pad)] space-y-6">
-                <p className="text-sm text-muted-foreground">
-                  Your profile is public: anyone with its link can see what you enter here. <Link className="underline" href={`/player/${user.id}`}>View it</Link>
-                </p>
+                {visibility === null ? (
+                  <p className="text-sm text-muted-foreground">
+                    Your profile is public: anyone with its link can see what you enter here. <Link className="underline" href={`/player/${user.id}`}>View it</Link>
+                  </p>
+                ) : (
+                  <fieldset className="space-y-3" aria-describedby="visibility-note">
+                    <legend className="text-sm font-medium">Who can see your profile</legend>
+                    {VISIBILITY.map(o => (
+                      <label key={o.value} className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="profile-visibility"
+                          value={o.value}
+                          checked={visibility === o.value}
+                          onChange={() => setVisibility(o.value)}
+                          aria-labelledby={`visibility-${o.value}`}
+                          aria-describedby={`visibility-${o.value}-text`}
+                          className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                        />
+                        <span>
+                          <span id={`visibility-${o.value}`} className="block text-sm font-medium">{o.label}</span>
+                          <span id={`visibility-${o.value}-text`} className="block text-sm text-muted-foreground">{o.text}</span>
+                        </span>
+                      </label>
+                    ))}
+                    <p id="visibility-note" className="text-xs text-muted-foreground">
+                      This covers everything on this form, plus your season list, record and titles.
+                      Where you play, the name you joined with, your team, picks and results stay visible to everyone who can open that draft or league.
+                      {' '}<Link className="underline" href={`/player/${user.id}`}>View your profile</Link>
+                    </p>
+                  </fieldset>
+                )}
 
                 {/* Avatar row */}
                 <div className="flex items-center gap-4">
@@ -261,11 +326,12 @@ function SettingsForm() {
                     <Label htmlFor="favorite">Favorite Pokémon</Label>
                     <Input
                       id="favorite"
+                      maxLength={200}
                       value={profile.favorite_pokemon || ''}
                       onChange={e => setProfile({ ...profile, favorite_pokemon: e.target.value })}
                       placeholder="Pikachu"
                     />
-                    <p className="text-xs text-muted-foreground">Shown on your public profile with its animated sprite.</p>
+                    <p className="text-xs text-muted-foreground">Shown on your profile with its animated sprite.</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="nationality">Nationality</Label>
@@ -280,7 +346,7 @@ function SettingsForm() {
                         <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
                       ))}
                     </select>
-                    <p className="text-xs text-muted-foreground">Shown as a flag on your profile and league standings.</p>
+                    <p className="text-xs text-muted-foreground">Shown as a flag on your profile and, to people who can see your profile, in league standings.</p>
                   </div>
                 </div>
 

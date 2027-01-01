@@ -1,5 +1,6 @@
 import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
+import { hitSharedLimit } from '@/lib/rate-limit'
 
 /**
  * Failed draft-password attempts on /api/draft/join: 5 per minute per caller
@@ -19,8 +20,10 @@ const upstash = redisUrl && redisToken
     })
   : null
 
-// shortcut: per-instance memory when Upstash is not configured, so serverless
-// instances each keep their own count; configure Upstash for a global limit.
+/** Without Upstash the database counts every attempt, right or wrong, across instances. */
+export const PASSWORD_ATTEMPT_LIMIT = 10
+
+// This instance's own count of wrong passwords, when Upstash is not configured or is down.
 const failures = new Map<string, number[]>()
 
 function recentFailures(key: string): number[] {
@@ -40,7 +43,8 @@ export async function isPasswordAttemptBlocked(key: string): Promise<boolean> {
       // Redis outage: fall through to the in-memory count.
     }
   }
-  return recentFailures(key).length >= PASSWORD_FAILURE_LIMIT
+  if (recentFailures(key).length >= PASSWORD_FAILURE_LIMIT) return true
+  return !!(await hitSharedLimit(`pw-join|${key}`, { limit: PASSWORD_ATTEMPT_LIMIT, window: PASSWORD_FAILURE_WINDOW_MS }))
 }
 
 export async function recordPasswordFailure(key: string): Promise<void> {

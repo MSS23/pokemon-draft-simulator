@@ -63,6 +63,7 @@ vi.mock('@/lib/supabase-server', () => ({
     return { from: run, rpc: (fn: string) => run(`rpc:${fn}`) }
   },
 }))
+vi.mock('@/lib/web-push', async (original) => ({ ...await original<object>(), vapidKeys: () => ({}) })) // set, so the database is asked
 
 import { POST as createDraft } from '@/app/api/draft/create/route'
 import { GET as previewDraft, POST as joinDraft } from '@/app/api/draft/join/route'
@@ -86,6 +87,7 @@ const payload = (extra: object = {}) => ({
   settings: { maxTeams: 8, draftType: 'points', timeLimit: 3600, pokemonPerTeam: 6, budgetPerTeam: 100, formatId: 'vgc-reg-h' },
   ...extra,
 })
+const device = { endpoint: 'https://fcm.googleapis.com/fcm/send/1', auth: Buffer.alloc(16).toString('base64url') }
 const room = (id = 'abc123') => ({ params: Promise.resolve({ id }) })
 
 const routes: Record<string, () => Promise<Response>> = {
@@ -96,8 +98,8 @@ const routes: Record<string, () => Promise<Response>> = {
   'draft tick': () => tickDraft(req(`/api/draft/${UUID}/tick`, 'POST'), room(UUID)),
   'user delete': () => deleteUser(),
   'user export': () => exportUser(),
-  'push subscribe': () => subscribe(req('/api/push/subscribe', 'POST', { endpoint: 'https://push.example/1', p256dh: 'k', auth: 'a' })),
-  'push unsubscribe': () => unsubscribe(req('/api/push/subscribe', 'DELETE', { endpoint: 'https://push.example/1' })),
+  'push subscribe': () => subscribe(req('/api/push/subscribe', 'POST', { ...device, p256dh: Buffer.alloc(65).toString('base64url') })),
+  'push unsubscribe': () => unsubscribe(req('/api/push/subscribe', 'DELETE', device)),
   'analyze team': () => analyze(req('/api/ai/analyze-team', 'POST', { teamId: UUID, leagueId: UUID })),
 }
 const needClerk: Record<string, () => Promise<Response>> = {
@@ -108,6 +110,7 @@ const needClerk: Record<string, () => Promise<Response>> = {
   'replay parse': () => replay(req('/api/replay/parse', 'POST', { url: 'https://replay.pokemonshowdown.com/gen9vgc-1' })),
   'health bridge': () => bridge(),
 }
+delete needClerk['push unsubscribe'] // works signed out, so it never asks Clerk
 
 async function expectCleanFailure(res: Response) {
   expect(res.status).toBeGreaterThanOrEqual(500)

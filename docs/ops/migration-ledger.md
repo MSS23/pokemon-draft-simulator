@@ -175,6 +175,40 @@ with nothing changed, before it can deadlock with a live request. Run it again. 
   Production had no row that breaks it on 2027-01-01; count again
   right before the run, because it stops on any row that does. Run with `lock_timeout` 500 ms.
   Tests: `tests/migrations-client-write-limits.test.ts` (on 067 and on 069).
+- `20270103120000_profile_visibility` (`071`): the profile visibility saved in
+  `user_profiles.preferences.privacy.profileVisibility` is enforced. Two policies replace `USING (true)` on
+  `user_profiles` (public for all; own row, and `league_only` for people in `my_draft_mates()`), and
+  `user_league_history` shows a player's seasons only to those who can read the profile row, or to the player.
+  New: `profile_visibility(jsonb)`, `my_draft_mates()`, `get_profile_visibility()`, `set_profile_visibility(text)`.
+  No data changes: the choices already saved count from the moment it runs. Independent of `068` to `070`. Deploy
+  the app first. Run with `lock_timeout` 500 ms. It replaces the view, so compare production's
+  `pg_get_viewdef('user_league_history')` with `20260324114032` first. Right after the run, count
+  `SELECT profile_visibility(preferences), count(*) FROM user_profiles GROUP BY 1`.
+  Test: `tests/migrations-profile-visibility.test.ts` (on 067 and on 070).
+
+- `20270103130000_pokemon_record_recount` (`072`): `team_pokemon_status.matches_played` / `matches_won` follow
+  the match result. New `pokemon_match_results` (service role only) holds what each match added and for which
+  team; trigger `matches_record_pokemon` writes it on every completion, corrected winner, draw, reopening or
+  cancellation, and `increment_pokemon_match_stats` does nothing. So results from the live scorer, the admin
+  override and the bracket count too from then on, and a Pokemon claimed mid-season gets its status row with its
+  first match. An error while counting is a database warning and never stops the result; the next save of that match counts it. No existing number
+  changes: matches completed before the run are marked in `pokemon_match_results_old` and never counted. Known
+  limit: correcting a result from before `072` does not move the win counts. Clients update only the death mark on `team_pokemon_status`: the commissioner, or
+  a coach of the match whose saved KO row is a death. Needs `067`; independent of `068`, `069` and `070`, in any
+  order, and of the app deploy. Run with `lock_timeout` 500 ms at a quiet moment: a result saved by an open tab in
+  the second around the run may miss its count. Test: `tests/migrations-pokemon-record-recount.test.ts`.
+
+- `20270103140000_shared_rate_limits` (`073`): `rate_limit_hits` (hashed client keys, expiring rows) and
+  `hit_rate_limit(key, limit, window_seconds)`, service role only, so limits hold across all server instances without
+  Upstash. From then on the limits are the written numbers, not three times that per instance. Needs no other
+  migration. Test: `tests/migrations-shared-rate-limits.test.ts`.
+
+- `20270103150000_push_alerts` (`074`): new `draft_push_turns` (service role only), one row per announced turn, so a
+  turn sends one push alert whoever reports it; `claim_push_turn` (service role only) adds the row only for the
+  current turn of a running draft, under a short share lock on the draft row; trigger `drafts_clear_push_turns` frees the turns an undo or a reset
+  takes back; no client writes on `push_subscriptions`. Independent of `068` to `073` and of the app deploy: until it
+  is applied the app offers no push alerts. Run with `lock_timeout` 500 ms.
+  Test: `tests/migrations-push-alerts.test.ts` (on 067).
 
 ## Rules
 

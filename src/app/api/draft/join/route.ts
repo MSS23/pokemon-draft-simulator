@@ -149,7 +149,7 @@ export const POST = guarded('api/draft/join', async (request: NextRequest) => {
     const attemptKey = `user:${userId}`
     if (await isPasswordAttemptBlocked(attemptKey)) {
       return NextResponse.json(
-        { error: 'Too many incorrect passwords. Try again in a minute.' },
+        { error: 'Too many password attempts. Try again in a minute.' },
         { status: 429, headers: { 'Retry-After': '60' } },
       )
     }

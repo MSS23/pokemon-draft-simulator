@@ -32,7 +32,7 @@ vi.mock('@/lib/pokemon-api', () => ({
   loadPrepData: vi.fn(async () => { throw new Error('not in this test') }),
 }))
 
-import MockDraftPage from '@/app/mock-draft/page'
+import { MockDraft } from '@/components/mock-draft/MockDraft'
 
 import { suggestedBudget } from '@/lib/seo/format-content'
 import { applyPick, createMockDraft, currentSeat, legalPicks } from '@/lib/mock-draft/engine'
@@ -52,7 +52,7 @@ describe('/mock-draft page', () => {
   afterEach(() => cleanup())
 
   it('select format -> start -> quit keeps the chosen format and its budget', async () => {
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     await waitFor(() => expect(budgetInput().value).toBe(String(suggestedBudget(costsFor('vgc-reg-md'), 8, 8))))
 
     fireEvent.change(formatSelect(), { target: { value: 'vgc-reg-i' } })
@@ -70,7 +70,7 @@ describe('/mock-draft page', () => {
 
   it('discards a malformed save and removes the key', async () => {
     window.localStorage.setItem(KEY, JSON.stringify({ setup: {}, state: { version: 1, teams: [null], pool: [], picks: [], currentTurn: 1, config: { rosterSize: 6 } } }))
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     expect(await screen.findByRole('button', { name: 'Start mock draft' })).toBeTruthy()
     expect(window.localStorage.getItem(KEY)).toBeNull()
   })
@@ -85,7 +85,7 @@ describe('/mock-draft page', () => {
 
   it('a save with a malformed setup resumes, and Try again uses the validated settings', async () => {
     finishedMock('vgc-reg-i')
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     const status = await screen.findByRole('status')
     expect(status.textContent).toMatch(/Round 1 of 6/)
@@ -97,7 +97,7 @@ describe('/mock-draft page', () => {
 
   it('Try again on a hidden format goes back to setup with the default format', async () => {
     finishedMock('vgc-reg-h')
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('button', { name: 'Start mock draft' })).toBeTruthy()
     expect(screen.getByText(/no longer offered/)).toBeTruthy()
@@ -107,7 +107,7 @@ describe('/mock-draft page', () => {
 
   it('moves focus to the results when the draft finishes, but not when a finished one is opened', async () => {
     finishedMock('vgc-reg-i')
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     await screen.findByRole('heading', { name: 'Your team' })
     expect(document.activeElement).toBe(document.body)
     cleanup()
@@ -117,7 +117,7 @@ describe('/mock-draft page', () => {
     let state = createMockDraft(setup, pool)
     while (state.picks.length < 23) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id) // seat 0 has the last pick
     window.localStorage.setItem(KEY, JSON.stringify({ setup, state, startedAt: Date.now(), notice: null, completedTracked: false }))
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     const row = (await screen.findAllByRole('button', { name: /^Draft / })).find((b) => !(b as HTMLButtonElement).disabled)!
     fireEvent.click(row)
     fireEvent.click(screen.getByRole('button', { name: 'Confirm pick' }))
@@ -130,7 +130,7 @@ describe('/mock-draft page', () => {
     let state = createMockDraft(setup, pool)
     state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id) // seat 0 picks; user (seat 1) is up
     window.localStorage.setItem(KEY, JSON.stringify({ setup, state, startedAt: Date.now(), notice: null, completedTracked: false }))
-    render(<MockDraftPage />)
+    render(<MockDraft />)
     expect((await screen.findByRole('status')).textContent).toContain('Your pick')
     expect(screen.getByLabelText('Pick feed').textContent).toContain('Mon')
   })
@@ -143,7 +143,7 @@ describe('/mock-draft page', () => {
     afterEach(() => window.history.replaceState(null, '', '/mock-draft'))
 
     it('lands on the board with the user on the clock, and a reload does not start another', async () => {
-      render(<MockDraftPage />)
+      render(<MockDraft instant />)
       await screen.findByRole('button', { name: 'Quit' })
       expect(screen.getByRole('status').textContent).toContain('Your pick')
       expect(screen.queryByRole('button', { name: 'Start mock draft' })).toBeNull()
@@ -154,7 +154,7 @@ describe('/mock-draft page', () => {
       let state = createMockDraft(setup, mdPool)
       state = applyPick(state, legalPicks(state, 0)[0].id)
       store(state)
-      render(<MockDraftPage />)
+      render(<MockDraft instant />)
       await screen.findByRole('button', { name: 'Quit' })
       expect(JSON.parse(window.localStorage.getItem(KEY)!).state.picks).toHaveLength(1)
     })
@@ -163,7 +163,7 @@ describe('/mock-draft page', () => {
       let state = createMockDraft(setup, mdPool)
       while (currentSeat(state) != null) state = applyPick(state, legalPicks(state, currentSeat(state)!)[0].id)
       store(state)
-      render(<MockDraftPage />)
+      render(<MockDraft instant />)
       await screen.findByRole('button', { name: 'Quit' })
       expect(JSON.parse(window.localStorage.getItem(KEY)!).state.picks).toEqual([])
     })

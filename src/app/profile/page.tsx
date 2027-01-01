@@ -15,6 +15,7 @@ import { AuthModal } from '@/components/auth/AuthModal'
 import { getPokemonAnimatedUrl, toShowdownName } from '@/utils/pokemon'
 import { Settings, Trophy, Swords, CalendarDays, Twitter, Twitch, Star } from 'lucide-react'
 import { countryFlag, countryName } from '@/lib/countries'
+import { readMyProfile } from '@/lib/my-profile'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
 import { SeasonHistory } from '@/components/profile/SeasonHistory'
 import { LeagueService } from '@/lib/league-service'
@@ -75,7 +76,7 @@ export default function ProfilePage() {
       if (!supabase) throw new Error('Profile unavailable')
 
       const [profileRes, teamsRes] = await Promise.all([
-        supabase.from('user_profiles').select('user_id, username, display_name, avatar_url, favorite_pokemon, bio, twitter_profile, twitch_channel, nationality').eq('user_id', userId).maybeSingle(),
+        readMyProfile(userId),
         supabase
           .from('teams')
           .select('id, drafts!inner(id, status, settings)')

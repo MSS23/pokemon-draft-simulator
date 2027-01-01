@@ -1,13 +1,14 @@
 'use client'
 
 /**
- * Public player profile: display name, nationality flag, career record,
- * titles won, and season-by-season history with each drafted team.
- * World-readable data only: display fields and the seasons of public leagues. Players
- * see their own private leagues here too.
+ * Player profile: display name, nationality flag, career record, titles won, and
+ * season-by-season history with each drafted team. The database decides who may read
+ * it (Settings, migration 071); a hidden player and an unknown id get the same page.
+ * Visitors see the seasons of public leagues only, players their private ones too.
  */
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -18,27 +19,48 @@ import { SeasonHistory } from '@/components/profile/SeasonHistory'
 import { useAuth } from '@/contexts/AuthContext'
 import { friendlyError } from '@/lib/friendly-error'
 import { PlayerProfileService, type PlayerCareer } from '@/lib/player-profile-service'
+import { readProfileVisibility } from '@/lib/my-profile'
 import { countryFlag, countryName } from '@/lib/countries'
 import { ArrowLeft, Trophy, Swords, Medal } from 'lucide-react'
+
+const SEEN_BY = {
+  public: 'Anyone with the link can see this page.',
+  league_only: 'Only you and signed-in people who share a draft or league with you can see this page.',
+  private: 'Only you can see this page.',
+}
 
 export default function PlayerProfilePage() {
   const params = useParams()
   const router = useRouter()
   const userId = params.userId as string
   const { user, loading: authLoading } = useAuth()
-  const publicOnly = user?.id !== userId
+  const viewerId = user?.id
+  const publicOnly = viewerId !== userId
 
   const [career, setCareer] = useState<PlayerCareer | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [seenBy, setSeenBy] = useState<string | null>(null)
 
   useEffect(() => {
     if (!userId || authLoading) return
+    // What one account may see never stays on screen, or arrives late, for the next one.
+    let current = true
+    setLoading(true)
+    setCareer(null)
+    setError(null)
+    setSeenBy(null)
     PlayerProfileService.getCareer(userId, { publicOnly })
-      .then(setCareer)
-      .catch(err => setError(friendlyError(err, 'Failed to load player')))
-      .finally(() => setLoading(false))
-  }, [userId, publicOnly, authLoading])
+      .then(data => { if (current) setCareer(data) })
+      .catch(err => { if (current) setError(friendlyError(err, 'Failed to load player')) })
+      .finally(() => { if (current) setLoading(false) })
+    if (!publicOnly) {
+      readProfileVisibility()
+        .then(v => { if (current) setSeenBy(SEEN_BY[v ?? 'public']) })
+        .catch(() => { if (current) setSeenBy('Could not check who can see this page.') })
+    }
+    return () => { current = false }
+  }, [userId, viewerId, publicOnly, authLoading])
 
   if (loading) {
     return (
@@ -54,8 +76,11 @@ export default function PlayerProfilePage() {
         <div className="min-h-[60vh] flex items-center justify-center p-4">
           <Card className="max-w-sm w-full">
             <CardContent className="pt-6 text-center space-y-3">
+              <h1 className="section-heading">{error ? 'Player not loaded' : publicOnly ? 'Player not found' : 'No profile yet'}</h1>
               <p className="text-sm text-muted-foreground">
-                {error || 'This player has no public profile yet.'}
+                {error || (publicOnly
+                  ? 'There is no player at this address, or their profile is not visible to you.'
+                  : 'Save your profile in Settings to fill this page.')}
               </p>
               <Button variant="outline" size="sm" onClick={() => router.back()}>
                 <ArrowLeft className="h-3.5 w-3.5 mr-1.5" />
@@ -78,6 +103,11 @@ export default function PlayerProfilePage() {
   return (
     <SidebarLayout>
       <div className="page-reading space-y-4 sm:space-y-6">
+        {seenBy && (
+          <p className="text-sm text-muted-foreground">
+            {seenBy} Seasons from private drafts are shown to you only. <Link href="/settings" className="underline">Change in Settings</Link>
+          </p>
+        )}
 
         {/* Player header */}
         <Card>
