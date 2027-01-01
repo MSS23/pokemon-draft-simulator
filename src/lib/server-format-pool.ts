@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { getFormatById } from '@/lib/formats'
 import { normalizePokemonName } from '@/lib/csv-parser'
+import type { FormeRow } from '@/lib/league-rules/forme-pricing'
 import type { Pokemon } from '@/types'
 
 interface IndexEntry {
@@ -34,15 +35,26 @@ export interface ServerFormatPool {
 
 const poolCache = new Map<string, ServerFormatPool>()
 
-async function loadCatalogue() {
-  const dataDir = join(process.cwd(), 'public', 'data')
-  const manifest = JSON.parse(await readFile(join(dataDir, 'format-manifest.json'), 'utf8')) as FormatManifest
-  const index = JSON.parse(await readFile(
-    join(dataDir, `pokemon_index_${manifest.pokemonIndexHash}.json`),
-    'utf8',
-  )) as Record<string, IndexEntry>
-  return { dataDir, manifest, index }
+/** Runs `load` once per server instance; a failed load is tried again on the next call. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let value: Promise<T> | null = null
+  return () => value ??= load().catch((error) => { value = null; throw error })
 }
+
+const dataDir = () => join(process.cwd(), 'public', 'data')
+// The results are shared by every request: never change them.
+const loadManifest = once(async () => JSON.parse(await readFile(join(dataDir(), 'format-manifest.json'), 'utf8')) as FormatManifest)
+const loadIndex = once(async () => JSON.parse(await readFile(
+  join(dataDir(), `pokemon_index_${(await loadManifest()).pokemonIndexHash}.json`),
+  'utf8',
+)) as Record<string, IndexEntry>)
+/** Alternate forms and Megas; null when the manifest lists no forms file. */
+export const loadServerForms = once(async () => {
+  const { pokemonFormsHash } = await loadManifest()
+  return pokemonFormsHash
+    ? JSON.parse(await readFile(join(dataDir(), `pokemon_forms_${pokemonFormsHash}.json`), 'utf8')) as FormeRow[]
+    : null
+})
 
 export interface ServerCatalogueEntry {
   /** Draft id: National Dex number, or PokeAPI id for forms */
@@ -51,35 +63,25 @@ export interface ServerCatalogueEntry {
   name: string
 }
 
-let speciesByName: Promise<Map<string, ServerCatalogueEntry>> | null = null
-
 /**
  * normalizePokemonName(name) and draft id -> catalogue entry (species, plus
  * alternate forms when the manifest lists a forms file), the exact-name part
  * of the draft page's custom pool lookup (loadPokemonNameIndex). Filter custom
  * pools through canonicalCustomPool (custom-pool-keys.ts), never this map alone.
  */
-export function getServerSpeciesResolver(): Promise<Map<string, ServerCatalogueEntry>> {
-  speciesByName ??= loadCatalogue().then(async ({ dataDir, manifest, index }) => {
-    const map = new Map<string, ServerCatalogueEntry>()
-    const add = (name: string, id: string) => {
-      const entry = { id, name }
-      map.set(normalizePokemonName(name), entry)
-      map.set(id, entry)
-    }
-    for (const entry of Object.values(index)) add(entry.name, String(entry.nationalDex))
-    if (manifest.pokemonFormsHash) {
-      const forms = JSON.parse(await readFile(
-        join(dataDir, `pokemon_forms_${manifest.pokemonFormsHash}.json`),
-        'utf8',
-      )) as Array<{ name: string; pokeapiId: number }>
-      // Form slugs never equal species slugs in the shipped catalogue; keep species if one ever does.
-      for (const form of forms) if (!map.has(normalizePokemonName(form.name))) add(form.name, String(form.pokeapiId))
-    }
-    return map
-  }).catch((error) => { speciesByName = null; throw error })
-  return speciesByName
-}
+export const getServerSpeciesResolver = once(async () => {
+  const [index, forms] = await Promise.all([loadIndex(), loadServerForms()])
+  const map = new Map<string, ServerCatalogueEntry>()
+  const add = (name: string, id: string) => {
+    const entry = { id, name }
+    map.set(normalizePokemonName(name), entry)
+    map.set(id, entry)
+  }
+  for (const entry of Object.values(index)) add(entry.name, String(entry.nationalDex))
+  // Form slugs never equal species slugs in the shipped catalogue; keep species if one ever does.
+  for (const form of forms ?? []) if (!map.has(normalizePokemonName(form.name))) add(form.name, String(form.pokeapiId))
+  return map
+})
 
 function toPokemon(entry: IndexEntry): Pokemon {
   return {
@@ -118,14 +120,14 @@ export async function getServerFormatPool(formatId: string): Promise<ServerForma
   const format = getFormatById(formatId)
   if (!format) throw new Error(`Unknown Pokemon format: ${formatId}`)
 
-  const { dataDir, manifest, index } = await loadCatalogue()
+  const [manifest, index] = await Promise.all([loadManifest(), loadIndex()])
   const engine = createFormatRulesEngine(formatId)
 
   let pool: ServerFormatPool
   const compiled = manifest.formats.find((entry) => entry.id === formatId)
   if (compiled) {
     const pack = JSON.parse(await readFile(
-      join(dataDir, `format_${formatId}_${compiled.hash}.json`),
+      join(dataDir(), `format_${formatId}_${compiled.hash}.json`),
       'utf8',
     )) as { legalPokemon: string[]; costs?: Record<string, number> }
     const entries = pack.legalPokemon

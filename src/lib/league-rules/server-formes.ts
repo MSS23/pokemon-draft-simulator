@@ -1,7 +1,5 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { ServerFormatPool } from '@/lib/server-format-pool'
-import { planFormesForFormat, type FormeRow } from './forme-pricing'
+import { loadServerForms, type ServerFormatPool } from '@/lib/server-format-pool'
+import { planFormesForFormat } from './forme-pricing'
 import type { FormePricing } from './schema'
 
 /**
@@ -14,10 +12,8 @@ export async function applyServerFormePricing(
   pool: ServerFormatPool,
   pricing: Pick<FormePricing, 'mode' | 'prices'>,
 ): Promise<{ pool: ServerFormatPool; groups: Record<string, string> }> {
-  const dataDir = join(process.cwd(), 'public', 'data')
-  const manifest = JSON.parse(await readFile(join(dataDir, 'format-manifest.json'), 'utf8')) as { pokemonFormsHash?: string }
-  if (!manifest.pokemonFormsHash) return { pool, groups: {} }
-  const rows = JSON.parse(await readFile(join(dataDir, `pokemon_forms_${manifest.pokemonFormsHash}.json`), 'utf8')) as FormeRow[]
+  const rows = await loadServerForms()
+  if (!rows) return { pool, groups: {} }
   const plan = planFormesForFormat(formatId, pool.entries, rows, pricing)
   const added = plan.added.map(({ form, cost }) => ({ id: form.id, name: form.name, cost }))
   return {

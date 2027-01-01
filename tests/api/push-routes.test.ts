@@ -12,7 +12,7 @@ const pushDraftTurn = vi.hoisted(() => vi.fn(async () => {}))
 const tick = vi.hoisted(() => vi.fn())
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId }) }))
 vi.mock('@/lib/web-push', async (original) => ({ ...await original<object>(), vapidKeys: () => keys }))
-vi.mock('@/lib/draft-push', () => ({ pushDraftTurn }))
+vi.mock('@/lib/draft-push', () => ({ pushDraftTurn, MAX_DEVICES: 20, unannouncedTurns: async (_db: unknown, drafts: { id: string }[]) => drafts.map(d => d.id) }))
 vi.mock('@/lib/draft-tick', () => ({ processDraftTick: tick }))
 vi.mock('@/lib/league-upkeep', () => ({ runLeagueUpkeep: async () => {} }))
 vi.mock('@/lib/discord-dispatch', () => ({
@@ -23,7 +23,7 @@ vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'is', 'order', 'range', 'limit', 'delete', 'upsert']) {
+      for (const m of ['select', 'eq', 'is', 'in', 'order', 'range', 'limit', 'delete', 'upsert']) {
         q[m] = (...args: unknown[]) => { calls.push([table, m, ...args]); return q }
       }
       q.then = (done: (v: unknown) => void) => done({ data: [{ id: ID }], count: 1, error: ready ? null : { message: 'no table' } })
@@ -57,6 +57,8 @@ describe('/api/push/subscribe', () => {
   it('saves a device for the session account, whatever the body says', async () => {
     expect((await POST(req({ ...full, user_id: 'bob' }))).status).toBe(200)
     expect(calls.find(c => c[1] === 'upsert')![2]).toMatchObject({ ...full, user_id: 'ann' })
+    // Devices beyond the newest 20 never get an alert, so they go.
+    expect(calls.filter(c => ['range', 'in'].includes(c[1] as string))).toEqual([['push_subscriptions', 'range', 20, 119], ['push_subscriptions', 'in', 'id', [ID]]])
   })
 
   it('refuses a caller without an account, a guest cookie included', async () => {

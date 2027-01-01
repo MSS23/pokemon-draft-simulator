@@ -16,7 +16,8 @@ import { sendPush, vapidKeys } from '@/lib/web-push'
 const log = createLogger('draft-push')
 /** How long a push service keeps an alert for a phone that is offline, in an untimed draft. */
 const UNTIMED_TTL_S = 15 * 60
-const MAX_DEVICES = 20
+/** Devices of one account that get an alert: the newest ones. */
+export const MAX_DEVICES = 20
 
 /** `seconds` from now, cut at the start of the next night pause. */
 function untilNightPause(seconds: number, quietHours: QuietHours | null): number {
@@ -25,6 +26,24 @@ function untilNightPause(seconds: number, quietHours: QuietHours | null): number
   // Each round takes off a pause that ends inside the time; one that only begins inside it leaves exactly its start.
   for (let next; (next = effectiveElapsedSeconds(now, now + ttl * 1000, quietHours)) < ttl;) ttl = next
   return Math.floor(ttl)
+}
+
+const TURNS_PER_REQUEST = 50
+
+/**
+ * The drafts whose listed turn nobody has announced yet, for the cron: a few requests instead of two or three for each
+ * draft. When they cannot be read, all of them: pushDraftTurn checks everything again.
+ */
+export async function unannouncedTurns(db: SupabaseClient<Database>, drafts: { id: string; current_turn: number | null }[]): Promise<string[]> {
+  if (!vapidKeys()) return []
+  const announced = new Set<string>()
+  for (let i = 0; i < drafts.length; i += TURNS_PER_REQUEST) {
+    const turns = drafts.slice(i, i + TURNS_PER_REQUEST).filter(d => d.current_turn).map(d => `and(draft_id.eq.${d.id},turn.eq.${d.current_turn})`)
+    if (!turns.length) continue
+    const { data } = await (db as unknown as SupabaseClient).from('draft_push_turns').select('draft_id').or(turns.join(','))
+    data?.forEach(row => announced.add(row.draft_id))
+  }
+  return drafts.filter(d => !announced.has(d.id)).map(d => d.id)
 }
 
 export async function pushDraftTurn(db: SupabaseClient<Database>, draftId: string): Promise<void> {
@@ -53,13 +72,13 @@ export async function pushDraftTurn(db: SupabaseClient<Database>, draftId: strin
     const { auction, clock, turn } = draft
     if (read(await claims().select('draft_id').eq('draft_id', draftId).eq('turn', turn).maybeSingle())) return
 
-    const teams = read(await db.from('teams').select('*').eq('draft_id', draftId)) ?? []
+    const teams = read(await db.from('teams').select('id, draft_order, timeout_penalty_pending').eq('draft_id', draftId)) as unknown as { id: string; draft_order: number; timeout_penalty_pending: boolean | null }[]
     const teamId = auction
       ? auctionNominatorTeamId(turn, teams.map(t => ({ id: t.id, draftOrder: t.draft_order })))
       : read(await db.rpc('get_current_team_id', { p_draft_id: draftId, p_turn: turn, p_total_teams: teams.length }))
     if (typeof teamId !== 'string') return
 
-    const penalty = !auction && !!(teams.find(t => t.id === teamId) as { timeout_penalty_pending?: boolean } | undefined)?.timeout_penalty_pending
+    const penalty = !auction && !!teams.find(t => t.id === teamId)?.timeout_penalty_pending
     const limit = turnTimeLimit(clock, penalty)
     const timeLeft = (d: typeof draft) => remainingTurnSeconds(d.startedAt, limit, Date.now(), clock.quietHours, d.settings as TurnClockState | null)
     if (limit > 0 && timeLeft(draft) <= 0) return

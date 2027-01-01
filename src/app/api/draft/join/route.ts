@@ -128,14 +128,16 @@ export const POST = guarded('api/draft/join', async (request: NextRequest) => {
   }
 
   const db = createServiceRoleClient()
-  const { data: draft, error: draftError } = await db
-    .from('drafts')
-    .select('id, has_password, settings, status, max_teams, teams(id, owner_id)')
-    // Older draft rooms use lowercase codes while tournament rooms use
-    // uppercase. Room codes are user-facing and intentionally case-insensitive.
-    .in('room_code', roomCodes(roomCode))
-    .is('deleted_at', null)
-    .maybeSingle()
+  const [{ data: draft, error: draftError }, { data: profile }] = await Promise.all([
+    db.from('drafts')
+      .select('id, has_password, settings')
+      // Older draft rooms use lowercase codes while tournament rooms use
+      // uppercase. Room codes are user-facing and intentionally case-insensitive.
+      .in('room_code', roomCodes(roomCode))
+      .is('deleted_at', null)
+      .maybeSingle(),
+    db.from('user_profiles').select('display_name').eq('user_id', userId).maybeSingle(),
+  ])
 
   if (draftError) return NextResponse.json({ error: 'Could not load this draft. Please try again.' }, { status: 503 })
   if (!draft) {
@@ -207,12 +209,6 @@ export const POST = guarded('api/draft/join', async (request: NextRequest) => {
       })
     }
   }
-
-  const { data: profile } = await db
-    .from('user_profiles')
-    .select('display_name')
-    .eq('user_id', userId)
-    .maybeSingle()
 
   const proposedDisplayName = profile?.display_name || body.displayName || await clerkDisplayName()
   const displayCheck = validateName(proposedDisplayName, { fieldLabel: 'Display name', maxLength: 50 })

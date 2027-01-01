@@ -315,68 +315,50 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     }
   }
 
-  // Persist bcrypt hash to the service-role-only draft_passwords table so the
-  // hash is never exposed via the anon key (see migration 028).
-  if (body.password) {
-    const passwordHash = await bcrypt.hash(body.password, 12)
-    const { error: pwErr } = await supabase
-      .from('draft_passwords')
-      .insert({ draft_id: draftId, password: passwordHash })
-
-    if (pwErr) {
-      log.error('draft_passwords insert failed; rolling back draft', pwErr)
-      await rollbackDraft()
-      return NextResponse.json(
-        { error: 'Failed to store draft password' },
-        { status: 500 },
-      )
-    }
-  }
-
-  // Persist authoritative per-species costs. make_draft_pick, system_make_pick
-  // and nominate_auction price picks from pokemon_tiers and reject species
-  // with no row, so a built-in draft without these rows cannot be drafted.
-  if (formatPool && formatPool.entries.length > 0) {
-    const { error: tiersErr } = await supabase
-      .from('pokemon_tiers')
-      .insert(formatPool.entries.map((e) => ({
+  // None of these needs another one's result. Supabase reports a failure in `error`, so all have finished before a rollback.
+  const [passwordResult, tiersResult, { data: team, error: teamErr }] = await Promise.all([
+    // The bcrypt hash goes to the service-role-only draft_passwords table, so the anon key
+    // never exposes it (see migration 028).
+    body.password
+      ? bcrypt.hash(body.password, 12).then((password) => supabase.from('draft_passwords').insert({ draft_id: draftId, password }))
+      : null,
+    // Persist authoritative per-species costs. make_draft_pick, system_make_pick
+    // and nominate_auction price picks from pokemon_tiers and reject species
+    // with no row, so a built-in draft without these rows cannot be drafted.
+    formatPool?.entries.length
+      ? supabase.from('pokemon_tiers').insert(formatPool.entries.map((e) => ({
+          draft_id: draftId,
+          pokemon_id: e.id,
+          pokemon_name: e.name,
+          cost: e.cost,
+          is_legal: true,
+        })))
+      : null,
+    supabase
+      .from('teams')
+      .insert({
         draft_id: draftId,
-        pokemon_id: e.id,
-        pokemon_name: e.name,
-        cost: e.cost,
-        is_legal: true,
-      })))
-    if (tiersErr) {
-      log.error('pokemon_tiers insert failed; rolling back draft', tiersErr)
-      await rollbackDraft()
-      return NextResponse.json({ error: 'Failed to store draft pool' }, { status: 500 })
-    }
-  }
+        name: body.teamName,
+        owner_id: userId,
+        draft_order: 1,
+        budget_remaining: isTiered ? 99999 : budgetPerTeam,
+      })
+      .select('id')
+      .single(),
+  ])
 
-  // 7. Insert host team
-  const { data: team, error: teamErr } = await supabase
-    .from('teams')
-    .insert({
-      draft_id: draftId,
-      name: body.teamName,
-      owner_id: userId,
-      draft_order: 1,
-      budget_remaining: isTiered ? 99999 : budgetPerTeam,
-    })
-    .select('id')
-    .single()
-
-  if (teamErr || !team) {
-    log.error('teams insert failed; rolling back draft', teamErr)
+  const failed = passwordResult?.error ? { step: 'draft_passwords', cause: passwordResult.error, message: 'Failed to store draft password' }
+    : tiersResult?.error ? { step: 'pokemon_tiers', cause: tiersResult.error, message: 'Failed to store draft pool' }
+    : teamErr || !team ? { step: 'teams', cause: teamErr, message: 'Failed to create host team' }
+    : null
+  if (failed || !team) {
+    log.error(`${failed?.step} insert failed; rolling back draft`, failed?.cause)
     await rollbackDraft()
-    return NextResponse.json(
-      { error: 'Failed to create host team' },
-      { status: 500 },
-    )
+    return NextResponse.json({ error: failed?.message }, { status: 500 })
   }
   const teamId = (team as { id: string }).id
 
-  // 8. Insert host participant
+  // 8. Insert host participant, last: findEarlierRooms takes a room without one for unfinished
   const { error: pErr } = await supabase
     .from('participants')
     .insert({

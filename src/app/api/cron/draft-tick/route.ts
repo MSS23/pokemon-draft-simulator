@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { processDraftTick, type TickResult } from '@/lib/draft-tick'
 import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
-import { pushDraftTurn } from '@/lib/draft-push'
+import { pushDraftTurn, unannouncedTurns } from '@/lib/draft-push'
+import { idleDraftIds, SWEEP_COLUMNS, type SweepDraft } from '@/lib/draft-sweep'
 import { runLeagueUpkeep } from '@/lib/league-upkeep'
 import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
@@ -45,37 +46,30 @@ export async function GET(request: NextRequest) {
 
   try {
     const db = createServiceRoleClient()
-    const { count: totalActive, error: countError } = await db
+    const activeFrom = (start: number) => db
       .from('drafts')
-      .select('id', { count: 'exact', head: true })
+      .select(SWEEP_COLUMNS, { count: 'exact' })
       .eq('status', 'active')
       // Soft-deleted drafts keep status='active'; never auto-pick for them.
       .is('deleted_at', null)
-
-    if (countError) {
-      log.error('Failed to count active drafts', { error: countError.message })
-      return NextResponse.json({ error: 'Query failed' }, { status: 500 })
-    }
-
-    const total = totalActive ?? 0
-    const { page, pageCount, rangeStart } = selectDraftTickPage(Date.now(), total)
-    const { data: activeDrafts, error } = await db
-      .from('drafts')
-      .select('id')
-      .eq('status', 'active')
-      .is('deleted_at', null)
       .order('id', { ascending: true })
-      .range(rangeStart, rangeStart + MAX_DRAFTS_PER_RUN - 1)
+      .range(start, start + MAX_DRAFTS_PER_RUN - 1)
 
-    if (error) {
-      log.error('Failed to list active drafts', { error: error.message })
+    // The first page also says how many there are; another page is read only when it is this run's turn.
+    let active = await activeFrom(0)
+    const total = active.count ?? 0
+    const { page, pageCount, rangeStart } = selectDraftTickPage(Date.now(), total)
+    if (!active.error && rangeStart > 0) active = await activeFrom(rangeStart)
+    if (active.error) {
+      log.error('Failed to list active drafts', { error: active.error.message })
       return NextResponse.json({ error: 'Query failed' }, { status: 500 })
     }
 
-    const drafts = activeDrafts ?? []
+    const drafts = (active.data ?? []) as unknown as SweepDraft[]
+    const idle = await idleDraftIds(db, drafts)
     // A random first draft: a run that hits the time limit must not always miss the same ones.
     const start = Math.floor(Math.random() * drafts.length)
-    const queue = [...drafts.slice(start), ...drafts.slice(0, start)]
+    const queue = [...drafts.slice(start), ...drafts.slice(0, start)].filter((d) => !idle.has(d.id))
     const results: TickResult[] = []
     const failures: { draftId: string; error: string }[] = []
     let next = 0
@@ -111,9 +105,11 @@ export async function GET(request: NextRequest) {
     afterResponse(() => sweep)
     // Every running draft, not only those that moved: a turn that began in the night pause is announced when it ends.
     afterResponse(async () => {
-      const running = inTime.filter((r) => r.action !== 'not_active')
+      const moved = inTime.filter((r) => !['none', 'not_expired', 'not_active'].includes(r.action)).map((r) => r.draftId)
+      const still = new Set([...idle, ...inTime.filter((r) => r.action === 'none' || r.action === 'not_expired').map((r) => r.draftId)])
+      const running = [...moved, ...await unannouncedTurns(db, drafts.filter((d) => still.has(d.id)))]
       for (let i = 0; i < running.length; i += PARALLEL_DRAFTS) {
-        await Promise.all(running.slice(i, i + PARALLEL_DRAFTS).map((r) => pushDraftTurn(db, r.draftId)))
+        await Promise.all(running.slice(i, i + PARALLEL_DRAFTS).map((id) => pushDraftTurn(db, id)))
       }
     })
 

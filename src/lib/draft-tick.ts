@@ -222,11 +222,8 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 
   if (!timeLimit || elapsedSec < timeLimit) {
     // Turn still running (or untimed): only auto-draft participants act now.
-    const team = await resolveTeam()
-    if ('teamId' in team) {
-      const auto = await tryAutoDraftPick(db, draft, team.teamId, expectedTurn)
-      if (auto) return pickedResult(db, draftId, expectedTurn, 'auto_draft', auto, timeLimit ? 'not_expired' : 'none')
-    }
+    const auto = await tryAutoDraftPick(db, draft, resolveTeam, expectedTurn)
+    if (auto) return pickedResult(db, draftId, expectedTurn, 'auto_draft', auto, timeLimit ? 'not_expired' : 'none')
     return timeLimit
       ? { draftId, action: 'not_expired' }
       : { draftId, action: 'none', detail: 'No time limit' }
@@ -381,18 +378,12 @@ async function tryWishlistAutoPick(
   if (wishErr) return { kind: 'error', message: wishErr.message }
   if (!wishlist || wishlist.length === 0) return { kind: 'empty' }
 
-  const { data: team, error: teamErr } = await db
-    .from('teams')
-    .select('budget_remaining')
-    .eq('id', teamId)
-    .single()
+  const [{ data: team, error: teamErr }, { data: existingPicks, error: picksErr }] = await Promise.all([
+    db.from('teams').select('budget_remaining').eq('id', teamId).single(),
+    db.from('picks').select('pokemon_id, team_id').eq('draft_id', draftId),
+  ])
   if (teamErr || !team) return { kind: 'error', message: teamErr?.message ?? 'Team not found' }
   const budget = team.budget_remaining ?? 0
-
-  const { data: existingPicks, error: picksErr } = await db
-    .from('picks')
-    .select('pokemon_id, team_id')
-    .eq('draft_id', draftId)
   if (picksErr) return { kind: 'error', message: picksErr.message }
   const drafted = new Set((existingPicks ?? []).map((p) => p.pokemon_id))
 
@@ -464,28 +455,37 @@ async function loadUnsafeFormes(db: ServiceDb, draft: TickDraft, drafted: Readon
  * Auto-draft: when a participant of the team on the clock turned on
  * auto-draft (set_auto_draft), pick the first valid queued
  * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
- * caps; refused items are passed over in queue order. Returns the committed pick,
+ * caps; refused items are passed over in queue order. The opt-ins are read first: most drafts
+ * have none, and then whose turn it is does not matter. Returns the committed pick,
  * or null (nothing valid: the normal timer path still applies). Throws when the opt-ins cannot be read.
  */
-async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string, expectedTurn: number): Promise<CommittedPick | null> {
-  const { data, error } = await db
-    .from('participants')
-    .select('id, auto_draft')
-    .eq('draft_id', draft.id)
-    .eq('team_id', teamId)
-  // Before migration 20261201120000 the column is missing: no auto-draft.
-  if (error) return null
-  const members = (data ?? []) as unknown as Array<{ id: string; auto_draft?: boolean | null }>
-  let ids = members.filter((p) => p.auto_draft === true).map((p) => p.id)
-  if (ids.length === 0 && members.length > 0) {
+async function tryAutoDraftPick(
+  db: ServiceDb,
+  draft: TickDraft,
+  resolveTeam: () => Promise<{ teamId: string } | { error: string }>,
+  expectedTurn: number,
+): Promise<CommittedPick | null> {
+  const [legacy, optIns] = await Promise.all([
+    db.from('participants').select('id, team_id').eq('draft_id', draft.id).eq('auto_draft', true),
     // Since migration 20270101120000 the opt-in is a private row and the column is always false.
-    const { data: optIns, error: optInError } = await db.from('auto_draft_opt_ins').select('participant_id').in('participant_id', members.map((p) => p.id))
-    // Not "nobody opted in": the caller answers with an error and asks again.
-    if (optInError && !isMissingTable(optInError)) throw new Error(`Auto-draft opt-ins could not be read: ${optInError.message}`)
-    ids = (optIns ?? []).map((o) => o.participant_id)
-  }
+    db.from('auto_draft_opt_ins').select('participant_id, participants!inner(team_id)').eq('draft_id', draft.id),
+  ])
+  // Before migration 20261201120000 the column is missing: no auto-draft.
+  if (legacy.error) return null
+  // Not "nobody opted in": the caller answers with an error and asks again.
+  if (optIns.error && !isMissingTable(optIns.error)) throw new Error(`Auto-draft opt-ins could not be read: ${optIns.error.message}`)
+  const opted = [
+    ...(legacy.data ?? []),
+    // Generated types lack this relation.
+    ...((optIns.data ?? []) as unknown as { participant_id: string; participants: { team_id: string | null } }[])
+      .map((o) => ({ id: o.participant_id, team_id: o.participants.team_id })),
+  ]
+  if (opted.length === 0) return null
+  const team = await resolveTeam()
+  if (!('teamId' in team)) return null
+  const ids = opted.filter((p) => p.team_id === team.teamId).map((p) => p.id)
   if (ids.length === 0) return null
-  const result = await tryWishlistAutoPick(db, draft, teamId, expectedTurn, ids)
+  const result = await tryWishlistAutoPick(db, draft, team.teamId, expectedTurn, ids)
   return result.kind === 'picked' ? result.pick : null
 }
 

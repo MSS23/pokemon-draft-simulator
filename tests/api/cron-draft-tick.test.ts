@@ -57,12 +57,12 @@ describe('/api/cron/draft-tick', () => {
     expect(processDraftTick).not.toHaveBeenCalled()
   })
 
-  it('sweeps with the correct bearer and filters deleted drafts out of both queries', async () => {
+  it('sweeps with the correct bearer, in one query, without deleted drafts', async () => {
     vi.stubEnv('CRON_SECRET', 's')
     const res = await call('Bearer s')
     expect(res.status).toBe(200)
     expect(processDraftTick).toHaveBeenCalledWith('d1')
-    expect(queries).toHaveLength(2)
+    expect(queries).toHaveLength(1)
     for (const q of queries) expect(q).toContain('is(deleted_at,)')
   })
 
@@ -111,7 +111,8 @@ describe('/api/cron/draft-tick', () => {
         pageCount: selected.pageCount,
         totalActive: activeCount,
       })
-      const rangeCall = queries.flat().find((entry) => entry.startsWith('range('))
+      const rangeCall = queries.flat().findLast((entry) => entry.startsWith('range('))
+      for (const q of queries) expect(q).toContain('is(deleted_at,)')
       expect(rangeCall).toBe(`range(${selected.rangeStart},${selected.rangeStart + MAX_DRAFTS_PER_RUN - 1})`)
     } finally {
       nowSpy.mockRestore()

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { guarded } from '@/lib/api-guard'
+import { MAX_DEVICES } from '@/lib/draft-push'
 import { isPushEndpoint, vapidKeys } from '@/lib/web-push'
 
 export const runtime = 'nodejs'
@@ -39,6 +40,10 @@ export const POST = guarded('PushSubscribeAPI', async (request: Request) => {
   const { error } = await createServiceRoleClient().from('push_subscriptions')
     .upsert({ ...parsed.data, user_id: userId, platform: 'web', updated_at: new Date().toISOString() }, { onConflict: 'endpoint' })
   if (error) throw new Error(error.message)
+  // Alerts go to the newest MAX_DEVICES only, so older rows are never used.
+  const { data: unused } = await createServiceRoleClient().from('push_subscriptions')
+    .select('id').eq('user_id', userId).order('updated_at', { ascending: false }).range(MAX_DEVICES, MAX_DEVICES + 99)
+  if (unused?.length) await createServiceRoleClient().from('push_subscriptions').delete().eq('user_id', userId).in('id', unused.map(d => d.id))
   return NextResponse.json({ success: true })
 })
 

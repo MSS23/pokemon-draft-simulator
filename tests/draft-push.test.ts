@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const sendPush = vi.hoisted(() => vi.fn())
 let keys: object | null
 vi.mock('@/lib/web-push', () => ({ sendPush, vapidKeys: () => keys }))
-import { pushDraftTurn } from '@/lib/draft-push'
+import { pushDraftTurn, unannouncedTurns } from '@/lib/draft-push'
 
 const DRAFT = '11111111-1111-4111-8111-111111111111'
 type Row = Record<string, unknown>
@@ -190,4 +190,16 @@ it('removes devices that are gone and keeps the ones that only failed', async ()
   sendPush.mockImplementation(async ({ endpoint }) => (endpoint === 'e-ann' ? 'gone' : 'failed: HTTP 500'))
   await push()
   expect(tables.push_subscriptions.map(s => s.user_id)).toEqual(['amy', 'guest-9', 'bob', 'cat'])
+})
+
+it('unannouncedTurns leaves out announced turns, and nobody when that cannot be read', async () => {
+  const drafts = [{ id: 'a', current_turn: 3 }, { id: 'b', current_turn: 9 }, { id: 'c', current_turn: null }]
+  const or = vi.fn(async (): Promise<object> => ({ data: [{ draft_id: 'a' }], error: null }))
+  const reader = { from: () => ({ select: () => ({ or }) }) } as never
+  expect(await unannouncedTurns(reader, drafts)).toEqual(['b', 'c'])
+  expect(or).toHaveBeenCalledWith('and(draft_id.eq.a,turn.eq.3),and(draft_id.eq.b,turn.eq.9)')
+  or.mockResolvedValueOnce({ data: null, error: { message: 'down' } })
+  expect(await unannouncedTurns(reader, drafts)).toEqual(['a', 'b', 'c'])
+  keys = null
+  expect(await unannouncedTurns(reader, drafts)).toEqual([])
 })

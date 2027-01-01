@@ -379,7 +379,7 @@ describe('processDraftTick', () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ settings, turn_started_at: new Date(Date.now() - elapsedMs).toISOString() }) }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
     dbConfig.tables.participants = [
-      { data: [{ id: 'part-1', auto_draft }] },
+      { data: [{ id: 'part-1', team_id: 'team-1', auto_draft }] },
       { data: [{ id: 'part-1', user_id: 'user_a' }, { id: 'part-2', user_id: 'user_coowner' }, { id: 'part-3', user_id: 'guest-1' }, { id: 'part-4', user_id: null }] },
     ]
     dbConfig.tables.wishlist_items = [{ data: [{ participant_id: 'part-1', pokemon_id: '25', pokemon_name: 'Pikachu', cost: 10, priority: 1 }] }]
@@ -646,7 +646,7 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
   ])('auto-draft picks the first valid queued mon at turn start (%s) and says what outsiders may see', async (_label, settings, publicAction) => {
     dbConfig.tables.drafts = [{ data: activeSnake({ settings, turn_started_at: new Date().toISOString() }) }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
-    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: true }, { id: 'part-2', auto_draft: false }] }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1', team_id: 'team-1' }, { id: 'part-9', team_id: 'team-2' }] }]
     dbConfig.tables.wishlist_items = [{ data: [
       { pokemon_id: '6', pokemon_name: 'Charizard', cost: 30, priority: 1 },
       { participant_id: 'part-1', pokemon_id: '10034', pokemon_name: 'Charizard-Mega-X', cost: 40, priority: 2 },
@@ -662,8 +662,8 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
   it('reads the private opt-in rows once the participants column is no longer used (migration 069)', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date().toISOString() }) }]
     dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
-    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: false }, { id: 'part-2', auto_draft: false }] }]
-    dbConfig.tables.auto_draft_opt_ins = [{ data: [{ participant_id: 'part-1' }] }]
+    dbConfig.tables.participants = [{ data: [] }]
+    dbConfig.tables.auto_draft_opt_ins = [{ data: [{ participant_id: 'part-1', participants: { team_id: 'team-1' } }] }]
     dbConfig.tables.wishlist_items = [{ data: [{ participant_id: 'part-1', pokemon_id: '6', pokemon_name: 'Charizard', cost: 30, priority: 1 }] }]
     dbConfig.tables.picks = [{ data: [] }]
     dbConfig.rpc.get_current_team_id = { data: 'team-1' }
@@ -674,10 +674,25 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
   it('auto-draft also works on untimed drafts and is a no-op when nobody opted in', async () => {
     dbConfig.tables.drafts = [{ data: activeSnake({ settings: {} }) }]
     dbConfig.tables.teams = [{ count: 4 }]
-    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: false }] }]
-    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.tables.participants = [{ data: [] }]
     expect(await processDraftTick('draft-1')).toEqual({ draftId: 'draft-1', action: 'none', detail: 'No time limit' })
-    expect(dbConfig.rpcCalls).not.toContain('system_make_pick')
+    // Nobody opted in, so nobody asks whose turn it is either.
+    expect(dbConfig.rpcCalls).toEqual([])
+  })
+
+  it('leaves another team\'s opt-in alone', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: {} }) }]
+    dbConfig.tables.teams = [{ count: 4 }]
+    dbConfig.tables.auto_draft_opt_ins = [{ data: [{ participant_id: 'part-9', participants: { team_id: 'team-2' } }] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    expect((await processDraftTick('draft-1')).action).toBe('none')
+    expect(dbConfig.rpcCalls).toEqual(['get_current_team_id'])
+  })
+
+  it('throws when the opt-ins cannot be read', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ settings: {} }) }]
+    dbConfig.tables.auto_draft_opt_ins = [{ error: { message: 'connection refused' } }]
+    await expect(processDraftTick('draft-1')).rejects.toThrow('connection refused')
   })
 
   it('ignores auto-draft before the column exists (migration not applied)', async () => {
