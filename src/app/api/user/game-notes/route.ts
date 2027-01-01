@@ -1,5 +1,6 @@
 import { auth } from '@clerk/nextjs/server'
 import { z } from 'zod'
+import { notebooksFull } from '@/lib/prep/notebook-limit'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 
 const side = z.record(z.string(), z.strictObject({
@@ -56,6 +57,7 @@ async function handle(request: Request) {
     const db = createServiceRoleClient()
     const owner = { user_id: userId, notebook_key: key }
     if (update) {
+      if (update.version === 0 && await notebooksFull(db, userId)) return reply({ error: 'Too many saved notebooks' }, 413)
       // A unique key protects concurrent creates. Later writes compare and increment atomically.
       const row = { book: update.book, version: update.version + 1 }
       const write = update.version === 0

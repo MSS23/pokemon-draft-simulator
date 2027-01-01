@@ -75,6 +75,8 @@ export const RATE_LIMITS: Record<string, RateLimitRule> = {
   // random-id misses that fetch PokeAPI upstream; in-memory to avoid a Redis
   // round-trip per sprite.
   '/api/pokemon': { limit: 200, window: 60000 },
+  // Not under /api: a share image is drawn for every new title. In memory, because link crawlers share addresses.
+  '/og-image': { limit: 60, window: 60000 },
   '/api/': { limit: 100, window: 60000, prefix: 'rl:api' },
 }
 
@@ -177,7 +179,7 @@ export async function applyRateLimit(
   userId?: string | null,
 ): Promise<NextResponse | null> {
   const { pathname } = request.nextUrl
-  if (!pathname.startsWith('/api/')) return null
+  if (!pathname.startsWith('/api/') && pathname !== '/og-image') return null
   // Signed webhooks (Clerk/Svix) retry in bursts from shared IPs; the signature check is their gate.
   if (pathname.startsWith('/api/webhooks/')) return null
 

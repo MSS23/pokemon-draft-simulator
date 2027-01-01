@@ -319,6 +319,13 @@ describe('applyRateLimit (in-memory)', () => {
     expect(await applyRateLimit(apiRequest('/api/health', ip, 'GET'), 'r')).toBeNull()
   })
 
+  it('limits the share image, which is drawn for any title', async () => {
+    const ip = { 'x-forwarded-for': '203.0.113.88' }
+    const draw = (i: number) => applyRateLimit(apiRequest(`/og-image?title=${i}`, ip, 'GET'), 'r')
+    for (let i = 0; i < 180; i++) expect(await draw(i)).toBeNull()
+    expect((await draw(180))?.status).toBe(429)
+  })
+
   it('ignores non-API paths', async () => {
     expect(await applyRateLimit(apiRequest('/draft/abc', {}, 'GET'), 'r')).toBeNull()
   })

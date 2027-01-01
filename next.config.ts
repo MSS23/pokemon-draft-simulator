@@ -4,26 +4,13 @@ import withPWA from 'next-pwa';
 
 const nextConfig: NextConfig = {
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'raw.githubusercontent.com',
-        pathname: '/PokeAPI/sprites/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'play.pokemonshowdown.com',
-        pathname: '/sprites/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'img.clerk.com',
-      },
-    ],
-    formats: ['image/avif', 'image/webp'],
-    deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
-    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
+    // COST: every <Image> in the app already loads its file as it is. This also turns /_next/image off, where
+    // anyone could have thousands of sprites converted in every size, quality and format at our expense.
+    unoptimized: true,
   },
+
+  // Server code reads the species, forms and format files only.
+  outputFileTracingExcludes: { '/**': ['./public/data/prep_*.json'] },
 
   // Chunking is left to Next's defaults: a hand-rolled `vendor` cacheGroup
   // (chunks: 'all', fixed name) put every node_modules package, including
@@ -114,6 +101,12 @@ const nextConfig: NextConfig = {
             value: baselineCsp,
           },
         ],
+      },
+      {
+        // The name holds a hash of the content, so a file never changes: returning visitors do not ask again.
+        // Not format-manifest.json, which names the current files.
+        source: '/data/:file([a-z0-9_-]+_[0-9a-f]{8}\\.json)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
     ]
   },

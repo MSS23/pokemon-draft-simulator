@@ -1,7 +1,7 @@
 /** Server-side shape and bounds of a stored threat book (PUT /api/user/prep). The browser reads with readThreatBook. */
 import { z } from 'zod'
 import { oneLine } from '@/lib/one-line'
-import { PAIR_KEY, RATINGS, THREAT_LIMITS as MAX } from './threat-matrix'
+import { PAIR_KEY, RATINGS, THREAT_LIMITS as MAX } from './threat-limits'
 
 const line = (max: number) => z.string().max(max).refine(s => s === oneLine(s, max), 'One line only')
 

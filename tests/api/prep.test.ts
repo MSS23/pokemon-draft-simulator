@@ -6,7 +6,7 @@ let userId: string | null
 const query = {
   from: vi.fn().mockReturnThis(), insert: vi.fn().mockReturnThis(),
   update: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
-  match: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn(),
+  match: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), like: vi.fn().mockReturnThis(), maybeSingle: vi.fn(),
 }
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId }) }))
 vi.mock('@/lib/supabase-server', () => ({ createServiceRoleClient: () => query }))
@@ -129,4 +129,13 @@ it('keeps video bookmarks to their account and refuses malformed ones', async ()
   expect(query.from).not.toHaveBeenCalled()
   query.maybeSingle.mockResolvedValue({ data: { version: 1, book: {} } })
   expect((await put(0, vod, book('mfPbV4Ox1bc', [mark]))).status).toBe(200)
+})
+
+it('a full account creates nothing new but still saves what it has', async () => {
+  query.like.mockResolvedValue({ count: 2000 })
+  expect((await put(0)).status).toBe(413)
+  expect(query.insert).not.toHaveBeenCalled()
+  query.maybeSingle.mockResolvedValueOnce({ data: { version: 3, book } })
+  expect((await put(2)).status).toBe(200)
+  query.like.mockReset().mockReturnThis()
 })

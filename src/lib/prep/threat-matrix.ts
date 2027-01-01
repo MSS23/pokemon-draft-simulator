@@ -19,10 +19,11 @@ import { MIN_HIT_BP, superEffectiveVia } from './matchup-doc'
 import type { AppliedSet, AppliedSets } from './scouting-book'
 import { battleSpeed } from './speed-tiers'
 import { computeStat, natureMod } from './stats'
+import { PAIR_KEY, RATINGS, THREAT_LIMITS } from './threat-limits'
 import type { PrepData, PrepMon } from './types'
 
+export { PAIR_KEY, RATINGS, THREAT_LIMITS }
 /** What a coach can set. */
-export const RATINGS = ['favoured', 'even', 'risky', 'noanswer'] as const
 export type Rating = typeof RATINGS[number]
 /** What the heuristic can say. */
 export type AutoRating = 'favoured' | 'even' | 'risky' | 'threat'
@@ -30,9 +31,6 @@ export type AutoRating = 'favoured' | 'even' | 'risky' | 'threat'
 export const RATING_LABEL: Record<Rating | AutoRating, string> = {
   favoured: 'Favoured', even: 'Even', risky: 'Risky', threat: 'Threat', noanswer: 'No answer',
 }
-
-/** A roster is at most 15, so 240 pairs is every cell with room for trades. */
-export const THREAT_LIMITS = { pairs: 240, note: 140, line: 160, pinsPerPair: 6, pins: 60 } as const
 
 export interface ThreatPair {
   /** Absent = the automatic rating. */
@@ -48,7 +46,6 @@ export const EMPTY_THREATS: ThreatBook = { v: 1, pairs: {} }
 
 /** Pick ids are UUIDs, so "|" never occurs in one. */
 export const pairKey = (minePick: string, theirPick: string): string => `${minePick}|${theirPick}`
-export const PAIR_KEY = /^[\w-]{1,80}\|[\w-]{1,80}$/
 
 export const threatsKey = (storeKey: string | null, myTeamId?: string, opponentId?: string): string | null =>
   storeKey && myTeamId && opponentId ? `${storeKey}:threats:${myTeamId}:${opponentId}` : null

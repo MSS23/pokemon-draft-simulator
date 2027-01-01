@@ -19,6 +19,8 @@ interface Replay { id: string; replayUrl: string; format: string; players: strin
 
 // shortcut: per-instance cache, lost on recycle; move to a table if re-parsing gets busy.
 const cache = new Map<string, Replay>()
+// 200 logs of 2 MB would fill the instance's memory; a normal log is under 100 KB.
+const MAX_CACHED_LOG = 200_000
 
 /** Commissioner-added replay hosts. Only psim.us community servers qualify:
  *  an arbitrary hostname could resolve to an internal address. */
@@ -87,8 +89,10 @@ export const POST = guarded('api/replay/parse', async (request: NextRequest) => 
       uploadtime: typeof data.uploadtime === 'number' ? data.uploadtime : null,
       log: data.log,
     }
-    if (cache.size >= 200) cache.delete(cache.keys().next().value as string)
-    cache.set(parsed.jsonUrl, replay)
+    if (replay.log.length <= MAX_CACHED_LOG) {
+      if (cache.size >= 200) cache.delete(cache.keys().next().value as string)
+      cache.set(parsed.jsonUrl, replay)
+    }
     return NextResponse.json({ replay })
   } catch (err) {
     if (err instanceof TooLarge) return NextResponse.json({ error: 'That replay is too large to read.' }, { status: 413 })

@@ -4,11 +4,13 @@ export const runtime = 'edge'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const title = searchParams.get('title') || 'DraftPokemon'
-  const subtitle = searchParams.get('subtitle') || 'Real-time competitive drafting platform'
-  const status = searchParams.get('status') || null
-  const teams = searchParams.get('teams') || null
-  const format = searchParams.get('format') || null
+  // Anyone can write this address: no more text than the picture has room for.
+  const text = (name: string, max: number) => searchParams.get(name)?.slice(0, max) || null
+  const title = text('title', 100) || 'DraftPokemon'
+  const subtitle = text('subtitle', 150) || 'Real-time competitive drafting platform'
+  const status = text('status', 20)
+  const teams = text('teams', 10)
+  const format = text('format', 60)
 
   // Build a dynamic subtitle if individual components are provided
   const dynamicParts = [format, teams ? `${teams} Teams` : null, status].filter(Boolean)
