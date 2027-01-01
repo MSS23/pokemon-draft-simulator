@@ -186,7 +186,7 @@ export default function MyDraftsPage() {
   if (authLoading || isLoading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading your drafts..." />
+        <LoadingScreen title="Loading your drafts..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }

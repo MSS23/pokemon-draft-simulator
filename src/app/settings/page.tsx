@@ -56,10 +56,14 @@ function SettingsForm() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  /** The form as it was read: only what differs from it is saved, so an old tab never undoes another one. */
+  const [loadedProfile, setLoadedProfile] = useState<UserProfile | null>(null)
   const [profileExists, setProfileExists] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [visibility, setVisibility] = useState<ProfileVisibility | null>(null) // null: the database does not enforce a choice yet
-  const [savedVisibility, setSavedVisibility] = useState<ProfileVisibility | null>(null)
+  const [savedVisibility, setSavedVisibility] = useState<ProfileVisibility | null>(null) // null: the database does not enforce a choice yet
+  /** Picked in this tab and not saved yet. Only this is ever saved: another tab may have changed the saved value. */
+  const [chosenVisibility, setChosenVisibility] = useState<ProfileVisibility | null>(null)
+  const visibility = savedVisibility && (chosenVisibility ?? savedVisibility)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const loadProfile = useCallback(async (userId: string) => {
@@ -79,15 +83,13 @@ function SettingsForm() {
       setLoading(false)
       return
     }
-    setVisibility(seenBy)
     setSavedVisibility(seenBy)
 
     setProfileExists(!!data)
-    if (data) {
-      setProfile(data as unknown as UserProfile)
-    } else {
+    let form = data as unknown as UserProfile
+    if (!data) {
       const name = deriveDisplayName(authUserNameSource(user))
-      setProfile({
+      form = {
         user_id: userId,
         username: name,
         display_name: name,
@@ -97,33 +99,57 @@ function SettingsForm() {
         twitter_profile: null,
         twitch_channel: null,
         nationality: null,
-      })
+      }
     }
+    setProfile(form)
+    setLoadedProfile(form)
 
     setLoading(false)
   }, [user])
 
+  const userId = user?.id
+
   useEffect(() => {
     if (authLoading) return
-    if (!user) { setLoading(false); return }
-    loadProfile(user.id)
-  }, [authLoading, user, loadProfile])
+    if (!userId) { setLoading(false); return }
+    loadProfile(userId)
+  }, [authLoading, userId]) // eslint-disable-line react-hooks/exhaustive-deps -- once per account: Clerk hands out a new user object now and then, and a second load would undo what is typed
+
+  // Another tab or device may have changed who can see the profile: show the saved value on every return.
+  const offersVisibility = savedVisibility !== null
+  useEffect(() => {
+    if (!offersVisibility) return
+    let live = true
+    const refresh = () => {
+      if (document.hidden) return
+      readProfileVisibility().then(now => { if (live && now) setSavedVisibility(now) }, () => { /* keeps the last known value; a save reads it again */ })
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { live = false; window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
+  }, [offersVisibility])
 
   async function handleSaveProfile() {
-    if (!profile || !supabase) return
+    if (!profile || !loadedProfile || !supabase) return
     setSaving(true)
     let fieldsSaved = false, visibilitySaved = false
     try {
       const fields = profileSaveFields(profile)
-      const newVisibility = visibility !== savedVisibility ? visibility : null
+      const before = profileSaveFields(loadedProfile)
+      const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => key === 'updated_at' || value !== before[key as keyof typeof fields])) as Partial<typeof fields>
+      // What is saved now decides whether the choice opens or closes the profile, not what this tab last saw.
+      const current = chosenVisibility && await readProfileVisibility()
+      if (current) setSavedVisibility(current)
+      const newVisibility = current && chosenVisibility !== current ? chosenVisibility : null
       // VISIBILITY goes from open to closed. Closing is saved first, opening last and only once the other
       // fields are saved: nothing old or new is ever shown to more people than the form says.
       const order = VISIBILITY.map(o => o.value)
-      const opens = !!newVisibility && !!savedVisibility && order.indexOf(newVisibility) < order.indexOf(savedVisibility)
+      const opens = !!newVisibility && !!current && order.indexOf(newVisibility) < order.indexOf(current)
       const saveVisibility = async () => {
         if (!newVisibility) return
         await saveProfileVisibility(newVisibility)
         setSavedVisibility(newVisibility)
+        setChosenVisibility(null)
         visibilitySaved = true
       }
       if (profileExists && !opens) await saveVisibility()
@@ -131,21 +157,23 @@ function SettingsForm() {
       // which authenticated may not UPDATE (42501). Update the existing row,
       // or insert the first one; fall back to update if another tab inserted it.
       let { error: dbError } = profileExists
-        ? await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id)
+        ? await supabase.from('user_profiles').update(changed).eq('user_id', profile.user_id)
         : await supabase.from('user_profiles').insert({
             user_id: profile.user_id, ...fields,
             ...(newVisibility && { preferences: { privacy: { profileVisibility: newVisibility } } }),
           })
       const inserted = !profileExists && !dbError // the first row holds the choice too
-      if (inserted) setSavedVisibility(visibility)
+      if (inserted && newVisibility) setSavedVisibility(newVisibility)
       if (!profileExists && dbError?.code === '23505' && /user_id/.test(`${dbError.message} ${dbError.details ?? ''}`)) {
         if (!opens) await saveVisibility();
-        ({ error: dbError } = await supabase.from('user_profiles').update(fields).eq('user_id', profile.user_id))
+        ({ error: dbError } = await supabase.from('user_profiles').update(changed).eq('user_id', profile.user_id))
       }
       if (dbError) throw dbError
       fieldsSaved = true
+      setLoadedProfile(profile)
       setProfileExists(true)
       if (opens && !inserted) await saveVisibility()
+      setChosenVisibility(null)
 
       toast.success('Profile saved!')
     } catch (err) {
@@ -163,7 +191,7 @@ function SettingsForm() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }
@@ -243,7 +271,7 @@ function SettingsForm() {
                           name="profile-visibility"
                           value={o.value}
                           checked={visibility === o.value}
-                          onChange={() => setVisibility(o.value)}
+                          onChange={() => setChosenVisibility(o.value)}
                           aria-labelledby={`visibility-${o.value}`}
                           aria-describedby={`visibility-${o.value}-text`}
                           className="mt-1 h-4 w-4 shrink-0 accent-primary"

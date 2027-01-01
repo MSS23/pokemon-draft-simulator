@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Loader2, Plus, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { HQCard, SectionHeader } from '@/components/team-hq/ui'
 import { cn } from '@/lib/utils'
+import { readUnsent, saveUnsent } from '@/lib/unsent-input'
 import { parseYouTubeUrl } from '@/lib/match-video'
 import {
   assignSides, cycleCredit, parseShowdownLog,
@@ -29,6 +30,23 @@ interface GameState {
 
 const MAX_GAMES = 5
 
+/** Name of a match's unsent report in `unsent-input`. */
+export const reportForm = (matchId: string) => `report:${matchId}`
+
+/** The saved games, or null when they are damaged or name a Pokemon that has left these rosters. */
+function readGames(raw: unknown, rosters: Record<TeamSide, RosterMon[]>): GameState[] | null {
+  const games = (raw as { games?: GameState[] } | null)?.games
+  if (!Array.isArray(games) || !games.length || games.length > MAX_GAMES) return null
+  const known = new Set([...rosters.home, ...rosters.away].map(r => r.pickId))
+  const fits = (key: unknown) => typeof key === 'string' && (key.startsWith('species:') || known.has(key))
+  try {
+    const usable = games.every(({ report: r, parsed }) => [...r.brought.home, ...r.brought.away].every(fits) && Array.isArray(r.warnings)
+      && r.events.every(e => fits(e.victim) && (e.killer === undefined || fits(e.killer))) && Object.keys(r.quick ?? {}).every(fits)
+      && (!parsed || (Array.isArray(parsed.warnings) && !!parsed.players)))
+    return usable ? games : null
+  } catch { return null }
+}
+
 /** Fetches a replay through /api/replay/parse (SSRF-checked server side) and parses it here. */
 async function loadReplay(url: string, leagueId: string | undefined): Promise<{ log: string; replayUrl: string; id: string }> {
   const res = await fetch('/api/replay/parse', {
@@ -46,7 +64,7 @@ async function loadReplay(url: string, leagueId: string | undefined): Promise<{ 
  * reviewed) or a YouTube VOD / no video (KO matrix). Layout: player left and
  * panel right from lg, stacked on phones.
  */
-export function MatchReportWorkspace({ names, rosters, bringSize, platform, leagueId, koRules, submitting, onSubmit, vods, playoffBestOf }: {
+export function MatchReportWorkspace({ names, rosters, bringSize, platform, leagueId, koRules, submitting, onSubmit, vods, playoffBestOf, unsent }: {
   names: Record<TeamSide, string>
   rosters: Record<TeamSide, RosterMon[]>
   bringSize: number
@@ -59,14 +77,24 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   vods?: VodBookState | null
   /** A season playoff match: only a finished series of this length can be sent. */
   playoffBestOf?: number
+  /** Whose report this is and for which match: it is kept in this browser until it is sent. Another owner needs another `key`. */
+  unsent?: { userId: string; matchId: string }
 }) {
-  const [games, setGames] = useState<GameState[]>([{ report: emptyGame(1) }])
+  const [restored, setRestored] = useState(() => unsent ? readGames(readUnsent(unsent.userId, reportForm(unsent.matchId)), rosters) : null)
+  const [games, setGames] = useState<GameState[]>(restored ?? [{ report: emptyGame(1) }])
+  const unsentUser = unsent?.userId, unsentMatch = unsent?.matchId
+  const kept = useRef(games)
+  useEffect(() => {
+    if (!unsentUser || !unsentMatch || kept.current === games) return // as opened: nothing was entered
+    kept.current = games
+    saveUnsent(unsentUser, reportForm(unsentMatch), { games })
+  }, [unsentUser, unsentMatch, games])
   const [active, setActive] = useState(0)
   const [replayInput, setReplayInput] = useState('')
   const [videoInput, setVideoInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [inputError, setInputError] = useState<string | null>(null)
-  const [manual, setManual] = useState(false)
+  const [manual, setManual] = useState(!!restored) // a game with only a winner would stay folded away
 
   const current = games[active]
   const setCurrent = (next: GameState) => setGames(gs => gs.map((g, i) => (i === active ? next : g)))
@@ -142,6 +170,16 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
     setActive(a => Math.min(a, games.length - 2))
   }
 
+  const startOver = () => {
+    const fresh = [{ report: emptyGame(1) }]
+    kept.current = fresh
+    if (unsent) saveUnsent(unsent.userId, reportForm(unsent.matchId), null)
+    setRestored(null)
+    setGames(fresh)
+    setActive(0)
+    setManual(false)
+  }
+
   const errors = games.flatMap(g => gameErrors(g.report, bringSize))
   const [homeWins, awayWins] = gamesWon(games.map(g => g.report))
   const unfinished = !!playoffBestOf && !isFinalSeries(playoffBestOf, homeWins, awayWins)
@@ -175,6 +213,12 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
 
   return (
     <div className="space-y-3">
+      {restored && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm">
+          <p>This is the report you did not send.</p>
+          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={startOver}>Start over</Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Games">
         {games.map((g, i) => (
           <Button key={i} aria-pressed={i === active} size="sm" variant={i === active ? 'default' : 'outline'} className="min-h-11 sm:min-h-8" onClick={() => setActive(i)}>
@@ -250,7 +294,7 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
             {unfinished && <p className="text-xs text-muted-foreground">Playoff best of {playoffBestOf}: send it once one team has won {Math.ceil(playoffBestOf / 2)}.</p>}
             {errors.length > 0 && <p className="text-xs text-muted-foreground">{errors[0]}{errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}</p>}
           </div>
-          <Button disabled={errors.length > 0 || submitting || unfinished || homeWins === awayWins} className="min-h-11 sm:min-h-9" onClick={() => onSubmit(games.map(g => g.report))}>
+          <Button disabled={errors.length > 0 || submitting || unfinished || homeWins === awayWins} className="min-h-11 sm:min-h-9" onClick={() => { setRestored(null); onSubmit(games.map(g => g.report)) }}>
             {submitting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             Submit result
           </Button>

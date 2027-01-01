@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 // I-02 / L9: profile save updates the existing row (no user_id in the SET) or
@@ -60,13 +60,14 @@ describe('SettingsPage saves', () => {
 
   it('updates the existing row with only granted columns (no user_id, is_admin, email)', async () => {
     render(<SettingsPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /save profile/i }))
+    for (const box of (await screen.findAllByRole('textbox'))) await userEvent.type(box, 'x')
+    await userEvent.click(screen.getByRole('button', { name: /save profile/i }))
     await waitFor(() => expect(update).toHaveBeenCalled())
     const payload = update.mock.calls[0][0] as Record<string, unknown>
     expect(payload).not.toHaveProperty('user_id')
     expect(payload).not.toHaveProperty('is_admin')
     expect(payload).not.toHaveProperty('email')
-    expect(payload.username).toBe('ash')
+    expect(payload.username).toBe('ashx')
     expect(insert).not.toHaveBeenCalled()
     expect(toastSuccess).toHaveBeenCalledWith('Profile saved!')
   })
@@ -81,6 +82,21 @@ describe('SettingsPage saves', () => {
     expect(row.username).toBe('ashk')
     expect(row.display_name).toBe('ashk')
     expect(toastSuccess).toHaveBeenCalledWith('Profile saved!')
+  })
+
+  it('saves only what was changed in this tab, so an old tab never undoes another one', async () => {
+    render(<SettingsPage />)
+    await userEvent.type(await screen.findByLabelText('Bio'), 'Hi')
+    await userEvent.click(screen.getByRole('button', { name: /save profile/i }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ bio: 'Hi', updated_at: expect.any(String) }))
+  })
+
+  it('keeps what is typed when Clerk hands out a new object for the same account', async () => {
+    const view = render(<SettingsPage />)
+    await userEvent.type(await screen.findByLabelText('Bio'), 'Hi')
+    auth.user = { ...auth.user }
+    await act(async () => view.rerender(<SettingsPage />))
+    expect(screen.getByLabelText('Bio')).toHaveValue('Hi')
   })
 
   it('offers a retry, not a blank form that would overwrite the profile, when the read fails', async () => {
@@ -130,6 +146,43 @@ describe('who can see your profile', () => {
     await save()
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
     expect(setVisibility).not.toHaveBeenCalled()
+  })
+
+  const comeBack = async (saved: string) => {
+    visibility = { data: saved, error: null }
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+  }
+
+  it('shows on focus what another tab saved, and does not save it back', async () => {
+    render(<SettingsPage />)
+    expect(await screen.findByRole('radio', { name: 'League only' })).toBeChecked()
+    await comeBack('private')
+    expect(screen.getByRole('radio', { name: 'Private' })).toBeChecked()
+    await save()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+    expect(setVisibility).not.toHaveBeenCalled()
+  })
+
+  it('keeps a choice made in this tab over a focus, and after the save shows the saved value again', async () => {
+    render(<SettingsPage />)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Public' }))
+    await comeBack('private')
+    expect(screen.getByRole('radio', { name: 'Public' })).toBeChecked()
+    await save()
+    await waitFor(() => expect(setVisibility).toHaveBeenCalledWith({ p_visibility: 'public' }))
+    await comeBack('league_only')
+    expect(screen.getByRole('radio', { name: 'League only' })).toBeChecked()
+  })
+
+  it('goes by the value saved now, not by what this tab last saw, to decide what opens the profile', async () => {
+    render(<SettingsPage />)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Public' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'League only' }))
+    visibility = { data: 'private', error: null } // another tab, without a focus event here
+    await save()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled())
+    expect(setVisibility).toHaveBeenCalledWith({ p_visibility: 'league_only' })
+    expect(update.mock.invocationCallOrder[0]).toBeLessThan(setVisibility.mock.invocationCallOrder[0])
   })
 
   it('hides the profile before it saves the other fields, and never sends the whole preferences', async () => {

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/contexts/AuthContext'
+import { useLate } from '@/hooks/useLate'
 import { analytics } from '@/lib/analytics'
 import { validateDiscordWebhookUrl } from '@/lib/discord-webhook'
 import { grantDraftAccess } from '@/lib/draft-access'
@@ -128,6 +129,8 @@ const FRESH = newWizard()
 function Wizard({ signedIn }: { signedIn: boolean | null }) {
   const { user, loading: authLoading } = useAuth()
   const userId = user?.id ?? null
+  /** Clerk has not answered for a while; its script may be blocked. */
+  const late = useLate(authLoading)
   /** Null until the saved setup is read; nothing is saved or changed before that. */
   const [loaded, setState] = useState<WizardState | null>(null)
   const state = loaded ?? FRESH
@@ -151,16 +154,19 @@ function Wizard({ signedIn }: { signedIn: boolean | null }) {
   // Before paint, so a saved setup never shows the empty form first.
   useLayoutEffect(() => {
     // An account's saved setup waits until we know who is here.
-    const waiting = authLoading && !!savedWizardOwner()
-    setRestoring(waiting)
-    if (!waiting) {
+    const unknown = authLoading && !!savedWizardOwner()
+    setRestoring(unknown && !late)
+    // No answer: an empty form that works. The saved setup stays where it is, unseen, until we know who is here or
+    // this visitor changes something.
+    if (unknown && late) setState(s => s ?? FRESH)
+    else if (!unknown) {
       const saved = readWizard(claimWizard(userId))
       setState(s => s ?? saved)
     }
     return () => setRestoring(false)
-  }, [authLoading, userId])
+  }, [authLoading, late, userId])
   useEffect(() => {
-    if (loaded) saveWizard(loaded, userId)
+    if (loaded && loaded !== FRESH) saveWizard(loaded, userId)
   }, [loaded, userId])
 
   const accountName: string | undefined = user?.user_metadata?.display_name
@@ -434,15 +440,18 @@ function Wizard({ signedIn }: { signedIn: boolean | null }) {
                   <Field id="league" label="League name (optional)"><Input id="league" className={FIELD} maxLength={WIZARD_NAME_MAX} autoComplete="off" value={state.leagueName} onChange={e => set({ leagueName: e.target.value })} /></Field>
                   {webhookField}
                   {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                  {late && <p role="alert" className="text-sm text-destructive">We can&apos;t check your account: the sign-in service does not answer. Your choices are kept in this tab. Check your connection, or allow this site in your blocker, then try again.</p>}
                   <div className="flex justify-between gap-2">
                     {back(2)}
                     {user
                       ? <Button type="submit" disabled={pricing} className="min-h-11 flex-1 sm:flex-none sm:px-8">{busy ? 'Creating…' : pricing ? 'Checking prices…' : 'Get invite link'}</Button>
+                      : late
+                        ? <Button type="button" className="min-h-11 flex-1 sm:flex-none sm:px-8" onClick={() => window.location.reload()}>Try again</Button>
                       : authLoading
                         ? <Button type="button" disabled className="min-h-11 flex-1 sm:flex-none sm:px-8">Checking your account…</Button>
                         : <Button asChild className="min-h-11 flex-1 sm:flex-none sm:px-8"><Link href="/sign-in?redirect_url=%2Fstart-league">Sign in to get the link</Link></Button>}
                   </div>
-                  {!user && !(authLoading && signedIn) && <Notice>A free account owns the room. Your choices are kept while you sign in.</Notice>}
+                  {!user && !late && !(authLoading && signedIn) && <Notice>A free account owns the room. Your choices are kept while you sign in.</Notice>}
                 </>
               )}
             </fieldset>

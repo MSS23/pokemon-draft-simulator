@@ -62,7 +62,7 @@ export default function PrivacyPage() {
           <li>Theme preference (<code>pokemon-draft-theme</code>)</li>
           <li>Guest display name and draft participation records (display data only)</li>
           <li>Image display, sound and pick alert preferences</li>
-          <li>Work in progress: mock drafts, league setup, and your private match prep and notes</li>
+          <li>Work in progress: mock drafts, draft and league setup, match reports you have not sent, and your private match prep and notes</li>
           <li>Notices you have closed, and markers so the same action is not counted twice in our statistics</li>
         </ul>
         <p>We do not use advertising or tracking cookies.</p>

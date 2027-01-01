@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { KOMatrix } from '@/components/league/report/KOMatrix'
@@ -100,6 +100,60 @@ describe('ShowdownReview', () => {
     expect(cycled).toBe(1)
     const home = screen.getByRole('table', { name: 'Home Team' })
     expect(within(home).getByText('(1p)')).toBeTruthy()
+  })
+})
+
+describe('MatchReportWorkspace, a report that was not sent', () => {
+  const key = 'unsent:ash:report:m1'
+  const show = (over: object = {}) => render(
+    <MatchReportWorkspace names={names} rosters={rosters} bringSize={2} platform="switch" onSubmit={vi.fn()} unsent={{ userId: 'ash', matchId: 'm1' }} {...over} />)
+  const fill = () => {
+    const first = show()
+    expect(localStorage.getItem(key)).toBeNull() // opening the page saves nothing
+    fireEvent.click(screen.getByRole('button', { name: /Enter it by hand/ }))
+    fireEvent.click(chip('Incineroar'))
+    first.unmount()
+  }
+  beforeEach(() => localStorage.clear())
+
+  it('comes back after a reload and can be started over', () => {
+    fill()
+    const again = show()
+    expect(screen.getByText('This is the report you did not send.')).toBeInTheDocument()
+    expect(chip('Incineroar')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }))
+    expect(screen.queryByText('This is the report you did not send.')).toBeNull()
+    expect(localStorage.getItem(key)).toBeNull()
+    again.unmount()
+    show()
+    expect(screen.queryByText('This is the report you did not send.')).toBeNull()
+  })
+
+  it('shows a restored game that has only a winner', () => {
+    const first = show()
+    fireEvent.click(screen.getByRole('button', { name: /Enter it by hand/ }))
+    const home = () => within(screen.getByRole('radiogroup', { name: 'Winner' })).getByRole('radio', { name: /Home Team/ })
+    fireEvent.click(home())
+    first.unmount()
+    show()
+    expect(home()).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it.each([
+    ['another account', { unsent: { userId: 'brock', matchId: 'm1' } }],
+    ['another match', { unsent: { userId: 'ash', matchId: 'm2' } }],
+    ['a roster that lost one of its Pokémon', { rosters: { ...rosters, home: [rosters.home[1]] } }],
+  ])('is not shown for %s', (_, over) => {
+    fill()
+    show(over)
+    expect(screen.queryByText('This is the report you did not send.')).toBeNull()
+  })
+
+  it('ignores a damaged save', () => {
+    for (const raw of ['{', '{"games":[{}]}', '{"games":[{"report":{"brought":{"home":[],"away":[]},"events":[{}],"warnings":[]}}]}']) {
+      localStorage.setItem(key, raw)
+      show().unmount()
+    }
   })
 })
 

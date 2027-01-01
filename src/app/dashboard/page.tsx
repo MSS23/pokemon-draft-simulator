@@ -426,7 +426,7 @@ export default function DashboardPage() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }

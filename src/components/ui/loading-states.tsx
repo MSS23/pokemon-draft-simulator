@@ -1,7 +1,9 @@
 'use client'
 
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { useLate } from '@/hooks/useLate'
 import { Loader2, Zap, Users, Trophy } from 'lucide-react'
 
 // Animated Pokéball SVG for thematic loading
@@ -58,12 +60,26 @@ export function LoadingSpinner({
 export function LoadingScreen({
   title = 'Loading...',
   description,
-  showLogo = true
+  showLogo = true,
+  waitingForSignIn = false
 }: {
   title?: string
   description?: string
   showLogo?: boolean
+  /** The page waits for Clerk. After a while it says so and offers a reload; it still goes on by itself when Clerk answers. */
+  waitingForSignIn?: boolean
 }) {
+  if (useLate(waitingForSignIn)) {
+    return (
+      <div role="alert" className="min-h-[65dvh] flex items-center justify-center p-4">
+        <div className="max-w-sm space-y-3 text-center">
+          <h1 className="page-title">We can&apos;t check your account</h1>
+          <p className="text-sm text-muted-foreground">The sign-in service does not answer. Check your connection, or allow this site in your ad or script blocker.</p>
+          <Button className="min-h-11" onClick={() => window.location.reload()}>Try again</Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="min-h-[65dvh] bg-background flex items-center justify-center p-4">
       <div className="text-center space-y-5">

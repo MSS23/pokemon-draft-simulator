@@ -14,7 +14,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
-import { createRequestKey, findEarlierRooms, insertRoom } from '@/lib/room-create'
+import { createRequestKey, createRoomOnce } from '@/lib/room-create'
 import { DEFAULT_FORMAT } from '@/lib/formats'
 import { getServerFormatPool, getServerSpeciesResolver, type ServerCatalogueEntry, type ServerFormatPool } from '@/lib/server-format-pool'
 import { checkDraftFeasibility } from '@/lib/draft-feasibility'
@@ -221,15 +221,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     }
   }
 
-  // The browser may have lost the answer to a request that did create the room.
   const createKey = createRequestKey(userId, body)
-  const earlier = await findEarlierRooms<{ id: string; room_code: string; participants: { user_id: string; team_id: string | null }[] }>(
-    supabase, userId, createKey, 'id, room_code, participants(user_id, team_id)')
-  for (const made of earlier) {
-    // The host is seated last, so a room without them is one that never finished.
-    const teamId = made.participants.find((p) => p.user_id === userId)?.team_id
-    if (teamId) return NextResponse.json({ roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId })
-  }
 
   // 5. Optional: insert custom_formats row first (FK target for drafts)
   let customFormatId: string | null = null
@@ -297,16 +289,25 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
   if (body.password) draftInsert.has_password = true
   if (customFormatId) draftInsert.custom_format_id = customFormatId
 
-  const { room, error: draftErr } = await insertRoom(supabase, draftInsert)
-  if (!room) {
-    log.error('drafts insert failed', draftErr)
+  const created = await createRoomOnce<
+    { room_code: string; participants: { user_id: string; team_id: string | null }[] },
+    { roomCode: string; draftId: string; draftUuid: string; teamId: string }
+  >(supabase, createKey, { ...draftInsert, host_id: userId }, 'room_code, participants(user_id, team_id)', (made) => {
+    // The host is seated last, so a room without them is not finished.
+    const teamId = made.participants.find((p) => p.user_id === userId)?.team_id
+    return teamId ? { roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId } : null
+  })
+  if (!('room' in created)) {
+    // This request's own copy of the pool; an earlier room keeps the one it was made with.
     if (customFormatId) await supabase.from('custom_formats').delete().eq('id', customFormatId)
+    if ('made' in created) return NextResponse.json(created.made)
+    log.error('drafts insert failed', created.error)
     return NextResponse.json(
       { error: 'Failed to create draft' },
       { status: 500 },
     )
   }
-  const { id: draftId, roomCode } = room
+  const { id: draftId, roomCode } = created.room
   const rollbackDraft = async () => {
     const { error } = await supabase.from('drafts').delete().eq('id', draftId)
     if (error) log.error('rollback failed; an unfinished draft remains', { draftId, error: error.message })

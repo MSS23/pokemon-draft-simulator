@@ -381,7 +381,7 @@ export default function HistoryPage() {
   if (loading || authLoading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }

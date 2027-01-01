@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderToString } from 'react-dom/server'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // The server render: Clerk has not loaded and no browser storage is read.
@@ -86,12 +86,36 @@ describe('first paint without JavaScript', () => {
 
       script()
       const second = render(<LeagueWizard signedIn />)
-      act(() => { vi.advanceTimersByTime(20_000) })
+      act(() => { vi.advanceTimersByTime(9_000) })
       expect(root).toHaveAttribute('data-restoring')
+      // No answer after 10 s: an empty form that works, and the save stays where it is, unseen.
+      act(() => { vi.advanceTimersByTime(11_000) })
+      expect(root).not.toHaveAttribute('data-restoring')
+      expect(screen.getByRole('button', { name: 'Next: Draft' })).toBeEnabled()
+      expect(sessionStorage.getItem(WIZARD_KEY)).toBe(saved)
       Object.assign(auth, { user: { id: 'ash', user_metadata: {} }, loading: false })
       second.rerender(<LeagueWizard signedIn />)
       expect(screen.getByLabelText('Teams')).toHaveValue('6')
       expect(root).not.toHaveAttribute('data-restoring')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('without an answer from Clerk the wizard can be filled in to the last step, which offers a reload', () => {
+    vi.useFakeTimers()
+    try {
+      sessionStorage.setItem(WIZARD_KEY, JSON.stringify({ step: 2, teams: 6, owner: 'ash' }))
+      const view = render(<LeagueWizard signedIn />)
+      act(() => { vi.advanceTimersByTime(11_000) })
+      fireEvent.click(screen.getByRole('button', { name: 'Next: Draft' }))
+      fireEvent.change(screen.getByLabelText('Teams'), { target: { value: '12' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Next: Invite' }))
+      expect(screen.getByRole('alert')).toHaveTextContent('Your choices are kept')
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+      view.unmount()
+      // The reload: what was typed is there at once, and goes to the account that signs in.
+      render(<LeagueWizard signedIn />)
+      expect(screen.getByText(/12 teams/)).toBeInTheDocument()
+      expect(JSON.parse(sessionStorage.getItem(WIZARD_KEY)!)).toMatchObject({ owner: null, teams: 12 })
     } finally { vi.useRealTimers() }
   })
 

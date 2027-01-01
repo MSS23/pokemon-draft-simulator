@@ -10,7 +10,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { HQCard, SectionHeader, StatusPill } from '@/components/team-hq/ui'
 import { VodPanel } from '@/components/league/report/VodPanel'
 import { useVodBook } from '@/components/prep/useVodBook'
-import { MatchReportWorkspace, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
+import { MatchReportWorkspace, reportForm, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { matchFacts, matchSeries } from '@/lib/league-schedule-view'
@@ -27,6 +27,7 @@ import { getPrepRules } from '@/lib/prep/format-rules'
 import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
+import { saveUnsent } from '@/lib/unsent-input'
 import { createLogger } from '@/lib/logger'
 import type { ExtendedLeagueSettings, Match, Pick as DraftPick, Team } from '@/types'
 
@@ -138,6 +139,10 @@ export default function MatchReportPage() {
     LeagueService.isLeagueCommissioner(leagueId, user.id).then(setIsCommissioner).catch(() => setIsCommissioner(false))
   }, [leagueId, user?.id])
 
+  // Finished, by whoever: there is nothing left to send.
+  const finished = data?.status === 'completed' || data?.status === 'cancelled'
+  useEffect(() => { if (finished) saveUnsent(user?.id, reportForm(matchId), null) }, [finished, user?.id, matchId])
+
   if (loadError) {
     return (
       <div className="page-reading text-center">
@@ -194,6 +199,7 @@ export default function MatchReportPage() {
         replayUrls,
         { games: report.games, gameKOs: report.gameKOs, warnings },
       )
+      saveUnsent(user?.id, reportForm(matchId), null)
       if (status === 'confirmed') {
         await recordStats(series, report.gameKOs, winnerTeamId)
         notify.success('Result confirmed', 'Standings are updated.')
@@ -327,12 +333,16 @@ export default function MatchReportPage() {
         </HQCard>
       ) : !canSubmit ? (
         <HQCard>
-          <p className="text-sm text-muted-foreground">{user ? 'Only the two coaches and the commissioner can report this match.' : 'Sign in to report this match.'}</p>
+          {user
+            ? <p className="text-sm text-muted-foreground">Only the two coaches and the commissioner can report this match.</p>
+            : <p className="text-sm"><Link className="inline-flex min-h-11 items-center text-primary underline underline-offset-2" href={`/sign-in?redirect_url=${encodeURIComponent(`/league/${leagueId}/matchup/${matchId}/report`)}`}>Sign in to report this match</Link></p>}
         </HQCard>
       ) : (
         <>
         <h2 className="sr-only">Games</h2>
         <MatchReportWorkspace
+          key={`${user?.id}:${matchId}`}
+          unsent={user ? { userId: user.id, matchId } : undefined}
           vods={vods}
           names={names}
           rosters={rosters}

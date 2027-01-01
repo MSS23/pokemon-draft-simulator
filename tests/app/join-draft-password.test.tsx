@@ -50,6 +50,13 @@ describe('JoinDraftPage password handling', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
+  it('shows no network text when the connection drops, and lets the coach try again', async () => {
+    joinAsSpectator.mockRejectedValue(new TypeError('Failed to fetch'))
+    await openSpectatorJoin()
+    expect(await screen.findByText('Failed to join draft room. Please try again.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /spectate/i })).toBeEnabled()
+  })
+
   it('asks for the password before spectating a protected room', async () => {
     await openSpectatorJoin('')
     expect(await screen.findByText('This draft requires a password')).toBeTruthy()

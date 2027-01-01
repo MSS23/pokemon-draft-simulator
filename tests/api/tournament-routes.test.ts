@@ -53,7 +53,8 @@ function query(table: string) {
   b.neq = (col: string, val: unknown) => { filters.push(r => r[col] !== val); return b }
   b.in = (col: string, vals: unknown[]) => { filters.push(r => vals.includes(r[col])); return b }
   b.is = (col: string, val: unknown) => { filters.push(r => (r[col] ?? null) === val); return b }
-  b.order = chain(() => {})
+  let newestFirst = false
+  b.order = (_col: string, opts?: { ascending?: boolean }) => { newestFirst = opts?.ascending === false; return b }
   b.limit = chain(() => {})
   b.update = (p: Row) => { op = 'update'; payload = p; return b }
   b.insert = (p: Row | Row[]) => { op = 'insert'; payload = p; return b }
@@ -75,6 +76,7 @@ function query(table: string) {
     if (op === 'select') {
       const found = rows.filter(match).map(r => structuredClone(r))
       if (table === 'drafts') for (const d of found) d.leagues = (tables.leagues ?? []).filter(l => l.draft_id === d.id)
+      if (newestFirst) found.reverse()
       return { data: found, error: null }
     }
     if (op === 'update') {
@@ -90,7 +92,7 @@ function query(table: string) {
     if (op === 'insert') {
       if (failInsert === table) return { data: null, error: { message: 'violates foreign key constraint' } }
       const list = (Array.isArray(payload) ? payload : [payload!]).map(p => ({ id: `${table}-${rows.length + 1}`, created_at: new Date(Date.now() + ++tick).toISOString(), updated_at: `t${tick}`, ...p }))
-      const taken = (row: Row) => rows.some(r => table === 'drafts' ? r.room_code === row.room_code
+      const taken = (row: Row) => rows.some(r => table === 'drafts' ? r.room_code === row.room_code || r.id === row.id
         : table === 'leagues' && row.league_type === 'knockout' && r.league_type === 'knockout' && r.draft_id === row.draft_id)
       if (list.some(taken)) return { data: null, error: { code: '23505', message: 'duplicate key value' } }
       rows.push(...list)
@@ -581,12 +583,39 @@ describe('/api/tournament/create', () => {
     expect(tables.drafts).toHaveLength(2)
   })
 
+  it('makes one tournament out of identical requests at the same instant', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    const answers = await Promise.all([post(createLobby, body), post(createLobby, body), post(createLobby, body)])
+    expect(answers.map(r => r.status)).toEqual([200, 200, 200])
+    const [first, ...copies] = await Promise.all(answers.map(r => r.json()))
+    for (const copy of copies) expect(copy).toEqual(first)
+    for (const table of ['drafts', 'teams', 'leagues']) expect(tables[table]).toHaveLength(1)
+    expect(tables.drafts[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+
+  it('a copy that fails never removes the tournament the other one made', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op, nth) => t === 'drafts' && op === 'insert' && nth === 2 ? DOWN : null
+    const statuses = (await Promise.all([post(createLobby, body), post(createLobby, body)])).map(r => r.status)
+    expect(statuses.sort()).toEqual([200, 500])
+    expect(tables.drafts).toHaveLength(1)
+  })
+
+  it('makes a new tournament when the host deleted the one this request made', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    await post(createLobby, body)
+    tables.drafts[0].deleted_at = new Date().toISOString()
+    expect((await post(createLobby, body)).status).toBe(200)
+    expect(tables.drafts).toHaveLength(2)
+  })
+
   it('does not answer with a tournament that never finished', async () => {
     tables = { drafts: [], teams: [], leagues: [] }
     fault = (t, op) => (t === 'leagues' && op === 'insert') || (t === 'drafts' && op === 'delete') ? DOWN : null
     expect((await post(createLobby, body)).status).toBe(500)
     expect(tables.drafts).toHaveLength(1)
     fault = null
+    tables.drafts[0].created_at = new Date(Date.now() - 20_000).toISOString() // younger: it may still be in the making
     const res = await post(createLobby, body)
     expect(res.status).toBe(200)
     expect((await res.json()).leagueId).toBe(tables.leagues[0].id)

@@ -140,7 +140,7 @@ export default function ProfilePage() {
   if (authLoading || loading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }

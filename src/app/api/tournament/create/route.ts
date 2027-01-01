@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
-import { createRequestKey, findEarlierRooms, insertRoom } from '@/lib/room-create'
+import { createRequestKey, createRoomOnce } from '@/lib/room-create'
 import { guarded } from '@/lib/api-guard'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
@@ -71,15 +71,9 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
     return NextResponse.json({ error: 'formatId is required' }, { status: 400 })
   }
 
-  // 4. The browser may have lost the answer to a request that did create the tournament.
+  // 4. Placeholder draft row, or the tournament an earlier copy of this request made
   const createKey = createRequestKey(userId, body)
-  const earlier = await findEarlierRooms<{ room_code: string; leagues: { id: string }[] }>(supabase, userId, createKey, 'room_code, leagues(id)')
-  // The league row is written last, so a room without one never finished.
-  const made = earlier.find((room) => room.leagues.length > 0)
-  if (made) return NextResponse.json({ leagueId: made.leagues[0].id, roomCode: made.room_code.toUpperCase() })
-
-  // 5. Placeholder draft row
-  const { room, error: draftErr } = await insertRoom(supabase, {
+  const created = await createRoomOnce<{ room_code: string; leagues: { id: string }[] }, { leagueId: string; roomCode: string }>(supabase, createKey, {
     name: body.name,
     host_id: userId,
     format: 'snake',
@@ -95,22 +89,24 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
       teamSheets: {},
       createKey,
     },
-  })
+  // The league row is written last, so a room without one is not finished.
+  }, 'room_code, leagues(id)', (made) => made.leagues.length > 0 ? { leagueId: made.leagues[0].id, roomCode: made.room_code.toUpperCase() } : null)
 
-  if (!room) {
-    log.error('drafts insert failed', draftErr)
+  if ('made' in created) return NextResponse.json(created.made)
+  if ('error' in created) {
+    log.error('drafts insert failed', created.error)
     return NextResponse.json(
       { error: 'Could not create the tournament lobby. Try again.' },
       { status: 500 },
     )
   }
-  const { id: draftId, roomCode } = room
+  const { id: draftId, roomCode } = created.room
   const rollback = async () => {
     const { error } = await supabase.from('drafts').delete().eq('id', draftId)
     if (error) log.error('rollback failed; an unfinished tournament remains', { draftId, error: error.message })
   }
 
-  // 6. Host's team
+  // 5. Host's team
   const { error: teamErr } = await supabase
     .from('teams')
     .insert({
@@ -130,7 +126,7 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
     )
   }
 
-  // 7. League row
+  // 6. League row
   const { data: leagueRow, error: leagueErr } = await supabase
     .from('leagues')
     .insert({

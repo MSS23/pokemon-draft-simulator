@@ -69,7 +69,7 @@ export default function JoinTournamentPage() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -15,17 +16,20 @@ const CreateDraftForm = dynamic(() => import("./CreateDraftForm").then((m) => m.
   loading: () => <SidebarLayout><LoadingScreen title="Setting Up Draft..." description="Preparing draft configuration." /></SidebarLayout>,
 });
 
-/** `signedIn` is the server's answer and decides what shows until Clerk has loaded in the browser. */
-export function CreateDraft({ signedIn }: { signedIn: boolean | null }) {
+/** `signedIn` and `account` are the server's answer and decide what shows until Clerk has loaded in the browser. */
+export function CreateDraft({ signedIn, account = null }: { signedIn: boolean | null; account?: string | null }) {
   const searchParams = useSearchParams();
   const { user, loading } = useAuth();
   const member = loading ? signedIn : !!user;
+  const [round, setRound] = useState(0);
 
-  if (member) return <CreateDraftForm />;
+  // One form per account, so nothing one host typed is ever on screen for another.
+  const owner = user?.id ?? account;
+  if (member) return <CreateDraftForm key={`${owner}:${round}`} account={owner} onStartOver={() => setRound((n) => n + 1)} />;
   if (member === null) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Checking authentication..." />
+        <LoadingScreen title="Checking authentication..." waitingForSignIn />
       </SidebarLayout>
     );
   }

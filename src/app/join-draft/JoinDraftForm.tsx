@@ -14,6 +14,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Users, Clock, Zap, Trophy, AlertCircle, Eye, UserPlus, LogIn } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLate } from "@/hooks/useLate";
+import { friendlyError } from "@/lib/friendly-error";
 import { supabase } from "@/lib/supabase";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from "@/lib/logger";
@@ -43,7 +45,10 @@ function suggestedTeamName(displayName: string): string {
 export function JoinDraftForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading } = useAuth();
+  // A Clerk that never answers: show the invite card with its sign-in links instead of a form nobody can send.
+  const late = useLate(loading);
+  const authLoading = loading && !late;
   const [isJoining, setIsJoining] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [draftInfo, setDraftInfo] = useState<any>(null);
@@ -177,11 +182,7 @@ export function JoinDraftForm() {
     } catch (error) {
       log.error("Failed to join draft:", error);
       analytics.joinFailed({ roomCode: formData.roomCode, error: error instanceof Error ? error.message : "" });
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Failed to join draft room. Please try again.",
-      );
+      setError(friendlyError(error, "Failed to join draft room. Please try again."));
     } finally {
       setIsJoining(false);
     }

@@ -182,9 +182,26 @@ describe('draft create, half finished or retried', () => {
     expect(removal?.calls).toContainEqual(['eq', ['id', id]])
   })
 
+  const made = (participants: object[], ageMs = 0) => ({
+    id: 'd1', room_code: 'abc123', status: 'setup', deleted_at: null, created_at: new Date(Date.now() - ageMs).toISOString(), participants,
+  })
+  const host = { user_id: 'user_host', team_id: 't1' }
+
+  it('waits for the room of an identical request in flight, and drops its own copy of the custom pool', async () => {
+    let reads = 0
+    answer = (q) => q.table !== 'drafts' ? ok(q)
+      : q.verb === 'insert' ? { error: { code: '23505', message: 'duplicate key value' } }
+        : { data: [[], [made([])], [made([host])]][Math.min(reads++, 2)] }
+    const pokemonPricing = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`mon${i + 1}`, 5]))
+    const res = await createDraft(req('/api/draft/create', 'POST', payload({ customFormat: { name: 'Mine', description: '', pokemonPricing } })))
+    expect(await res.json()).toMatchObject({ draftUuid: 'd1', teamId: 't1' })
+    expect(queries.filter((q) => q.verb === 'insert').map((q) => q.table)).toEqual(['custom_formats', 'drafts'])
+    expect(queries.find((q) => q.table === 'custom_formats' && q.verb === 'delete')?.calls).toContainEqual(['eq', ['id', 'custom_formats-1']])
+  })
+
   it('answers a repeated request with the room the first one made', async () => {
     answer = (q) => q.table === 'drafts' && q.verb === 'select'
-      ? { data: [{ id: 'd1', room_code: 'abc123', participants: [{ user_id: 'user_host', team_id: 't1' }] }] } : ok(q)
+      ? { data: [made([host])] } : ok(q)
     const res = await routes['draft create']()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ roomCode: 'ABC123', draftId: 'abc123', draftUuid: 'd1', teamId: 't1' })
@@ -192,7 +209,7 @@ describe('draft create, half finished or retried', () => {
   })
 
   it('does not reuse a room whose host was never seated', async () => {
-    answer = (q) => q.table === 'drafts' && q.verb === 'select' ? { data: [{ id: 'd1', room_code: 'abc123', participants: [] }] } : ok(q)
+    answer = (q) => q.table === 'drafts' && q.verb === 'select' ? { data: [made([], 20_000)] } : ok(q)
     expect((await (await routes['draft create']()).json()).draftUuid).toBe('drafts-1')
   })
 

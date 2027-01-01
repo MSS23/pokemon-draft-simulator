@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { initialFormatId } from "./format-param";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,12 @@ import {
 } from "@/lib/format-export";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { useAuth } from "@/contexts/AuthContext";
+import { LoadingLine } from "@/components/team-hq/ui";
+import { useLate } from "@/hooks/useLate";
+import { HIDE_WHILE_RESTORING, setRestoring, SHOW_WHILE_RESTORING } from "@/lib/restoring";
+import { readUnsent, saveUnsent } from "@/lib/unsent-input";
+import { cn } from "@/lib/utils";
+import { CREATE_FORM, readSetup, type SavedSetup } from "./saved-setup";
 import { createLogger } from '@/lib/logger'
 import { TierDefinition } from '@/types'
 import {
@@ -144,10 +150,12 @@ const DRAFT_TYPES: {
   },
 ]
 
-export function CreateDraftForm() {
+/** `account` keeps what is typed in this browser until it is sent; without one nothing is kept. */
+export function CreateDraftForm({ account = null, onStartOver }: { account?: string | null; onStartOver?: () => void }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading: authLoading } = useAuth();
+  const late = useLate(authLoading);
   const [showMorePresets, setShowMorePresets] = useState(false);
   const [showTemplates, setShowTemplates] = useState(true);
   const [step, setStep] = useState<number>(0);
@@ -241,6 +249,35 @@ export function CreateDraftForm() {
     }
   }, [authLoading, user]);
 
+  const formatParam = searchParams.get("format");
+  const [restored, setRestored] = useState(false);
+  /** The saved setup had a password, which is not saved, and the host has not typed one since. */
+  const [passwordLost, setPasswordLost] = useState(false);
+  // Before paint, so a saved setup never shows the empty form first.
+  useLayoutEffect(() => {
+    const saved = readSetup(readUnsent(account, CREATE_FORM), formData, formatParam);
+    if (saved) {
+      nameTouched.current = true;
+      setShowTemplates(false);
+      setStep(saved.step);
+      setFormData(saved.formData);
+      setPasswordLost(saved.hadPassword);
+      setTierConfig(saved.tierConfig);
+      setCustomPricing(saved.customPricing);
+      setSelectedTemplateId(saved.selectedTemplateId);
+      setLeagueRules(saved.leagueRules);
+      setRestored(true);
+    }
+    setRestoring(false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once; another account is another form (key in CreateDraft)
+  useEffect(() => {
+    if (showTemplates) return;
+    saveUnsent(account, CREATE_FORM, {
+      step, formatParam, tierConfig, customPricing, selectedTemplateId, leagueRules,
+      formData: { ...formData, password: "" }, hadPassword: passwordLost || !!formData.password,
+    } satisfies SavedSetup<typeof formData>);
+  }, [account, showTemplates, step, formatParam, formData, passwordLost, tierConfig, customPricing, selectedTemplateId, leagueRules]);
+
   const applyPresetTemplate = useCallback((preset: DraftTemplatePreset) => {
     setFormData((prev) => ({
       ...prev,
@@ -270,6 +307,7 @@ export function CreateDraftForm() {
   }, []);
 
   const handleInputChange = useCallback((field: string, value: string | boolean) => {
+    if (field === "password") setPasswordLost(false);
     setFormData((prev) => {
       if (prev[field as keyof typeof prev] === value) return prev;
       const newData = { ...prev, [field]: value };
@@ -544,6 +582,7 @@ export function CreateDraftForm() {
         throw new Error(data.error || `Draft creation failed (HTTP ${res.status})`);
       }
       const { roomCode } = (await res.json()) as { roomCode: string };
+      saveUnsent(account, CREATE_FORM, null);
 
       try {
         analytics.draftCreated({
@@ -1538,7 +1577,8 @@ export function CreateDraftForm() {
   return (
     <SidebarLayout>
       <div className="bg-background">
-        <div className="page-reading">
+        <div className={cn("page-reading", SHOW_WHILE_RESTORING)}><LoadingLine text="Loading your setup…" /></div>
+        <div className={cn("page-reading", HIDE_WHILE_RESTORING)}>
           {/* Header */}
           <div className="mb-6">
             <h1 className="page-title mb-1">
@@ -1548,6 +1588,16 @@ export function CreateDraftForm() {
               Set up a Pokemon draft in a few quick steps.
             </p>
           </div>
+
+          {restored && (
+            <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm">
+              <p>
+                This is the setup you did not finish.
+                {passwordLost && !formData.isPublic && " The room password is not kept: type it again on the Review step, or the room has none."}
+              </p>
+              <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => { saveUnsent(account, CREATE_FORM, null); onStartOver?.(); }}>Start over</Button>
+            </div>
+          )}
 
           {/* Template Selection */}
           {showTemplates && (
@@ -1639,6 +1689,11 @@ export function CreateDraftForm() {
               {step === 1 && renderStep1_Setup()}
               {step === 2 && renderStep2_Rules()}
               {step === 3 && renderStep3_Review()}
+              {step === STEPS.length - 1 && late && !user && (
+                <p role="alert" className="mt-4 text-sm text-destructive">
+                  We can&apos;t check your account: the sign-in service does not answer. Your setup is kept in this browser, except for a password. Check your connection, or allow this site in your blocker, then try again.
+                </p>
+              )}
               {step < STEPS.length - 1 && !canProceed(step) && (
                 <p role="status" className="mt-4 text-sm text-muted-foreground">
                   {step === 0 ? "Choose a draft type to continue."
@@ -1659,6 +1714,8 @@ export function CreateDraftForm() {
                   Next
                   <ChevronRight className="h-4 w-4 ml-1" />
                 </Button>
+              ) : late && !user ? (
+                <Button onClick={() => window.location.reload()} className="flex-1">Try again</Button>
               ) : (
                 <Button
                   onClick={handleCreateDraft}

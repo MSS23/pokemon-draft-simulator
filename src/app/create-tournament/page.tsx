@@ -93,7 +93,7 @@ export default function CreateTournamentPage() {
   if (authLoading) {
     return (
       <SidebarLayout>
-        <LoadingScreen title="Loading..." />
+        <LoadingScreen title="Loading..." waitingForSignIn={authLoading} />
       </SidebarLayout>
     )
   }
