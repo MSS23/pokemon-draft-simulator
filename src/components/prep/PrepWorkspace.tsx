@@ -319,6 +319,8 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
           you={teamId === myTeamId ? 'home' : null}
           meta={[fixture && `Best of ${bestOfFormat({ battleFormat: fixture.format })}`]}
           privateNote="Only you can see your prep"
+          // Phones: the Matchup doc lists both rosters, and these rows pushed every tool below the first screen.
+          className="max-md:[&_[data-vs-strips]]:hidden"
         />
       )}
       <HQCard data-prep-toolbar className="space-y-1 py-2 sm:py-3">

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import SpectateRoomPage from '@/app/spectate/[id]/page'
 
@@ -14,12 +14,12 @@ vi.mock('@/components/spectator/SpectatorDraftGrid', () => ({ default: () => nul
 vi.mock('@/components/team/TeamRoster', () => ({ default: () => null }))
 vi.mock('@/components/team/DraftProgress', () => ({ default: () => <div>Snake progress</div> }))
 
-function room(status: string, format: string, currentTurn: number, bidding = false) {
+function room(status: string, format: string, currentTurn: number, bidding = false, picks: object[] = [], turnStartedAt?: string) {
   mocks.room.mockReturnValue({
     connectionStatus: { status: 'connected' },
     draftState: {
-      draft: { id: 'a', status, format, current_turn: currentTurn, settings: { pokemonPerTeam: 6, timeoutAction: 'wishlist_then_skip' } },
-      participants: [], picks: [],
+      draft: { id: 'a', status, format, current_turn: currentTurn, turn_started_at: turnStartedAt, settings: { timeLimit: turnStartedAt ? 600 : 0, pokemonPerTeam: 6, timeoutAction: 'wishlist_then_skip' } },
+      participants: [], picks,
       auctions: bidding ? [{ status: 'active', current_bidder: 'blue', pokemon_name: 'rotom-wash' }] : [],
       teams: [{ id: 'red', name: 'Red', draft_order: 1 }, { id: 'blue', name: 'Blue', draft_order: 2 }],
     },
@@ -43,6 +43,22 @@ describe('spectator view', () => {
     room('active', 'snake', 3)
     expect(screen.getByText(/Blue is picking/)).toBeVisible()
     expect(screen.getByText('Snake progress')).toBeVisible()
+  })
+
+  it('lists the picks made before the spectator arrived, newest first', () => {
+    const pick = (order: number, team: string, name: string) => ({ id: `p${order}`, team_id: team, pokemon_id: String(order), pokemon_name: name, pick_order: order, created_at: new Date().toISOString() })
+    room('active', 'snake', 3, false, [pick(1, 'red', 'rotom-wash'), pick(2, 'blue', 'garchomp')])
+    expect(screen.queryByText('No recent activity')).toBeNull()
+    expect(screen.getAllByText(/^picked /).map(e => e.textContent)).toEqual(['picked Garchomp', 'picked Rotom-Wash'])
+  })
+
+  it('leaves the turn clock to the progress banner, and shows it in a make-up turn that has none', async () => {
+    const now = new Date().toISOString()
+    room('active', 'snake', 3, false, [], now)
+    expect(screen.queryByText(/remaining/)).toBeNull()
+    cleanup()
+    room('active', 'snake', 13, false, [], now)
+    expect(await screen.findByText(/\d+s remaining/)).toBeVisible()
   })
 
   it('uses the owed pick queue beyond the regular rounds', async () => {

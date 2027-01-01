@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const dataDir = join(__dirname, '..', '..', 'public', 'data')
@@ -58,6 +58,10 @@ const bring = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 const star = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Likely bring: ${name}` }))
 const stored = () => JSON.parse(localStorage.getItem('prep:test:build:me:them') ?? 'null')
 
+// A tab's module loads with its first use.
+configure({ asyncUtilTimeout: 10_000 })
+vi.setConfig({ testTimeout: 20_000 })
+
 describe('Prep Build tab', () => {
   beforeEach(() => localStorage.clear())
 
@@ -78,6 +82,24 @@ describe('Prep Build tab', () => {
     expect(screen.getByRole('button', { name: 'Bring Toxapex' }).getAttribute('aria-pressed')).toBe('false')
     expect(screen.getByText('6/6 chosen · 0/4 likely')).toBeTruthy()
     await waitFor(() => expect(stored().chosen).toHaveLength(6))
+  })
+
+  it('Edit set on a chosen Pokémon opens its editor and goes to it', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    renderTab('build')
+    await screen.findByRole('button', { name: 'Bring Incineroar' })
+    expect(screen.queryByRole('button', { name: 'Edit set: Incineroar' })).toBeNull()
+    bring('Incineroar')
+    const editor = document.querySelector<HTMLElement>('[data-set-editor="incineroar"]')!
+    const toggle = within(editor).getAllByRole('button')[0]
+    expect(toggle).toHaveAttribute('aria-expanded', 'false') // closed below md
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set: Incineroar' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveFocus()
+    expect(scroll.mock.contexts).toContain(editor)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit set: Incineroar' }))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true') // a second tap never closes it
   })
 
   it('caps the likely bring at 4', async () => {

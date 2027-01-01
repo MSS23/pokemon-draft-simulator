@@ -635,7 +635,7 @@ export default function DashboardPage() {
         )}
 
         {myTurn && trade && <Link className="block rounded-xl border bg-card p-4 font-semibold" href={'/league/' + trade.league.id + '/trades'}>Review trade · {trade.league.name} →</Link>}
-        <LaunchNotice userId={user.id} />
+        {drafts.length > 0 && <LaunchNotice userId={user.id} />}
         <details><summary className="cursor-pointer py-2 text-sm text-muted-foreground">Season &amp; career stats</summary>
         <dl id="tour-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 border-y py-3 sm:py-4">
           {[
@@ -1076,6 +1076,7 @@ export default function DashboardPage() {
                 <p className="text-sm text-muted-foreground mt-1 max-w-sm">
                   Complete a draft to start a league with your group.
                 </p>
+                <Button asChild className="mt-4 h-11"><Link href="/start-league">Start a league</Link></Button>
               </div>
             )}
           </TabsContent>

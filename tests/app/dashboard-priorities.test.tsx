@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   search: '',
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(mocks.search) }))
-vi.mock('framer-motion', () => ({ motion: { div: ({ children }: { children: ReactNode }) => <div>{children}</div> } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <>{children}</> }))
 vi.mock('@/lib/league-service', () => ({ LeagueService: {
@@ -47,6 +46,18 @@ describe('dashboard priorities', () => {
     mocks.matches.mockResolvedValue([])
     render(<DashboardPage />)
     expect(await screen.findByRole('tab', { name: /Leagues/ })).toHaveAttribute('aria-selected', 'true')
+    mocks.search = ''
+  })
+
+  it('a new account gets one welcome and a way to start a league', async () => {
+    mocks.teams = []
+    mocks.matches.mockResolvedValue([])
+    const view = render(<DashboardPage />)
+    expect(await screen.findByText('Ready for your first draft?')).toBeVisible()
+    expect(screen.queryByText('Ready to play again?')).toBeNull()
+    mocks.search = 'view=leagues'
+    view.rerender(<DashboardPage />)
+    expect(await screen.findByRole('link', { name: 'Start a league' })).toHaveAttribute('href', '/start-league')
     mocks.search = ''
   })
 

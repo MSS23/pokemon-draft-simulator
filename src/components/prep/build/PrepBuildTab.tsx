@@ -44,6 +44,16 @@ interface Props {
 
 const INPUT = 'h-11 md:h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring'
 
+/** Opens one Pokemon's set editor, which sits below the whole roster and starts closed on phones, and goes to it. */
+function openEditor(mon: PrepMon) {
+  const editor = document.getElementById(editorId(mon))
+  const toggle = editor?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+  if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click()
+  toggle?.focus({ preventScroll: true })
+  editor?.scrollIntoView({ block: 'start' })
+}
+const editorId = (mon: PrepMon) => `build-editor-${mon.pickId}`
+
 /** The Build tab: choose up to 6 to bring (star a likely 4), set each one up, import / export a Showdown paste. */
 export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamImport, teamName = '', pinsOf, trainer }: Props) {
   const rules = usePrepRules()
@@ -82,8 +92,14 @@ export function PrepBuildTab({ roster, data, prepError, build, setBuild, onTeamI
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <MonChip id={m.pokemonId} name={m.name} className="border-0 bg-transparent px-0" />
-                  <span className={cn('ml-auto shrink-0 text-xs', on ? 'font-semibold text-primary' : 'text-muted-foreground')}>{on ? 'Bringing' : 'Bench'}</span>
+                  <span className={cn('ml-auto shrink-0 text-xs', on ? 'font-semibold text-primary' : 'text-muted-foreground', on && 'max-md:sr-only')}>{on ? 'Bringing' : 'Bench'}</span>
                 </button>
+                {on && (
+                  <button type="button" aria-label={`Edit set: ${name}`} onClick={() => openEditor(m)}
+                    className="min-h-11 shrink-0 rounded-md px-2 text-xs font-semibold underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden">
+                    Edit set
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={starred}
@@ -162,7 +178,7 @@ function SetEditor({ mon, set, starred, data, prepError, itemListId, pins, onCha
   const field = (key: string) => ({ id: `build-${mon.pickId}-${key}`, name: `build-${key}` })
 
   return (
-    <HQCard as="li" data-set-editor={mon.name} className="min-w-0">
+    <HQCard as="li" id={editorId(mon)} data-set-editor={mon.name} className="min-w-0 scroll-mt-32">
       <CollapsibleBlock
         defaultOpenDesktop
         headingLevel="h3"

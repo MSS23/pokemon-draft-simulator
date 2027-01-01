@@ -25,7 +25,6 @@ import TeamRoster from "@/components/team/TeamRoster";
 import DraftProgress from "@/components/team/DraftProgress";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import type { TierDefinition } from "@/types";
-import type { DraftEvent } from "@/lib/draft-realtime";
 
 export default function SpectateRoomPage() {
   const params = useParams();
@@ -39,16 +38,6 @@ export default function SpectateRoomPage() {
     roomCode && roomCode.length === 6 && !/[^a-z0-9]/.test(roomCode);
 
   const [error, setError] = useState<string | null>(null);
-  const [recentActivity, setRecentActivity] = useState<
-    Array<{
-      id: string;
-      type: "pick" | "bid" | "auction_start" | "auction_end" | "join" | "leave";
-      teamName: string;
-      pokemonName?: string;
-      amount?: number;
-      timestamp: string;
-    }>
-  >([]);
 
   // Generate a spectator user ID for presence tracking
   const spectatorId = useMemo(() => {
@@ -59,21 +48,6 @@ export default function SpectateRoomPage() {
       sessionStorage.setItem("spectator-id", id);
     }
     return id;
-  }, []);
-
-  // Track pick activity from real-time events
-  const handlePickEvent = useCallback((event: DraftEvent) => {
-    const data = event.data;
-    setRecentActivity((prev) => [
-      {
-        id: (data.id as string) || `pick-${Date.now()}`,
-        type: "pick",
-        teamName: (data.team_name as string) || "Unknown",
-        pokemonName: (data.pokemon_name as string) || "Unknown",
-        timestamp: (data.created_at as string) || new Date().toISOString(),
-      },
-      ...prev.slice(0, 9),
-    ]);
   }, []);
 
   // Handle draft deletion
@@ -96,7 +70,6 @@ export default function SpectateRoomPage() {
     reconnect,
   } = useDraftStateWithRealtime(validatedRoomCode, spectatorId, {
     enabled: !!validatedRoomCode,
-    onPickEvent: handlePickEvent,
     onDraftDeleted: handleDraftDeleted,
   });
   const connection = useRoomConnection(connectionStatus.status);
@@ -226,6 +199,18 @@ export default function SpectateRoomPage() {
     ? teams.find(t => t.id === (lot ? lot.current_bidder : nominator))
     : teamOnClock(teams, currentTurn, draft.settings, makeupQueue);
 
+  // The round strip visualises regular snake turns only.
+  const showsProgress = currentPhase === "drafting" && !makeupTurn;
+  const recentActivity = [...draftState.picks]
+    .sort((a, b) => b.pick_order - a.pick_order)
+    .map((pick) => ({
+      id: pick.id,
+      type: "pick" as const,
+      teamName: teams.find((t) => t.id === pick.team_id)?.name ?? "Unknown",
+      pokemonName: formatPokemonName(pick.pokemon_name),
+      timestamp: pick.created_at,
+    }));
+
   return (
     <SidebarLayout>
       <div className="min-h-screen bg-background transition-colors duration-500">
@@ -304,7 +289,8 @@ export default function SpectateRoomPage() {
                       timeRemaining: lot && pause.at
                         ? calculateDeadlineTimeRemaining({ deadline: lot.auction_end, nowMs: Date.parse(pause.at) })
                         : lotEnd ? lotSecondsLeft
-                        : isAuction ? undefined : turnSecondsLeft || undefined,
+                        // DraftProgress below has the turn clock.
+                        : isAuction || showsProgress ? undefined : turnSecondsLeft || undefined,
                     }
                   : undefined
               }
@@ -312,8 +298,7 @@ export default function SpectateRoomPage() {
             />
           </div>
 
-          {/* The round strip visualises regular snake turns only. */}
-          {currentPhase === "drafting" && !makeupTurn && (
+          {showsProgress && (
             <div className="mb-6">
               <DraftProgress
                 currentTurn={currentTurn}
