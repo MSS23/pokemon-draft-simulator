@@ -294,7 +294,7 @@ function SettingsForm() {
                 <div className="flex items-center gap-4">
                   <Avatar className="w-16 h-16">
                     <AvatarImage src={profile.avatar_url || ''} />
-                    <AvatarFallback className="brand-gradient-bg text-white text-xl font-bold">
+                    <AvatarFallback className="bg-primary text-primary-foreground text-xl font-bold">
                       {displayName[0]?.toUpperCase()}
                     </AvatarFallback>
                   </Avatar>

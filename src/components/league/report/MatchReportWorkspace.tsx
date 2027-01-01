@@ -184,7 +184,8 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   const [homeWins, awayWins] = gamesWon(games.map(g => g.report))
   const unfinished = !!playoffBestOf && !isFinalSeries(playoffBestOf, homeWins, awayWins)
   const showdownFirst = platform !== 'switch'
-  const hasGame = !!current.parsed || !!current.report.youtube || current.report.brought.home.length > 0 || current.report.brought.away.length > 0
+  const hasData = ({ parsed, report: r }: GameState) => !!parsed || !!r.youtube || r.brought.home.length > 0 || r.brought.away.length > 0
+  const hasGame = hasData(current)
   const entryOpen = !current.parsed && (hasGame || manual)
 
   const replayForm = (
@@ -287,7 +288,8 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
         </div>
       </div>
 
-      <HQCard className="sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 md:static">
+      {/* On a phone it stays in view once there is something to send; before that it would cover the replay field. */}
+      <HQCard className={cn(games.some(g => hasData(g) || g.report.winner) && 'sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 md:static')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-semibold tabular-nums">Series: {names.home} {homeWins}–{awayWins} {names.away}</p>

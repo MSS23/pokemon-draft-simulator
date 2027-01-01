@@ -32,3 +32,23 @@ for (const viewport of [{ width: 390, height: 664 }, { width: 1280, height: 800 
     expect(overflow).toEqual([])
   })
 }
+
+// Report result opens on a phone with the replay field on screen, not under the banner or the Submit card.
+test('report result opens on a usable field at 390', async ({ page, baseURL }, info) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await blockRemote(page, baseURL)
+  await stubClerk(page, 'gate')
+  await mockLeague(page, { signedIn: true, commissioner: true })
+  await page.goto(`/league/${LEAGUE_ID}/matchup/${NEXT_MATCH}/report`)
+  const field = page.getByLabel('Showdown replay link')
+  await expect(field).toBeVisible()
+  await page.screenshot({ path: info.outputPath('report.png') })
+  await expect(field).toBeInViewport({ ratio: 1 })
+  // What a finger would hit in the middle of the field is the field.
+  expect(await field.evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el })).toBe(true)
+  // Once there is something to send, Submit stays on screen.
+  await page.getByRole('button', { name: /Enter it by hand/ }).click()
+  await page.getByRole('radiogroup', { name: 'Winner' }).getByRole('radio').first().click()
+  await page.evaluate(() => window.scrollTo(0, 200))
+  await expect(page.getByRole('button', { name: 'Submit result' })).toBeInViewport({ ratio: 1 })
+})

@@ -115,7 +115,7 @@ export default function PlayerProfilePage() {
             <div className="flex items-start gap-5">
               <Avatar className="w-20 h-20 ring-4 ring-primary/10 shrink-0">
                 <AvatarImage src={career.profile?.avatarUrl || ''} />
-                <AvatarFallback className="brand-gradient-bg text-white text-2xl font-bold">
+                <AvatarFallback className="bg-primary text-primary-foreground text-2xl font-bold">
                   {initials}
                 </AvatarFallback>
               </Avatar>

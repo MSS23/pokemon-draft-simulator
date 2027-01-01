@@ -202,7 +202,7 @@ export default function ProfilePage() {
               <div className="relative shrink-0">
                 <Avatar className="w-24 h-24 ring-4 ring-primary/10">
                   <AvatarImage src={profile?.avatar_url || ''} />
-                  <AvatarFallback className="brand-gradient-bg text-white text-3xl font-bold">
+                  <AvatarFallback className="bg-primary text-primary-foreground text-3xl font-bold">
                     {initials}
                   </AvatarFallback>
                 </Avatar>

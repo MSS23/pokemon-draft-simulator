@@ -46,6 +46,15 @@ beforeEach(() => {
   setVisibility.mockReturnValue({ error: null })
 })
 
+// The fallback's own bg-muted won over the old brand class: white on pale grey.
+it('shows the initial on the primary colour', async () => {
+  profileRow = PROFILE
+  render(<SettingsPage />)
+  const initial = await screen.findByText('A')
+  expect(initial).toHaveClass('bg-primary', 'text-primary-foreground')
+  expect(initial).not.toHaveClass('bg-muted')
+})
+
 describe('SettingsPage saves', () => {
   beforeEach(() => {
     profileRow = PROFILE

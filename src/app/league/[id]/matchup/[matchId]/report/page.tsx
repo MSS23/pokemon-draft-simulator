@@ -249,7 +249,6 @@ export default function MatchReportPage() {
     name: names[side],
     color: colors.get(data[side].id)?.hex ?? '#3b82f6',
     detail: data[side].coachDisplayName,
-    mons: rosters[side].map(m => ({ pokemonId: m.pokemonId, pokemonName: m.name })),
   })
 
   return (
