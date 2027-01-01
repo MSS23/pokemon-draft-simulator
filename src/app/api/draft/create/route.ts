@@ -359,7 +359,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
   }
   const teamId = (team as { id: string }).id
 
-  // 8. Insert host participant, last: findEarlierRooms takes a room without one for unfinished
+  // 8. Insert host participant, last: createRoomOnce takes a room without one for unfinished
   const { error: pErr } = await supabase
     .from('participants')
     .insert({
