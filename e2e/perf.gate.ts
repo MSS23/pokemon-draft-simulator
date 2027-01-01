@@ -46,7 +46,8 @@ for (const { name, path, ready, mock, signedIn } of SCREENS.filter((s) => !ONLY 
     for (let run = 0; run < RUNS; run++) {
       const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
       const page = await context.newPage()
-      if (signedIn) await stubClerk(page, 'misty')
+      // Clerk answers: blocked, every first read would wait out the 5 s limit, which no normal visitor does.
+      await stubClerk(page, signedIn ? 'misty' : null)
       await blockRemote(page, baseURL)
       await mock(page)
       let reads = 0

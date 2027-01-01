@@ -56,6 +56,7 @@ Load times of the main screens on a slow phone: `e2e/perf.gate.ts` (measures onl
 - **League page reads:** pass what the page already has to `LeagueService` (`getStandings(id, schedule | null)`, `getStandingsMatchData(id, schedule)`, `getSiblingConference(id, league)`, `isLeagueCommissioner(id, user, league)`) and `draftId` to `LeagueNav`; never read the league twice on one page. Cards below the fold read when `useNearScreen` says so.
 - **League page bundles:** never import `team-builder`, `matchup-calc` or `league-rules/schema` values directly in a league page; use `prep/build-items` and `useLeagueRules`. `LEAGUE_RULES_OFF` must equal `readLeagueRules({})` (tested).
 - **Prep:** import `@smogon/calc` only from the Damage calc code; elsewhere `@smogon/calc/dist/data/*`. Calc state is in `src/lib/prep/calc-state.ts`, the trainer's server schema in `trainer-schema.ts`.
+- **Draft room:** only `RoomClock` / `ClockValue` read the room clock; never pass seconds through `page.tsx`. `RoomPool` is memoised: give it stable props. `RoomSkeleton` has the live room's heights and holds the preloads; change both together. `env.ts` has no zod, because it ships to every page.
 - **Spectator pool:** keep the props of `SpectatorDraftGrid` stable, because the page re-renders every second. Cards after the first 20 use `content-visibility`.
 - **Endless animations:** transform or opacity only, and never directly on an `<svg>`; animate a wrapper.
 - **Images:** the Next image optimiser is off (`images.unoptimized`; `/_next/image` is a 404), because anyone could run up its cost.
@@ -70,6 +71,7 @@ Load times of the main screens on a slow phone: `e2e/perf.gate.ts` (measures onl
 - **Waits on Clerk:** never without a limit. Use `useLate(loading)` or `<LoadingScreen waitingForSignIn>`.
 - **League robots:** `leagueRobots(id)` indexes public leagues only. Private, missing and failed answers stay identical.
 - **Settings page:** saves only fields changed in this tab; `chosenVisibility` is the only visibility value ever saved.
+- **Draft room wording:** "queue", "my next pick", "pts". No pick reveal on the viewer's own turn or after their own pick. `AuctionTimer` shows no clock: it holds the sounds, the expiry call and the host's add-time buttons. On phones the view switch is Teams / HQ only, inside the Teams tab.
 - **Report page:** no `mons` in its banner; the Submit card is sticky only once a game has data.
 - **No matches yet:** use `NoSchedule` (`src/components/league/NoSchedule.tsx`); the schedule import is in `/admin?tab=settings`. The Schedule page folds completed weeks unless every week shown is complete or one week is chosen.
 
@@ -548,7 +550,6 @@ Credit line shown under Team HQ, Matchup Prep and the matchup type chart: "Inspi
 ### Custom Hooks
 
 **Draft Hooks:**
-- `useOptimisticUpdates` - Client-side state updates
 - `useTurnNotifications` - Turn change alerts
 
 **Pokémon Hooks:**
