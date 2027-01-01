@@ -6,8 +6,10 @@ import { CircleCheck, CircleDashed, Circle, ListChecks, Loader2, Swords, Trophy 
 import { Button } from '@/components/ui/button'
 import { HQCard, SectionHeader } from '@/components/team-hq/ui'
 import type { SeasonStart } from '@/hooks/useSeasonStart'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { readLeagueRules } from '@/lib/league-rules/schema'
+import { captainWindow } from '@/lib/league-rules/tera-captains'
 import { cn } from '@/lib/utils'
 import {
   launchpadSections, rosterPaste,
@@ -56,7 +58,8 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
   /** From useSeasonStart. */
   season: SeasonStart | null
   myTeamId: string | null
-  teams: { id: string; name: string; picks: number }[]
+  /** `pickIds`: the roster now. Without it a captain that left the team still counts as declared. */
+  teams: { id: string; name: string; picks: number; pickIds?: string[] }[]
   minRoster: number
   draftSettings: unknown
   myRoster: { teamName: string; pokemonNames: string[] } | null
@@ -103,12 +106,20 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
 
   const tera = useMemo(() => {
     const rules = readLeagueRules(draftSettings)
+    const declared = Object.entries(rules.teraCaptainDeclarations).filter(([, d]) => d.pickIds.length > 0)
+    const replaceTeamIds = declared.filter(([id, d]) => {
+      const roster = teams.find(t => t.id === id)?.pickIds
+      if (!roster) return false
+      const { state, departed } = captainWindow(rules.teraCaptains, roster.map(pickId => ({ id: pickId })), d.pickIds, Date.now())
+      return departed.length > 0 && state !== 'closed'
+    }).map(([id]) => id)
     return {
       enabled: rules.teraCaptains.enabled,
-      declaredTeamIds: Object.entries(rules.teraCaptainDeclarations).filter(([, d]) => d.pickIds.length > 0).map(([id]) => id),
+      declaredTeamIds: declared.map(([id]) => id).filter(id => !replaceTeamIds.includes(id)),
+      replaceTeamIds,
       deadline: rules.teraCaptains.declarationDeadline,
     }
-  }, [draftSettings])
+  }, [draftSettings, teams])
 
   const sections = launchpadSections({
     viewer: { isHost, isCommissioner, teamId: myTeamId },
@@ -144,13 +155,9 @@ export function PostDraftLaunchpad({ draftId, room, userId, isHost, league, leag
 
   const copyRoster = async () => {
     if (!myRoster) return
-    try {
-      await navigator.clipboard.writeText(rosterPaste(myRoster.teamName, myRoster.pokemonNames))
-      setCopied(true)
-      notify.success('Roster copied', 'Species only, without sets. Paste it into the Showdown teambuilder.')
-    } catch {
-      notify.error('Could not copy', 'Your browser blocked clipboard access.')
-    }
+    if (!await copyText(rosterPaste(myRoster.teamName, myRoster.pokemonNames), 'your roster')) return
+    setCopied(true)
+    notify.success('Roster copied', 'Species only, without sets. Paste it into the Showdown teambuilder.')
   }
 
   const postDiscord = async () => {

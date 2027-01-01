@@ -237,6 +237,15 @@ describe('saved bracket', () => {
     await refused()
     expect(await LeagueService.getPlayoffState('L')).toBeNull()
     expect(db.matches).toEqual(before.matches)
+    await expect(LeagueService.writeDirectResult('k1', { homeScore: 1, awayScore: 1, winnerTeamId: null })).rejects.toThrow('needs a winner')
+    db.matches[0].notes = JSON.stringify({ bracketMatchId: 'round-1-match-1', submissions: { home: { homeScore: 1, awayScore: 1, winnerTeamId: null } } })
+    await expect(LeagueService.approveMatchResult('k1', 'home')).rejects.toThrow('needs a winner')
+    // Once the bracket holds the match, an override keeps its winner and its score. Seed 4 is the away side here.
+    const slot = bracket.rounds[0].matches[0], home = slot.participant1!.teamId === 't1'
+    Object.assign(slot, { winner: home ? slot.participant2 : slot.participant1, score: home ? { participant1: 0, participant2: 2 } : { participant1: 2, participant2: 0 } })
+    await expect(LeagueService.writeDirectResult('k1', { homeScore: 2, awayScore: 0, winnerTeamId: 't1' })).rejects.toThrow('winner cannot change')
+    await expect(LeagueService.writeDirectResult('k1', { homeScore: 1, awayScore: 2, winnerTeamId: 't4' })).rejects.toThrow('already holds this match as 0-2')
+    await LeagueService.writeDirectResult('k1', { homeScore: 0, awayScore: 2, winnerTeamId: 't4' })
   })
 
   it('does not overwrite a league somebody else saved in between', async () => {
@@ -316,6 +325,43 @@ describe('saved bracket', () => {
       await expect(CommissionerService.overrideMatchResult('m0', 4, 2, 't1')).rejects.toThrow('already advanced Team 4')
       await expect(LeagueService.updateMatchResult('m0', { homeScore: 4, awayScore: 2, winnerTeamId: 't1' })).rejects.toThrow('already advanced Team 4')
       await agreesOn('t4')
+    })
+    describe('an override replaces a winner while another tab syncs the bracket', () => {
+      const rows = () => db.matches.map(m => ({ id: m.id, status: m.status, homeTeamId: m.home_team_id, awayTeamId: m.away_team_id, winnerTeamId: m.winner_team_id, notes: m.notes }) as PlayoffRow)
+      beforeEach(() => { Object.assign(db.matches[0], { status: 'completed', winner_team_id: 't1', home_score: 4, away_score: 1 }) })
+
+      it('the sync saves first: the override is refused and the match put back', async () => {
+        db.beforeWrite = table => {
+          if (table !== 'matches') return
+          db.beforeWrite = undefined
+          Object.assign(db.leagues[0], { updated_at: 'synced', settings: { ...db.leagues[0].settings as Row, playoff: JSON.parse(exportTournament(foldResults(saved(), rows()))) } })
+        }
+        await expect(CommissionerService.overrideMatchResult('m0', 0, 4, 't4')).rejects.toThrow('already advanced Team 1')
+        expect(db.matches[0]).toMatchObject({ status: 'completed', winner_team_id: 't1', home_score: 4, away_score: 1 })
+        await agreesOn('t1')
+      })
+      it('the override saves first: the sync reads the matches again', async () => {
+        db.beforeWrite = table => {
+          if (table !== 'leagues') return
+          db.beforeWrite = undefined
+          Object.assign(db.matches[0], { winner_team_id: 't4' })
+          db.leagues[0].updated_at = 'override'
+        }
+        await agreesOn('t4')
+      })
+      it('the override saves the league too, so a sync that read the old winner cannot save', async () => {
+        db.leagues[0].updated_at = 'read by the sync'
+        await LeagueService.writeDirectResult('m0', { homeScore: 0, awayScore: 4, winnerTeamId: 't4' })
+        expect(db.leagues[0].updated_at).not.toBe('read by the sync')
+        await agreesOn('t4')
+      })
+      it('a lost answer never puts the old winner back: the bracket may hold the new one', async () => {
+        const change = vi.spyOn(LeagueService, 'changeLeagueSettings').mockRejectedValue(new Error('fetch failed'))
+        await expect(LeagueService.writeDirectResult('m0', { homeScore: 0, awayScore: 4, winnerTeamId: 't4' })).rejects.toThrow('The result was saved')
+        expect(change).toHaveBeenCalledTimes(2)
+        change.mockRestore()
+        expect(db.matches[0].winner_team_id).toBe('t4')
+      })
     })
     it('a direct result is refused when the coaches changed the match meanwhile', async () => {
       db.beforeWrite = table => { if (table === 'matches') byCoaches('t1') }

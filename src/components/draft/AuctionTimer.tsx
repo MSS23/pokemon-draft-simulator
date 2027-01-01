@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Clock } from 'lucide-react'
+import { Clock, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { draftSounds } from '@/lib/draft-sounds'
 import { getAuctionTimerColor, useReducedMotion } from '@/lib/draft-animations'
@@ -13,6 +13,8 @@ import { syncServerClockOffset } from '@/lib/server-clock'
 interface AuctionTimerProps {
   auctionEndTime: string | null
   isActive: boolean
+  /** When the clock stopped (server time): shows the time left then, silently. */
+  pausedAt?: string | null
   onTimeExpired: () => void
   onExtendTime?: (seconds: number) => void
   isHost?: boolean
@@ -22,6 +24,7 @@ interface AuctionTimerProps {
 export default function AuctionTimer({
   auctionEndTime,
   isActive,
+  pausedAt = null,
   onTimeExpired,
   onExtendTime,
   isHost = false,
@@ -43,13 +46,19 @@ export default function AuctionTimer({
 
     const remaining = calculateDeadlineTimeRemaining({
       deadline: auctionEndTime,
-      serverClockOffsetMs,
+      ...(pausedAt ? { nowMs: Date.parse(pausedAt) } : { serverClockOffsetMs }),
     })
 
     setTimeRemaining(remaining)
 
     if (totalDuration === 0 && remaining > 0) {
       setTotalDuration(remaining)
+    }
+
+    if (pausedAt) {
+      // A lot that ran out here before the pause arrived is not sold yet.
+      setHasExpired(false)
+      return
     }
 
     // Play rapid-tick in last 5 seconds
@@ -64,7 +73,7 @@ export default function AuctionTimer({
       draftSounds.play('auction-sold')
       onTimeExpired()
     }
-  }, [auctionEndTime, isActive, onTimeExpired, hasExpired, totalDuration, serverClockOffsetMs])
+  }, [auctionEndTime, isActive, pausedAt, onTimeExpired, hasExpired, totalDuration, serverClockOffsetMs])
 
   useEffect(() => {
     if (!auctionEndTime || !isActive) return
@@ -87,10 +96,11 @@ export default function AuctionTimer({
     if (!isActive) return
 
     updateTimeRemaining()
+    if (pausedAt) return
     const interval = setInterval(updateTimeRemaining, 1000)
 
     return () => clearInterval(interval)
-  }, [isActive, updateTimeRemaining])
+  }, [isActive, pausedAt, updateTimeRemaining])
 
   // Reset when new auction starts
   useEffect(() => {
@@ -103,8 +113,8 @@ export default function AuctionTimer({
 
   const timerColor = getAuctionTimerColor(timeRemaining, totalDuration || 60)
   const pct = totalDuration > 0 ? (timeRemaining / totalDuration) * 100 : 100
-  const isCritical = timeRemaining <= 10 && timeRemaining > 0
-  const isFinal = timeRemaining <= 5 && timeRemaining > 0
+  const isCritical = !pausedAt && timeRemaining <= 10 && timeRemaining > 0
+  const isFinal = !pausedAt && timeRemaining <= 5 && timeRemaining > 0
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -171,7 +181,11 @@ export default function AuctionTimer({
             >
               {formatTime(timeRemaining)}
             </motion.span>
-            {!hasExpired && (
+            {pausedAt ? (
+              <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                <Pause className="h-3 w-3" aria-hidden="true" />Paused
+              </span>
+            ) : !hasExpired && (
               <span className="text-xs text-muted-foreground mt-0.5">remaining</span>
             )}
           </div>

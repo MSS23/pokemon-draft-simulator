@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
+import { readMyProfile } from '@/lib/my-profile'
 
 export default function AdminPage() {
   const { user, loading } = useAuth()
@@ -24,14 +25,9 @@ export default function AdminPage() {
     let cancelled = false
     ;(async () => {
       try {
-        const { data, error } = await supabase!
-          .from('user_profiles')
-          .select('is_admin')
-          .eq('user_id', user.id)
-          .maybeSingle()
+        const { data, error } = await readMyProfile(user.id)
         if (cancelled) return
-        const profile = data as { is_admin?: boolean } | null
-        setIsAdmin(!!profile?.is_admin && !error)
+        setIsAdmin(!!data?.is_admin && !error)
       } catch {
         if (!cancelled) setIsAdmin(false)
       }

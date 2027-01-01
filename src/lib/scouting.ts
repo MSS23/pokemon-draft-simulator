@@ -201,7 +201,7 @@ export function sentSeries(sub: unknown): unknown {
   return isObj(sub) ? sub.series : undefined
 }
 
-/** The coaches sent different series and nobody approved a side (confirm_match_side compares the winner and KO totals only). */
+/** The coaches sent different series and nobody approved a side. Only results confirmed before migration 069: confirm_match_side compares the series since. */
 export function seriesConflict(notes: Record<string, unknown>): boolean {
   if (notes.approvedSide !== undefined || !isObj(notes.submissions)) return false
   const [home, away] = [sentSeries(notes.submissions.home), sentSeries(notes.submissions.away)]

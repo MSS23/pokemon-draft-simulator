@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server'
 import { auth, clerkClient } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
+import { withTimeout } from '@/lib/with-timeout'
 import { deleteUserData } from '@/lib/user-data-deletion'
 
 const log = createLogger('UserDeleteAPI')
 
-export async function DELETE() {
+export const DELETE = guarded('UserDeleteAPI', async () => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -36,7 +38,7 @@ export async function DELETE() {
   // Clerk last: if it fails the session still exists and the user can retry.
   try {
     const clerk = await clerkClient()
-    await clerk.users.deleteUser(userId)
+    await withTimeout(clerk.users.deleteUser(userId), 15_000)
   } catch (err) {
     // 404 = already deleted by an earlier attempt.
     if ((err as { status?: number } | null)?.status !== 404) {
@@ -46,4 +48,4 @@ export async function DELETE() {
   }
 
   return NextResponse.json({ success: true })
-}
+})

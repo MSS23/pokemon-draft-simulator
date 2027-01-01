@@ -39,6 +39,12 @@ const SECTION_OF: Record<string, Section> = {
   trades: 'moves', 'free-agents': 'moves',
 }
 
+/** What the page is, read after the league's name in the h1. Home is the league itself. */
+const PAGE_TITLE: Record<string, string> = {
+  schedule: 'Schedule', prep: 'Prep', 'weekly-results': 'Results', teams: 'Teams', team: 'Team',
+  trades: 'Trades', 'free-agents': 'Free agency', stats: 'Stats', rankings: 'Power Rankings', admin: 'Commissioner tools',
+}
+
 /** For everyone who can open the league, in the header of every league page: the only links to these two. */
 const HEADER_LINKS = [
   { label: 'Stats', path: 'stats', icon: BarChart3 },
@@ -96,6 +102,8 @@ export function LeagueNav({
   const [page = '', pageId] = pathname.slice(base.length).split('/').slice(1)
   const section = page === 'team' && pageId === myTeamId ? 'my-team' : SECTION_OF[page]
 
+  const pageTitle = section === 'my-team' ? 'My team' : PAGE_TITLE[page]
+
   const tabs: { id: Section; label: string; path: string }[] = [
     { id: 'home', label: 'Home', path: '' },
     { id: 'matches', label: 'Matches', path: '/schedule' },
@@ -137,7 +145,9 @@ export function LeagueNav({
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-1 gap-y-1.5 sm:gap-x-3 min-h-14 py-1.5 sm:py-3">
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 min-w-0">
-              <h1 title={leagueName} className="page-title break-words max-sm:line-clamp-2 max-sm:leading-tight sm:truncate">{leagueName}</h1>
+              <h1 title={leagueName} className="page-title relative break-words max-sm:line-clamp-2 max-sm:leading-tight sm:truncate">
+                {leagueName}{pageTitle && <span className="sr-only">: {pageTitle}</span>}
+              </h1>
               {!isParticipant && (
                 <span
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-muted text-muted-foreground border shrink-0"

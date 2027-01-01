@@ -90,4 +90,31 @@ describe('TeraCaptainsCard', () => {
     expect(screen.getByRole('list', { name: 'Declared Tera Captains' })).toHaveTextContent('Rotom-Wash')
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
+
+  const afterDeadline = (pickIds: string[], maxCombinedPoints = 25) => readLeagueRules({
+    teraCaptains: { enabled: true, captainsPerTeam: 2, maxCombinedPoints, declarationDeadline: '2020-01-01T00:00:00Z' },
+    teraCaptainDeclarations: { [TEAM]: { pickIds, declaredAt: '2019-12-01T00:00:00.000Z' } },
+  })
+
+  it('opens after the deadline for a captain that left, and locks the one that stays', () => {
+    rules = afterDeadline(['p1', 'traded-away'])
+    renderCard()
+    expect(screen.getByText('A Tera Captain left your team, so you can name 1 replacement. Your other captains stay.')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Garchomp/)).toBeChecked()
+    expect(screen.getByLabelText(/Garchomp/)).toBeDisabled()
+    fireEvent.click(screen.getByLabelText(/Rotom-Wash/))
+    expect(screen.getByRole('button', { name: 'Name replacement' })).toBeEnabled()
+  })
+
+  it('says when no Pokémon on the roster fits the open slot', () => {
+    rules = afterDeadline(['p1', 'traded-away'], 20)
+    renderCard()
+    expect(screen.getByText(/No Pokémon on your roster fits the league rules/)).toBeInTheDocument()
+  })
+
+  it('stays closed after the deadline while every captain is on the team', () => {
+    rules = afterDeadline(['p1', 'p2'])
+    renderCard()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
 })

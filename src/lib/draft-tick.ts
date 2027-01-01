@@ -34,6 +34,7 @@ import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
 import { getServerSpeciesResolver } from '@/lib/server-format-pool'
 import { isMissingRpc } from '@/lib/missing-rpc'
+import { isMissingTable } from '@/lib/dropped-picks'
 import { autoPickKeyPrefix, type AutoPickReason, type AutoPickSource } from '@/lib/auto-pick-reason'
 import { canonicalCustomPool, pickNameFromSlug } from '@/lib/custom-pool-keys'
 import { readLeagueRules } from '@/lib/league-rules/schema'
@@ -87,7 +88,7 @@ export interface TickResult {
 
 /**
  * Advance a single draft if its current turn / auction has timed out.
- * Safe to call repeatedly and concurrently.
+ * Safe to call repeatedly and concurrently. Throws when the draft's state cannot be read.
  */
 export async function processDraftTick(draftId: string): Promise<TickResult> {
   const db = createServiceRoleClient()
@@ -98,7 +99,9 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
     .eq('id', draftId)
     .single()
 
-  if (draftError || !draft) {
+  // PGRST116 = no such row. Anything else is a failed read, which must not look like a finished draft.
+  if (draftError && draftError.code !== 'PGRST116') throw new Error(draftError.message)
+  if (!draft) {
     return { draftId, action: 'not_active', detail: 'Draft not found' }
   }
   // Soft-deleted drafts can still carry status='active'; never progress them.
@@ -108,13 +111,14 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
 
   // ---- Auction drafts: resolve the active auction once it has expired ----
   if (draft.format === 'auction') {
-    const { data: auction } = await db
+    const { data: auction, error: auctionError } = await db
       .from('auctions')
       .select('id, auction_end, status')
       .eq('draft_id', draft.id)
       .eq('status', 'active')
       .maybeSingle()
 
+    if (auctionError) throw new Error(auctionError.message)
     if (!auction) {
       // No active auction means we are waiting on a nomination. If the team on
       // the clock has run out the nomination window, skip their turn so an AFK
@@ -187,10 +191,11 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
   let turnTeam: { teamId: string } | { error: string } | undefined
   const resolveTeam = async (): Promise<{ teamId: string } | { error: string }> => {
     if (turnTeam) return turnTeam
-    const { count: teamCount } = await db
+    const { count: teamCount, error: countError } = await db
       .from('teams')
       .select('id', { count: 'exact', head: true })
       .eq('draft_id', draft.id)
+    if (countError) throw new Error(countError.message)
     const totalTeams = teamCount ?? 0
     if (totalTeams === 0) return (turnTeam = { error: 'No teams' })
     const { data: currentTeamId, error: teamErr } = await db.rpc('get_current_team_id', {
@@ -198,6 +203,7 @@ export async function processDraftTick(draftId: string): Promise<TickResult> {
       p_turn: expectedTurn,
       p_total_teams: totalTeams,
     })
+    if (teamErr) logTickError('get_current_team_id', draftId, teamErr.message)
     turnTeam = teamErr || !currentTeamId
       ? { error: 'Could not determine current team' }
       : { teamId: currentTeamId as string }
@@ -456,10 +462,10 @@ async function loadUnsafeFormes(db: ServiceDb, draft: TickDraft, drafted: Readon
 
 /**
  * Auto-draft: when a participant of the team on the clock turned on
- * participants.auto_draft (set_auto_draft), pick the first valid queued
+ * auto-draft (set_auto_draft), pick the first valid queued
  * Pokemon now. system_make_pick checks budget, reserve, slots, tier and price
  * caps; refused items are passed over in queue order. Returns the committed pick,
- * or null (nothing valid, or any error: the normal timer path still applies).
+ * or null (nothing valid: the normal timer path still applies). Throws when the opt-ins cannot be read.
  */
 async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string, expectedTurn: number): Promise<CommittedPick | null> {
   const { data, error } = await db
@@ -469,9 +475,15 @@ async function tryAutoDraftPick(db: ServiceDb, draft: TickDraft, teamId: string,
     .eq('team_id', teamId)
   // Before migration 20261201120000 the column is missing: no auto-draft.
   if (error) return null
-  const ids = ((data ?? []) as unknown as Array<{ id: string; auto_draft?: boolean | null }>)
-    .filter((p) => p.auto_draft === true)
-    .map((p) => p.id)
+  const members = (data ?? []) as unknown as Array<{ id: string; auto_draft?: boolean | null }>
+  let ids = members.filter((p) => p.auto_draft === true).map((p) => p.id)
+  if (ids.length === 0 && members.length > 0) {
+    // Since migration 20270101120000 the opt-in is a private row and the column is always false.
+    const { data: optIns, error: optInError } = await db.from('auto_draft_opt_ins').select('participant_id').in('participant_id', members.map((p) => p.id))
+    // Not "nobody opted in": the caller answers with an error and asks again.
+    if (optInError && !isMissingTable(optInError)) throw new Error(`Auto-draft opt-ins could not be read: ${optInError.message}`)
+    ids = (optIns ?? []).map((o) => o.participant_id)
+  }
   if (ids.length === 0) return null
   const result = await tryWishlistAutoPick(db, draft, teamId, expectedTurn, ids)
   return result.kind === 'picked' ? result.pick : null
@@ -533,8 +545,8 @@ async function tryFallbackAutoPick(
     }
   }
   if (result?.success === false) {
-    // Another tick already moved this turn: nothing to do here.
-    if (result.error?.toLowerCase().includes('turn')) return { kind: 'empty' }
+    // Another tick already moved this turn or finished the draft: nothing to do here.
+    if (/turn|draft is not active/i.test(result.error ?? '')) return { kind: 'empty' }
     logTickError(fn, draftId, result.error ?? 'unknown')
     return { kind: 'error', message: result.error ?? 'Auto-pick failed' }
   }

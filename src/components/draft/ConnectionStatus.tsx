@@ -3,7 +3,7 @@ import type { RoomConnection } from '@/hooks/useRoomConnection'
 import { cn } from '@/lib/utils'
 
 const LOOK = {
-  live: { label: 'Live', Icon: Wifi, className: 'border-green-600/40 bg-green-500/10 text-green-700 dark:text-green-400' },
+  live: { label: 'Live', Icon: Wifi, className: 'border-green-600/40 bg-green-500/10 text-green-800 dark:text-green-400' },
   connecting: { label: 'Connecting…', Icon: RefreshCw, className: 'border-amber-600/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' },
   reconnecting: { label: 'Reconnecting…', Icon: RefreshCw, className: 'border-amber-600/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' },
   offline: { label: 'Offline', Icon: WifiOff, className: 'border-gray-500/40 bg-gray-500/10 text-gray-700 dark:text-gray-300' },

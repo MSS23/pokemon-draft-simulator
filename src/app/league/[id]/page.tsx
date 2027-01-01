@@ -374,10 +374,11 @@ export default function LeaguePage() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
-          <CardHeader><CardTitle>Error</CardTitle></CardHeader>
+          <CardHeader><CardTitle><h1>Could not open this league</h1></CardTitle></CardHeader>
           <CardContent>
             <p className="text-muted-foreground mb-4">{error || 'League not found'}</p>
-            <Button onClick={() => router.push('/')} className="w-full">
+            {error && error !== 'League not found' && <Button onClick={() => void loadLeagueData()} className="mb-2 w-full">Try again</Button>}
+            <Button variant={error && error !== 'League not found' ? 'outline' : 'default'} onClick={() => router.push('/')} className="w-full">
               <ArrowLeft className="h-4 w-4 mr-2" />Go Home
             </Button>
           </CardContent>
@@ -762,9 +763,9 @@ export default function LeaguePage() {
                     <Link
                       href={`/league/${leagueId}/matchup/${match.id}`}
                       prefetch={false}
-                      aria-label={`View matchup: ${match.homeTeam.name} vs ${match.awayTeam.name}`}
                       className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
+                      <span className="sr-only">View matchup:</span>
                       {/* Match header — teams + score */}
                       <div className="px-3 sm:px-4 py-3 bg-muted/20">
                         <div className="flex items-center justify-between">
@@ -778,9 +779,9 @@ export default function LeaguePage() {
                           <div className="px-2 sm:px-4 text-center shrink-0">
                             {match.status === 'completed' ? (
                               <div className="flex items-center gap-2">
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{matchScore(match)[0]}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.homeTeamId ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}`}>{matchScore(match)[0]}</span>
                                 <span className="text-muted-foreground">—</span>
-                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-500' : 'text-muted-foreground'}`}>{matchScore(match)[1]}</span>
+                                <span className={`text-2xl font-bold tabular-nums ${match.winnerTeamId === match.awayTeamId ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground'}`}>{matchScore(match)[1]}</span>
                               </div>
                             ) : match.status === 'cancelled' ? (
                               <Badge variant="outline" size="sm">Cancelled</Badge>
@@ -941,7 +942,7 @@ export default function LeaguePage() {
                             prefetch={false}
                             className="flex items-center text-sm min-h-11 sm:min-h-0 py-1 hover:bg-muted/50 rounded px-2 -mx-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
+                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium ${match.winnerTeamId === match.homeTeamId ? 'text-green-700 dark:text-green-400' : ''}`}>
                               {match.homeTeam.name}
                             </span>
                             <span className="px-3 text-center shrink-0 tabular-nums text-xs">
@@ -950,7 +951,7 @@ export default function LeaguePage() {
                                 : <span className="text-muted-foreground">{match.status === 'cancelled' ? 'Cancelled' : 'vs'}</span>
                               }
                             </span>
-                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium text-right ${match.winnerTeamId === match.awayTeamId ? 'text-green-600 dark:text-green-400' : ''}`}>
+                            <span className={`min-w-0 flex-1 break-words sm:truncate font-medium text-right ${match.winnerTeamId === match.awayTeamId ? 'text-green-700 dark:text-green-400' : ''}`}>
                               {match.awayTeam.name}
                             </span>
                             <span className="ml-2 w-12 shrink-0 text-right text-xs font-medium text-primary">

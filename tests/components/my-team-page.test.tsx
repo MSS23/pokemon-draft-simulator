@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 const viewer = vi.hoisted(() => ({ id: 'user_a' }))
+const read = vi.hoisted(() => ({ error: null as null | { code: string; message: string } }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L', teamId: 't1' }), useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => viewerAuth() }))
 const viewerAuth = vi.hoisted(() => {
@@ -19,7 +20,7 @@ vi.mock('@/lib/supabase', () => {
   }
   const query = (rows: Record<string, unknown>[]): object => ({
     eq: () => query(rows), or: () => query(rows), in: () => query(rows), order: () => query(rows),
-    single: async () => ({ data: rows[0], error: null }),
+    single: async () => (read.error ? { data: null, error: read.error } : { data: rows[0], error: null }),
     then: (done: (r: object) => void) => Promise.resolve({ data: rows, error: null }).then(done),
   })
   return { supabase: { from: (table: string) => ({ select: () => query(tables[table] ?? []) }) } }
@@ -54,7 +55,7 @@ beforeEach(() => {
     { name: 'Garchomp', item: 'Life Orb', evs: {}, ivs: {}, moves: [] }, { name: 'Incineroar', item: 'Sitrus Berry', evs: {}, ivs: {}, moves: [] }]))
   localStorage.setItem(matchupNotesKey(store, 't1', 't2')!, JSON.stringify({ mons: { p2: 'bring into Brock' }, general: '' }))
 })
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); localStorage.clear(); read.error = null })
 
 it('shows my roster with points, results, the item of my next build or paste, and a mark for a private note', async () => {
   const panels = await show()
@@ -85,4 +86,18 @@ it('shows another coach the roster without items, notes, Build or import, even i
   expect(document.querySelector('[data-item], [data-private-note]')).toBeNull()
   expect(screen.queryByRole('link', { name: 'Build my team' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Import / copy Pokepaste' })).toBeNull()
+})
+
+it('offers a retry when the team cannot be read, and none when it does not exist', async () => {
+  read.error = { code: '', message: 'down' }
+  render(<TeamDetailPage />)
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  read.error = null
+  fireEvent.click(retry)
+  expect(await screen.findByRole('list', { name: 'Ash roster' })).toBeVisible()
+  cleanup()
+  read.error = { code: 'PGRST116', message: 'no rows' }
+  render(<TeamDetailPage />)
+  expect(await screen.findByText('Team not found')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
 })

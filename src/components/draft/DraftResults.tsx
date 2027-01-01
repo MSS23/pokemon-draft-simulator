@@ -284,9 +284,9 @@ export default function DraftResults({
                             {/* Cost */}
                             <Badge className={cn(
                               'text-xs',
-                              pick.cost >= 20 ? 'bg-purple-500 hover:bg-purple-600' :
-                              pick.cost >= 15 ? 'bg-blue-500 hover:bg-blue-600' :
-                              pick.cost >= 10 ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-500 hover:bg-gray-600'
+                              pick.cost >= 20 ? 'bg-purple-600 text-white hover:bg-purple-700' :
+                              pick.cost >= 15 ? 'bg-blue-600 text-white hover:bg-blue-700' :
+                              pick.cost >= 10 ? 'bg-green-700 text-white hover:bg-green-800' : 'bg-gray-600 text-white hover:bg-gray-700'
                             )}>
                               {pick.cost} pts
                             </Badge>
@@ -413,9 +413,9 @@ export default function DraftResults({
                               </div>
                               <Badge className={cn(
                                 'text-xs',
-                                pick.cost >= 20 ? 'bg-purple-500 hover:bg-purple-600' :
-                                pick.cost >= 15 ? 'bg-blue-500 hover:bg-blue-600' :
-                                pick.cost >= 10 ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-500 hover:bg-gray-600'
+                                pick.cost >= 20 ? 'bg-purple-600 text-white hover:bg-purple-700' :
+                                pick.cost >= 15 ? 'bg-blue-600 text-white hover:bg-blue-700' :
+                                pick.cost >= 10 ? 'bg-green-700 text-white hover:bg-green-800' : 'bg-gray-600 text-white hover:bg-gray-700'
                               )}>
                                 {pick.cost} pts
                               </Badge>

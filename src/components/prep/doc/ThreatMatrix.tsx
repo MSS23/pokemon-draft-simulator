@@ -102,7 +102,7 @@ export function ThreatMatrix({ mine, theirs, chosen, data, scouted, threats, onO
                         data-threat-cell={rating}
                         aria-expanded={open === key}
                         aria-controls={`${uid}-pair`}
-                        aria-label={`${formatPokemonName(m.name)} into ${formatPokemonName(t.name)}: ${RATING_LABEL[rating]}${p?.rating ? ', your rating' : ', automatic'}${extras.length ? `, ${extras.join(', ')}` : ''}`}
+                        aria-label={`${formatPokemonName(m.name)} into ${formatPokemonName(t.name)}: ${rating === 'favoured' ? 'Good (Favoured)' : RATING_LABEL[rating]}${p?.rating ? ', your rating' : ', automatic'}${extras.length ? `, ${extras.join(', ')}` : ''}`}
                         onClick={() => (open === key ? patch(key, { rating: nextRating(p?.rating) }) : setOpen(key))}
                         className={cn('relative flex h-11 w-full min-w-[4.25rem] items-center justify-center rounded-md border px-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                           TONE[rating], p?.rating ? 'border-current' : 'border-dashed border-foreground/30',

@@ -138,9 +138,9 @@ export default function MatchDetailPage() {
     <div className="min-h-screen bg-background pb-16 [overflow-wrap:anywhere]">
       <div className="page-container space-y-4 sm:space-y-6">
         {/* Back Button */}
-        <Button variant="ghost" className="min-h-11" onClick={() => router.push('/dashboard')}>
+        <Button variant="ghost" className="min-h-11" onClick={() => router.push(match.league.leagueType === 'knockout' ? `/tournament/${match.leagueId}` : '/dashboard')}>
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Dashboard
+          {match.league.leagueType === 'knockout' ? 'Back to Tournament' : 'Back to Dashboard'}
         </Button>
 
         {/* Match Header */}

@@ -50,7 +50,7 @@ export function TeamChart({ title, side, mons, collapsible = false }: { title: s
     <div className="space-y-3">
       <Holes holes={holes} />
       {/* relative: clips the absolute sr-only labels so they never widen the page. */}
-      <div className="relative min-w-0 max-w-full overflow-x-auto">
+      <div tabIndex={0} role="region" aria-label={`${title} type chart`} className="relative min-w-0 max-w-full overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr>

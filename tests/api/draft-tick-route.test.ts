@@ -106,11 +106,10 @@ describe('/api/draft/[id]/tick auth', () => {
     expect(await bodyFor(null, { authorization: 'Bearer cron-secret' })).toEqual(toast)
     // Anyone can send a guest cookie with the picking team's participant id.
     currentUser = null
-    for (const id of ['picker', 'guest-picker']) {
-      participants.push('guest-picker')
-      teamOf['guest-picker'] = 'A'
-      expect(await (await callTick({}, id)).json()).toEqual(toast)
-    }
+    participants.push('guest-picker')
+    teamOf['guest-picker'] = 'A'
+    expect(await (await callTick({}, 'guest-picker')).json()).toEqual(toast)
+    expect((await callTick({}, 'picker')).status).toBe(401) // an account id in the cookie is nobody
     // A fallback pick came from nobody's queue: the whole team may know.
     tick.mockResolvedValue({ ...toast, source: 'best_available', reason: 'timeout' })
     for (const owner of ['picker', 'coowner']) expect(await bodyFor(owner)).toEqual({ ...toast, source: 'best_available', reason: 'timeout' })

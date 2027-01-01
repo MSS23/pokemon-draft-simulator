@@ -9,8 +9,9 @@ import { createTournament, reportMatchResult, startTournament, type Tournament }
  */
 
 let currentUser = 'host'
+let clerkDown = false
 vi.mock('@clerk/nextjs/server', () => ({
-  auth: async () => ({ userId: currentUser }),
+  auth: async () => { if (clerkDown) throw new Error('clerk down'); return { userId: currentUser } },
 }))
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -26,6 +27,9 @@ let failUpsert: string | null
 let noServiceKey = false
 let failSelect: string | null = null
 let failInsert: string | null = null
+/** Fails the nth call (1 = first) of an operation on a table. `saved`: the write went through, only its answer was lost. */
+let fault: ((table: string, op: string, nth: number) => { message: string; code?: string; saved?: boolean } | null | undefined) | null = null
+let calls: Record<string, number> = {}
 
 const conflictKeys: Record<string, string[]> = {
   league_teams: ['league_id', 'team_id'],
@@ -40,10 +44,15 @@ function query(table: string) {
   const b: Record<string, unknown> = {}
   const chain = (fn: () => void) => (...args: unknown[]) => { void args; fn(); return b }
   b.select = (...args: unknown[]) => { void args; if (op !== 'select') returning = true; return b }
-  b.eq = (col: string, val: unknown) => { filters.push(r => r[col] === val); return b }
+  b.eq = (col: string, val: unknown) => {
+    const [json, key] = col.split('->>')
+    filters.push(r => (key ? (r[json] as Row | undefined)?.[key] : r[col]) === val)
+    return b
+  }
+  b.gte = (col: string, val: string) => { filters.push(r => String(r[col]) >= val); return b }
   b.neq = (col: string, val: unknown) => { filters.push(r => r[col] !== val); return b }
   b.in = (col: string, vals: unknown[]) => { filters.push(r => vals.includes(r[col])); return b }
-  b.is = (col: string, val: unknown) => { filters.push(r => r[col] === val); return b }
+  b.is = (col: string, val: unknown) => { filters.push(r => (r[col] ?? null) === val); return b }
   b.order = chain(() => {})
   b.limit = chain(() => {})
   b.update = (p: Row) => { op = 'update'; payload = p; return b }
@@ -51,12 +60,23 @@ function query(table: string) {
   b.upsert = (p: Row[]) => { op = 'upsert'; payload = p; return b }
   b.delete = () => { op = 'delete'; return b }
 
-  const run = (): { data: Row[] | null; error: { message: string } | null } => {
+  const run = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
+    const nth = calls[`${table}.${op}`] = (calls[`${table}.${op}`] ?? 0) + 1
+    const failure = fault?.(table, op, nth)
+    if (!failure) return apply()
+    if (failure.saved) apply()
+    return { data: null, error: { message: failure.message, code: failure.code } }
+  }
+  const apply = (): { data: Row[] | null; error: { message: string; code?: string } | null } => {
     const rows = (tables[table] ??= [])
     const match = (r: Row) => filters.every(f => f(r))
     ops.push(`${table}.${op}`)
     if (op === 'select' && failSelect === table) return { data: null, error: { message: 'lookup failed' } }
-    if (op === 'select') return { data: rows.filter(match).map(r => structuredClone(r)), error: null }
+    if (op === 'select') {
+      const found = rows.filter(match).map(r => structuredClone(r))
+      if (table === 'drafts') for (const d of found) d.leagues = (tables.leagues ?? []).filter(l => l.draft_id === d.id)
+      return { data: found, error: null }
+    }
     if (op === 'update') {
       beforeUpdate?.(table)
       const hit = rows.filter(match)
@@ -69,7 +89,10 @@ function query(table: string) {
     }
     if (op === 'insert') {
       if (failInsert === table) return { data: null, error: { message: 'violates foreign key constraint' } }
-      const list = (Array.isArray(payload) ? payload : [payload!]).map(p => ({ id: `${table}-${rows.length + 1}`, created_at: `c${++tick}`, updated_at: `t${tick}`, ...p }))
+      const list = (Array.isArray(payload) ? payload : [payload!]).map(p => ({ id: `${table}-${rows.length + 1}`, created_at: new Date(Date.now() + ++tick).toISOString(), updated_at: `t${tick}`, ...p }))
+      const taken = (row: Row) => rows.some(r => table === 'drafts' ? r.room_code === row.room_code
+        : table === 'leagues' && row.league_type === 'knockout' && r.league_type === 'knockout' && r.draft_id === row.draft_id)
+      if (list.some(taken)) return { data: null, error: { code: '23505', message: 'duplicate key value' } }
       rows.push(...list)
       return { data: list, error: null }
     }
@@ -142,6 +165,9 @@ const row = (id: string) => tables.matches.find(m => m.id === id)!
 
 beforeEach(() => {
   failInsert = null
+  fault = null
+  calls = {}
+  clerkDown = false
   ops = []
   beforeUpdate = null
   failUpsert = null
@@ -150,7 +176,91 @@ beforeEach(() => {
   currentUser = 'host'
 })
 
+const LOST = { message: 'TimeoutError', saved: true }
+const DOWN = { message: 'db-internal-host: connection refused' }
+
+describe.each([
+  ['create', createLobby, { name: 'Cup', formatId: 'reg_h', tournamentType: 'single-elimination', matchFormat: 'best_of_3', hostName: 'Host' }],
+  ['create-from-draft', createFromDraft, { draftId: DRAFT, name: 'Cup' }],
+  ['start', start, { leagueId: LEAGUE }],
+  ['report', report, { leagueId: LEAGUE, matchId: M1, winnerId: 'A', score: { home: 2, away: 0 } }],
+] as const)('%s, when something is down', (_name, handler, body) => {
+  const expectClean = async (res: Response) => {
+    expect(res.status).toBeGreaterThanOrEqual(500)
+    expect(await res.text()).not.toMatch(/internal-host|SUPABASE|Vercel|service[_ ]role/i)
+  }
+  beforeEach(() => { tables = {} })
+
+  it('answers cleanly when Clerk is down', async () => {
+    clerkDown = true
+    await expectClean(await post(handler, body))
+  })
+  it('answers cleanly when the service key is missing', async () => {
+    noServiceKey = true
+    await expectClean(await post(handler, body))
+  })
+  it('answers cleanly when the database is down', async () => {
+    fault = () => DOWN
+    await expectClean(await post(handler, body))
+  })
+  it('refuses a body that is null', async () => {
+    expect((await post(handler, null)).status).toBe(400)
+  })
+})
+
+describe('insertRoom after a lost answer', () => {
+  it('removes only the row it made itself, never another room of the host', async () => {
+    tables = { drafts: [{ id: 'other', host_id: 'host', room_code: 'abc123', status: 'active' }], teams: [], leagues: [] }
+    fault = (t, op) => t === 'drafts' && op === 'insert' ? LOST : null
+    await post(createLobby, { name: 'Cup', formatId: 'reg_h', tournamentType: 'single-elimination', matchFormat: 'best_of_3', hostName: 'Host' })
+    expect(tables.drafts.map(d => d.id)).toEqual(['other'])
+  })
+})
+
 describe('/api/tournament/report', () => {
+  const win = (score: unknown = { home: 2, away: 0 }) => {
+    const winnerId = storedBracket().rounds[0].matches[0].participant1!.teamId
+    return post(report, { leagueId: LEAGUE, matchId: M1, winnerId, score })
+  }
+
+  it.each(['leagues', 'matches', 'drafts'])('does not call a failed %s read "not found" or "not allowed"', async table => {
+    seedReportFixture()
+    ;(tables.leagues[0].settings as Row).commissionerId = null
+    fault = (t, op) => t === table && op === 'select' ? DOWN : null
+    expect((await win()).status).toBe(500)
+    expect(row(M1).status).toBe('scheduled')
+  })
+
+  it('does not call the tournament missing when the re-read after a lost race fails', async () => {
+    seedReportFixture()
+    beforeUpdate = table => { if (table === 'leagues') tables.leagues[0].updated_at = 'raced' }
+    fault = (t, op, nth) => t === 'leagues' && op === 'select' && nth === 2 ? DOWN : null
+    expect((await win()).status).toBe(500)
+  })
+
+  it.each([{ home: -1, away: 0 }, { home: 1.5, away: 0 }])('refuses the score %j', async score => {
+    seedReportFixture()
+    expect((await win(score)).status).toBe(400)
+  })
+
+  it('a double click advances the winner once', async () => {
+    seedReportFixture()
+    const answers = await Promise.all([win(), win()])
+    expect(answers.map(a => a.status)).toEqual([200, 200])
+    const { rounds } = storedBracket()
+    expect(rounds[1].matches[0].participant2).toBeFalsy()
+    expect(rounds[0].matches[0].winner!.wins).toBe(1)
+  })
+
+  it('refuses another score for a match the bracket already holds, so both keep showing the same', async () => {
+    seedReportFixture()
+    expect((await win()).status).toBe(200)
+    const res = await win({ home: 2, away: 1 })
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toContain('2-0')
+    expect(row(M1)).toMatchObject({ home_score: 2, away_score: 0 })
+  })
+
   it('fails closed when match ownership cannot be checked', async () => {
     const { semi1 } = seedReportFixture()
     failSelect = 'teams'
@@ -250,6 +360,15 @@ describe('/api/tournament/report', () => {
     expect(leagueWrite).toBeLessThan(matchWrite)
   })
 
+  it('puts the match back when an override lands between its read and the bracket', async () => {
+    const { semi1 } = seedReportFixture()
+    const [a, b] = [semi1.participant1!.teamId, semi1.participant2!.teamId]
+    Object.assign(row(M1), { status: 'completed', winner_team_id: a, home_score: 2, away_score: 0, completed_at: 'then' })
+    beforeUpdate = table => { if (table === 'leagues') { beforeUpdate = null; Object.assign(row(M1), { winner_team_id: b, home_score: 0, away_score: 2 }) } }
+    expect((await post(report, { leagueId: LEAGUE, matchId: M1, winnerId: a, score: { home: 2, away: 0 } })).status).toBe(200)
+    expect(row(M1)).toMatchObject({ winner_team_id: a, home_score: 2, away_score: 0, completed_at: 'then' })
+  })
+
   it('F-03: a failed next-round sync returns 500 and a retry heals it', async () => {
     const { semi1, semi2 } = seedReportFixture()
     // Semi 2 already done, so reporting semi 1 unlocks the final.
@@ -290,6 +409,66 @@ describe('/api/tournament/start', () => {
     }
   }
 
+  it.each([['names nobody', undefined], ['is empty', '']])('lets the draft host start when the commissioner id %s', async (_case, commissionerId) => {
+    seedLobby(['A', 'B'])
+    tables.leagues[0].settings = { commissionerId, matchFormat: 'best_of_1' }
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(200)
+  })
+
+  it('refuses everyone but the commissioner, the draft host included when someone else is named', async () => {
+    seedLobby(['A', 'B'])
+    currentUser = 'stranger'
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(403)
+    tables.leagues[0].settings = { commissionerId: 'deputy' }
+    currentUser = 'host'
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(403)
+  })
+
+  it('a double click makes one bracket', async () => {
+    seedLobby(['A', 'B', 'C', 'D'])
+    const answers = await Promise.all([post(start, { leagueId: LEAGUE }), post(start, { leagueId: LEAGUE })])
+    expect(answers.map(a => a.status)).toEqual([200, 200])
+    const ids = storedBracket().rounds[0].matches.map(m => m.id)
+    expect(tables.matches.map(m => JSON.parse(m.notes as string).bracketMatchId)).toEqual(ids)
+    expect(tables.drafts[0].status).toBe('completed')
+  })
+
+  it('goes on when the start was saved and only its answer was lost', async () => {
+    seedLobby(['A', 'B'])
+    fault = (t, op) => t === 'leagues' && op === 'update' ? LOST : null
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(200)
+    expect(tables.matches).toHaveLength(1)
+    expect(tables.drafts[0].status).toBe('completed')
+  })
+
+  it('reopens the lobby when closing it was saved and only the answer was lost', async () => {
+    seedLobby(['A', 'B'])
+    fault = (t, op, nth) => t === 'drafts' && op === 'update' && nth === 1 ? LOST : null
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(500)
+    expect(tables.drafts[0].status).toBe('setup')
+  })
+
+  it.each(['its player read fails', 'its re-read fails'])('never reopens the lobby of a tournament a parallel click started, when %s', async failing => {
+    seedLobby(['A', 'B'])
+    const startedElsewhere = () => Object.assign(tables.leagues[0], {
+      status: 'active', settings: { commissionerId: 'host', tournament: JSON.parse(JSON.stringify(fourPlayerBracket())) } })
+    if (failing === 'its player read fails') {
+      fault = (t, op) => { if (t !== 'teams' || op !== 'select') return null; startedElsewhere(); return DOWN }
+    } else {
+      beforeUpdate = t => { if (t === 'leagues') startedElsewhere() }
+      fault = (t, op, nth) => t === 'leagues' && op === 'select' && nth > 1 ? DOWN : null
+    }
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(500)
+    expect(tables.drafts[0].status).toBe('completed')
+  })
+
+  it('closes the lobby again when a parallel click starts the tournament while it is being reopened', async () => {
+    seedLobby(['A'])
+    beforeUpdate = t => { if (t === 'drafts' && tables.drafts[0].status === 'completed') tables.leagues[0].status = 'active' }
+    expect((await post(start, { leagueId: LEAGUE })).status).toBe(400)
+    expect(tables.drafts[0].status).toBe('completed')
+  })
+
   it('F-05: closes the lobby before reading teams', async () => {
     seedLobby(['A', 'B', 'C', 'D'])
     const res = await post(start, { leagueId: LEAGUE })
@@ -326,6 +505,24 @@ describe('/api/tournament/create-from-draft', () => {
     }
   }
   const body = { draftId: DRAFT, name: 'Cup', matchFormat: 'best_of_3' }
+
+  it('a double click answers both with the one tournament', async () => {
+    seedDraft()
+    const answers = await Promise.all([post(createFromDraft, body), post(createFromDraft, body)])
+    expect(answers.map(a => a.status)).toEqual([200, 200])
+    const [a, b] = await Promise.all(answers.map(x => x.json()))
+    expect(a.league.id).toBe(b.league.id)
+    expect(tables.leagues).toHaveLength(1)
+    expect(tables.matches.every(m => m.league_id === a.league.id)).toBe(true)
+  })
+
+  it('goes on when the insert was saved and only its answer was lost', async () => {
+    seedDraft()
+    fault = (t, op) => t === 'leagues' && op === 'insert' ? LOST : null
+    expect((await post(createFromDraft, body)).status).toBe(200)
+    expect(tables.leagues).toHaveLength(1)
+    expect(tables.matches).not.toHaveLength(0)
+  })
 
   it('F-04: rejects a caller who is not the draft host', async () => {
     seedDraft()
@@ -374,6 +571,43 @@ describe('/api/tournament/create-from-draft', () => {
 
 describe('/api/tournament/create', () => {
   const body = { name: 'Cup', formatId: 'reg_h', tournamentType: 'single-elimination', matchFormat: 'best_of_3', hostName: 'Host' }
+
+  it('answers a repeated request with the tournament the first one made', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    const first = await (await post(createLobby, body)).json()
+    expect(await (await post(createLobby, body)).json()).toEqual(first)
+    expect(tables.drafts).toHaveLength(1)
+    await post(createLobby, { ...body, name: 'Other Cup' })
+    expect(tables.drafts).toHaveLength(2)
+  })
+
+  it('does not answer with a tournament that never finished', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op) => (t === 'leagues' && op === 'insert') || (t === 'drafts' && op === 'delete') ? DOWN : null
+    expect((await post(createLobby, body)).status).toBe(500)
+    expect(tables.drafts).toHaveLength(1)
+    fault = null
+    const res = await post(createLobby, body)
+    expect(res.status).toBe(200)
+    expect((await res.json()).leagueId).toBe(tables.leagues[0].id)
+    expect(tables.leagues[0].draft_id).toBe(tables.drafts[1].id)
+  })
+
+  it('takes another code when the room code is taken', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op, nth) => t === 'drafts' && op === 'insert' && nth === 1 ? { code: '23505', message: 'duplicate key value' } : null
+    const res = await post(createLobby, body)
+    expect(res.status).toBe(200)
+    // Draft rooms store theirs in lower case, so the unique constraint covers both kinds only when these do too.
+    expect(tables.drafts[0].room_code).toBe((await res.json()).roomCode.toLowerCase())
+  })
+
+  it('removes a room whose insert was saved but whose answer was lost', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op) => t === 'drafts' && op === 'insert' ? LOST : null
+    expect((await post(createLobby, body)).status).toBe(500)
+    expect(tables.drafts).toHaveLength(0)
+  })
 
   it('D-06: creates draft, host team and league through the service-role client', async () => {
     tables = { drafts: [], teams: [], leagues: [] }

@@ -145,6 +145,14 @@ describe('useDraftActions', () => {
     expect(h.inviteCopied).toHaveBeenCalledWith({ draftId: 'draft-uuid', roomCode: 'ABCDEF', channel: 'link' })
   })
 
+  it('shows the room code when the clipboard refuses', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) }, configurable: true })
+    const { result } = renderActions()
+    await act(async () => { await result.current.copyRoomCode() })
+    expect(h.notify.success).not.toHaveBeenCalled()
+    expect(h.notify.error).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('ABCDEF'), expect.anything())
+  })
+
   it('shows the link when the clipboard refuses', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('NotAllowedError')) }, configurable: true })
     const { result } = renderActions()

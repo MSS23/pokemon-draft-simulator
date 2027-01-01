@@ -130,7 +130,7 @@ export default function StatsPage() {
   }, [stats])
 
   if (isLoading) return <LoadingScreen title="Loading Stats..." description="Crunching season numbers." />
-  if (error) return <LeagueLoadError leagueId={leagueId} message={error} retry={loadData} />
+  if (error) return <><h1 className="sr-only">Stats</h1><LeagueLoadError leagueId={leagueId} message={error} retry={loadData} /></>
   if (!league) return null
 
   const SortHeader = ({ label, field, className = '' }: { label: string; field: SortKey; className?: string }) => (
@@ -187,7 +187,7 @@ export default function StatsPage() {
                   <div className="flex-1 min-w-0 break-words">
                     <div className="flex items-center gap-2">
                       <Trophy className="h-4 w-4 text-green-500" />
-                      <span className="text-xs font-medium text-green-600 dark:text-green-400">Best Win Rate</span>
+                      <span className="text-xs font-medium text-green-700 dark:text-green-400">Best Win Rate</span>
                     </div>
                     <div className="font-bold">{formatPokemonName(mvpWinRate.pokemonName)}</div>
                     <div className="text-xs text-muted-foreground">
@@ -319,7 +319,9 @@ export default function StatsPage() {
                               </div>
                               <div className="sm:hidden text-xs text-muted-foreground">{stat.teamName}</div>
                             </div>
-                            <div className="max-sm:col-span-2"><PokemonStatusBadge status={stat.status} size="sm" /></div>
+                            <div className="max-sm:col-span-2">{stat.dropped
+                              ? <span className="text-xs text-muted-foreground">No longer on this team</span>
+                              : <PokemonStatusBadge status={stat.status} size="sm" />}</div>
                           </div>
                         </td>
                         <td className="py-2 px-2 hidden sm:table-cell">

@@ -2,7 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createTournament, startTournament, type Tournament } from '@/lib/tournament-service'
+import { leagueCommissionerId } from '@/lib/league-commissioner'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
 import { syncBracketRows } from '@/app/api/tournament/bracket-sync'
 
 const log = createLogger('api/tournament/start')
@@ -13,7 +15,7 @@ interface StartTournamentBody {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/tournament/start', async (request: NextRequest) => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json({ error: 'You must be signed in to start a tournament.' }, { status: 401 })
@@ -26,7 +28,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 })
   }
 
-  if (!body.leagueId || !UUID_PATTERN.test(body.leagueId)) {
+  if (!body?.leagueId || !UUID_PATTERN.test(body.leagueId)) {
     return NextResponse.json({ error: 'Invalid tournament ID.' }, { status: 400 })
   }
 
@@ -44,7 +46,12 @@ export async function POST(request: NextRequest) {
   if (!league) return NextResponse.json({ error: 'Tournament not found.' }, { status: 404 })
 
   const settings = (league.settings ?? {}) as Record<string, unknown>
-  if (settings.commissionerId !== userId) {
+  const { data: draft, error: draftError } = await db.from('drafts').select('host_id').eq('id', league.draft_id).maybeSingle()
+  if (draftError) {
+    log.error('Tournament host lookup failed', { leagueId: league.id, error: draftError.message })
+    return NextResponse.json({ error: 'Could not load the tournament.' }, { status: 500 })
+  }
+  if (leagueCommissionerId(settings, draft?.host_id) !== userId) {
     return NextResponse.json({ error: 'Only the tournament host can start it.' }, { status: 403 })
   }
 
@@ -56,22 +63,39 @@ export async function POST(request: NextRequest) {
     // Close the lobby BEFORE reading teams: join_draft_atomic only seats players
     // while drafts.status = 'setup', so nobody can join after our teams read and
     // end up holding a team with no bracket slot.
+    const readLeague = () => db.from('leagues').select('status, settings').eq('id', league.id).maybeSingle()
+    // Any failure before the bracket is claimed must reopen the lobby, or a
+    // 1-player 400 would lock everyone out for good. Never once the tournament
+    // has started (a parallel click): a late joiner would have no bracket slot.
+    // When that cannot be read the lobby stays closed; Start works again from there.
+    // shortcut: of two Starts at once, one that fails can let a player in just before the other saves its
+    // bracket; that player has no slot. One RPC under the lock of join_draft_atomic would close this.
+    const reopenLobby = async () => {
+      const { data: now, error: readError } = await readLeague()
+      if (!readError && now?.status !== 'scheduled') return
+      const { error } = readError ? { error: readError } : await db
+        .from('drafts')
+        .update({ status: 'setup' })
+        .eq('id', league.draft_id)
+        .eq('status', 'completed')
+      if (error) return void log.error('Tournament lobby could not be reopened', { leagueId: league.id, error: error.message })
+      // A parallel click may have started it between the read and the reopening: close it again.
+      const { data: after, error: afterError } = await readLeague()
+      if (!afterError && after?.status === 'scheduled') return
+      const { error: closeError } = await db.from('drafts').update({ status: 'completed' }).eq('id', league.draft_id).eq('status', 'setup')
+      if (afterError || closeError) log.error('Tournament lobby could not be checked after reopening', { leagueId: league.id, error: (afterError ?? closeError)?.message })
+    }
+
     const { error: closeError } = await db
       .from('drafts')
       .update({ status: 'completed' })
       .eq('id', league.draft_id)
       .eq('status', 'setup')
     if (closeError) {
+      await reopenLobby()
       log.error('Tournament lobby close failed', { leagueId: league.id, error: closeError.message })
       return NextResponse.json({ error: 'Could not start the tournament.' }, { status: 500 })
     }
-    // Any failure before the bracket is claimed must reopen the lobby, or a
-    // 1-player 400 would lock everyone out for good.
-    const reopenLobby = () => db
-      .from('drafts')
-      .update({ status: 'setup' })
-      .eq('id', league.draft_id)
-      .eq('status', 'completed')
 
     const { data: teams, error: teamsError } = await db
       .from('teams')
@@ -120,21 +144,18 @@ export async function POST(request: NextRequest) {
       .select('id')
       .maybeSingle()
 
-    if (updateError) {
-      await reopenLobby()
-      log.error('Tournament start update failed', { leagueId: league.id, error: updateError.message })
-      return NextResponse.json({ error: 'Could not start the tournament.' }, { status: 500 })
-    }
+    if (updateError) log.error('Tournament start update failed', { leagueId: league.id, error: updateError.message })
 
+    // Also after an error: a timed-out update may have been saved.
     if (!claimed) {
-      const { data: current } = await db
-        .from('leagues')
-        .select('status, settings')
-        .eq('id', league.id)
-        .maybeSingle()
+      const { data: current, error: currentError } = await readLeague()
       const currentSettings = (current?.settings ?? {}) as Record<string, unknown>
       if (current?.status !== 'active' || !currentSettings.tournament) {
         await reopenLobby()
+        if (updateError || currentError) {
+          if (currentError) log.error('Tournament re-read failed', { leagueId: league.id, error: currentError.message })
+          return NextResponse.json({ error: 'Could not start the tournament. Try again.' }, { status: 500 })
+        }
         return NextResponse.json({ error: 'Tournament state changed. Refresh and try again.' }, { status: 409 })
       }
       tournament = currentSettings.tournament as unknown as Tournament
@@ -155,7 +176,8 @@ export async function POST(request: NextRequest) {
   }
 
   // Lobbies started by older code may still be open on a reconcile retry.
-  await db.from('drafts').update({ status: 'completed' }).eq('id', league.draft_id).eq('status', 'setup')
+  const { error: lobbyError } = await db.from('drafts').update({ status: 'completed' }).eq('id', league.draft_id).eq('status', 'setup')
+  if (lobbyError) log.error('Tournament lobby could not be closed', { leagueId: league.id, error: lobbyError.message })
 
   return NextResponse.json({ success: true, alreadyStarted, convertedToSingle, leagueId: league.id })
-}
+})

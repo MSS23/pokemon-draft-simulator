@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase-server', () => ({
       const builder: Record<string, unknown> = {}
       builder.select = () => builder
       builder.eq = () => builder
-      builder.ilike = () => builder
+      builder.in = () => builder
       builder.is = (col: string, val: unknown) => {
         if (table === 'drafts') draftFilters.push(`${col}=${val}`)
         return builder

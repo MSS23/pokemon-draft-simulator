@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readLeagueRules, teraCaptainRulesSchema } from '@/lib/league-rules/schema'
-import { captainIneligibleReason, captainsHeadline, checkCaptains } from '@/lib/league-rules/tera-captains'
+import { canReplaceCaptain, captainIneligibleReason, captainsHeadline, captainWindow, checkCaptainChange, checkCaptains } from '@/lib/league-rules/tera-captains'
 import { setViolations } from '@/lib/league-rules/legality'
 
 // Smogon DCL style: two captains, 25 points or less combined; Terapagos may not be a captain.
@@ -101,5 +101,35 @@ describe('Tera legality in sets', () => {
   it('ignores Tera when the rule is off or the set has no Tera type', () => {
     expect(setViolations(readLeagueRules({}), set, false)).toEqual([])
     expect(setViolations(league, { ...set, teraType: '' }, false)).toEqual([])
+  })
+})
+
+describe('captains after the deadline', () => {
+  const late = { ...rules, declarationDeadline: '2026-12-01T00:00:00Z' }
+  const now = Date.parse('2026-12-02T00:00:00Z')
+
+  it('opens only the slots of captains that left', () => {
+    expect(captainWindow(late, roster, ['p1', 'gone'], Date.parse('2026-11-30T00:00:00Z')).state).toBe('open')
+    expect(captainWindow(late, roster, ['p1', 'gone'], now)).toEqual({ state: 'replace', kept: ['p1'], departed: ['gone'], slots: 1 })
+    expect(captainWindow(late, roster, ['p1', 'p2'], now).state).toBe('closed')
+    expect(captainWindow(late, roster, [], now).state).toBe('closed')
+    expect(captainWindow(late, [], ['p1', 'p2'], now).state).toBe('closed')
+  })
+
+  it('follows a captain count the commissioner changed after the declaration', () => {
+    expect(captainWindow({ ...late, captainsPerTeam: 1 }, roster, ['p1', 'gone'], now).state).toBe('closed')
+    expect(captainWindow({ ...late, captainsPerTeam: 3 }, roster, ['p1', 'gone'], now).slots).toBe(1)
+  })
+
+  it('can fill two slots one at a time, and the second stays open', () => {
+    const first = checkCaptainChange(late, roster, ['gone1', 'gone2'], ['p1'], now)
+    expect(first).toMatchObject({ errors: [], pickIds: ['p1', 'gone1'] })
+    expect(captainWindow(late, roster, first.pickIds, now)).toMatchObject({ state: 'replace', kept: ['p1'], slots: 1 })
+    expect(checkCaptainChange(late, roster, ['gone1', 'gone2'], ['p1', 'p2'], now)).toMatchObject({ errors: [], pickIds: ['p1', 'p2'] })
+  })
+
+  it('says when nobody fits next to the captains that stay', () => {
+    expect(canReplaceCaptain(late, roster, ['p1'])).toBe(true)
+    expect(canReplaceCaptain({ ...late, maxCombinedPoints: 20 }, roster, ['p1'])).toBe(false)
   })
 })

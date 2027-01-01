@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from 'react'
 import { Link2, MessageSquare, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { analytics } from '@/lib/analytics'
 
@@ -64,13 +65,9 @@ export function InviteShareButton({ draftId, roomCode, formatName, draftType, ma
     async (e: MouseEvent, channel: 'link' | 'discord') => {
       e.stopPropagation()
       const { url, text } = build()
-      try {
-        await navigator.clipboard.writeText(channel === 'link' ? url : text)
-        analytics.inviteCopied({ draftId, roomCode, channel })
-        notify.success(channel === 'link' ? 'Invite link copied' : 'Discord invite copied')
-      } catch {
-        notify.error('Could not copy', 'Copy the room code instead: ' + roomCode.toUpperCase())
-      }
+      if (!await copyText(channel === 'link' ? url : text, 'the invite')) return
+      analytics.inviteCopied({ draftId, roomCode, channel })
+      notify.success(channel === 'link' ? 'Invite link copied' : 'Discord invite copied')
     },
     [build, draftId, roomCode],
   )

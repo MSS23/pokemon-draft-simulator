@@ -207,6 +207,16 @@ describe('LeagueService', () => {
       expect(result).toBeNull()
     })
 
+    it.each([
+      ['a failed read', '57014', true], ['a dropped connection', '', true], ['no such league', 'PGRST116', false], ['a malformed id', '22P02', false],
+    ])('%s', async (_, code, throws) => {
+      const single = async () => ({ data: null, error: { code, message: 'x' } })
+      mockSupabase.from.mockReturnValue({ select: () => ({ eq: () => ({ single }) }) })
+      const read = LeagueService.getLeague('league-1')
+      if (throws) await expect(read).rejects.toThrow('Could not load this league. Try again.')
+      else expect(await read).toBeNull()
+    })
+
     it('should return league with teams when found', async () => {
       const leagueRow = {
         id: 'league-1',

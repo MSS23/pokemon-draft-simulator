@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createClerkSupabaseClientServer } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
 import { CLERK_SUPABASE_JWT_TEMPLATE } from '@/lib/clerk-supabase-template'
 
 // Needs the Clerk-authenticated server Supabase client. Node-only, never cached.
@@ -36,7 +37,7 @@ function decodeRole(jwt: string): string | null {
  * A `down` result while signed in is a P0 alert: writes are silently running in
  * a degraded auth state. We log at error level so Sentry captures it.
  */
-export async function GET() {
+export const GET = guarded('api/health/bridge', async () => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json(
@@ -95,4 +96,4 @@ export async function GET() {
       { status: 503, headers: { 'Cache-Control': 'no-store' } }
     )
   }
-}
+})

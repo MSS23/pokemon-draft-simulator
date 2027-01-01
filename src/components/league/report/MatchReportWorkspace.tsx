@@ -175,9 +175,9 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Games">
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Games">
         {games.map((g, i) => (
-          <Button key={i} role="tab" aria-selected={i === active} size="sm" variant={i === active ? 'default' : 'outline'} className="min-h-11 sm:min-h-8" onClick={() => setActive(i)}>
+          <Button key={i} aria-pressed={i === active} size="sm" variant={i === active ? 'default' : 'outline'} className="min-h-11 sm:min-h-8" onClick={() => setActive(i)}>
             Game {i + 1}{g.report.winner ? ` · ${names[g.report.winner]}` : ''}
           </Button>
         ))}

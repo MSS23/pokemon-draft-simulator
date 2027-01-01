@@ -80,6 +80,10 @@ export function getEnv(key: string, fallback: string = ''): string {
  */
 export function validateEnv(): { isValid: boolean; missing: string[] } {
   reportMissingServerEnv()
+  const unset = missingOptionalEnv()
+  if (env.app.isProduction && process.env.NEXT_PHASE !== 'phase-production-build' && unset.length > 0) {
+    log.warn(`Optional environment variables not set: ${unset.join(', ')}`)
+  }
 
   if (envResult.success) {
     return { isValid: true, missing: [] }
@@ -122,4 +126,16 @@ export function reportMissingServerEnv(): string[] {
     log.error(`Missing server environment variables: ${missing.join(', ')}`)
   }
   return missing
+}
+
+/**
+ * Settings the app runs without, each turning something off: shared rate limits (UPSTASH_*), deleting data
+ * when an account is removed in Clerk, error reports, feedback. Names go to the log and /api/monitoring only.
+ */
+export function missingOptionalEnv(): string[] {
+  if (typeof window !== 'undefined') return []
+  return [
+    'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'CLERK_WEBHOOK_SIGNING_SECRET',
+    'NEXT_PUBLIC_SENTRY_DSN', 'DISCORD_FEEDBACK_WEBHOOK_URL',
+  ].filter((key) => !process.env[key])
 }

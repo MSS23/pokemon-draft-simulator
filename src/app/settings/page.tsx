@@ -23,6 +23,7 @@ import { createLogger } from '@/lib/logger'
 import { COUNTRIES } from '@/lib/countries'
 import { deriveDisplayName, authUserNameSource } from '@/lib/display-name'
 import { profileSaveFields } from '@/lib/profile-save'
+import { readMyProfile } from '@/lib/my-profile'
 
 interface UserProfile {
   user_id: string
@@ -36,7 +37,13 @@ interface UserProfile {
   nationality: string | null
 }
 
+/** One form per account: another account never starts from this one's values. */
 export default function SettingsPage() {
+  const { user } = useAuth()
+  return <SettingsForm key={user?.id ?? 'signed-out'} />
+}
+
+function SettingsForm() {
   const router = useRouter()
   const { user, loading: authLoading } = useAuth()
   const clerk = useClerk()
@@ -44,6 +51,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [profileExists, setProfileExists] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
   const [notifications, setNotifications] = useState({
@@ -60,15 +68,19 @@ export default function SettingsPage() {
   const loadProfile = useCallback(async (userId: string) => {
     if (!supabase) return
 
-    const { data, error } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('user_id', userId)
-      // No row is the normal first-run state for a new Clerk account (406 with .single()).
-      .maybeSingle()
+    // No row is the normal first-run state for a new Clerk account.
+    const { data, error } = await readMyProfile(userId)
 
-    setProfileExists(!!data && !error)
-    if (data && !error) {
+    // A failed read is not a new account: the blank form would save over the real profile.
+    setLoadFailed(!!error)
+    if (error) {
+      createLogger('SettingsPage').error('Load profile error:', error)
+      setLoading(false)
+      return
+    }
+
+    setProfileExists(!!data)
+    if (data) {
       setProfile(data as unknown as UserProfile)
       const prefs = (data as Record<string, unknown>).preferences as Record<string, unknown> | null
       if (prefs) {
@@ -158,7 +170,7 @@ export default function SettingsPage() {
         <div className="min-h-[65dvh] p-4 flex items-center justify-center">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <h2 className="section-heading">Login Required</h2>
+              <h1 className="section-heading">Login Required</h1>
               <p className="text-sm text-muted-foreground">Sign in to manage your settings.</p>
             </CardHeader>
             <CardContent>
@@ -167,6 +179,18 @@ export default function SettingsPage() {
               </Button>
             </CardContent>
           </Card>
+        </div>
+      </SidebarLayout>
+    )
+  }
+
+  if (loadFailed) {
+    return (
+      <SidebarLayout>
+        <div className="page-reading space-y-4">
+          <h1 className="page-title">Settings</h1>
+          <p role="alert" className="text-sm text-muted-foreground">Could not load your profile. Nothing was changed.</p>
+          <Button onClick={() => { setLoading(true); loadProfile(user.id) }}>Try again</Button>
         </div>
       </SidebarLayout>
     )

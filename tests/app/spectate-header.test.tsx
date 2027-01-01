@@ -43,3 +43,20 @@ it('counts teams with a coach, not spectators or empty teams', () => {
   spectate('active', 1)
   expect(screen.getByText('2 participants')).toBeVisible()
 })
+
+it.each([
+  ['paused_at', { paused_at: '2026-01-01T10:00:00Z' }, {}],
+  ['the draft pause time (the lot row comes later)', { paused_at: null, updated_at: '2026-01-01T09:59:00Z' }, { turnPausedAt: '2026-01-01T10:00:00Z' }],
+])('a paused auction shows its lot with the time left, from %s', (_, lot, settings) => {
+  mocks.room.mockReturnValue({
+    connectionStatus: { status: 'connected' },
+    draftState: {
+      draft: { id: 'd', status: 'paused', format: 'auction', current_turn: 1, updated_at: new Date().toISOString(), settings },
+      auctions: [{ id: 'a', status: 'active', pokemon_name: 'garchomp', current_bidder: 'red', auction_end: '2026-01-01T10:00:17Z', ...lot }],
+      picks: [], teams: [{ id: 'red', name: 'Red', draft_order: 1 }], participants: [],
+    },
+  })
+  render(<QueryClientProvider client={new QueryClient()}><SpectateRoomPage /></QueryClientProvider>)
+  expect(screen.getByText('Paused with 17s left')).toBeVisible()
+  expect(screen.getByText(/bidding on/)).toHaveTextContent('Garchomp')
+})

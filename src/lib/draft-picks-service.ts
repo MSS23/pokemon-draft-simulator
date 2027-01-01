@@ -9,18 +9,11 @@ import { supabase } from './supabase'
 import { broadcastOnDraftChannel } from './draft-broadcast'
 import { teamIdForTurn } from '@/utils/draft'
 import { priceCapError, type PriceCap } from '@/lib/draft-feasibility'
-import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
-import { createFormatRulesEngine as createNewFormatRulesEngine } from '@/domain/rules'
-import { fetchPokemon } from '@/lib/pokemon-api'
-import type { DraftRow } from '@/types/supabase-helpers'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
 import type { DraftState } from './draft-service'
-import { normalizePokemonName } from '@/lib/csv-parser'
 
 const log = createLogger('DraftPicksService')
-
-type Draft = DraftRow
 
 /**
  * Send a broadcast event for a pick to all subscribers on the draft channel.
@@ -76,77 +69,6 @@ async function getUserTeamViaService(draftId: string, userId: string): Promise<s
   // in tests can intercept the call. Direct calls bypass class-level spies.
   const { DraftService } = await import('./draft-service')
   return DraftService.getUserTeam(draftId, userId)
-}
-
-/**
- * Validate a Pokemon pick against the draft's format rules
- */
-export async function validatePokemonInFormat(
-  draft: Draft,
-  pokemonId: string,
-  pokemonName: string,
-  proposedCost: number
-): Promise<{ isValid: boolean; reason?: string; validatedCost: number }> {
-  try {
-    if (draft.custom_format_id) {
-      const { data: customFormat, error } = await supabase
-        .from('custom_formats')
-        .select('pokemon_pricing')
-        .eq('id', draft.custom_format_id)
-        .single()
-      if (error || !customFormat) {
-        return { isValid: false, reason: 'Custom draft pool could not be loaded', validatedCost: proposedCost }
-      }
-
-      const normalizedName = normalizePokemonName(pokemonName)
-      const pricing = customFormat.pokemon_pricing || {}
-      const matchedEntry = Object.entries(pricing).find(([name]) => normalizePokemonName(name) === normalizedName)
-      if (!matchedEntry) {
-        return { isValid: false, reason: `${pokemonName} is not in this custom draft pool`, validatedCost: proposedCost }
-      }
-      return { isValid: true, validatedCost: matchedEntry[1] }
-    }
-
-    // Get format from draft settings
-    const formatId = draft.settings?.formatId || DEFAULT_FORMAT
-    const format = getFormatById(formatId)
-
-    if (!format) {
-      return {
-        isValid: false,
-        reason: `Invalid format: ${formatId}`,
-        validatedCost: proposedCost
-      }
-    }
-
-    // Fetch the Pokemon object to validate
-    const pokemon = await fetchPokemon(pokemonId)
-
-    // Use NEW format rules engine to validate (async)
-    const rulesEngine = await createNewFormatRulesEngine(format.id)
-    const validation = await rulesEngine.validatePokemon(pokemon)
-
-    if (!validation.isLegal) {
-      return {
-        isValid: false,
-        reason: validation.reason,
-        validatedCost: proposedCost
-      }
-    }
-
-    // Return validated cost from format rules
-    return {
-      isValid: true,
-      validatedCost: validation.cost
-    }
-  } catch (error) {
-    log.error('Error validating Pokemon in format:', error)
-    return {
-      isValid: false,
-      reason: 'Failed to validate Pokemon against format rules',
-      validatedCost: proposedCost
-    }
-  }
 }
 
 /**
@@ -337,23 +259,6 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
     nextTurn,
     isComplete: result.isComplete as boolean
   }
-}
-
-export async function makeProxyPick(draftId: string, hostUserId: string, targetTeamId: string, pokemonId: string, pokemonName: string, cost: number): Promise<void> {
-  // Validate format rules for proxy pick too
-  const draftState = await getDraftStateLazy(draftId)
-  if (!draftState) {
-    throw new Error('Draft not found')
-  }
-
-  const formatValidation = await validatePokemonInFormat(draftState.draft, pokemonId, pokemonName, cost)
-  if (!formatValidation.isValid) {
-    throw new Error(formatValidation.reason || 'Pokemon is not legal in this format')
-  }
-
-  // For production Supabase implementation - verify host permissions and make pick for target team
-  // This would need to be implemented when moving beyond demo mode
-  throw new Error('Proxy picking not yet implemented for production mode')
 }
 
 export async function validateUserTeam(draftId: string, userId: string, teamId: string): Promise<boolean> {

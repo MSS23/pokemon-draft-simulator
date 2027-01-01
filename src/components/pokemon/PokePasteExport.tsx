@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Download, Copy, Check, FileText } from 'lucide-react'
 import { teamToPokePaste, toBasicPokePasteTemplate, type PokemonSet } from '@/lib/pokepaste-parser'
+import { notify } from '@/lib/notifications'
 import { formatPokemonName } from '@/utils/pokemon'
 
 interface PokePasteExportProps {
@@ -28,6 +29,7 @@ interface PokePasteExportProps {
 export function PokePasteExport({ teamName, pokemon, sets, embedded = false }: PokePasteExportProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const textRef = useRef<HTMLTextAreaElement>(null)
 
   const pokePasteText = useMemo(() => {
     if (sets && sets.length > 0) {
@@ -42,19 +44,17 @@ export function PokePasteExport({ teamName, pokemon, sets, embedded = false }: P
   const handleCopy = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(pokePasteText)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
     } catch {
-      // Fallback for older browsers
-      const textarea = document.createElement('textarea')
-      textarea.value = pokePasteText
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textarea)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      // Older browsers and http. The selection stays, so a refusal leaves the text ready to copy by hand.
+      textRef.current?.focus()
+      textRef.current?.select()
+      if (!document.execCommand?.('copy')) {
+        notify.error('Could not copy the team', 'The text is selected. Copy it by hand.', { duration: 20000 })
+        return
+      }
     }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }, [pokePasteText])
 
   const handleDownload = useCallback(() => {
@@ -84,6 +84,7 @@ export function PokePasteExport({ teamName, pokemon, sets, embedded = false }: P
     )}
 
     <Textarea
+      ref={textRef}
       value={pokePasteText}
       readOnly
       rows={Math.min(20, pokePasteText.split('\n').length + 1)}

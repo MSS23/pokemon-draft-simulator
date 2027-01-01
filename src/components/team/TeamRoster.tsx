@@ -6,9 +6,9 @@ import { Badge } from '@/components/ui/badge'
 import { Crown, User, Layers, Grid2x2 } from 'lucide-react'
 import { Pokemon, TierDefinition } from '@/types'
 import { cn } from '@/lib/utils'
-import { formatPokemonName, getPokemonAnimatedUrl, getTypeColor, advancePokemonImage } from '@/utils/pokemon'
+import { formatPokemonName, getPokemonAnimatedUrl, getTypeColor, getTypeTextColor, advancePokemonImage } from '@/utils/pokemon'
 import { PokeballIcon } from '@/components/ui/pokeball-icon'
-import { getTeamColor } from '@/utils/team-colors'
+import { getTeamColor, readableTextColor } from '@/utils/team-colors'
 import { getPokemonTier, getTierUsage } from '@/lib/tier-utils'
 import RosterCardStack from './RosterCardStack'
 import { usePokemonIndexById } from '@/hooks/usePokemon'
@@ -196,8 +196,8 @@ const TeamRoster = memo(function TeamRoster({
                   )}
                   {tier && (
                     <span
-                      className="absolute -top-1 -right-1 text-[8px] font-bold w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shadow-sm"
-                      style={{ backgroundColor: tier.color }}
+                      className="absolute -top-1 -right-1 text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center shadow-sm"
+                      style={{ backgroundColor: tier.color, color: readableTextColor(tier.color) }}
                     >
                       {tier.name}
                     </span>
@@ -205,8 +205,8 @@ const TeamRoster = memo(function TeamRoster({
                   {/* Cost badge */}
                   {!tier && pokemon.paid !== null && (
                     <span
-                      className="absolute -top-1 -right-1 text-[7px] font-bold px-1 py-0.5 rounded-full text-white shadow-sm leading-none"
-                      style={{ backgroundColor: primaryColor }}
+                      className="absolute -top-1 -right-1 text-[10px] font-bold px-1 py-0.5 rounded-full shadow-sm leading-none"
+                      style={{ backgroundColor: primaryColor, color: getTypeTextColor(pokemon.types[0]?.name || 'normal') }}
                     >
                       {pokemon.paid}
                     </span>

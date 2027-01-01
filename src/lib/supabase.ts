@@ -1100,6 +1100,30 @@ export type Database = {
         }
         Relationships: []
       }
+      dropped_picks: {
+        Row: {
+          id: string
+          draft_id: string
+          team_id: string
+          pokemon_id: string
+          pokemon_name: string
+          cost: number
+          dropped_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      auto_draft_opt_ins: {
+        Row: {
+          participant_id: string
+          draft_id: string
+          created_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       match_pokemon_kos: {
         Row: {
           id: string
@@ -1113,6 +1137,8 @@ export type Database = {
           scorer_pick_id: string | null
           scorer_team_id: string | null
           turn_number: number | null
+          dropped_pick_id?: string | null
+          dropped_scorer_pick_id?: string | null
           recorded_by: string | null
           team_id?: string | null
           pokemon_name?: string | null
@@ -1131,6 +1157,8 @@ export type Database = {
           scorer_pick_id?: string | null
           scorer_team_id?: string | null
           turn_number?: number | null
+          dropped_pick_id?: string | null
+          dropped_scorer_pick_id?: string | null
           recorded_by?: string | null
           team_id?: string | null
           pokemon_name?: string | null
@@ -1149,6 +1177,8 @@ export type Database = {
           scorer_pick_id?: string | null
           scorer_team_id?: string | null
           turn_number?: number | null
+          dropped_pick_id?: string | null
+          dropped_scorer_pick_id?: string | null
           recorded_by?: string | null
           team_id?: string | null
           pokemon_name?: string | null
@@ -1187,6 +1217,7 @@ export type Database = {
           death_match_id: string | null
           death_date: string | null
           death_details: Record<string, unknown> | null
+          dropped_pick_id?: string | null
           notes: string | null
           created_at: string
           updated_at: string
@@ -1205,6 +1236,7 @@ export type Database = {
           death_match_id?: string | null
           death_date?: string | null
           death_details?: Record<string, unknown> | null
+          dropped_pick_id?: string | null
           notes?: string | null
           created_at?: string
           updated_at?: string
@@ -1223,6 +1255,7 @@ export type Database = {
           death_match_id?: string | null
           death_date?: string | null
           death_details?: Record<string, unknown> | null
+          dropped_pick_id?: string | null
           notes?: string | null
           created_at?: string
           updated_at?: string
@@ -1532,6 +1565,10 @@ export type Database = {
       }
     }
     Functions: {
+      get_my_profile: {
+        Args: Record<string, never>
+        Returns: Database['public']['Tables']['user_profiles']['Row'][]
+      }
       discord_claim_post_key: {
         Args: { p_draft_id: string; p_key: string; p_keep?: number }
         Returns: boolean

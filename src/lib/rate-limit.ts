@@ -9,23 +9,22 @@ import { NextResponse, type NextRequest } from 'next/server'
 // ============================================================================
 
 export class InMemoryRateLimiter {
-  private requests = new Map<string, number[]>()
+  private requests = new Map<string, { timestamps: number[]; windowMs: number }>()
 
   isAllowed(key: string, limit: number, windowMs: number): boolean {
     const now = Date.now()
-    const timestamps = this.requests.get(key) || []
+    const timestamps = this.requests.get(key)?.timestamps ?? []
     const validTimestamps = timestamps.filter(t => now - t < windowMs)
 
     if (validTimestamps.length >= limit) return false
 
     validTimestamps.push(now)
-    this.requests.set(key, validTimestamps)
+    this.requests.set(key, { timestamps: validTimestamps, windowMs })
 
     if (this.requests.size > 10000) {
-      for (const [entryKey, entryTimestamps] of this.requests) {
-        const valid = entryTimestamps.filter(t => now - t < windowMs)
-        if (valid.length === 0) this.requests.delete(entryKey)
-        else this.requests.set(entryKey, valid)
+      // Each entry by its own window: this call's may be a minute, the entry's an hour.
+      for (const [entryKey, entry] of this.requests) {
+        if (entry.timestamps.every(t => now - t >= entry.windowMs)) this.requests.delete(entryKey)
       }
     }
     return true

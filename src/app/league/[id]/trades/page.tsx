@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
 import { formatLeagueTime, formatTradeDeadline, leagueTradeWindow, leagueTimeZone, tradeEffectCopy, zoned } from '@/lib/trade-deadline'
 import { countdown, needsReview, readTradeReview, reviewState, rosterRules, tradeImpact, type TradeReview, type TradeSide } from '@/lib/trade-rules'
+import { useLeagueNudges } from '@/components/league/trades/useLeagueNudges'
 import { EMPTY_OFFER, TradeBuilder, TradeCheck, type OfferDraft, type TradeTeam } from '@/components/league/trades/TradeBuilder'
 import { TradeReviewStatus } from '@/components/league/trades/TradeReviewStatus'
 import { TradeTimeline, tradeOutcome } from '@/components/league/trades/TradeTimeline'
@@ -238,7 +239,7 @@ export default function TradesPage() {
     LeagueService.getLeagueSettings(leagueId).then(setSettings).catch(err => log.warn('Settings refresh failed', err))
   }, [leagueId, userTeamId, refreshRosters, loadTrades])
 
-  // A weekly run or a trade settled by the cron sends no nudge, so coming back to the page refreshes too.
+  // A nudge can be missed while the tab sleeps, so coming back to the page refreshes too.
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') refreshPage() }
     window.addEventListener('focus', onReturn)
@@ -255,19 +256,8 @@ export default function TradesPage() {
     return () => clearInterval(timer)
   }, [])
 
-  // Real-time nudges: any trade, or a free agent claim (WaiverService)
-  useEffect(() => {
-    if (!supabase || !leagueId) return
-
-    // private: true — gated by realtime.messages RLS (migration 029):
-    // league team owners + commissioner only.
-    const channel = supabase.channel(`league-trades:${leagueId}`, { config: { private: true } })
-    channel
-      .on('broadcast', { event: 'trade_update' }, refreshPage)
-      .subscribe()
-
-    return () => { channel.unsubscribe() }
-  }, [leagueId, refreshPage])
+  // Any trade or free agent claim, the cron's included
+  useLeagueNudges(leagueId, user?.id, refreshPage)
 
   const teamColorMap = useMemo(() => {
     if (!league) return new Map<string, { bg: string; border: string; badge: string }>()
@@ -501,13 +491,14 @@ export default function TradesPage() {
   }, [allPicks])
 
   if (isLoading) return <LoadingScreen title="Loading Trade Center..." description="Fetching trade data." />
-  if (loadFailed) return (
+  if (loadFailed) return <>
+    <h1 className="sr-only">Trades</h1>
     <LeagueLoadError
       leagueId={leagueId}
       message="Could not load trades."
       retry={() => window.location.reload()}
     />
-  )
+  </>
   if (!league) return null
 
   const pendingCount = pendingIncoming.length + pendingOutgoing.length + pendingCommissioner.length
@@ -552,7 +543,6 @@ export default function TradesPage() {
         myTeamId={userTeamId}
       />
       <div className="page-wide">
-        <h1 className="sr-only">Trades</h1>
         <section aria-label="Trade week" className="mb-4 rounded-xl border bg-card px-3 py-2">
           <div className="flex flex-wrap items-center gap-x-2">
             <select id="trade-week" name="trade-week" aria-label="Trade week" value={tradeWeek} onChange={e => setWeekChoice(Number(e.target.value))}
@@ -636,7 +626,7 @@ export default function TradesPage() {
             {/* Open trades visible to all */}
             {allPendingTrades.length > 0 && (
               <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">Open trades</h3>
+                <h2 className="text-sm font-medium text-muted-foreground mb-2">Open trades</h2>
                 <div className="space-y-3">
                   {allPendingTrades.map(trade => (
                     <TradeCard
@@ -650,7 +640,7 @@ export default function TradesPage() {
                             variant="outline"
                             disabled={!!closed}
                             onClick={() => handleStartHijack(trade)}
-                            className="text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                            className="text-amber-700 dark:text-amber-400 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/20"
                           >
                             <Swords className="h-4 w-4 mr-1" />
                             Compete
@@ -716,10 +706,10 @@ export default function TradesPage() {
             {/* Incoming trades */}
             {pendingIncoming.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-sm font-medium flex items-center gap-2">
+                <h2 className="text-sm font-medium flex items-center gap-2">
                   <Inbox className="h-4 w-4" />
                   Incoming trades
-                </h3>
+                </h2>
                 {pendingIncoming.map(trade => {
                   const impact = impactOf(trade)
                   return (
@@ -840,10 +830,10 @@ export default function TradesPage() {
             {/* Outgoing trades */}
             {pendingOutgoing.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-sm font-medium flex items-center gap-2">
+                <h2 className="text-sm font-medium flex items-center gap-2">
                   <Send className="h-4 w-4" />
                   Outgoing trades
-                </h3>
+                </h2>
                 {pendingOutgoing.map(trade => (
                   <TradeCard
                     key={trade.id}
@@ -866,10 +856,10 @@ export default function TradesPage() {
             {/* Commissioner approval */}
             {pendingCommissioner.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-sm font-medium flex items-center gap-2">
+                <h2 className="text-sm font-medium flex items-center gap-2">
                   <Shield className="h-4 w-4" />
                   Agreed, awaiting commissioner
-                </h3>
+                </h2>
                 {pendingCommissioner.map(trade => (
                   <TradeCard
                     key={trade.id}

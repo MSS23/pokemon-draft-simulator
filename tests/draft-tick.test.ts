@@ -93,6 +93,29 @@ describe('processDraftTick', () => {
     expect(res.action).toBe('not_active')
   })
 
+  it('throws when the draft cannot be read, so the cron and the client know the tick failed', async () => {
+    dbConfig.tables.drafts = [{ data: null, error: { message: 'connection refused' } }]
+    await expect(processDraftTick('draft-1')).rejects.toThrow('connection refused')
+  })
+
+  it('a draft that is gone is simply not active', async () => {
+    dbConfig.tables.drafts = [{ data: null, error: { message: 'no rows', code: 'PGRST116' } as { message: string } }]
+    expect((await processDraftTick('draft-1')).action).toBe('not_active')
+  })
+
+  it('never skips a nomination when the live lot could not be read', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ format: 'auction' }) }]
+    dbConfig.tables.auctions = [{ data: null, error: { message: 'connection refused' } }]
+    await expect(processDraftTick('draft-1')).rejects.toThrow('connection refused')
+    expect(dbConfig.rpcCalls).toEqual([])
+  })
+
+  it('throws when the teams cannot be counted', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake() }]
+    dbConfig.tables.teams = [{ error: { message: 'connection refused' } }]
+    await expect(processDraftTick('draft-1')).rejects.toThrow('connection refused')
+  })
+
   it('never auto-skips a paused draft even when its clock has run out (L3)', async () => {
     dbConfig.tables.drafts = [{ data: { ...activeSnake(), status: 'paused', settings: { timeLimit: 60, pausedRemainingSeconds: 12 } } }]
     const res = await processDraftTick('draft-1')
@@ -339,6 +362,11 @@ describe('processDraftTick', () => {
       system_autopick_best: { data: { success: false, error: 'Turn has changed' } },
       system_advance_turn: { data: { success: true, skipped: false, reason: 'Turn already advanced' } },
     })).toEqual({ draftId: 'draft-1', action: 'none', detail: 'Turn already advanced' })
+    // The other tick made the last pick and finished the draft: nothing to report as an error either.
+    expect(await tick({
+      system_autopick_best: { data: { success: false, error: 'Draft is not active' } },
+      system_advance_turn: { data: { success: true, skipped: false, reason: 'Draft is not active' } },
+    })).toEqual({ draftId: 'draft-1', action: 'none', detail: 'Draft is not active' })
   })
 
   it.each([
@@ -629,6 +657,18 @@ describe('processDraftTick: league rules (quiet hours, penalty, skip + make-up, 
     const res = await processDraftTick('draft-1')
     expect(res).toEqual({ draftId: 'draft-1', action: 'auto_picked', reason: 'auto_draft', detail: 'Charizard-Mega-X', source: 'queue', turn: 3, teamId: 'team-1', pokemonId: '10034', participantId: 'part-1', publicAction })
     expect(dbConfig.rpcArgs?.system_make_pick).toMatchObject({ p_pokemon_id: '10034', p_expected_turn: 3 })
+  })
+
+  it('reads the private opt-in rows once the participants column is no longer used (migration 069)', async () => {
+    dbConfig.tables.drafts = [{ data: activeSnake({ turn_started_at: new Date().toISOString() }) }]
+    dbConfig.tables.teams = [{ count: 4 }, { data: { budget_remaining: 100 } }]
+    dbConfig.tables.participants = [{ data: [{ id: 'part-1', auto_draft: false }, { id: 'part-2', auto_draft: false }] }]
+    dbConfig.tables.auto_draft_opt_ins = [{ data: [{ participant_id: 'part-1' }] }]
+    dbConfig.tables.wishlist_items = [{ data: [{ participant_id: 'part-1', pokemon_id: '6', pokemon_name: 'Charizard', cost: 30, priority: 1 }] }]
+    dbConfig.tables.picks = [{ data: [] }]
+    dbConfig.rpc.get_current_team_id = { data: 'team-1' }
+    dbConfig.rpc.system_make_pick = { data: { success: true } }
+    expect(await processDraftTick('draft-1')).toMatchObject({ action: 'auto_picked', reason: 'auto_draft', participantId: 'part-1' })
   })
 
   it('auto-draft also works on untimed drafts and is a no-op when nobody opted in', async () => {

@@ -31,26 +31,13 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
-import { getTeamColor } from '@/lib/team-colors'
-import { buildTeamColorMap } from '@/utils/team-colors'
+import { buildTeamColorMap, getTeamColor, type TeamColorSet } from '@/utils/team-colors'
 import { VsBanner } from '@/components/league/VsBanner'
+import { KoLine, type KOEvent } from '@/components/league/KoLine'
 import type { League, Match, Team, Pick } from '@/types'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('MatchScorePage')
-
-interface KOEvent {
-  id: string
-  scorerPickId: string | null
-  scorerTeamId: string | null
-  victimPickId: string | null
-  victimTeamId: string | null
-  victimPokemonId: string
-  victimPokemonName: string | null
-  turnNumber: number | null
-  recordedBy: string | null
-  createdAt: string
-}
 
 export default function MatchScorePage() {
   const params = useParams()
@@ -102,14 +89,16 @@ export default function MatchScorePage() {
           .select('*')
           .eq('id', matchId)
           .single()
-        if (mErr || !m) { leaveUnreadable(`/league/${leagueId}`); return }
+        if (mErr && mErr.code !== 'PGRST116') throw new Error('Could not load this match. Try again.')
+        if (!m) { leaveUnreadable(`/league/${leagueId}`); return }
 
         // Cross-conference opponents are not in this league's team list —
         // fetch the team row directly instead of redirecting.
         const resolveTeam = async (teamId: string) => {
           const found = leagueData.teams.find(t => t.id === teamId)
           if (found) return found
-          const { data: row } = await supabase!.from('teams').select('*').eq('id', teamId).single()
+          const { data: row, error: teamError } = await supabase!.from('teams').select('*').eq('id', teamId).maybeSingle()
+          if (teamError) throw new Error('Could not load this match. Try again.')
           return row ? mapTeamRowFull(row) : null
         }
         const [home, away] = await Promise.all([
@@ -141,11 +130,13 @@ export default function MatchScorePage() {
           })
         }
 
-        const { data: pickRows } = await supabase
+        const { data: pickRows, error: picksError } = await supabase
           .from('picks')
           .select('*')
           .in('team_id', [home.id, away.id])
           .order('pick_order', { ascending: true })
+
+        if (picksError) throw new Error('Could not load this match. Try again.')
 
         const allPicks: Pick[] = (pickRows ?? []).map(p => ({
           id: p.id,
@@ -207,8 +198,8 @@ export default function MatchScorePage() {
     if (!match) return { home: 0, away: 0 }
     let home = 0, away = 0
     for (const ev of events) {
-      if (ev.scorerTeamId === match.homeTeamId) home++
-      else if (ev.scorerTeamId === match.awayTeamId) away++
+      if (ev.scorerTeamId === match.homeTeamId) home += ev.koCount
+      else if (ev.scorerTeamId === match.awayTeamId) away += ev.koCount
     }
     return { home, away }
   }, [events, match])
@@ -354,10 +345,13 @@ export default function MatchScorePage() {
           <CardContent className="pt-6">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="h-5 w-5 text-destructive" />
-              <h2 className="section-heading">Couldn&apos;t load match</h2>
+              <h1 className="section-heading">Couldn&apos;t load match</h1>
             </div>
             <p className="text-sm text-muted-foreground mb-4">{error}</p>
-            <Button onClick={() => router.push(`/league/${leagueId}`)}>Back to league</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => window.location.reload()}>Try again</Button>
+              <Button variant="outline" onClick={() => router.push(`/league/${leagueId}`)}>Back to league</Button>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -365,15 +359,13 @@ export default function MatchScorePage() {
   }
   if (!match || !league) return null
 
-  const homeColor = getTeamColor({ id: match.homeTeamId })
-  const awayColor = getTeamColor({ id: match.awayTeamId })
   // A match can be finalized by the commissioner without a KO log.
   const finished = match.status === 'completed'
   const displayed = finished ? { home: match.homeScore, away: match.awayScore } : score
   const colors = buildTeamColorMap(league.teams.map(t => t.id))
-  const bannerSide = (team: Team) => ({ name: team.name, color: colors.get(team.id)?.hex ?? '#3b82f6' })
-  const myKOs = events.filter(e => e.scorerTeamId === userTeamId).length
-  const oppKOs = events.length - myKOs - events.filter(e => e.scorerTeamId === null).length
+  const colorOf = (teamId: string) => colors.get(teamId) ?? getTeamColor(0)
+  const bannerSide = (team: Team) => ({ name: team.name, color: colorOf(team.id).hex })
+  const [myKOs, oppKOs] = userTeamId === match.homeTeamId ? [score.home, score.away] : [score.away, score.home]
 
   return (
     <div className="min-h-screen bg-background">
@@ -420,7 +412,7 @@ export default function MatchScorePage() {
             label="Home"
             team={match.homeTeam}
             picks={homePicks}
-            color={homeColor}
+            color={colorOf(match.homeTeamId)}
             events={events}
             activeScorerPickId={activeScorerPickId}
             onPickClick={handlePickClick}
@@ -430,7 +422,7 @@ export default function MatchScorePage() {
             label="Away"
             team={match.awayTeam}
             picks={awayPicks}
-            color={awayColor}
+            color={colorOf(match.awayTeamId)}
             events={events}
             activeScorerPickId={activeScorerPickId}
             onPickClick={handlePickClick}
@@ -442,7 +434,7 @@ export default function MatchScorePage() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-bold uppercase tracking-[0.18em] text-foreground/80">KO Log</h3>
+              <h2 className="text-sm font-bold uppercase tracking-[0.18em] text-foreground/80">KO Log</h2>
               <span className="text-xs text-muted-foreground">
                 {events.length} {events.length === 1 ? 'event' : 'events'}
                 {canEdit && userTeamId && (
@@ -457,11 +449,6 @@ export default function MatchScorePage() {
             ) : (
               <ul className="space-y-1.5">
                 {events.map((ev, idx) => {
-                  const scorer = picks.find(p => p.id === ev.scorerPickId)
-                  const victim = picks.find(p => p.id === ev.victimPickId)
-                  const scorerColor = ev.scorerTeamId
-                    ? getTeamColor({ id: ev.scorerTeamId })
-                    : getTeamColor({ id: 'unknown' })
                   const canUndo = !finished && canEdit && (ev.recordedBy === currentUserId || isCommissioner)
                   return (
                     <li
@@ -471,36 +458,7 @@ export default function MatchScorePage() {
                       <span className="font-mono text-[10px] text-muted-foreground w-6 shrink-0">
                         {idx + 1}.
                       </span>
-                      {scorer && (
-                        <Image
-                          src={getPokemonSpriteUrl(scorer.pokemonId)}
-                          alt={scorer.pokemonName}
-                          width={28}
-                          height={28}
-                          unoptimized
-                          className="h-7 w-7 object-contain shrink-0"
-                        />
-                      )}
-                      <span
-                        className="font-semibold text-sm truncate"
-                        style={{ color: scorerColor.base }}
-                      >
-                        {scorer ? formatPokemonName(scorer.pokemonName) : '—'}
-                      </span>
-                      <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
-                      {victim && (
-                        <Image
-                          src={getPokemonSpriteUrl(victim.pokemonId)}
-                          alt={victim.pokemonName}
-                          width={28}
-                          height={28}
-                          unoptimized
-                          className="h-7 w-7 object-contain shrink-0"
-                        />
-                      )}
-                      <span className="font-semibold text-sm truncate flex-1">
-                        {formatPokemonName(victim?.pokemonName ?? ev.victimPokemonName ?? '—')}
-                      </span>
+                      <KoLine event={ev} scorerClassName={ev.scorerTeamId ? colorOf(ev.scorerTeamId).text : undefined} />
                       {canUndo && (
                         <Button
                           size="sm"
@@ -530,7 +488,7 @@ function RosterColumn({
   label: string
   team: Team
   picks: Pick[]
-  color: ReturnType<typeof getTeamColor>
+  color: TeamColorSet
   events: KOEvent[]
   activeScorerPickId: string | null
   onPickClick: (p: Pick) => void
@@ -540,13 +498,13 @@ function RosterColumn({
   const offense = useMemo(() => {
     const m = new Map<string, number>()
     events.forEach(e => {
-      if (e.scorerPickId) m.set(e.scorerPickId, (m.get(e.scorerPickId) ?? 0) + 1)
+      if (e.scorerPickId) m.set(e.scorerPickId, (m.get(e.scorerPickId) ?? 0) + e.koCount)
     })
     return m
   }, [events])
   const defense = useMemo(() => {
     const m = new Map<string, number>()
-    events.forEach(e => { if (e.victimPickId) m.set(e.victimPickId, (m.get(e.victimPickId) ?? 0) + 1) })
+    events.forEach(e => { if (e.victimPickId) m.set(e.victimPickId, (m.get(e.victimPickId) ?? 0) + e.koCount) })
     return m
   }, [events])
 
@@ -554,18 +512,18 @@ function RosterColumn({
     <div
       className="rounded-xl border-2 p-3"
       style={{
-        borderColor: `rgb(${color.rgb} / 0.35)`,
-        background: `linear-gradient(180deg, rgb(${color.rgb} / 0.05) 0%, transparent 100%)`,
+        borderColor: `${color.hex}59`,
+        background: `linear-gradient(180deg, ${color.hex}0d 0%, transparent 100%)`,
       }}
     >
       <div className="flex items-center justify-between gap-1 mb-2">
         <div className="min-w-0">
-          <div className="text-[10px] uppercase tracking-[0.22em] font-bold" style={{ color: color.base }}>
+          <div className={cn('text-[10px] uppercase tracking-[0.22em] font-bold', color.text)}>
             {label}
           </div>
           <div className="font-bold text-sm truncate">{team.name}</div>
         </div>
-        <Badge variant="outline" className="text-[10px]" style={{ borderColor: color.base, color: color.base }}>
+        <Badge variant="outline" className={cn('text-[10px]', color.text)} style={{ borderColor: color.hex }}>
           {picks.length} mons
         </Badge>
       </div>
@@ -588,12 +546,11 @@ function RosterColumn({
                   ? 'border-primary bg-primary/10 ring-2 ring-primary shadow-md scale-[1.03]'
                   : 'border-border/70 hover:border-border hover:bg-muted/40 active:scale-[0.98]'
               )}
-              aria-label={`${p.pokemonName}, ${scored} KOs scored, ${fainted} times fainted`}
               aria-pressed={isActive}
             >
               <Image
                 src={getPokemonSpriteUrl(p.pokemonId)}
-                alt={p.pokemonName}
+                alt=""
                 width={56}
                 height={56}
                 unoptimized
@@ -605,8 +562,7 @@ function RosterColumn({
               <div className="flex items-center gap-1.5">
                 {scored > 0 && (
                   <span
-                    className="text-[10px] font-bold px-1.5 py-0.5 rounded"
-                    style={{ background: `rgb(${color.rgb} / 0.2)`, color: color.base }}
+                    className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded', color.badge)}
                     title={`${scored} KOs scored`}
                   >
                     {scored} KO
@@ -614,10 +570,10 @@ function RosterColumn({
                 )}
                 {fainted > 0 && (
                   <span
-                    className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-600 dark:text-red-400"
+                    className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-500/15 text-red-700 dark:text-red-400"
                     title={`Fainted ${fainted} times`}
                   >
-                    -{fainted}
+                    -{fainted}<span className="sr-only"> fainted</span>
                   </span>
                 )}
               </div>

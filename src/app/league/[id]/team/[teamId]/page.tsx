@@ -145,7 +145,7 @@ export default function TeamDetailPage() {
         .eq('id', teamId)
         .single()
 
-      if (teamError) throw teamError
+      if (teamError) throw teamError.code === 'PGRST116' ? new Error('Team not found') : teamError
       const mappedTeam = mapTeamRowFull(teamData as Parameters<typeof mapTeamRowFull>[0])
       setTeam(mappedTeam)
 
@@ -358,11 +358,12 @@ export default function TeamDetailPage() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
           <CardHeader>
-            <CardTitle>Error</CardTitle>
+            <CardTitle><h1>Could not open this team</h1></CardTitle>
             <CardDescription>{error || 'Team not found'}</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push(`/league/${leagueId}`)} className="w-full">
+          <CardContent className="space-y-2">
+            {error !== 'Team not found' && <Button onClick={() => void loadTeamData()} className="w-full">Try again</Button>}
+            <Button variant="outline" onClick={() => router.push(`/league/${leagueId}`)} className="w-full">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to League
             </Button>
@@ -373,9 +374,9 @@ export default function TeamDetailPage() {
   }
 
   const getFormColor = (formType: string) => {
-    if (formType === 'hot') return 'text-red-500 dark:text-red-400'
-    if (formType === 'cold') return 'text-blue-500 dark:text-blue-400'
-    return 'text-gray-500 dark:text-gray-400'
+    if (formType === 'hot') return 'text-red-700 dark:text-red-400'
+    if (formType === 'cold') return 'text-blue-700 dark:text-blue-400'
+    return 'text-muted-foreground'
   }
 
   const buildHref = `/league/${leagueId}/prep?tab=build&team=${teamId}${nextMatch ? `&opponent=${nextMatch.opponentId}` : ''}`
@@ -459,7 +460,7 @@ export default function TeamDetailPage() {
                     <div key={`unmatched-${i}`} className="p-3 rounded-lg bg-muted/30 border border-dashed text-xs opacity-70">
                       <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                         <span className="font-semibold text-sm">{set.name}</span>
-                        <Badge variant="outline" className="text-[10px] h-4 text-amber-600 border-amber-300 dark:text-amber-400 dark:border-amber-700">
+                        <Badge variant="outline" className="text-[10px] h-4 text-amber-700 border-amber-300 dark:text-amber-400 dark:border-amber-700">
                           Not on team
                         </Badge>
                         {set.item && (
@@ -496,6 +497,7 @@ export default function TeamDetailPage() {
         <LeagueNav settings={league.settings} leagueName={league.name} currentWeek={league.currentWeek} totalWeeks={league.totalWeeks}
           teamCount={league.teams.length} myTeamId={league.teams.find(t => !!viewerId && t.ownerId === viewerId)?.id} />
       )}
+      {!league && <h1 className="sr-only">{team.name}</h1>}
       <div className="page-wide">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
@@ -662,7 +664,7 @@ export default function TeamDetailPage() {
               {/* Strengths */}
               {analysis.strengths.length > 0 && (
                 <div>
-                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-green-600 dark:text-green-400">
+                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-green-700 dark:text-green-400">
                     <TrendingUp className="h-4 w-4" />
                     Strengths
                   </h3>
@@ -680,7 +682,7 @@ export default function TeamDetailPage() {
               {/* Weaknesses */}
               {analysis.weaknesses.length > 0 && (
                 <div>
-                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <h3 className="font-semibold mb-2 flex items-center gap-2 text-red-700 dark:text-red-400">
                     <TrendingDown className="h-4 w-4" />
                     Weaknesses
                   </h3>
@@ -776,13 +778,13 @@ export default function TeamDetailPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">Point Differential</span>
-                    <span className={`font-semibold ${stats.pointDifferential >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                    <span className={`font-semibold ${stats.pointDifferential >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                       {stats.pointDifferential > 0 ? '+' : ''}{stats.pointDifferential}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-sm text-muted-foreground">Avg Differential/Match</span>
-                    <span className={`font-semibold ${stats.avgPointDifferential >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                    <span className={`font-semibold ${stats.avgPointDifferential >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
                       {stats.avgPointDifferential > 0 ? '+' : ''}{stats.avgPointDifferential.toFixed(2)}
                     </span>
                   </div>

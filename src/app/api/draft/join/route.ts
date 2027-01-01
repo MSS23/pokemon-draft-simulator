@@ -5,9 +5,12 @@ import { createServiceRoleClient } from '@/lib/supabase-server'
 import { validateName } from '@/lib/profanity'
 import { deriveDisplayName } from '@/lib/display-name'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
+import { withTimeout } from '@/lib/with-timeout'
 import { getFormatById } from '@/lib/formats'
 import { isPasswordAttemptBlocked, recordPasswordFailure } from '@/lib/password-attempt-limit'
 import { afterResponse, announceLobbyJoin } from '@/lib/discord-dispatch'
+import { roomCodes } from '@/lib/room-utils'
 
 const log = createLogger('api/draft/join')
 
@@ -36,7 +39,7 @@ interface JoinDraftBody {
  * joining it (the POST below already lets them join). Service role, minimal
  * non-sensitive fields only.
  */
-export async function GET(request: NextRequest) {
+export const GET = guarded('api/draft/join', async (request: NextRequest) => {
   const roomCode = request.nextUrl.searchParams.get('roomCode')?.trim().toLowerCase()
   if (!roomCode || !/^[a-z0-9]{6}$/.test(roomCode)) {
     return NextResponse.json({ error: 'Enter a valid 6-character room code.' }, { status: 400 })
@@ -44,7 +47,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await createServiceRoleClient()
     .from('drafts')
     .select('room_code, status, format, max_teams, has_password, settings, teams(id), participants(display_name, is_host, user_id, team_id)')
-    .ilike('room_code', roomCode)
+    .in('room_code', roomCodes(roomCode))
     .is('deleted_at', null)
     .maybeSingle()
   if (error) return NextResponse.json({ error: 'Could not load this draft. Please try again.' }, { status: 503 })
@@ -72,12 +75,12 @@ export async function GET(request: NextRequest) {
     // The caller already plays in this room: a full or started draft is still theirs to open.
     hasTeam: !!userId && draft.participants.some((p) => p.user_id === userId && !!p.team_id),
   })
-}
+})
 
 /** Clerk username -> name -> email local-part -> 'Player' (never an id slice). */
 async function clerkDisplayName(): Promise<string> {
   try {
-    const u = await currentUser()
+    const u = await withTimeout(currentUser(), 5000)
     const name = deriveDisplayName(u && {
       username: u.username,
       firstName: u.firstName,
@@ -91,7 +94,7 @@ async function clerkDisplayName(): Promise<string> {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/draft/join', async (request: NextRequest) => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json({ error: 'You must be signed in to join a draft.' }, { status: 401 })
@@ -130,7 +133,7 @@ export async function POST(request: NextRequest) {
     .select('id, has_password, settings, status, max_teams, teams(id, owner_id)')
     // Older draft rooms use lowercase codes while tournament rooms use
     // uppercase. Room codes are user-facing and intentionally case-insensitive.
-    .ilike('room_code', roomCode)
+    .in('room_code', roomCodes(roomCode))
     .is('deleted_at', null)
     .maybeSingle()
 
@@ -185,13 +188,14 @@ export async function POST(request: NextRequest) {
     // Tournament joins before the atomic join RPC existed created a team but
     // no participant row. Treat that legacy team as a rejoin instead of
     // creating a duplicate team for the same Clerk user.
-    const { data: existingTeam } = await db
+    const { data: existingTeam, error: existingTeamError } = await db
       .from('teams')
       .select('id')
       .eq('draft_id', draft.id)
       .eq('owner_id', userId)
       .maybeSingle()
 
+    if (existingTeamError) return NextResponse.json({ error: 'Could not load this tournament. Please try again.' }, { status: 503 })
     if (existingTeam) {
       return NextResponse.json({
         draftId: roomCode,
@@ -275,4 +279,4 @@ export async function POST(request: NextRequest) {
     displayName: seatedName,
     rejoined: data.rejoined === true,
   })
-}
+})

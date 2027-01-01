@@ -16,6 +16,7 @@ import { notify } from '@/lib/notifications'
 import { friendlyError } from '@/lib/friendly-error'
 import { LeagueService } from '@/lib/league-service'
 import { KnockoutService } from '@/lib/knockout-service'
+import { sentResults, sentResultsText } from '@/lib/tournament-service'
 import { createLogger } from '@/lib/logger'
 import {
   Swords, Trophy, Check, Loader2, Shield,
@@ -200,22 +201,17 @@ export const TournamentMatchView = memo(function TournamentMatchView({
     })
   }, [])
 
-  const handleSubmitResult = useCallback(async () => {
-    if (!seriesOver || !currentUserTeamId) return
+  const sent = canRecordResult ? sentResults(match, currentUserTeamId) : null
+
+  const submitResult = useCallback(async (own: Parameters<typeof LeagueService.submitMatchResult>[2]) => {
+    if (!currentUserTeamId) return
 
     setIsSubmitting(true)
     try {
-      const finalHomeScore = homeWins
-      const finalAwayScore = awayWins
-      const winnerId = homeWins > awayWins ? match.homeTeamId : match.awayTeamId
-
-      const result = await LeagueService.submitMatchResult(
-        match.id,
-        currentUserTeamId,
-        { homeScore: finalHomeScore, awayScore: finalAwayScore, winnerTeamId: winnerId }
-      )
-      if (result.status === 'confirmed') {
-        const score = { home: finalHomeScore, away: finalAwayScore }
+      const winnerId = own.winnerTeamId
+      const result = await LeagueService.submitMatchResult(match.id, currentUserTeamId, own)
+      if (result.status === 'confirmed' && winnerId) {
+        const score = { home: own.homeScore, away: own.awayScore }
         try {
           await KnockoutService.reportResult(match.leagueId, match.id, winnerId, score)
         } catch (err) {
@@ -238,7 +234,11 @@ export const TournamentMatchView = memo(function TournamentMatchView({
     } finally {
       setIsSubmitting(false)
     }
-  }, [seriesOver, currentUserTeamId, homeWins, awayWins, match, onResultRecorded, onClose])
+  }, [currentUserTeamId, match, onResultRecorded, onClose])
+
+  const handleSubmitResult = () => submitResult({
+    homeScore: homeWins, awayScore: awayWins, winnerTeamId: homeWins > awayWins ? match.homeTeamId : match.awayTeamId,
+  })
 
   const handleRetryBracket = useCallback(async () => {
     if (!bracketRetry) return
@@ -355,18 +355,39 @@ export const TournamentMatchView = memo(function TournamentMatchView({
           )}
 
           {/* ──── Result Recording Section ──── */}
-          {canRecordResult && match.status !== 'completed' && (
+          {canRecordResult && (match.status !== 'completed' || bracketRetry) && (
             <div className="border-t border-white/[0.06] bg-gradient-to-b from-white/[0.02] to-transparent">
               {resultStep === 'view' ? (
                 /* Record Result CTA */
-                <div className="px-4 sm:px-5 py-4">
-                  <Button
-                    onClick={() => setResultStep('record')}
-                    className="w-full h-11 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-semibold text-sm border-0 shadow-lg shadow-red-900/30 transition-all duration-200"
-                  >
-                    <Swords className="w-4 h-4 mr-2" />
-                    Record Match Result
-                  </Button>
+                <div className="px-4 sm:px-5 py-4 space-y-3">
+                  {sent && !bracketRetry && <p role="status" className="text-sm text-white/90">{sentResultsText(sent, opponentName)}</p>}
+                  {bracketRetry ? (
+                    <Button onClick={handleRetryBracket} disabled={isSubmitting} className="w-full min-h-11">Retry bracket update</Button>
+                  ) : (
+                    <>
+                      {sent?.sentByThem && !sent.noWinner && sent.kind !== 'approval' && (
+                        <Button
+                          onClick={() => {
+                            const { homeScore, awayScore, winnerTeamId, series } = sent.sentByThem!
+                            void submitResult({ homeScore, awayScore, winnerTeamId, ...(series && { series }) })
+                          }}
+                          disabled={isSubmitting}
+                          className="w-full h-auto min-h-11 whitespace-normal bg-green-700 hover:bg-green-800 text-white font-semibold text-sm"
+                        >
+                          <Check className="w-4 h-4 mr-2 shrink-0" />
+                          {sent.kind === 'confirm' ? 'Confirm' : 'Accept'} {sent.theirs}
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => setResultStep('record')}
+                        disabled={isSubmitting}
+                        className="w-full h-11 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white font-semibold text-sm border-0 shadow-lg shadow-red-900/30 transition-all duration-200"
+                      >
+                        <Swords className="w-4 h-4 mr-2" />
+                        {sent?.mine ? 'Change my result' : 'Record Match Result'}
+                      </Button>
+                    </>
+                  )}
                 </div>
               ) : (
                 /* Game-by-game recording */

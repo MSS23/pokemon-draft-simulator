@@ -449,7 +449,7 @@ export function PrepCalcTab({ mine, theirs, data, state, setState, threats }: Pr
           title={`Quick sheet: ${formatPokemonName(attacker.name)} into ${sideOf(attacker) === 'you' ? 'their' : 'your'} team`}
           hint={`${attacker.fromBuild ? 'Build moves.' : attacker.set ? 'Pasted moves.' : 'Strongest move of each of its types.'} Targets use their set or max bulk (${rules.hints.bulk}).`}
         />
-        <div className="relative min-w-0 max-w-full overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Quick sheet" className="relative min-w-0 max-w-full overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr>

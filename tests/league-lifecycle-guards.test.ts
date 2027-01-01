@@ -47,7 +47,7 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from, rpc: async () => ({ data: null, error: null }) } }
 })
 vi.mock('@/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
-vi.mock('@/lib/weekly-highlights-service', () => ({ WeeklyHighlightsService: { generateWeeklySummary: vi.fn(), autoGenerateHighlights: vi.fn() } }))
+vi.mock('@/lib/weekly-highlights-service', () => ({ WeeklyHighlightsService: { generateWeeklySummary: vi.fn() } }))
 
 import { LeagueService } from '@/lib/league-service'
 
@@ -111,6 +111,26 @@ describe('createLeagueFromDraft', () => {
     expect(db.tables.drafts).toHaveLength(1)
     db.fail.clear()
     expect((await LeagueService.createLeagueFromDraft('D', config)).leagues).toHaveLength(2)
+  })
+
+  it('an odd split leaves out a team that had no extra bye, and not the same one every time', async () => {
+    const leftOut = new Set<unknown>()
+    for (let run = 0; run < 40; run++) {
+      db.tables.leagues = []
+      db.tables.matches = []
+      // Conference B has three teams over four weeks, so their season match counts differ: 3, 3 and 2.
+      db.tables.drafts[0].teams = ['t1', 't2', 't3', 't4', 't5'].map(team)
+      await LeagueService.createLeagueFromDraft('D', { ...config, totalWeeks: 4 })
+      const cross = (m: Row) => String(m.notes).includes('Cross-conference')
+      const count = (id: string, wanted: boolean) => db.tables.matches.filter(m => cross(m) === wanted && (m.home_team_id === id || m.away_team_id === id)).length
+      const b = ['t3', 't4', 't5']
+      const [out, ...others] = b.filter(id => count(id, true) === 0)
+      expect(others).toEqual([])
+      expect(count(out, false)).toBe(Math.max(...b.map(id => count(id, false))))
+      expect(['t1', 't2'].map(id => count(id, true))).toEqual([1, 1])
+      leftOut.add(out)
+    }
+    expect(leftOut.size).toBeGreaterThan(1)
   })
 
   it('reports the first error when the clean-up fails too', async () => {

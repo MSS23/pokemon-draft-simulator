@@ -6,6 +6,8 @@ import { fetchMakeupQueue } from "@/lib/draft-picks-service";
 import { formatPokemonName } from "@/utils/pokemon";
 import { auctionNominatorTeamId, isDraftLive } from "@/utils/draft";
 import { parseDraftClockSettings, remainingTurnSeconds } from "@/lib/draft-clock";
+import { lotPause } from "@/lib/auction-pause";
+import { calculateDeadlineTimeRemaining } from "@/lib/draft-timer";
 import { getServerClockOffsetMs } from "@/lib/server-clock";
 import { useParams, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -123,6 +125,19 @@ export default function SpectateRoomPage() {
     return () => clearInterval(id);
   }, [liveStatus, liveTurnStartedAt, liveSettings]);
 
+  // A running lot's own clock. Before migration 067 it runs on while the draft is paused.
+  const liveLot = draftState?.auctions?.find(a => a.status === "active");
+  const lotEnd = liveLot && !lotPause(liveLot, liveStatus === "paused", (liveSettings as { turnPausedAt?: unknown } | null)?.turnPausedAt).paused
+    ? liveLot.auction_end : null;
+  const [lotSecondsLeft, setLotSecondsLeft] = useState(0);
+  useEffect(() => {
+    if (!lotEnd) return;
+    const tick = () => setLotSecondsLeft(calculateDeadlineTimeRemaining({ deadline: lotEnd, nowMs: Date.now() + getServerClockOffsetMs() }));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [lotEnd]);
+
   const [owed, setOwed] = useState<{ draftId: string; turn: number; teams: string[] } | null>(null);
   const draftId = liveDraft?.id;
   const currentTurn = liveDraft?.current_turn ?? 1;
@@ -199,10 +214,12 @@ export default function SpectateRoomPage() {
   const { teams, draft, participants } = draftState;
   const live = isDraftLive(draft.status, draft.updated_at);
   const makeupQueue = owed && owed.draftId === draftId && owed.turn === currentTurn ? owed.teams : [];
-  const lot = currentPhase === "auction" ? draftState.auctions?.find(a => a.status === "active") : undefined;
-  const nominator = currentPhase === "auction" ? auctionNominatorTeamId(currentTurn,
+  const isAuction = currentPhase === "auction" || (currentPhase === "paused" && draft.format === "auction");
+  const lot = isAuction ? draftState.auctions?.find(a => a.status === "active") : undefined;
+  const pause = lotPause(lot, draft.status === "paused", (draft.settings as { turnPausedAt?: unknown } | null)?.turnPausedAt);
+  const nominator = isAuction ? auctionNominatorTeamId(currentTurn,
     teams.map(t => ({ id: t.id, draftOrder: t.draft_order }))) : null;
-  const currentTeam = currentPhase === "auction"
+  const currentTeam = isAuction
     ? teams.find(t => t.id === (lot ? lot.current_bidder : nominator))
     : teamOnClock(teams, currentTurn, draft.settings, makeupQueue);
 
@@ -275,12 +292,16 @@ export default function SpectateRoomPage() {
               currentPhase={currentPhase}
               participantCount={teams.filter(t => participants.some(p => p.team_id === t.id)).length}
               currentAction={
-                draftState.draft.status === "active" && currentTeam
+                (draft.status === "active" || (draft.status === "paused" && lot)) && currentTeam
                   ? {
-                      type: lot ? "bid" : currentPhase === "auction" ? "nominate" : "pick",
+                      type: lot ? "bid" : isAuction ? "nominate" : "pick",
                       pokemonName: lot ? formatPokemonName(lot.pokemon_name) : undefined,
                       teamName: currentTeam.name,
-                      timeRemaining: currentPhase === "auction" ? undefined : turnSecondsLeft || undefined,
+                      paused: pause.paused,
+                      timeRemaining: lot && pause.at
+                        ? calculateDeadlineTimeRemaining({ deadline: lot.auction_end, nowMs: Date.parse(pause.at) })
+                        : lotEnd ? lotSecondsLeft
+                        : isAuction ? undefined : turnSecondsLeft || undefined,
                     }
                   : undefined
               }

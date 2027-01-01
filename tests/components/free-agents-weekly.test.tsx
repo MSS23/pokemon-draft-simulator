@@ -13,7 +13,8 @@ const { pool, waiver, league, auth, draft } = vi.hoisted(() => ({
 }))
 const router = { push: vi.fn(), replace: vi.fn() }
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router, usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
-vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings: draft.settings, ruleset: 'vgc-reg-md', custom_format_id: draft.customFormatId }, error: null }) }) }) }) } }))
+const realtime = vi.hoisted(() => ({ nudge: () => {} }))
+vi.mock('@/lib/supabase', () => ({ prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }), supabase: { removeChannel: async () => {}, channel: () => { const c = { state: 'closed', on: (_: string, __: unknown, cb: () => void) => { realtime.nudge = cb; return c }, subscribe: () => c }; return c }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { settings: draft.settings, ruleset: 'vgc-reg-md', custom_format_id: draft.customFormatId }, error: null }) }) }) }) } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/components/league/LeagueNav', () => ({ LeagueNav: () => null }))
 vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: () => ({ data: pool, isLoading: false }) }))
@@ -93,6 +94,14 @@ it('lists only my claims, oldest first, with the drop, the running budget and ca
   fireEvent.click(within(rows[0]).getByRole('button', { name: 'Cancel claim on Garchomp' }))
   await section(/Pending claims \(1\)/)
   expect(waiver.cancelClaim).toHaveBeenCalledWith('c1')
+})
+
+it('reads again when the weekly run sends a nudge', async () => {
+  render(<FreeAgentsPage />)
+  await section(/Pending claims \(2\)/)
+  claims = []
+  act(() => realtime.nudge())
+  await section(/Pending claims \(0\)/)
 })
 
 it('shows a second claim on the same drop as a backup, and counts the refund once', async () => {

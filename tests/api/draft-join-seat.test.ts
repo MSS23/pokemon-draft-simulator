@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase-server', () => ({
       const matches = (r: Record<string, unknown>) => filters.every(([k, v]) => r[k] === v)
       const q: Record<string, unknown> = {}
       q.select = () => q
-      q.ilike = () => q
+      q.in = () => q
       q.delete = () => { h.writes.push(`${table}.delete`); return q }
       q.eq = q.is = (k: string, v: unknown) => { filters.push([k, v]); return q }
       q.upsert = async () => ({ error: null })

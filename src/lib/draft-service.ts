@@ -15,7 +15,7 @@ import { supabase } from './supabase'
 import { deriveDisplayName, browserClerkNameSource } from '@/lib/display-name'
 import { DEFAULT_FORMAT, getFormatById } from '@/lib/formats'
 import { UserSessionService, type DraftParticipation } from '@/lib/user-session'
-import { generateRoomCode } from '@/lib/room-utils'
+import { generateRoomCode, roomCodes } from '@/lib/room-utils'
 import type {
   DraftRow, DraftInsert,
   TeamRow, TeamInsert,
@@ -35,7 +35,6 @@ import { validateTierConfig } from '@/lib/tier-utils'
 
 export {
   makePick,
-  makeProxyPick,
   validateUserTeam,
   validateUserCanPick,
   getUserTeam,
@@ -43,7 +42,6 @@ export {
   undoPickById,
   advanceTurn,
   skipNomination,
-  validatePokemonInFormat,
 } from './draft-picks-service'
 
 export {
@@ -85,7 +83,6 @@ export {
 // ─── Import standalone functions for use in DraftService class methods ─────
 import {
   makePick as _makePick,
-  makeProxyPick as _makeProxyPick,
   validateUserTeam as _validateUserTeam,
   validateUserCanPick as _validateUserCanPick,
   getUserTeam as _getUserTeam,
@@ -93,7 +90,6 @@ import {
   undoPickById as _undoPickById,
   advanceTurn as _advanceTurn,
   skipNomination as _skipNomination,
-  validatePokemonInFormat as _validatePokemonInFormat,
 } from './draft-picks-service'
 
 import {
@@ -871,7 +867,7 @@ export class DraftService {
         `)
       // Match the join endpoint for legacy uppercase codes, without accepting wildcard input.
       const lookup = /^[a-z0-9]{6}$/i.test(roomCodeOrDraftId)
-        ? query.ilike('room_code', roomCodeOrDraftId)
+        ? query.in('room_code', roomCodes(roomCodeOrDraftId))
         : query.eq(isUuid ? 'id' : 'room_code', isUuid ? roomCodeOrDraftId : cacheKey)
       const { data, error } = await lookup.maybeSingle()
 
@@ -957,7 +953,6 @@ export class DraftService {
 
   // Picks
   static makePick = _makePick
-  static makeProxyPick = _makeProxyPick
   static validateUserTeam = _validateUserTeam
   static validateUserCanPick = _validateUserCanPick
   static getUserTeam = _getUserTeam
@@ -965,7 +960,6 @@ export class DraftService {
   static undoPickById = _undoPickById
   static advanceTurn = _advanceTurn
   static skipNomination = _skipNomination
-  private static validatePokemonInFormat = _validatePokemonInFormat
 
   // Lifecycle
   static startDraft = _startDraft

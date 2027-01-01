@@ -3,8 +3,9 @@
 /**
  * Tera Captains on a league team page: the declared captains for everyone, and for the team's
  * coach a picker (roster with points, running total, ineligible Pokémon disabled with the reason,
- * inline checks) that saves through PUT /api/draft/[id]/tera-captains. Hidden when the league
- * has no Tera Captains rule.
+ * inline checks) that saves through PUT /api/draft/[id]/tera-captains. After the deadline the
+ * picker opens only to replace a captain that left the team. Hidden when the league has no Tera
+ * Captains rule.
  */
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -12,7 +13,7 @@ import { Crown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { leagueRulesQueryKey, useLeagueRules } from '@/hooks/useLeagueRules'
-import { captainIneligibleReason, captainsHeadline, checkCaptains } from '@/lib/league-rules/tera-captains'
+import { canReplaceCaptain, captainIneligibleReason, captainsHeadline, captainWindow, checkCaptainChange } from '@/lib/league-rules/tera-captains'
 import { friendlyError } from '@/lib/friendly-error'
 import { formatPokemonName } from '@/utils/pokemon'
 
@@ -30,10 +31,14 @@ export function TeraCaptainsCard({ draftId, teamId, picks, isOwner }: {
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const roster = useMemo(() => picks.map(p => ({ id: p.id, name: p.pokemonName, cost: p.cost ?? 0 })), [picks])
+  const now = Date.now()
+  const { state, kept, slots } = captainWindow(tera, roster, declared, now)
+  const closed = state === 'closed'
+  const replacing = state === 'replace'
+  const locked = (id: string) => replacing && kept.includes(id)
   // A captain traded or dropped since the declaration has no row to untick, so it leaves the selection by itself.
-  const selection = (chosen ?? declared).filter(id => roster.some(m => m.id === id))
-  const check = checkCaptains(tera, roster, selection)
-  const closed = !!tera.declarationDeadline && Date.now() > Date.parse(tera.declarationDeadline)
+  const selection = roster.map(m => m.id).filter(id => locked(id) || (chosen ?? declared).includes(id))
+  const check = checkCaptainChange(tera, roster, declared, selection, now)
   if (!tera.enabled || !draftId) return null
 
   const captains = roster.filter(m => declared.includes(m.id))
@@ -67,8 +72,8 @@ export function TeraCaptainsCard({ draftId, teamId, picks, isOwner }: {
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><Crown className="h-4 w-4 text-primary" aria-hidden="true" /> Tera Captains</CardTitle>
         <CardDescription>
-          {isOwner && !closed ? `${captainsHeadline(tera)}. Only captains may Terastallize.` : 'Only these Pokémon may Terastallize.'}
-          {tera.declarationDeadline && ` ${closed ? 'Declarations closed' : 'Deadline'} ${new Date(tera.declarationDeadline).toLocaleString()}.`}
+          {isOwner && state === 'open' ? `${captainsHeadline(tera)}. Only captains may Terastallize.` : 'Only these Pokémon may Terastallize.'}
+          {tera.declarationDeadline && ` ${state === 'open' ? 'Deadline' : 'Declarations closed'} ${new Date(tera.declarationDeadline).toLocaleString()}.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -84,13 +89,20 @@ export function TeraCaptainsCard({ draftId, teamId, picks, isOwner }: {
 
         {isOwner && !closed && (
           <div className="space-y-2">
+            {replacing && (
+              <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm" data-captain-replacement>
+                {slots === 1 ? 'A Tera Captain left your team, so you can name 1 replacement.' : `${slots} Tera Captains left your team, so you can name ${slots} replacements.`}
+                {kept.length > 0 && ' Your other captains stay.'}
+                {!canReplaceCaptain(tera, roster, kept) && ' No Pokémon on your roster fits the league rules next to them now. The slot stays open: add one that fits, or ask the commissioner.'}
+              </p>
+            )}
             <ul className="divide-y rounded-lg border">
               {roster.map(m => {
                 const reason = captainIneligibleReason(tera, m)
                 const id = `captain-${m.id}`
                 return (
                   <li key={m.id} className="flex items-center gap-3 px-3">
-                    <input type="checkbox" id={id} name={id} className="h-4 w-4" disabled={!!reason && !selection.includes(m.id)}
+                    <input type="checkbox" id={id} name={id} className="h-4 w-4" disabled={locked(m.id) || (!!reason && !selection.includes(m.id))}
                       checked={selection.includes(m.id)} onChange={() => toggle(m.id)} />
                     <label htmlFor={id} className="flex min-h-11 flex-1 cursor-pointer items-center justify-between gap-2 py-1 text-sm">
                       <span className="min-w-0 break-words">
@@ -104,13 +116,13 @@ export function TeraCaptainsCard({ draftId, teamId, picks, isOwner }: {
               })}
             </ul>
             <p className="text-sm tabular-nums" aria-live="polite">
-              {selection.length} of {tera.captainsPerTeam} chosen · {check.total}{tera.maxCombinedPoints != null ? ` / ${tera.maxCombinedPoints}` : ''} pts
+              {selection.length} of {replacing ? kept.length + slots : tera.captainsPerTeam} chosen · {check.total}{tera.maxCombinedPoints != null ? ` / ${tera.maxCombinedPoints}` : ''} pts
             </p>
             {chosen && check.errors.length > 0 && (
               <ul className="space-y-0.5 text-sm text-destructive">{check.errors.map(e => <li key={e}>{e}</li>)}</ul>
             )}
             <Button type="button" className="min-h-11" disabled={!chosen || check.errors.length > 0 || saving} onClick={() => void save()}>
-              {saving ? 'Saving…' : declared.length ? 'Update captains' : 'Declare captains'}
+              {saving ? 'Saving…' : replacing ? 'Name replacement' : declared.length ? 'Update captains' : 'Declare captains'}
             </Button>
           </div>
         )}

@@ -14,6 +14,15 @@ describe('RateLimiter', () => {
   // Basic allow/block behavior
   // =========================================================================
   describe('basic rate limiting', () => {
+    it('a flood of short-window keys does not erase an hourly limit', () => {
+      vi.useFakeTimers()
+      expect(limiter.isAllowed('host|create', 1, 3_600_000)).toBe(true)
+      vi.advanceTimersByTime(120_000)
+      for (let i = 0; i <= 10_000; i++) limiter.isAllowed(`ip:${i}`, 100, 60_000)
+      expect(limiter.isAllowed('host|create', 1, 3_600_000)).toBe(false)
+      vi.useRealTimers()
+    })
+
     it('should allow requests under the limit', () => {
       const limit = 5
       const windowMs = 60000

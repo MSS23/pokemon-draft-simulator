@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { reportMissingServerEnv } from '@/lib/env'
+import { withTimeout } from '@/lib/with-timeout'
 
 // COST: thin liveness check — uptime monitors hit this every 30–60s. Edge
 // invocations are cheaper than Node, and a short s-maxage absorbs duplicate
@@ -46,7 +47,7 @@ export async function GET() {
     health.status = 'degraded'
   } else {
     try {
-      const { error } = await supabase.from('drafts').select('id').limit(1)
+      const { error } = await withTimeout(supabase.from('drafts').select('id').limit(1), 5000)
 
       if (error) {
         // Nothing works without the database, so an uptime monitor must see a failure.

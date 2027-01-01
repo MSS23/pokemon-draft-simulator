@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
     from() {
       const builder: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'ilike', 'is']) builder[m] = () => builder
+      for (const m of ['select', 'eq', 'in', 'is']) builder[m] = () => builder
       builder.maybeSingle = async () => ({
         data: {
           room_code: 'abc123', status: 'setup', format: 'snake', max_teams: 8, has_password: false,

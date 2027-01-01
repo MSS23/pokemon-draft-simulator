@@ -95,9 +95,9 @@ export default function AuctionBidHistory({
   return (
     <div className={cn('space-y-2', className)}>
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           Bid History
-        </h4>
+        </h3>
         <Badge
           variant="outline"
           className="text-xs border-border text-muted-foreground"

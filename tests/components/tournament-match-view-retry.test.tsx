@@ -50,4 +50,21 @@ describe('TournamentMatchView bracket retry', () => {
     expect(reportResult).toHaveBeenLastCalledWith('l1', 'm1', 'h', { home: 1, away: 0 })
     expect(onResultRecorded).toHaveBeenCalledTimes(1)
   })
+
+  it('confirms the opponent\'s result with the exact values they sent, so the database sees no difference', async () => {
+    submitMatchResult.mockResolvedValue({ status: 'confirmed' })
+    reportResult.mockResolvedValue({})
+    // KO totals and a series, as the host's recorder sends them
+    const theirs = { homeScore: 3, awayScore: 7, winnerTeamId: 'a', series: [1, 2] }
+    render(
+      <TournamentMatchView
+        isOpen onClose={vi.fn()} match={{ ...match, notes: JSON.stringify({ submissions: { away: theirs }, confirmationStatus: 'pending' }) }}
+        opponentSheet={[]} opponentName="Away" yourName="Home" canRecordResult currentUserTeamId="h" onResultRecorded={vi.fn()}
+      />
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Away sent 1-2 (your score first). Confirm it or send yours.')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm 1-2' }))
+    await waitFor(() => expect(submitMatchResult).toHaveBeenCalledWith('m1', 'h', theirs))
+    await waitFor(() => expect(reportResult).toHaveBeenCalled())
+  })
 })

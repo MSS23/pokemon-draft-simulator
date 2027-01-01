@@ -1,29 +1,32 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import type { Pokemon } from '@/types'
 
 const h = vi.hoisted(() => ({
   result: { data: null as unknown, error: null as unknown },
   calls: [] as string[],
+  rpc: vi.fn(),
   logError: vi.fn(),
+  state: { draft: { id: 'uuid-1' } } as Record<string, unknown>,
 }))
 
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: h.logError, debug: vi.fn() }),
 }))
 vi.mock('@/lib/draft-service', () => ({
-  DraftService: { getDraftState: async () => ({ draft: { id: 'uuid-1' } }) },
+  DraftService: { getDraftState: async () => h.state },
 }))
+vi.mock('@/lib/draft-picks-service', () => ({ getUserTeam: async () => 't1' }))
 vi.mock('@/lib/supabase', () => {
   const b: Record<string, unknown> = {}
   b.select = () => b
   b.eq = () => b
   b.single = async () => { h.calls.push('single'); return { data: null, error: { code: 'PGRST116' } } }
   b.maybeSingle = async () => { h.calls.push('maybeSingle'); return h.result }
-  return { supabase: { from: () => b } }
+  return { supabase: { from: () => b, rpc: h.rpc } }
 })
 
-import { getCurrentAuction } from '@/lib/draft-auction-methods'
+import { getCurrentAuction, nominatePokemon } from '@/lib/draft-auction-methods'
 import { resolvePokemonPickAction } from '@/utils/draft'
 import PokemonDetailsModal from '@/components/pokemon/PokemonDetailsModal'
 
@@ -83,5 +86,24 @@ describe('PokemonDetailsModal nominate action (L1)', () => {
   it('non-nominator (no onSelect) gets no Nominate button', () => {
     render(<PokemonDetailsModal pokemon={pokemon} isOpen onClose={vi.fn()} />)
     expect(screen.queryByRole('button', { name: /Nominate/ })).toBeNull()
+  })
+})
+
+describe('nominatePokemon', () => {
+  const me = { user_id: 'u1', team_id: 't1' }
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('PokeAPI is down') }))
+    h.state = { draft: { id: 'uuid-1', status: 'active', format: 'auction', current_turn: 1, settings: {} }, teams: [{ id: 't1', name: 'A', draft_order: 1, owner_id: 'u1' }], participants: [me], picks: [], auctions: [] }
+    h.result = { data: null, error: null }
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('needs no other site, and shows the server refusal', async () => {
+    h.rpc.mockResolvedValueOnce({ data: { success: true }, error: null })
+    await nominatePokemon('abc123', 'u1', '25', 'pikachu', 3, 30)
+    expect(h.rpc).toHaveBeenCalledWith('nominate_auction', { p_draft_id: 'uuid-1', p_pokemon_id: '25', p_pokemon_name: 'pikachu', p_starting_bid: 3, p_duration_seconds: 30 })
+    expect(fetch).not.toHaveBeenCalled()
+    h.rpc.mockResolvedValueOnce({ data: { success: false, error: 'Pokemon is not in this draft pool' }, error: null })
+    await expect(nominatePokemon('abc123', 'u1', '150', 'mewtwo', 3, 30)).rejects.toThrow('Pokemon is not in this draft pool')
   })
 })

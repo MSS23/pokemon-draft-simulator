@@ -16,8 +16,14 @@ const PICK = (n: number) => `44444444-4444-4444-8444-${String(n).padStart(12, '0
 
 let settings: Record<string, unknown>
 let merges: Array<{ patch: Record<string, unknown>; deep: boolean }>
+/** Settings saved by compare-and-set; `version` stands in for drafts.updated_at. */
+let saves: Record<string, unknown>[]
+let version: number
+let tradedAway: string[]
+let picksFail: boolean
+let onPicksRead: (() => void) | null
 const tables = (): Record<string, unknown[]> => ({
-  drafts: [{ id: DRAFT, host_id: 'user_host', status: 'completed', settings }],
+  drafts: [{ id: DRAFT, host_id: 'user_host', status: 'completed', settings, updated_at: `v${version}` }],
   leagues: [{ draft_id: DRAFT, settings: { commissionerId: 'user_commish' } }],
   teams: [
     { id: TEAM_A, owner_id: 'user_coach', draft_id: DRAFT },
@@ -28,7 +34,8 @@ const tables = (): Record<string, unknown[]> => ({
     { id: PICK(2), team_id: TEAM_A, draft_id: DRAFT, pokemon_name: 'Rotom-Wash', cost: 8 },
     { id: PICK(3), team_id: TEAM_A, draft_id: DRAFT, pokemon_name: 'Incineroar', cost: 12 },
     { id: PICK(4), team_id: TEAM_B, draft_id: DRAFT, pokemon_name: 'Amoonguss', cost: 6 },
-  ],
+    { id: PICK(5), team_id: TEAM_A, draft_id: DRAFT, pokemon_name: 'Sinistcha', cost: 7 },
+  ].map(p => (tradedAway.includes(p.id) ? { ...p, team_id: TEAM_B } : p)),
 })
 
 vi.mock('@/lib/supabase-server', () => ({
@@ -38,8 +45,17 @@ vi.mock('@/lib/supabase-server', () => ({
       const q: Record<string, unknown> = {}
       q.select = () => q
       q.eq = (col: string, val: unknown) => { rows = rows.filter(r => (r as Record<string, unknown>)[col] === val); return q }
-      q.maybeSingle = async () => ({ data: rows[0] ?? null, error: null })
-      q.then = (resolve: (v: unknown) => void) => resolve({ data: rows, error: null })
+      let patch: { settings: Record<string, unknown> } | null = null
+      q.update = (p: { settings: Record<string, unknown> }) => { patch = p; return q }
+      q.maybeSingle = async () => ({ data: structuredClone(rows[0] ?? null), error: null })
+      q.then = (resolve: (v: unknown) => void) => {
+        if (table === 'picks') {
+          if (picksFail) return resolve({ data: null, error: { message: 'timeout' } })
+          onPicksRead?.()
+        }
+        if (patch && rows.length) { settings = patch.settings; version++; saves.push(patch.settings) }
+        resolve({ data: rows, error: null })
+      }
       return q
     },
     rpc: async (_fn: string, args: { p_patch: Record<string, unknown>; p_deep: boolean }) => {
@@ -60,6 +76,11 @@ beforeEach(() => {
   userId = 'user_host'
   settings = { formatId: 'vgc-reg-md', timeLimit: 3600, teamSheets: { [TEAM_B]: [] }, teraCaptains: { enabled: true, ineligiblePokemon: ['Terapagos'] } }
   merges = []
+  saves = []
+  version = 1
+  tradedAway = []
+  picksFail = false
+  onPicksRead = null
 })
 
 describe('PUT /api/draft/[id]/rules', () => {
@@ -111,15 +132,14 @@ describe('PUT /api/draft/[id]/tera-captains', () => {
     userId = 'user_coach'
     const res = await call(putCaptains, { teamId: TEAM_A, pickIds: [PICK(1), PICK(2)] })
     expect(res.status).toBe(200)
-    expect(merges).toHaveLength(1)
-    expect(merges[0].deep).toBe(true)
-    expect(Object.keys(merges[0].patch.teraCaptainDeclarations as object)).toEqual([TEAM_A])
+    expect(Object.keys(settings.teraCaptainDeclarations as object)).toEqual([TEAM_A])
+    expect(settings).toMatchObject({ timeLimit: 3600, teamSheets: { [TEAM_B]: [] } })
   })
 
   it('stops a coach declaring for another team', async () => {
     userId = 'user_coach'
     expect((await call(putCaptains, { teamId: TEAM_B, pickIds: [PICK(4), PICK(1)] })).status).toBe(403)
-    expect(merges).toEqual([])
+    expect(saves).toEqual([])
   })
 
   it('rejects captains that are not on the team', async () => {
@@ -142,11 +162,62 @@ describe('PUT /api/draft/[id]/tera-captains', () => {
     expect((await call(putCaptains, { teamId: TEAM_A, pickIds: [PICK(1), PICK(2)] })).status).toBe(409)
     settings = { ...settings, teraCaptains: { enabled: true, declarationDeadline: '2020-01-01T00:00:00Z' } }
     expect((await call(putCaptains, { teamId: TEAM_A, pickIds: [PICK(1), PICK(2)] })).status).toBe(409)
-    expect(merges).toEqual([])
+    expect(saves).toEqual([])
   })
 
   it('rejects a malformed body with 400', async () => {
     userId = 'user_coach'
     expect((await call(putCaptains, { teamId: 'nope', pickIds: [] })).status).toBe(400)
+  })
+})
+
+describe('Tera Captains after the deadline', () => {
+  const declared = () => (settings.teraCaptainDeclarations as Record<string, { pickIds: string[] }>)[TEAM_A].pickIds
+  const put = (...pickIds: string[]) => call(putCaptains, { teamId: TEAM_A, pickIds })
+  beforeEach(() => {
+    userId = 'user_coach'
+    settings = {
+      ...settings,
+      teraCaptains: { enabled: true, declarationDeadline: '2020-01-01T00:00:00Z' },
+      teraCaptainDeclarations: { [TEAM_A]: { pickIds: [PICK(1), PICK(2)], declaredAt: '2019-12-01T00:00:00Z' } },
+    }
+  })
+
+  it('lets the coach replace a captain that left the team, and then closes again', async () => {
+    tradedAway = [PICK(1)]
+    expect((await put(PICK(2), PICK(3))).status).toBe(200)
+    expect(declared()).toEqual([PICK(2), PICK(3)])
+    expect((await put(PICK(2), PICK(5))).status).toBe(409)
+    expect(declared()).toEqual([PICK(2), PICK(3)])
+  })
+
+  it('keeps the captain that is still on the team, and the caps', async () => {
+    tradedAway = [PICK(2)]
+    expect((await put(PICK(3), PICK(5))).status).toBe(400)
+    const over = await put(PICK(1), PICK(3))
+    expect(over.status).toBe(400)
+    expect((await over.json()).error).toBe('Your captains cost 27 pts together; the cap is 25.')
+    expect(saves).toEqual([])
+  })
+
+  it('stays closed while every captain is on the team', async () => {
+    expect((await put(PICK(1), PICK(5))).status).toBe(409)
+  })
+
+  it('fills one open slot once when two saves cross', async () => {
+    tradedAway = [PICK(1)]
+    onPicksRead = () => {
+      onPicksRead = null
+      settings = { ...settings, teraCaptainDeclarations: { [TEAM_A]: { pickIds: [PICK(2), PICK(5)], declaredAt: '2026-12-31T00:00:00Z' } } }
+      version++
+    }
+    expect((await put(PICK(2), PICK(3))).status).toBe(409)
+    expect(declared()).toEqual([PICK(2), PICK(5)])
+  })
+
+  it('does not take a failed roster read for captains that left', async () => {
+    picksFail = true
+    expect((await put(PICK(3), PICK(5))).status).toBe(500)
+    expect(saves).toEqual([])
   })
 })

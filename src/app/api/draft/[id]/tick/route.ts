@@ -56,7 +56,9 @@ export async function POST(
     let callerParticipantId: string | null = null
     if (!hasCronSecret(request)) {
       const { userId } = await auth()
-      const callerId = userId ?? request.cookies.get(GUEST_COOKIE_NAME)?.value
+      const guestId = request.cookies.get(GUEST_COOKIE_NAME)?.value
+      // The cookie is the caller's own text: only a guest id counts, never an account id.
+      const callerId = userId ?? (guestId?.startsWith('guest-') ? guestId : null)
       if (!callerId) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }

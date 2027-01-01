@@ -41,7 +41,7 @@ describe('JoinDraftPage signed in: room states', () => {
     expect(screen.queryByText('Draft Found!')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Join Draft' })).toBeNull()
     expect(screen.queryByLabelText('Team Name')).toBeNull()
-    expect(h.inviteViewed).toHaveBeenCalledExactlyOnceWith({ roomCode: 'ABC123', signedIn: true, status, full })
+    await waitFor(() => expect(h.inviteViewed).toHaveBeenCalledExactlyOnceWith({ roomCode: 'ABC123', signedIn: true, status, full }))
     h.joinAsSpectator.mockResolvedValue({})
     await userEvent.click(screen.getByRole('button', { name: /spectate/i }))
     await waitFor(() => expect(h.push).toHaveBeenCalledWith('/draft/abc123?spectator=true'))

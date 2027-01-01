@@ -1,4 +1,4 @@
-import { matchScore, reportedSeries } from '@/lib/league-standings'
+import { isPlayoffMatch, matchScore, reportedSeries } from '@/lib/league-standings'
 import { bestOf, playoffRound } from '@/lib/playoffs'
 import type { Match, Team } from '@/types'
 
@@ -53,14 +53,30 @@ export function nextOpponent(schedule: ScheduleWeek[], teamId: string): string |
   return target?.kind === 'match' ? target.opponentId : undefined
 }
 
-export type FixtureOutcome = 'W' | 'L' | 'D' | 'upcoming' | 'cancelled'
+export type FixtureOutcome = 'W' | 'L' | 'D' | 'upcoming' | 'cancelled' | 'bye'
+
+const isCross = (m: Pick<Match, 'notes'>) => (m.notes ?? '').includes('Cross-conference')
+
+/**
+ * What to show for a team without a match in a season week, or null when it plays or the week is a playoff week.
+ * `schedule` is the whole season. With an odd number of teams one never meets the other conference: its
+ * cross-conference weeks say that, since "Bye" alone reads as if the match comes in another week.
+ */
+export function byeLabel(schedule: ScheduleWeek[], week: ScheduleWeek, teamId: string): 'Bye' | 'No cross-conference match' | null {
+  const mine = (m: ScheduledMatch) => m.homeTeamId === teamId || m.awayTeamId === teamId
+  const season = week.matches.filter(m => !isPlayoffMatch(m.notes))
+  if (!season.length || week.matches.some(mine)) return null
+  return season.every(isCross) && !schedule.some(w => w.matches.some(m => isCross(m) && mine(m))) ? 'No cross-conference match' : 'Bye'
+}
 
 export interface TeamFixture {
+  /** Not a match id for a bye: it has no page. */
   matchId: string
   weekNumber: number
   /** 1 for a first-round playoff match, null in the regular season. */
   playoffRound: number | null
   opponentId: string
+  /** byeLabel() for a bye. */
   opponentName: string
   isHome: boolean
   outcome: FixtureOutcome
@@ -77,6 +93,13 @@ export interface TeamFixture {
 export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixture[] {
   const fixtures: TeamFixture[] = []
   for (const week of schedule) {
+    const bye = byeLabel(schedule, week, teamId)
+    if (bye) {
+      fixtures.push({
+        matchId: `bye-${week.weekNumber}`, weekNumber: week.weekNumber, playoffRound: null, opponentId: '', opponentName: bye,
+        isHome: false, outcome: 'bye', scoreFor: 0, scoreAgainst: 0,
+      })
+    }
     for (const match of week.matches) {
       const isHome = match.homeTeamId === teamId
       if (!isHome && match.awayTeamId !== teamId) continue
@@ -99,7 +122,7 @@ export function teamFixtures(schedule: ScheduleWeek[], teamId: string): TeamFixt
       })
     }
   }
-  return fixtures
+  return fixtures.some(f => f.outcome !== 'bye') ? fixtures : []
 }
 
 /** "Week 3", or "Playoffs round 1" for a week made of playoff matches. */

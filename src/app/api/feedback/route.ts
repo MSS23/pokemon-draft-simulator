@@ -55,6 +55,7 @@ export async function POST(request: NextRequest) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ embeds: [embed] }),
+        signal: AbortSignal.timeout(8000),
       })
       if (!sent.ok) {
         log.error('Discord refused the feedback post', { status: sent.status })
@@ -67,7 +68,9 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true })
-  } catch (_err) {
-    return NextResponse.json({ error: 'Failed to submit feedback' }, { status: 500 })
+  } catch (err) {
+    // The message only: the webhook URL is a secret.
+    log.error('Feedback not delivered', { error: err instanceof Error ? err.name : 'unknown' })
+    return NextResponse.json({ error: 'Your feedback was not sent. Try again in a few minutes.' }, { status: 502 })
   }
 }

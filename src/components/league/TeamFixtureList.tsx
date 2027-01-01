@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import type { TeamFixture } from '@/lib/league-schedule-view'
 
-const OUTCOME_STYLE: Record<TeamFixture['outcome'], string> = {
+const OUTCOME_STYLE: Record<Exclude<TeamFixture['outcome'], 'bye'>, string> = {
   W: 'bg-green-600 text-white',
   L: 'bg-red-600 text-white',
   D: 'bg-muted-foreground text-background',
@@ -37,6 +37,14 @@ export function TeamFixtureList({ hrefFor, fixtures, currentWeek }: {
     <>
     <ul className="px-2 py-2 sm:px-4" aria-label="Team schedule">
       {fixtures.map((f, i) => {
+        if (f.outcome === 'bye') {
+          return (
+            <li key={f.matchId} className={`flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground ${hidden(i) ? 'max-sm:hidden' : ''}`}>
+              <span className={`w-12 shrink-0 text-xs tabular-nums ${f.weekNumber === currentWeek ? 'font-semibold text-primary' : ''}`}>Wk {f.weekNumber}</span>
+              {f.opponentName}
+            </li>
+          )
+        }
         const played = f.outcome === 'W' || f.outcome === 'L' || f.outcome === 'D'
         return (
           <li key={f.matchId} className={hidden(i) ? 'max-sm:hidden' : undefined}>

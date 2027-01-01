@@ -3,6 +3,8 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { DEFAULT_REPLAY_HOSTS, PRIVATE_REPLAY_MESSAGE, parseReplayUrl } from '@/lib/showdown-replay'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
+import { TooLarge, readCapped } from '@/lib/read-capped'
 
 const log = createLogger('api/replay/parse')
 
@@ -38,7 +40,7 @@ async function leagueHosts(leagueId: string | undefined): Promise<string[]> {
  * redirects are not followed and the body is size-capped. Parsing happens on
  * the client with the league's rosters and KO rules.
  */
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/replay/parse', async (request: NextRequest) => {
   const { userId } = await auth()
   if (!userId) return NextResponse.json({ error: 'Sign in to add a replay.' }, { status: 401 })
 
@@ -72,8 +74,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error }, { status: 404 })
     }
     if (!res.ok) return NextResponse.json({ error: 'Showdown did not return the replay. Try again.' }, { status: 502 })
-    const text = await res.text()
-    if (text.length > MAX_BYTES) return NextResponse.json({ error: 'That replay is too large to read.' }, { status: 413 })
+    const text = new TextDecoder().decode(await readCapped(res, MAX_BYTES))
     const data = JSON.parse(text) as { id?: unknown; format?: unknown; players?: unknown; log?: unknown; uploadtime?: unknown }
     if (typeof data.log !== 'string' || !data.log.includes('|player|')) {
       return NextResponse.json({ error: 'That replay has no battle log.' }, { status: 502 })
@@ -90,10 +91,11 @@ export async function POST(request: NextRequest) {
     cache.set(parsed.jsonUrl, replay)
     return NextResponse.json({ replay })
   } catch (err) {
+    if (err instanceof TooLarge) return NextResponse.json({ error: 'That replay is too large to read.' }, { status: 413 })
     log.error('replay fetch failed', err)
     const timedOut = (err as Error)?.name === 'AbortError'
     return NextResponse.json({ error: timedOut ? 'Showdown took too long. Try again.' : 'Could not read that replay.' }, { status: 502 })
   } finally {
     clearTimeout(timer)
   }
-}
+})

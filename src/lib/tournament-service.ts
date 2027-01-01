@@ -576,6 +576,53 @@ export function importTournament(json: string): Tournament {
   }
 }
 
+interface SentScore { homeScore: number; awayScore: number; winnerTeamId: string | null; series?: [number, number] }
+
+export interface SentResults {
+  /** waiting = only I sent one; confirm = only they did; differ = both, not the same; approval = both agree, the host decides. */
+  kind: 'waiting' | 'confirm' | 'differ' | 'approval'
+  /** Scores with my side first. */
+  mine?: string
+  theirs?: string
+  /** The opponent's result exactly as sent: the database confirms a match only on identical values. */
+  sentByThem?: SentScore
+  /** They named no winner (live scoring can end level). A knockout needs one, so it cannot be confirmed. */
+  noWinner?: boolean
+}
+
+/** What the two players of an open match have sent so far (confirm_match_side keeps it in the notes), from one side. */
+export function sentResults(match: { homeTeamId: string; awayTeamId: string; status: string; notes?: string | null }, teamId: string | null | undefined): SentResults | null {
+  const side = teamId === match.homeTeamId ? 'home' : teamId === match.awayTeamId ? 'away' : null
+  if (!side || match.status === 'completed' || match.status === 'cancelled') return null
+  let notes: { submissions?: { home?: SentScore; away?: SentScore }; confirmationStatus?: string } | null
+  try { notes = JSON.parse(match.notes ?? 'null') } catch { return null }
+  const [mine, theirs] = [notes?.submissions?.[side], notes?.submissions?.[side === 'home' ? 'away' : 'home']]
+  if (!mine && !theirs) return null
+  const score = (sent?: SentScore) => {
+    if (!sent) return undefined
+    const [home, away] = sent.series ?? [sent.homeScore, sent.awayScore]
+    return side === 'home' ? `${home}-${away}` : `${away}-${home}`
+  }
+  return {
+    kind: !theirs ? 'waiting' : !mine ? 'confirm' : notes?.confirmationStatus === 'awaiting_approval' ? 'approval' : 'differ',
+    mine: score(mine), theirs: score(theirs), sentByThem: theirs,
+    ...(theirs && ![match.homeTeamId, match.awayTeamId].includes(theirs.winnerTeamId ?? '') && { noWinner: true }),
+  }
+}
+
+/** One sentence for the player about sentResults(). */
+export function sentResultsText(sent: SentResults, opponent: string): string {
+  if (sent.noWinner) return `${opponent} sent ${sent.theirs} (your score first) without a winner. Send the full result and ask ${opponent} to send theirs again.`
+  switch (sent.kind) {
+    case 'waiting': return `You sent ${sent.mine}. Waiting for ${opponent} to confirm.`
+    case 'confirm': return `${opponent} sent ${sent.theirs} (your score first). Confirm it or send yours.`
+    case 'approval': return `You both sent ${sent.mine}. Waiting for the host to approve it.`
+    case 'differ': return sent.mine === sent.theirs
+      ? `You both sent ${sent.mine}, but the details differ. Accept ${opponent}'s result or change yours.`
+      : `Results differ: you sent ${sent.mine}, ${opponent} sent ${sent.theirs} (your score first). Accept theirs or change yours.`
+  }
+}
+
 /**
  * Whether /tournament/[id] should keep refetching: in the lobby (new players) and while the
  * bracket is being played (results recorded by other people), until there is a champion.

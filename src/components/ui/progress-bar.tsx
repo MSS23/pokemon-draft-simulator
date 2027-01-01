@@ -91,8 +91,8 @@ export function ProgressBar({
               className={cn(
                 'font-semibold tabular-nums',
                 effectiveVariant === 'danger' && 'text-red-600 dark:text-red-400',
-                effectiveVariant === 'warning' && 'text-orange-600 dark:text-orange-400',
-                effectiveVariant === 'success' && 'text-green-600 dark:text-green-400',
+                effectiveVariant === 'warning' && 'text-orange-700 dark:text-orange-400',
+                effectiveVariant === 'success' && 'text-green-700 dark:text-green-400',
                 effectiveVariant === 'default' && 'text-blue-600 dark:text-blue-400',
                 effectiveVariant === 'gradient' && 'text-purple-600 dark:text-purple-400'
               )}

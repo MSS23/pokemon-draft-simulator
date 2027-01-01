@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { hydrateRoot, type Root } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react'
 
@@ -20,7 +23,9 @@ vi.mock('@/lib/pokemon-api', () => ({
   loadPrepData: vi.fn(async () => { throw new Error('no movepools in this test') }),
 }))
 
+import '@/components/picks-bans/PbSeries' // loaded lazily by the page: a cold first import can outlast a findBy
 import VgcDraftPage from '@/app/vgc-draft/page'
+import { VgcDraft } from '@/components/picks-bans/VgcDraft'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
 import { parsePokePaste } from '@/lib/pokepaste-parser'
 import { applyAction, createSeries, currentTurn, availability, VGC_STANDARD, type SeriesState } from '@/lib/picks-bans/engine'
@@ -45,7 +50,7 @@ const card = (name: string) => within(screen.getByRole('region', { name: 'Pokém
 
 describe('/vgc-draft practice', () => {
   it('starts a practice series, asks before banning, and the bot answers', async () => {
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
     fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Kai' } })
     fireEvent.click(screen.getByRole('button', { name: /Practice vs bot/ }))
     expect(await screen.findByText('Your ban')).toBeVisible()
@@ -64,7 +69,7 @@ describe('/vgc-draft practice', () => {
   })
 
   it('queues a Pokemon and highlights it on the player turn without submitting it', async () => {
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
     fireEvent.click(await screen.findByRole('button', { name: /Practice vs bot/ }))
     fireEvent.click(await screen.findByRole('button', { name: /^Mon5\b/ }))
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Add to queue' }))
@@ -92,7 +97,7 @@ describe('/vgc-draft practice', () => {
     }
     window.localStorage.setItem('vgc-draft:practice:v1', JSON.stringify(state))
 
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
     const name = `Mon${kaiFirstPick}`
     await waitFor(() => expect(card(name)).toHaveAccessibleName(`${name}: Used in Game 1 by Kai`))
     expect(screen.getByRole('region', { name: 'Series so far' })).toHaveTextContent('Game 1 · Practice bot won')
@@ -111,7 +116,7 @@ describe('/vgc-draft small labels', () => {
       state = r.state
     }
     window.localStorage.setItem('vgc-draft:practice:v1', JSON.stringify(state))
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
   }
 
   it('a player without a name is "You", never "You (You)"', async () => {
@@ -148,7 +153,7 @@ describe('/vgc-draft completion export', () => {
       state = r.state
     }
     window.localStorage.setItem('vgc-draft:practice:v1', JSON.stringify(state))
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
     return screen.findByRole('region', { name: /Game 1 result/ })
   }
   const writeText = vi.fn(async (_text: string) => {})
@@ -186,7 +191,7 @@ describe('/vgc-draft completion export', () => {
 describe('/vgc-draft rooms', () => {
   it('points to practice mode when online rooms are not available yet', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ error: 'rooms_unavailable' }), { status: 503 }))
-    render(<VgcDraftPage />)
+    render(<VgcDraft />)
     fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Kai' } })
     fireEvent.click(screen.getByRole('button', { name: /Create room/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Online rooms are not available yet. Practice against the bot instead.')
@@ -198,11 +203,60 @@ describe('/vgc-draft rooms', () => {
       state: createSeries({ formatId: 'vgc-reg-md', bestOf: 3, mode: 'fearless', sequence: VGC_STANDARD }, [{ name: 'Kai' }, { name: '' }], 0),
     }
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(room), { status: 200 }))
-    window.history.replaceState(null, '', '/vgc-draft?room=abc123')
-    render(<VgcDraftPage />)
+    render(await VgcDraftPage({ searchParams: Promise.resolve({ room: 'abc123' }) }))
     expect(await screen.findByText('Kai invited you to a 1v1 draft')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Join as player 2' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ash' } })
     expect(screen.getByRole('button', { name: 'Join as player 2' })).toBeEnabled()
+  })
+})
+
+describe('/vgc-draft before and right after the scripts run', () => {
+  const serverHtml = async (params = {}) => renderToString(
+    <QueryClientProvider client={new QueryClient()}>{await VgcDraftPage({ searchParams: Promise.resolve(params) })}</QueryClientProvider>)
+  /** Puts the server's HTML on the page, lets `before` act on it, then hydrates it and returns what React complained about. */
+  const hydrate = async (params: { room?: string }, before?: (root: HTMLElement) => void) => {
+    const root = document.body.appendChild(document.createElement('div'))
+    root.innerHTML = await serverHtml(params)
+    before?.(root)
+    const errors: unknown[] = []
+    const page = await VgcDraftPage({ searchParams: Promise.resolve(params) })
+    let app!: Root
+    await act(async () => {
+      app = hydrateRoot(root, <QueryClientProvider client={new QueryClient()}>{page}</QueryClientProvider>, { onRecoverableError: (e) => errors.push(e) })
+    })
+    onTestFinished(() => { act(() => app.unmount()); root.remove() })
+    return errors
+  }
+
+  it('the server sends the whole setup screen, and a loading line for an invite', async () => {
+    const html = await serverHtml()
+    for (const text of ['Practice vs bot', 'Create room', 'Each game: 3 bans each', 'Your name']) expect(html).toContain(text)
+    expect(html).not.toContain('Preparing your draft')
+    const invite = await serverHtml({ room: 'abc123' })
+    expect(invite).toContain('Preparing your draft')
+    expect(invite).not.toContain('Practice vs bot')
+  })
+
+  it('applies the saved setup after hydration, with no mismatch', async () => {
+    window.localStorage.setItem('vgc-draft:setup:v1', JSON.stringify({ name: 'Kai', formatId: 'vgc-reg-mc', bestOf: 5, mode: 'standard' }))
+    expect(await hydrate({})).toEqual([])
+    expect(screen.getByLabelText('Your name')).toHaveValue('Kai')
+    expect(screen.getByLabelText('Regulation')).toHaveValue('vgc-reg-mc')
+    expect(screen.getByRole('radio', { name: 'Bo5' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Standard' })).toBeChecked()
+  })
+
+  it('keeps what was entered before the scripts ran; the rest comes from the saved setup', async () => {
+    window.localStorage.setItem('vgc-draft:setup:v1', JSON.stringify({ name: 'Kai', formatId: 'vgc-reg-mc', bestOf: 5, mode: 'standard' }))
+    await hydrate({}, (root) => {
+      root.querySelector<HTMLInputElement>('#pb-name')!.value = 'Ash'
+      root.querySelector<HTMLInputElement>('#pb-code')!.value = 'abc123'
+      root.querySelector<HTMLInputElement>('[name=bestOf][value="1"]')!.checked = true
+    })
+    expect(screen.getByLabelText('Your name')).toHaveValue('Ash')
+    expect(screen.getByLabelText('Join with code')).toHaveValue('ABC123')
+    expect(screen.getByRole('radio', { name: 'Bo1' })).toBeChecked()
+    expect(screen.getByLabelText('Regulation')).toHaveValue('vgc-reg-mc')
   })
 })

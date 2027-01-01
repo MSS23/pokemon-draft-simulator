@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { useAuth } from '@/contexts/AuthContext'
 import { UserSessionService } from '@/lib/user-session'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { friendlyError } from '@/lib/friendly-error'
 import { createLogger } from '@/lib/logger'
@@ -32,7 +34,7 @@ import {
   AlertCircle, RefreshCw,
 } from 'lucide-react'
 import type { League, Match, Team, Pick } from '@/types'
-import { shouldPollTournament, type Tournament } from '@/lib/tournament-service'
+import { sentResults, sentResultsText, shouldPollTournament, type Tournament } from '@/lib/tournament-service'
 
 const log = createLogger('TournamentPage')
 const TOURNAMENT_REQUEST_TIMEOUT_MS = 12_000
@@ -252,7 +254,7 @@ export default function TournamentPage() {
 
   const handleCopyCode = async () => {
     if (!roomCode) return
-    await navigator.clipboard.writeText(roomCode)
+    if (!await copyText(roomCode, 'the room code')) return
     setCopiedCode(true)
     setTimeout(() => setCopiedCode(false), 2000)
   }
@@ -696,6 +698,7 @@ export default function TournamentPage() {
                   }))
                 const homePicks = (teamPicks[match.homeTeamId]?.length ? teamPicks[match.homeTeamId] : sheetToPicks(match.homeTeamId)) as Array<{ id: string; pokemonId: string; pokemonName: string }>
                 const awayPicks = (teamPicks[match.awayTeamId]?.length ? teamPicks[match.awayTeamId] : sheetToPicks(match.awayTeamId)) as Array<{ id: string; pokemonId: string; pokemonName: string }>
+                const sent = sentResults(match, userTeamId)
 
                 return (
                   <div key={match.id} className="border rounded-lg overflow-hidden">
@@ -736,6 +739,19 @@ export default function TournamentPage() {
                       </div>
                     </div>
 
+                    {sent && (
+                      <div className="border-t px-3 py-2 flex flex-wrap items-center gap-2 bg-primary/5">
+                        <p role="status" className="text-sm flex-1 basis-48 min-w-0 [overflow-wrap:anywhere]">
+                          {sentResultsText(sent, (userTeamId === match.homeTeamId ? match.awayTeam : match.homeTeam).name)}
+                        </p>
+                        {(sent.kind === 'confirm' || sent.kind === 'differ') && (
+                          <Button size="sm" className="min-h-11 grow sm:grow-0" onClick={() => handleViewMatch(match)}>
+                            {sent.noWinner ? 'Send your result' : sent.kind === 'confirm' ? 'Confirm or send yours' : 'Settle the result'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Action buttons */}
                     <div className="border-t px-2 py-2 bg-muted/10 flex flex-wrap gap-2">
                       {/* Any player involved in this match can view OTS + record */}
@@ -772,6 +788,9 @@ export default function TournamentPage() {
                           Record Result
                         </Button>
                       )}
+                      <Button asChild size="sm" variant="ghost" className="text-xs grow min-h-11 px-2">
+                        <Link href={`/match/${match.id}`} aria-label={`Match page: ${match.homeTeam.name} vs ${match.awayTeam.name}`}>Match page</Link>
+                      </Button>
                     </div>
                   </div>
                 )
@@ -831,6 +850,13 @@ export default function TournamentPage() {
                           {roundInfo.name}
                         </Badge>
                       )}
+                      <Link
+                        href={`/match/${match.id}`}
+                        aria-label={`Match page: ${match.homeTeam.name} vs ${match.awayTeam.name}`}
+                        className="inline-flex min-h-11 items-center px-1 text-xs font-medium text-primary hover:underline"
+                      >
+                        Details
+                      </Link>
                     </div>
                     <div className="flex items-center gap-2 flex-1 min-w-0 justify-end">
                       <span className={`text-sm line-clamp-2 break-words text-right ${match.winnerTeamId === match.awayTeamId ? 'font-bold' : 'text-muted-foreground'}`}>
@@ -907,7 +933,7 @@ export default function TournamentPage() {
             <TournamentMatchView
               isOpen={!!viewingMatch}
               onClose={() => setViewingMatch(null)}
-              match={viewingMatch}
+              match={matches.find(m => m.id === viewingMatch.id) ?? viewingMatch}
               opponentSheet={opponentSheet}
               opponentName={opponentTeam.name}
               yourName={yourTeam.name}

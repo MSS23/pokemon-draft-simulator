@@ -7,6 +7,7 @@ import type { Database } from '@/lib/supabase'
 import type { DraftSettings } from '@/types/supabase-helpers'
 import type { League, Match, Team } from '@/types'
 import { LeagueService } from '@/lib/league-service'
+import { leagueCommissionerId } from '@/lib/league-commissioner'
 import { matchScore } from '@/lib/league-standings'
 import { getFormatById } from '@/lib/formats'
 import { Button } from '@/components/ui/button'
@@ -177,6 +178,7 @@ export default function DashboardPage() {
   const [spectatedDrafts, setSpectatedDrafts] = useState<{ draft_id: string; draft_name: string; status: string; room_code: string }[]>([])
   const [upcomingMatches, setUpcomingMatches] = useState<UpcomingMatch[]>([])
   const [leagueStandings, setLeagueStandings] = useState<LeagueStanding[]>([])
+  const [draftHosts, setDraftHosts] = useState<Record<string, string>>({})
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [trades, setTrades] = useState<string[]>([])
   const [turns, setTurns] = useState<string[]>([])
@@ -331,6 +333,12 @@ export default function DashboardPage() {
           ])
           setUpcomingMatches(matches)
           setLeagueStandings(standings)
+          if (standings.length) {
+            const { data: hosts, error: hostsError } = await supabase
+              .from('drafts').select('id, host_id').in('id', standings.map(s => s.league.draftId))
+            if (hostsError) log.error('Failed to load league hosts:', hostsError)
+            setDraftHosts(Object.fromEntries((hosts ?? []).map(d => [d.id, d.host_id])))
+          }
           if (teamIds.length && supabase) {
             const { data, error } = await supabase.from('trades' as never)
               .select('league_id').in('team_b_id', teamIds).eq('status', 'proposed')
@@ -997,7 +1005,7 @@ export default function DashboardPage() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {leagueStandings.filter(s => s.league.leagueType !== 'knockout').map(standing => {
-                    const isCommissioner = standing.league.settings?.commissionerId === user?.id
+                    const isCommissioner = !!user && leagueCommissionerId(standing.league.settings, draftHosts[standing.league.draftId]) === user.id
                     const totalGames = standing.wins + standing.losses + standing.draws
                     const wPct = totalGames > 0 ? Math.round((standing.wins / totalGames) * 100) : 0
                     const leagueUrl = `/league/${standing.league.id}`
@@ -1023,7 +1031,8 @@ export default function DashboardPage() {
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                               {statusBadge(standing.league.status)}
-                              {isCommissioner && (
+                              {/* Only the draft host may delete a league (deleteLeague and RLS). */}
+                              {!!user && draftHosts[standing.league.draftId] === user.id && (
                                 <button
                                   className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
                                   title="Delete league"
@@ -1094,7 +1103,7 @@ export default function DashboardPage() {
                 </h2>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {leagueStandings.filter(s => s.league.leagueType === 'knockout').map(standing => {
-                    const isCommissioner = standing.league.settings?.commissionerId === user?.id
+                    const isCommissioner = !!user && leagueCommissionerId(standing.league.settings, draftHosts[standing.league.draftId]) === user.id
                     const leagueUrl = `/tournament/${standing.league.id}`
                     const formatId = (standing.league.settings as Record<string, unknown>)?.formatId as string | undefined
                     const format = formatId ? getFormatById(formatId) : null

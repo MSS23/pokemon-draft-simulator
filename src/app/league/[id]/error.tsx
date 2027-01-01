@@ -25,7 +25,7 @@ export default function LeagueError({
     <div className="flex min-h-[60vh] items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>League error</CardTitle>
+          <CardTitle><h1>League error</h1></CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">

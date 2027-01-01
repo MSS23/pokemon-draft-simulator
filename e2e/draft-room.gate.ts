@@ -55,3 +55,15 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
     await expect(pills).toHaveText(['Live'], { timeout: 15_000 })
   })
 }
+
+for (const status of ['active', 'paused'] as const) {
+  test(`auction room, ${status}: the pinned clock is the clock of the open lot`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await blockRemote(page, baseURL)
+    await mockDraft(page, { status, auction: true, secondsLeft: 55, lotSeconds: 40 })
+    await page.goto(`/draft/${ROOM}`, { waitUntil: 'domcontentloaded' })
+    const lot = page.getByTestId('auction-clock')
+    await expect(lot).toHaveText(/^0:[1-4]\d$/, { timeout: 20_000 })
+    await expect.poll(async () => Math.abs(Number((await page.getByTestId('on-the-clock-compact').getByRole('timer').innerText()).replace(/\D/g, '')) - Number((await lot.innerText()).replace(/\D/g, '')))).toBeLessThanOrEqual(1)
+  })
+}

@@ -6,7 +6,8 @@ import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
 import { calculateDeadlineTimeRemaining } from '@/lib/draft-timer'
-import { syncServerClockOffset } from '@/lib/server-clock'
+import { getServerClockOffsetMs, syncServerClockOffset } from '@/lib/server-clock'
+import { lotPause } from '@/lib/auction-pause'
 import { auctionNominatorTeamId } from '@/utils/draft'
 
 const log = createLogger('useDraftAuction')
@@ -20,11 +21,16 @@ export interface AuctionState {
   current_bidder: string | null
   auction_end: string
   status: 'active' | 'completed' | 'cancelled'
+  paused_at?: string | null
+  updated_at?: string | null
 }
 
 export interface DraftAuctionResult {
   currentAuction: AuctionState | null
+  /** Seconds left; stands still while the lot is paused. */
   auctionTimeRemaining: number
+  /** When the live lot's clock stopped (server time); null while it runs. */
+  auctionPausedAt: string | null
   canNominate: boolean
   nominationUserTeam: { id: string; name: string; budgetRemaining: number } | null
   nominationCurrentTeam: { id: string; name: string; draftOrder: number } | null
@@ -40,6 +46,8 @@ interface UseDraftAuctionParams {
   roomCode: string
   userId: string
   draftStatus?: 'waiting' | 'drafting' | 'completed' | 'paused'
+  /** drafts.settings.turnPausedAt: when the host paused, for a lot row without paused_at. */
+  turnPausedAt?: unknown
   currentTurn?: number
   teams: Array<{
     id: string
@@ -66,6 +74,7 @@ export function useDraftAuction({
   roomCode,
   userId,
   draftStatus,
+  turnPausedAt,
   currentTurn,
   teams,
   userTeam,
@@ -93,15 +102,6 @@ export function useDraftAuction({
         if (seq !== liveEventSeq.current || request < appliedFetchSeq.current) return
         appliedFetchSeq.current = request
         setCurrentAuction(auction)
-
-        if (auction && auction.status === 'active') {
-          setAuctionTimeRemaining(calculateDeadlineTimeRemaining({
-            deadline: auction.auction_end,
-            serverClockOffsetMs: serverClockOffsetMs.current,
-          }))
-        } else {
-          setAuctionTimeRemaining(0)
-        }
       } catch (error) {
         log.error('Error loading current auction:', error)
       }
@@ -110,6 +110,13 @@ export function useDraftAuction({
   useEffect(() => {
     loadCurrentAuction()
   }, [loadCurrentAuction, currentTurn, draftStatus])
+
+  // Slow check: Realtime drops events over the project's rate limit, and a lost bid sends no other signal.
+  useEffect(() => {
+    if (!isAuctionDraft || (draftStatus !== 'drafting' && draftStatus !== 'paused')) return
+    const id = setInterval(() => { if (document.visibilityState === 'visible') void loadCurrentAuction() }, 15000)
+    return () => clearInterval(id)
+  }, [isAuctionDraft, draftStatus, loadCurrentAuction])
 
   // Price, bidder, status, new nominations and time extensions are live server
   // state. Subscribe to the auction row itself so every participant sees the
@@ -215,9 +222,22 @@ export function useDraftAuction({
     }
   }, [isAuctionDraft, roomCode, loadCurrentAuction])
 
+  const pause = lotPause(currentAuction?.status === 'active' ? currentAuction : null, draftStatus === 'paused', turnPausedAt)
+  const auctionPausedAt = useMemo(
+    () => pause.paused ? pause.at ?? new Date(Date.now() + getServerClockOffsetMs()).toISOString() : null,
+    [pause.paused, pause.at],
+  )
+
   useEffect(() => {
     if (!isAuctionDraft || currentAuction?.status !== 'active') {
       setAuctionTimeRemaining(0)
+      return
+    }
+    if (auctionPausedAt) {
+      setAuctionTimeRemaining(calculateDeadlineTimeRemaining({
+        deadline: currentAuction.auction_end,
+        nowMs: Date.parse(auctionPausedAt),
+      }))
       return
     }
 
@@ -243,7 +263,7 @@ export function useDraftAuction({
       cancelled = true
       clearInterval(interval)
     }
-  }, [currentAuction?.auction_end, currentAuction?.status, isAuctionDraft, roomCode])
+  }, [currentAuction?.auction_end, currentAuction?.status, auctionPausedAt, isAuctionDraft, roomCode])
 
   // Calculate current nominating team for auction drafts
   const currentNominatingTeam = useMemo(() => {
@@ -351,6 +371,7 @@ export function useDraftAuction({
   return {
     currentAuction,
     auctionTimeRemaining,
+    auctionPausedAt,
     canNominate,
     nominationUserTeam,
     nominationCurrentTeam,

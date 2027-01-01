@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
-import { processDraftTick } from '@/lib/draft-tick'
+import { processDraftTick, type TickResult } from '@/lib/draft-tick'
 import { afterResponse, announceDraftProgress } from '@/lib/discord-dispatch'
 import { runLeagueUpkeep } from '@/lib/league-upkeep'
 import { MAX_DRAFTS_PER_RUN, selectDraftTickPage } from '@/lib/draft-tick-page'
 import { createLogger } from '@/lib/logger'
+import { withTimeout } from '@/lib/with-timeout'
 
 // Service-role sweep across active drafts. Node-only, never cached.
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+// The sweep and the league upkeep after the response share this. Work cut short is still due in the next run.
+export const maxDuration = 60
+
+const PARALLEL_DRAFTS = 10
+const SWEEP_BUDGET_MS = 25_000
 
 const log = createLogger('api/cron/draft-tick')
 
@@ -66,21 +72,47 @@ export async function GET(request: NextRequest) {
     }
 
     const drafts = activeDrafts ?? []
-    const results = await Promise.allSettled(
-      drafts.map((d) => processDraftTick(d.id))
-    )
+    // A random first draft: a run that hits the time limit must not always miss the same ones.
+    const start = Math.floor(Math.random() * drafts.length)
+    const queue = [...drafts.slice(start), ...drafts.slice(0, start)]
+    const results: TickResult[] = []
+    const failures: { draftId: string; error: string }[] = []
+    let next = 0
+    let timeUp = false
+    const announce = (done: TickResult[]) => Promise.all(done
+      .filter((r) => r.action === 'auto_picked' || r.action === 'skipped')
+      .map((r) => announceDraftProgress(db, r.draftId)))
+    const worker = async () => {
+      while (!timeUp && next < queue.length) {
+        const { id } = queue[next++]
+        try {
+          const result = await processDraftTick(id)
+          results.push(result)
+          // After the time limit nothing waits for the others: one of them may never answer.
+          if (timeUp) await announce([result])
+        } catch (err) {
+          failures.push({ draftId: id, error: err instanceof Error ? err.message : String(err) })
+        }
+      }
+    }
+    // Drafts left over wait for the next run or a client's tick; every step is safe to repeat.
+    const sweep = Promise.all(Array.from({ length: PARALLEL_DRAFTS }, worker))
+    await withTimeout(sweep, SWEEP_BUDGET_MS).catch(() => { timeUp = true })
+    const unfinished = queue.length - results.length - failures.length
+    if (failures.length || unfinished) {
+      log.error('Cron sweep incomplete', { failed: failures.length, unfinished, ...failures[0] })
+    }
 
     // Announce picks and skips the sweep made, after the response (never blocks the sweep).
-    const moved = drafts.filter((_, i) => {
-      const r = results[i]
-      return r.status === 'fulfilled' && (r.value.action === 'auto_picked' || r.value.action === 'skipped')
-    })
-    if (moved.length) afterResponse(() => Promise.all(moved.map(d => announceDraftProgress(db, d.id))))
+    const inTime = [...results]
+    afterResponse(() => announce(inTime))
+    // Drafts still in progress at the time limit finish, and are announced, after the response.
+    afterResponse(() => sweep)
 
     afterResponse(() => runLeagueUpkeep(db))
 
     const advanced = results.filter(
-      (r) => r.status === 'fulfilled' && r.value.action !== 'none' && r.value.action !== 'not_expired' && r.value.action !== 'not_active'
+      (r) => r.action !== 'none' && r.action !== 'not_expired' && r.action !== 'not_active'
     ).length
 
     if (pageCount > 1) {
@@ -88,7 +120,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { scanned: drafts.length, advanced, totalActive: total, page: page + 1, pageCount },
+      { scanned: drafts.length, advanced, failed: failures.length, unfinished, totalActive: total, page: page + 1, pageCount },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     )
   } catch (err) {

@@ -353,7 +353,14 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           return
         }
       } else if (isCommissioner) {
-        // Commissioner-only direct update path
+        // Commissioner-only direct update path. The bracket first: when it already holds another
+        // result it refuses this one, and the match must keep the same score as the bracket.
+        if (advanceTournamentBracket && matchWinner) {
+          await KnockoutService.reportResult(match.leagueId, match.id, matchWinner, {
+            home: homeScore,
+            away: awayScore,
+          })
+        }
         await LeagueService.updateMatchResult(match.id, {
           homeScore,
           awayScore,
@@ -361,12 +368,6 @@ export const MatchRecorderModal = memo(function MatchRecorderModal({
           series,
           status: 'completed',
         })
-        if (advanceTournamentBracket && matchWinner) {
-          await KnockoutService.reportResult(match.leagueId, match.id, matchWinner, {
-            home: homeScore,
-            away: awayScore,
-          })
-        }
         await saveReplayUrls()
         await recordKOs(matchWinner)
         onSuccess()

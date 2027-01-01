@@ -36,7 +36,8 @@ vi.mock('@/lib/user-session', () => ({
 }))
 
 // Mock room-utils
-vi.mock('@/lib/room-utils', () => ({
+vi.mock('@/lib/room-utils', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/room-utils')>(),
   generateRoomCode: vi.fn(() => 'TEST01'),
 }))
 
@@ -494,18 +495,18 @@ describe('DraftService', () => {
         error: null,
       })
 
-      const mockIlike = vi.fn().mockReturnValue({
+      const mockIn = vi.fn().mockReturnValue({
         maybeSingle: mockMaybeSingle,
       })
 
       const mockSelect = vi.fn(() => ({
-        ilike: mockIlike,
+        in: mockIn,
       }))
 
       vi.mocked(supabase).from.mockReturnValue({ select: mockSelect } as any)
 
       const result = await DraftService.getDraftState('TEST01')
-      expect(mockIlike).toHaveBeenCalledWith('room_code', 'TEST01')
+      expect(mockIn).toHaveBeenCalledWith('room_code', ['test01', 'TEST01'])
 
       expect(result).not.toBeNull()
       expect(result?.draft).toBeDefined()
@@ -538,7 +539,7 @@ describe('DraftService', () => {
       const maybeSingle = vi.fn()
         .mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'canceling statement' } })
         .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      vi.mocked(supabase).from.mockReturnValue({ select: () => ({ ilike: () => ({ maybeSingle }) }) } as any)
+      vi.mocked(supabase).from.mockReturnValue({ select: () => ({ in: () => ({ maybeSingle }) }) } as any)
       await expect(DraftService.getDraftState('FAIL01')).rejects.toThrow('Could not load the draft')
       await expect(DraftService.getDraftState('FAIL01')).rejects.toThrow('Could not load the draft')
     })
@@ -608,12 +609,6 @@ describe('DraftService', () => {
 
       // Mock getUserTeam
       vi.spyOn(DraftService, 'getUserTeam' as any).mockResolvedValue('team-1')
-
-      // Mock validatePokemonInFormat (private method)
-      vi.spyOn(DraftService as any, 'validatePokemonInFormat').mockResolvedValue({
-        isValid: true,
-        validatedCost: 10,
-      })
     })
 
     it('should make pick successfully via RPC', async () => {

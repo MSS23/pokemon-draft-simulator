@@ -8,6 +8,7 @@ import { CollapsibleBlock, Eyebrow, HQCard, HQ_CHIP, LoadingLine, MonChip, Secti
 import { ShareCard } from '@/components/league/ShareCard'
 import { gradeCategories, gradeDraft, FAST, MID, TIER_WIDTH, type Gap, type Grade, type GradePick, type PoolEntry, type TeamGrade } from '@/lib/draft-grades'
 import { filterByNeeds, gapNeed, parseNeeds } from '@/lib/free-agent-needs'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { SHARED_WEAKNESS } from '@/lib/team-analysis/draft-needs'
 import { rosterPaste } from '@/lib/post-draft-launchpad'
@@ -87,11 +88,8 @@ export function recapCard(draft: string, team: RecapTeam, index: number, graded:
 /** What a coach does next. The export here is the roster only: full sets export from Build. */
 function NextSteps({ team, steps }: { team: RecapTeam; steps: RecapSteps }) {
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(rosterPaste(team.name, team.picks.map(p => p.name)))
+    if (await copyText(rosterPaste(team.name, team.picks.map(p => p.name)), 'the roster')) {
       notify.success('Roster copied', 'Species only, without sets. Paste it into the Showdown teambuilder.')
-    } catch {
-      notify.error('Could not copy', 'Your browser blocked clipboard access.')
     }
   }
   // Phones: the main action on its own row, the other two side by side.

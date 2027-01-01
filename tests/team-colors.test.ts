@@ -13,7 +13,7 @@ describe('readableTextColor', () => {
   })
 
   it('uses dark text on amber, where white is 2.15:1', () => {
-    expect(readableTextColor('#f59e0b')).toBe('#111827')
+    expect(readableTextColor('#f59e0b')).toBe('#030712')
     expect(readableTextColor('#1e3a8a')).toBe('#ffffff')
   })
 })

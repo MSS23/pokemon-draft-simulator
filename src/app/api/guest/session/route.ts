@@ -11,6 +11,7 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { auth } from '@clerk/nextjs/server'
+import { guarded } from '@/lib/api-guard'
 
 const GUEST_COOKIE_NAME = 'guest-session-id'
 const GUEST_COOKIE_MAX_AGE = 30 * 24 * 60 * 60 // 30 days
@@ -25,7 +26,7 @@ function generateGuestId(): string {
  * Creates a new guest session or returns the existing one.
  * If the user is authenticated via Clerk, returns their Clerk user ID instead.
  */
-export async function POST(_request: Request): Promise<NextResponse> {
+export const POST = guarded('api/guest/session', async (_request: Request): Promise<NextResponse> => {
   // If the user is already authenticated via Clerk, no guest session needed
   const { userId: clerkUserId } = await auth()
 
@@ -67,14 +68,14 @@ export async function POST(_request: Request): Promise<NextResponse> {
   })
 
   return response
-}
+})
 
 /**
  * GET /api/guest/session
  * Returns whether a guest session cookie exists.
  * Used by client to check initialization state without exposing the ID.
  */
-export async function GET(): Promise<NextResponse> {
+export const GET = guarded('api/guest/session', async (): Promise<NextResponse> => {
   const { userId: clerkUserId } = await auth()
 
   if (clerkUserId) {
@@ -91,4 +92,4 @@ export async function GET(): Promise<NextResponse> {
     hasSession: !!existing,
     isAuthenticated: false
   })
-}
+})

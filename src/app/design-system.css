@@ -7,6 +7,10 @@
  */
 
 :root {
+  /* Timer digits and bars: 4.5:1 on a card in both themes. */
+  --timer-calm: #15803d;
+  --timer-warn: #854d0e;
+  --timer-low: #b91c1c;
   --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
   --font-ui: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
@@ -36,6 +40,9 @@
 }
 
 .dark {
+  --timer-calm: #22c55e;
+  --timer-warn: #eab308;
+  --timer-low: #f87171;
   /* Dark: canvas #0B0D12, surface #121622, raised #1A1F2D, line #242A38 */
   --background: 222.9 24.1% 5.7%;
   --foreground: 220 30% 96.1%;

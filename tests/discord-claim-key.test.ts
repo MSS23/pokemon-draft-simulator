@@ -42,6 +42,12 @@ describe('claimKey', () => {
     expect(await claimKey(db, settings(['trade:t1']), 'trade:t1')).toBe(false)
   })
 
+  it('a claim that fails is an error, never "already posted"', async () => {
+    const { db } = fakeDb({ draft_id: 'd1', posted_keys: [] })
+    ;(db as unknown as { rpc: unknown }).rpc = async () => ({ data: null, error: { code: '57014', message: 'timeout' } })
+    await expect(claimKey(db, settings(), 'result:m1')).rejects.toThrow('timeout')
+  })
+
   it('falls back to the old claim while the RPC is not deployed', async () => {
     const { db, updates } = fakeDb({ draft_id: 'd1', posted_keys: [] }, true)
     expect(await claimKey(db, settings(['a']), 'fa:x')).toBe(true)

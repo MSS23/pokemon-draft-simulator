@@ -167,6 +167,7 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
               </Button>
 
               <select
+                aria-label="Type"
                 value={selectedType}
                 onChange={(e) => setSelectedType(e.target.value)}
                 className="px-3 py-1 text-sm border rounded-md bg-background"
@@ -188,11 +189,11 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
               <div className="text-xs text-gray-600 dark:text-gray-400">Total</div>
             </div>
             <div className="text-center">
-              <div className="text-lg font-bold text-green-600">{availablePokemon}</div>
+              <div className="text-lg font-bold text-green-700 dark:text-green-400">{availablePokemon}</div>
               <div className="text-xs text-gray-600 dark:text-gray-400">Available</div>
             </div>
             <div className="text-center">
-              <div className="text-lg font-bold text-red-600">{draftedPokemon}</div>
+              <div className="text-lg font-bold text-red-700 dark:text-red-400">{draftedPokemon}</div>
               <div className="text-xs text-gray-600 dark:text-gray-400">Drafted</div>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { Pokemon } from '@/types'
 import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-service'
 import { UserSessionService } from '@/lib/user-session'
 import { friendlyError } from '@/lib/friendly-error'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { useLatest } from '@/hooks/useLatest'
 import { useDraftStore } from '@/stores/draftStore'
@@ -545,20 +546,14 @@ export function useDraftActions({
     setPreDraftPokemonId(null)
   }, [])
 
-  const copyRoomCode = useCallback(() => {
-    navigator.clipboard.writeText(roomCode)
-    notify.success('Room Code Copied!', `${roomCode} copied to clipboard`)
+  const copyRoomCode = useCallback(async () => {
+    if (await copyText(roomCode, 'the room code')) notify.success('Room Code Copied!', `${roomCode} copied to clipboard`)
   }, [roomCode])
 
   const shareDraftId = draftState?.draft.id
   const shareRoom = useCallback(async () => {
     const shareUrl = inviteUrl(window.location.origin, roomCode)
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-    } catch {
-      notify.error('Could not copy the link', `Copy it by hand: ${shareUrl}`, { duration: 20000 })
-      return
-    }
+    if (!await copyText(shareUrl, 'the link')) return
     if (shareDraftId) analytics.inviteCopied({ draftId: shareDraftId, roomCode, channel: 'link' })
     notify.success('Share Link Copied!', 'Invite link copied to clipboard')
   }, [roomCode, shareDraftId])

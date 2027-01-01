@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { missingOptionalEnv, reportMissingServerEnv } from '@/lib/env'
+import { withTimeout } from '@/lib/with-timeout'
 
 export interface MonitoringResponse {
   status: 'ok' | 'degraded'
@@ -9,6 +11,8 @@ export interface MonitoringResponse {
   realtimeConnections: number
   avgQueryLatencyMs: number
   dbStatus: 'up' | 'down' | 'unconfigured'
+  /** Names (never values) of unset server settings, each of which turns something off. */
+  missingConfig: string[]
 }
 
 // Internal ops data (instance channel count, DB latency): same Bearer CRON_SECRET
@@ -22,6 +26,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const missingConfig = [...reportMissingServerEnv(), ...missingOptionalEnv()]
+
   // Supabase not configured
   if (!supabase) {
     const response: MonitoringResponse = {
@@ -30,6 +36,7 @@ export async function GET(request: NextRequest) {
       realtimeConnections: 0,
       avgQueryLatencyMs: -1,
       dbStatus: 'unconfigured',
+      missingConfig,
     }
     return NextResponse.json(response, {
       status: 200,
@@ -49,7 +56,7 @@ export async function GET(request: NextRequest) {
     const times: number[] = []
     for (let i = 0; i < probes; i++) {
       const t0 = Date.now()
-      const { error } = await supabase.from('drafts').select('id').limit(1)
+      const { error } = await withTimeout(supabase.from('drafts').select('id').limit(1), 5000)
       if (error) throw error
       times.push(Date.now() - t0)
     }
@@ -67,6 +74,7 @@ export async function GET(request: NextRequest) {
     realtimeConnections,
     avgQueryLatencyMs,
     dbStatus,
+    missingConfig,
   }
 
   return NextResponse.json(response, {

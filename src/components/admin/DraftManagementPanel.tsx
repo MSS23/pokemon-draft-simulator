@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -9,49 +9,57 @@ import { Trash2, Search, RefreshCw } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { notify } from '@/lib/notifications'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-
-interface Draft {
-  id: string
-  room_code: string
-  name: string
-  status: string
-  created_at: string
-  is_public: boolean
-  max_teams: number
-  format: string
-}
+import { DRAFT_PAGE_SIZE, loadDraftPage, type AdminDraft } from './draft-list'
 
 export default function DraftManagementPanel() {
-  const [drafts, setDrafts] = useState<Draft[]>([])
+  const [drafts, setDrafts] = useState<AdminDraft[]>([])
+  const [counts, setCounts] = useState<{ total: number | null; matching: number | null }>({ total: null, matching: null })
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  const [search, setSearch] = useState('')
+  const latestLoad = useRef(0)
   const [deleting, setDeleting] = useState<string | null>(null)
 
   // Dialog state
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; roomCode: string } | null>(null)
 
-  const loadDrafts = useCallback(async () => {
-    if (!supabase) return
-
-    setLoading(true)
-    try {
-      const { data, error } = await supabase
-        .from('drafts')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      setDrafts(data as unknown as Draft[] || [])
-    } catch (_err) {
-      notify.error('Error', 'Failed to load drafts')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    loadDrafts()
-  }, [loadDrafts])
+    const timer = setTimeout(() => setSearch(searchTerm.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [searchTerm])
+
+  /** The first page, or with `after` the page that follows that draft. Only the newest request may change the list. */
+  const loadDrafts = useCallback(async (after?: AdminDraft) => {
+    const load = ++latestLoad.current
+    setFailed(false)
+    setLoading(!after)
+    setLoadingMore(!!after)
+    try {
+      const page = await loadDraftPage(search, after)
+      if (load !== latestLoad.current) return
+      setDrafts(prev => (after ? [...prev, ...page.drafts] : page.drafts))
+      setHasMore(page.drafts.length === DRAFT_PAGE_SIZE)
+      if (!after) setCounts({ total: page.total, matching: page.matching })
+    } catch {
+      if (load !== latestLoad.current) return
+      setFailed(true)
+      if (!after) {
+        setDrafts([])
+        setHasMore(false)
+        setCounts({ total: null, matching: null })
+      }
+    } finally {
+      if (load === latestLoad.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
+    }
+  }, [search])
+
+  useEffect(() => { void loadDrafts() }, [loadDrafts])
 
   async function executeDeleteDraft(draftId: string, roomCode: string) {
     if (!supabase) return
@@ -76,17 +84,13 @@ export default function DraftManagementPanel() {
 
       notify.success('Draft Deleted', `Draft ${roomCode} has been removed`)
       setDrafts(prev => prev.filter(d => d.id !== draftId))
+      setCounts(prev => ({ total: prev.total && prev.total - 1, matching: prev.matching && prev.matching - 1 }))
     } catch (_err) {
       notify.error('Delete Failed', 'Failed to delete draft')
     } finally {
       setDeleting(null)
     }
   }
-
-  const filteredDrafts = drafts.filter(draft =>
-    draft.room_code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    draft.name.toLowerCase().includes(searchTerm.toLowerCase())
-  )
 
   return (
     <div className="space-y-4">
@@ -110,7 +114,7 @@ export default function DraftManagementPanel() {
             </div>
             <Button
               variant="outline"
-              onClick={loadDrafts}
+              onClick={() => void loadDrafts()}
               disabled={loading}
               className="gap-2"
             >
@@ -120,8 +124,8 @@ export default function DraftManagementPanel() {
           </div>
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>Total Drafts: {drafts.length}</span>
-            <span>Filtered: {filteredDrafts.length}</span>
+            <span>Total Drafts: {counts.total ?? '–'}</span>
+            <span>{search ? `Matching: ${counts.matching ?? '–'} · ` : ''}Showing: {drafts.length}</span>
           </div>
         </CardContent>
       </Card>
@@ -133,17 +137,17 @@ export default function DraftManagementPanel() {
             <p className="text-muted-foreground">Loading drafts...</p>
           </CardContent>
         </Card>
-      ) : filteredDrafts.length === 0 ? (
+      ) : drafts.length === 0 && !failed && !hasMore ? (
         <Card>
           <CardContent className="py-12 text-center">
             <p className="text-muted-foreground">
-              {searchTerm ? 'No drafts match your search' : 'No drafts in the system'}
+              {search ? 'No drafts match your search' : 'No drafts in the system'}
             </p>
           </CardContent>
         </Card>
       ) : (
         <div className="space-y-3">
-          {filteredDrafts.map((draft) => (
+          {drafts.map((draft) => (
             <Card key={draft.id}>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
@@ -164,13 +168,13 @@ export default function DraftManagementPanel() {
                       {draft.name}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Created: {new Date(draft.created_at).toLocaleString()} &bull; {draft.max_teams} teams
+                      Created: {draft.created_at ? new Date(draft.created_at).toLocaleString() : 'unknown'} &bull; {draft.max_teams} teams
                     </p>
                   </div>
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={() => setDeleteTarget({ id: draft.id, roomCode: draft.room_code })}
+                    onClick={() => setDeleteTarget({ id: draft.id, roomCode: draft.room_code ?? draft.name })}
                     disabled={deleting === draft.id}
                     className="gap-2"
                   >
@@ -181,7 +185,21 @@ export default function DraftManagementPanel() {
               </CardContent>
             </Card>
           ))}
+          {hasMore && !failed && (
+            <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadDrafts(drafts[drafts.length - 1])}>
+              {loadingMore ? 'Loading...' : 'Load more drafts'}
+            </Button>
+          )}
         </div>
+      )}
+
+      {failed && (
+        <Card role="alert">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <p className="text-sm">{drafts.length ? 'Could not load more drafts. The list above is not complete.' : 'Could not load the drafts.'}</p>
+            <Button variant="outline" onClick={() => void loadDrafts(drafts[drafts.length - 1])}>Try again</Button>
+          </CardContent>
+        </Card>
       )}
 
       {/* Single draft delete confirmation */}

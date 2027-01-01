@@ -19,6 +19,10 @@ export async function POST(req: NextRequest) {
   try {
     evt = await verifyWebhook(req)
   } catch {
+    if (!process.env.CLERK_WEBHOOK_SIGNING_SECRET) {
+      log.error('CLERK_WEBHOOK_SIGNING_SECRET is not set: accounts deleted in Clerk keep their data here')
+      return NextResponse.json({ error: 'Not configured' }, { status: 503 })
+    }
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
   }
 

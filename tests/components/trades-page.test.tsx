@@ -6,13 +6,15 @@ type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({ picks: [] as Record<string, unknown>[], nudge: () => {} }))
 vi.mock('@/lib/supabase', () => ({
   supabase: {
-    channel: () => { const c = { on: (_: string, __: unknown, cb: () => void) => { db.nudge = cb; return c }, subscribe: () => c, unsubscribe: () => {} }; return c },
+    channel: () => { const c = { state: 'closed', on: (_: string, __: unknown, cb: () => void) => { db.nudge = cb; return c }, subscribe: () => c }; return c },
+    removeChannel: async () => {},
     from: (table: string) => {
       const q: Row = { then: (done: (v: unknown) => unknown) => Promise.resolve({ data: table === 'picks' ? db.picks : { settings: { maxPokemonPerTeam: 7 } }, error: null }).then(done) }
       for (const m of ['select', 'eq', 'in', 'order', 'maybeSingle']) q[m] = () => q
       return q
     },
   },
+  prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }),
 }))
 const router = { push: vi.fn() }
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L' }), useRouter: () => router }))

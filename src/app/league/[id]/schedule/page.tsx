@@ -9,7 +9,7 @@ import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { LeagueNav } from '@/components/league/LeagueNav'
 import { Trophy, CalendarDays, Filter, User } from 'lucide-react'
-import { weekLabel } from '@/lib/league-schedule-view'
+import { byeLabel, weekLabel } from '@/lib/league-schedule-view'
 import { matchScore } from '@/lib/league-standings'
 import type { League, Match, Team } from '@/types'
 import { getTeamColor } from '@/utils/team-colors'
@@ -110,7 +110,7 @@ export default function SchedulePage() {
             m => m.homeTeamId === userTeamId || m.awayTeamId === userTeamId
           ),
         }))
-        .filter(w => w.matches.length > 0)
+        .filter(w => w.matches.length > 0 || byeLabel(schedule, schedule.find(s => s.weekNumber === w.weekNumber)!, userTeamId))
     }
 
     return weeks
@@ -128,7 +128,7 @@ export default function SchedulePage() {
   if (!league) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="font-medium">{error || 'Schedule unavailable'}</p>
+        <h1 className="font-sans font-medium tracking-normal">{error || 'Schedule unavailable'}</h1>
         <Button variant="outline" size="sm" onClick={loadData}>Try Again</Button>
       </div>
     )
@@ -242,6 +242,10 @@ export default function SchedulePage() {
           {filteredSchedule.map(week => {
             const status = getWeekStatus(week)
             const completedCount = week.matches.filter(m => m.status === 'completed').length
+            const fullWeek = schedule.find(w => w.weekNumber === week.weekNumber)!
+            const byes = league.teams
+              .filter(t => !myGamesOnly || !userTeamId || t.id === userTeamId)
+              .flatMap(t => { const label = byeLabel(schedule, fullWeek, t.id); return label ? [{ name: t.name, label }] : [] })
 
             return (
               <Card
@@ -323,6 +327,10 @@ export default function SchedulePage() {
                         </div>
                       </div>
                     )
+                  })}
+                  {(['Bye', 'No cross-conference match'] as const).map(label => {
+                    const names = byes.filter(b => b.label === label).map(b => b.name)
+                    return names.length > 0 && <p key={label} className="px-1 text-sm text-muted-foreground break-words">{label}: {names.join(', ')}</p>
                   })}
                 </CardContent>
               </Card>

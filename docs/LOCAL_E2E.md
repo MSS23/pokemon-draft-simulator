@@ -121,3 +121,27 @@ Expected last line of output before the Playwright summary: `[errors] none` (the
 2 players (`E2E_PLAYERS=3` for 3) play a points snake draft, 6 Pokemon each, 30 s clock, created with `timeoutAction: 'wishlist_then_skip'`. On turn 2 the player on the clock has an empty wishlist and does nothing. The server must skip the turn and record an owed pick: every pick feed gains "Skipped (make-up later)" for that team and no pick. The regular rounds go on. Then one more turn must come up labelled "Make-up" for the skipped team on every screen; that player picks and the draft completes. At every turn all screens must show the same slot (`R2 · P1`) and the same team on the clock, and exactly one screen, the named team's, says "You". Right after the skip the skipped player reloads the page: it must come back on the same turn, with the skip marker and the same picks in its feed as the others. At the end every screen's Draft Recap must list the same rosters, 6 per team. The host then deletes the draft.
 
 Reset the local database to a clean state with `npx supabase@latest db reset`, or stop the stack with `npx supabase@latest stop`.
+
+## Live rehearsal of the database migrations (`scripts/live-rehearsal/`)
+
+Signed-in players on a real local Supabase (Postgres 17, PostgREST, RLS, Realtime), without a browser, Clerk or a dev server. It uses the app's own services and route handlers, bundled once from this checkout (`new`) and once from `origin/main` (`old`, what production runs). Every request to another host than `127.0.0.1` / `localhost` is refused, and no env file is read.
+
+Needs Docker Desktop and about 10 minutes:
+
+```bash
+node scripts/live-rehearsal/run.mjs            # everything; stops its own stack at the end (--keep leaves it running)
+```
+
+It has its own project (`draft-rehearsal`, ports 56420 to 56422, config in the temp folder), so other local Supabase projects are left alone. `node scripts/live-rehearsal/stack.mjs up | reset | stop | down` controls it; `down` also deletes its data, and only its own.
+
+The run starts at migration 065 with production-like data (`seed.sql`), applies 066 to 069 one at a time and plays both app versions after each step. Each part also runs alone on the running stack:
+
+| Part | What it proves |
+|---|---|
+| `upgrade.mjs [--only=066]` | time, locks, live traffic during the migration, no lost row, a second run changes nothing, the documented rollbacks (in a transaction that is undone) |
+| `play.mjs [--build=new\|old] [--only=snake,season,auction,queue]` | 8-player snake draft, the league season on its rosters, 4-player auction with a pause, auto-draft; outsiders listen on every published table except `pokemon_tiers` |
+| `routes.mjs [--only=tournament,...]` | tournament from create to champion, retries of create, admin list and export paging, simultaneous ticks and cron sweeps, upkeep broadcasts |
+| `access.mjs` | guest, stranger, coach and host against every table, view, RPC and Realtime topic of private rooms |
+| `load.mjs [--drafts=20] [--clients=8] [--limits=500,100] [--lookup=ilike\|in]` | latency, lost events, slowest queries and sequential scans. `--limits` is Realtime's row events per second for the whole project (local default and Supabase Free 100, Pro 500) |
+
+Logs and results are in `node_modules/.cache/live-rehearsal`. The last line of each log names the failed checks. A new migration after 069 is not picked up by itself: add it to the list in `upgrade.mjs` and `run.mjs`.

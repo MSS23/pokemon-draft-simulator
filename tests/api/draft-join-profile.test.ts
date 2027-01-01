@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase-server', () => ({
   createServiceRoleClient: () => ({
     from(table: string) {
       const builder: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'ilike', 'is']) builder[m] = () => builder
+      for (const m of ['select', 'eq', 'in', 'is']) builder[m] = () => builder
       builder.maybeSingle = async () => {
         if (table === 'drafts') return { data: h.draftError ? null : { id: 'draft-1', has_password: false, settings: {} }, error: h.draftError }
         if (table === 'user_profiles') return { data: h.profile, error: null }

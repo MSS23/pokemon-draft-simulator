@@ -20,17 +20,6 @@ async function getDraftStateLazy(draftId: string): Promise<DraftState | null> {
   return DraftService.getDraftState(draftId)
 }
 
-// Import validatePokemonInFormat from picks service lazily
-async function validatePokemonInFormatLazy(
-  draft: DraftState['draft'],
-  pokemonId: string,
-  pokemonName: string,
-  proposedCost: number
-) {
-  const { validatePokemonInFormat } = await import('./draft-picks-service')
-  return validatePokemonInFormat(draft, pokemonId, pokemonName, proposedCost)
-}
-
 // Import getUserTeam from picks service lazily
 async function getUserTeamLazy(draftId: string, userId: string) {
   const { getUserTeam } = await import('./draft-picks-service')
@@ -125,21 +114,10 @@ export async function nominatePokemon(
     throw new Error(validation.reason || 'Cannot nominate Pokemon')
   }
 
-  // Get draft state to validate Pokemon against format
+  // The RPC checks that the Pokemon is in the pool and the opening bid covers its price.
   const draftState = await getDraftStateLazy(draftId)
   if (!draftState) {
     throw new Error('Draft not found')
-  }
-
-  // Validate Pokemon against format rules
-  const formatValidation = await validatePokemonInFormatLazy(
-    draftState.draft,
-    pokemonId,
-    pokemonName,
-    startingBid
-  )
-  if (!formatValidation.isValid) {
-    throw new Error(formatValidation.reason || 'Pokemon is not legal in this format')
   }
 
   const { data, error } = await supabase.rpc('nominate_auction', {

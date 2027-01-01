@@ -55,7 +55,7 @@ export default function LeagueTeamsPage() {
   if (isError || !data) {
     return (
       <div className="page-reading text-center">
-        <p className="text-sm text-muted-foreground">{isError ? 'Could not load the teams.' : 'League not found.'}</p>
+        <h1 className="font-sans text-sm tracking-normal text-muted-foreground">{isError ? 'Could not load the teams.' : 'League not found.'}</h1>
         {isError && <Button variant="outline" className="mt-3 min-h-11" onClick={() => void refetch()}>Try again</Button>}
       </div>
     )

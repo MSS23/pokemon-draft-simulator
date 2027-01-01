@@ -149,6 +149,6 @@ describe('dashboard priorities', () => {
     mocks.matches.mockResolvedValue([])
     render(<DashboardPage />)
     expect(await screen.findByRole('link', { name: 'Browse public rooms' })).toHaveAttribute('href', '/lobby')
-    expect(screen.getByRole('button', { name: 'Draft slot 1' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Draft slot 1:/ })).toBeVisible()
   })
 })

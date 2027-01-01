@@ -15,6 +15,7 @@ import {
   parsePokePaste,
   type PokemonSet,
 } from '@/lib/pokepaste-parser'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
 
@@ -45,8 +46,7 @@ export function PokePasteExportButton({
 
   const handleCopyToClipboard = async () => {
     const paste = generatePaste()
-    await navigator.clipboard.writeText(paste)
-    notify.success(
+    if (await copyText(paste, 'the PokePaste')) notify.success(
       'Copied!',
       'PokePaste copied to clipboard — paste into Showdown teambuilder',
     )

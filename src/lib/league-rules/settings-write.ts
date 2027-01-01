@@ -15,6 +15,7 @@ export function mergeSettings(settings: unknown, patch: Settings, deep = false):
 }
 
 type DraftUpdate = Database['public']['Tables']['drafts']['Update']
+type SettingsUpdate = Omit<DraftUpdate, 'settings'> & { settings: Settings }
 
 /**
  * The only way to write drafts.settings without the service role, and the fallback with it. `change`
@@ -24,13 +25,13 @@ type DraftUpdate = Database['public']['Tables']['drafts']['Update']
  */
 export async function changeDraftSettings(
   db: SupabaseClient<Database>, draftId: string,
-  change: (current: Settings, status: string | null) => Omit<DraftUpdate, 'settings'> & { settings: Settings },
+  change: (current: Settings, status: string | null) => SettingsUpdate | Promise<SettingsUpdate>,
 ): Promise<Settings> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const { data, error } = await db.from('drafts').select('settings, status, updated_at').eq('id', draftId).maybeSingle()
     if (error) throw new Error(error.message)
     if (!data) throw new Error('Draft not found')
-    const next = change(isObject(data.settings) ? data.settings : {}, data.status)
+    const next = await change(isObject(data.settings) ? data.settings : {}, data.status)
     const { data: saved, error: saveError } = await db.from('drafts')
       .update(next as DraftUpdate).eq('id', draftId).eq('updated_at', data.updated_at as string).select('id')
     if (saveError) throw new Error(saveError.message)

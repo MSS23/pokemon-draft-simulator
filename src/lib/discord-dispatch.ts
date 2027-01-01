@@ -85,17 +85,19 @@ async function deliver(db: Db, s: Settings, url: string | null, payloads: Discor
 }
 
 /** Claims a one-off post key before sending. The discord_claim_post_key RPC claims it in one
- *  guarded UPDATE, so of two simultaneous dispatches only one posts. */
+ *  guarded UPDATE, so of two simultaneous dispatches only one posts. Throws when the claim
+ *  cannot be made: that is not "already posted". */
 export async function claimKey(db: Db, s: Settings, key: string): Promise<boolean> {
   if (s.posted_keys.includes(key)) return false
   const rpc = await db.rpc('discord_claim_post_key', { p_draft_id: s.draft_id, p_key: key, p_keep: POSTED_KEYS_KEPT })
   if (!rpc.error) return rpc.data === true
   // Until migration 20261227160000 is applied the RPC is missing: keep the old read-then-write claim.
-  if (rpc.error.code !== 'PGRST202' && rpc.error.code !== '42883') return false
+  if (rpc.error.code !== 'PGRST202' && rpc.error.code !== '42883') throw new Error(rpc.error.message)
   const { error } = await db.from('discord_settings')
     .update({ posted_keys: [...s.posted_keys, key].slice(-POSTED_KEYS_KEPT) })
     .eq('draft_id', s.draft_id)
-  return !error
+  if (error) throw new Error(error.message)
+  return true
 }
 
 async function safely<T>(what: string, fn: () => Promise<T>): Promise<T | null> {
@@ -249,7 +251,9 @@ export async function postDraftResults(db: Db, draftId: string): Promise<{ ok: b
   ])
   if (!draft || !teams || !picks) return { ok: false, error: 'Could not read the draft.' }
   if (draft.status !== 'completed') return { ok: false, error: 'The draft is not finished yet.' }
-  if (!(await claimKey(db, s, DRAFT_RESULTS_KEY))) return { ok: true, alreadyPosted: true }
+  const claimed = await safely('draft results claim', () => claimKey(db, s, DRAFT_RESULTS_KEY))
+  if (claimed === null) return { ok: false, error: 'Could not post the draft results. Try again.' }
+  if (!claimed) return { ok: true, alreadyPosted: true }
 
   const payloads = draftResultsPayloads({
     draftName: draft.name || 'Draft',

@@ -49,6 +49,7 @@ import { formatPokemonName } from '@/utils/pokemon'
 import { getTierUsage } from '@/lib/tier-utils'
 import { useDraftSession } from '@/hooks/useDraftSession'
 import { useDraftActions, type DraftUIState } from '@/hooks/useDraftActions'
+import { copyText } from '@/lib/copy-text'
 import { useDraftAuction } from '@/hooks/useDraftAuction'
 import { useDraftTimers } from '@/hooks/useDraftTimers'
 import { useDraftActivity } from '@/hooks/useDraftActivity'
@@ -547,6 +548,7 @@ export default function DraftRoomPage() {
     roomCode,
     userId,
     draftStatus: draftState?.status,
+    turnPausedAt: draftState?.draftSettings?.turnClock?.turnPausedAt,
     currentTurn: draftState?.currentTurn,
     teams: draftState?.teams || [],
     userTeam: userTeam || null,
@@ -608,8 +610,15 @@ export default function DraftRoomPage() {
     const seq = ++refreshSeqRef.current
     const pickSeq = actions.pickSeqRef.current
     try {
-      DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
-      const dbState = await DraftService.getDraftState(roomCode.toLowerCase())
+      const read = () => {
+        DraftService.invalidateDraftStateCache(roomCode.toLowerCase())
+        return DraftService.getDraftState(roomCode.toLowerCase())
+      }
+      // One more try: the event that asked for this refresh is not sent again.
+      const dbState = await read().catch(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        return seq === refreshSeqRef.current ? read() : null
+      })
       if (dbState) {
         const queue = await readMakeupQueue(dbState)
         // A newer refresh already started: its answer wins, drop this one.
@@ -686,7 +695,7 @@ export default function DraftRoomPage() {
   }, [realtimeRefresh])
 
   // Polling fallback: while realtime is not connected, a live room refetches
-  // every 5 s so picks and turns still show up without a reload.
+  // every 5 s (30 s while connected) so picks and turns still show up without a reload.
   const realtimeDown = realtimeConnectionStatus.status !== 'connected'
   const roomStatus = draftState?.status
   const closePick = actions.setIsConfirmationOpen
@@ -694,8 +703,11 @@ export default function DraftRoomPage() {
     if (needsSnapshot || pickAction !== 'draft') closePick(false)
   }, [needsSnapshot, pickAction, closePick])
   useEffect(() => {
-    if ((!realtimeDown && !needsSnapshot) || !roomStatus || roomStatus === 'completed') return
-    const id = setInterval(() => { void realtimeRefresh() }, 5000)
+    if (!roomStatus || roomStatus === 'completed') return
+    // Connected: a slow check, because Realtime drops events over the project's rate limit.
+    const id = realtimeDown || needsSnapshot
+      ? setInterval(() => { void realtimeRefresh() }, 5000)
+      : setInterval(() => { if (document.visibilityState === 'visible') void realtimeRefresh() }, 30000)
     return () => clearInterval(id)
   }, [needsSnapshot, realtimeDown, roomStatus, realtimeRefresh])
 
@@ -1049,15 +1061,29 @@ export default function DraftRoomPage() {
 
   // --- Auto-draft from queue (participants.auto_draft via set_auto_draft) ---
   const draftUuid = draftState?.draft.id
-  const [autoDraftEnabled, setAutoDraftEnabled] = useState(false)
+  // null = not read yet: the switch stays hidden, because "off" would be a guess.
+  const [autoDraftEnabled, setAutoDraftEnabled] = useState<boolean | null>(null)
   useEffect(() => {
-    if (!draftUuid || !authUser?.id || !draftState?.userTeamId) return
+    setAutoDraftEnabled(null)
+    if (!draftUuid || !draftState?.userTeamId) return
+    if (!authUser?.id) { setAutoDraftEnabled(false); return }
+    const userId = authUser.id
     let cancelled = false
-    getAutoDraft(draftUuid, authUser.id).then(v => { if (!cancelled) setAutoDraftEnabled(v) })
-    return () => { cancelled = true }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = () => {
+      getAutoDraft(draftUuid, userId).then(
+        v => { if (!cancelled) setAutoDraftEnabled(v) },
+        err => {
+          log.error('Auto-draft setting could not be read:', err)
+          if (!cancelled) timer = setTimeout(read, 15_000)
+        },
+      )
+    }
+    read()
+    return () => { cancelled = true; clearTimeout(timer) }
   }, [draftUuid, authUser?.id, draftState?.userTeamId])
   const autoDraftControl = useMemo<AutoDraftControl | undefined>(() => {
-    if (!draftUuid || !draftState?.userTeamId || isSpectator || isAuctionDraft) return undefined
+    if (!draftUuid || !draftState?.userTeamId || isSpectator || isAuctionDraft || autoDraftEnabled === null) return undefined
     return {
       enabled: autoDraftEnabled,
       disabled: !authUser?.id,
@@ -1085,14 +1111,18 @@ export default function DraftRoomPage() {
     const key = `${draftUuid}:${roomCurrentTurn}`
     if (autoTickKeyRef.current === key) return
     autoTickKeyRef.current = key
-    fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' })
+    const send = (attempt: number): Promise<void> => fetch(`/api/draft/${draftUuid}/tick`, { method: 'POST' })
       .then(async res => {
-        if (!res.ok) return
+        if (!res.ok) throw new Error(`tick answered ${res.status}`)
         const pick = pickFromTick(await res.json())
         const room = draftStateRef.current
         if (pick) announceAutoPick(pick, { viewerTeamId: room?.userTeamId, teamName: room?.teams.find(t => t.id === pick.teamId)?.name })
       })
-      .catch(() => { /* cron backstop */ })
+      .catch(() => {
+        // A tick is safe to repeat; after the last attempt the cron takes over.
+        if (attempt < 4) setTimeout(() => { if (autoTickKeyRef.current === key) void send(attempt + 1) }, 5000)
+      })
+    void send(1)
   }, [autoDraftEnabled, isUserTurn, isAuctionDraft, draftState?.status, draftUuid, roomCurrentTurn])
 
   useOwnAutoPicks({
@@ -1198,10 +1228,9 @@ export default function DraftRoomPage() {
             draftSettings={draftState?.draftSettings}
             startTime={completedDraftSpan.start}
             endTime={completedDraftSpan.end}
-            onShare={() => {
+            onShare={async () => {
               const shareUrl = `${window.location.origin}/draft/${roomCode}`
-              navigator.clipboard.writeText(shareUrl)
-              notify.success('Share Link Copied!', 'Draft results link copied to clipboard')
+              if (await copyText(shareUrl, 'the link')) notify.success('Share Link Copied!', 'Draft results link copied to clipboard')
             }}
             onExport={() => {
               if (!draftState) return
@@ -1254,11 +1283,15 @@ export default function DraftRoomPage() {
     userTeamId: draftState?.userTeamId,
     currentTurn: roomCurrentTurn,
     maxRounds: maxPicks,
-    timeRemaining: pickTimeRemaining,
-    timeLimit: draftState?.draftSettings?.timeLimit || 0,
-    draftStatus: draftState?.status || 'drafting',
+    // With a lot open its own clock counts; the nomination clock and the night pause wait for the next turn.
+    timeRemaining: auction.currentAuction ? auction.auctionTimeRemaining : pickTimeRemaining,
+    timeLimit: draftState?.draftSettings?.timeLimit || (auction.currentAuction ? 60 : 0),
+    // An open lot's own clock decides: its row and the draft's status arrive separately.
+    draftStatus: draftState?.status === 'paused' && auction.currentAuction && !auction.auctionPausedAt ? 'drafting' as const
+      : draftState?.status === 'drafting' && auction.auctionPausedAt ? 'paused' as const
+      : draftState?.status || 'drafting' as const,
     makeupQueue,
-    isQuietPaused,
+    isQuietPaused: isQuietPaused && !auction.currentAuction,
     quietResumesAt,
     quietTimeZone: draftState?.draftSettings?.quietHours?.timeZone,
     isPenaltyTurn,
@@ -1662,7 +1695,8 @@ export default function DraftRoomPage() {
                   type: 'bid',
                   teamName: currentTeam?.name || 'Unknown',
                   pokemonName: auction.currentAuction.pokemon_name,
-                  timeRemaining: auction.auctionTimeRemaining
+                  timeRemaining: auction.auctionTimeRemaining,
+                  paused: !!auction.auctionPausedAt
                 } : isUserTurn && draftState?.status === 'drafting' ? {
                   type: 'pick',
                   teamName: currentTeam?.name || 'Unknown',
@@ -1687,7 +1721,7 @@ export default function DraftRoomPage() {
 
         {/* Draft Type Specific Controls - hidden for spectators */}
         {/* Snake picks have no bar here: tapping a Pokemon opens the confirm sheet (DraftConfirmationModal). */}
-        {draftState && draftState.status === 'drafting' && isAuctionDraft && !isSpectator && draftState.userTeamId && (
+        {draftState && (draftState.status === 'drafting' || (draftState.status === 'paused' && auction.currentAuction)) && isAuctionDraft && !isSpectator && draftState.userTeamId && (
           <div className={cn(
             'mb-3',
             activeTab !== 'pool' && 'hidden md:block'
@@ -1702,6 +1736,7 @@ export default function DraftRoomPage() {
                         userTeamId={draftState?.userTeamId}
                         teams={draftState?.teams || []}
                         timeRemaining={auction.auctionTimeRemaining}
+                        paused={!!auction.auctionPausedAt}
                         isUserTurn={true}
                         openSlots={userTeam ? Math.max(0, maxPicks - userTeam.picks.length) : 0}
                         minBid={showBudget ? 1 : 0}
@@ -1712,6 +1747,7 @@ export default function DraftRoomPage() {
                       <AuctionTimer
                         auctionEndTime={auction.currentAuction.auction_end}
                         isActive={auction.currentAuction.status === 'active'}
+                        pausedAt={auction.auctionPausedAt}
                         onTimeExpired={auction.handleAuctionTimeExpired}
                         onExtendTime={(isHost || isAdmin) ? auction.handleExtendAuctionTime : undefined}
                         isHost={isHost}
@@ -1870,7 +1906,7 @@ export default function DraftRoomPage() {
               preDraftPokemonId={actions.preDraftPokemonId}
               draftedPokemonIds={takenIds}
               wishlistPokemonIds={wishlistPokemonIds}
-              isLoading={pokemonLoading}
+              isLoading={pokemonLoading || !draftState}
               cardSize="md"
               showFilters={true}
               showCost={true}

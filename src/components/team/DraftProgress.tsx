@@ -8,7 +8,7 @@ import { Clock, RotateCcw, Swords, Timer } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   onTheClockVariants,
-  getTimerColor,
+  getThemedTimerColor,
   useReducedMotion,
   REDUCED_MOTION_VARIANTS,
 } from '@/lib/draft-animations'
@@ -119,7 +119,7 @@ export default function DraftProgress({
   }
 
   const timeLimit = draftInfo.maxPossiblePicks > 0 ? timeRemaining : 0
-  const timerColor = getTimerColor(timeRemaining, timeLimit > 0 ? timeLimit : 90)
+  const timerColor = getThemedTimerColor(timeRemaining, timeLimit > 0 ? timeLimit : 90)
   const isTimerCritical = timeRemaining > 0 && timeRemaining <= 10
   const isTimerWarning = timeRemaining > 0 && timeRemaining <= 30
 
@@ -140,7 +140,7 @@ export default function DraftProgress({
             <div className="flex items-center gap-2 min-w-0">
               <div className={cn(
                 'flex items-center justify-center rounded-md p-1.5',
-                isUserTurn ? 'bg-green-600 text-white' : 'bg-blue-500 text-white'
+                isUserTurn ? 'bg-green-700 text-white' : 'bg-blue-600 text-white'
               )}>
                 {isUserTurn ? <Swords className="h-4 w-4" /> : <Timer className="h-4 w-4" />}
               </div>
@@ -159,7 +159,7 @@ export default function DraftProgress({
                   isTimerCritical
                     ? 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'
                     : isTimerWarning
-                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400'
+                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-400'
                     : 'bg-background/80 text-foreground'
                 )} style={{ color: timerColor }}>
                   <Clock className="h-3 w-3 inline mr-1" />
@@ -227,8 +227,8 @@ export default function DraftProgress({
               <div className={cn(
                 'flex items-center justify-center rounded-lg p-2',
                 isUserTurn
-                  ? 'bg-green-600 text-white'
-                  : 'bg-blue-500 text-white'
+                  ? 'bg-green-700 text-white'
+                  : 'bg-blue-600 text-white'
               )}>
                 {isUserTurn ? (
                   <Swords className="h-5 w-5" />
@@ -278,7 +278,7 @@ export default function DraftProgress({
                   isTimerCritical
                     ? 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'
                     : isTimerWarning
-                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400'
+                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-400'
                     : 'bg-background/80 text-foreground'
                 )}
                 style={{ color: timerColor }}
@@ -315,7 +315,7 @@ export default function DraftProgress({
               <span className="text-muted-foreground">/ {draftInfo.maxPossiblePicks}</span>
             </div>
             <div className="flex-1 min-w-[80px]">
-              <Progress value={draftInfo.overallProgress} className="h-2" />
+              <Progress aria-label="Draft progress" value={draftInfo.overallProgress} className="h-2" />
             </div>
           </div>
         </motion.div>
@@ -323,7 +323,7 @@ export default function DraftProgress({
 
       {/* Pick order visualization */}
       {draftStatus === 'drafting' && (
-        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
+        <div tabIndex={0} role="region" aria-label="Pick order" className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
           {pickOrder.map((team) => (
             <Badge
               key={team.id}
@@ -331,7 +331,7 @@ export default function DraftProgress({
               className={cn(
                 'flex-shrink-0 text-xs px-3 py-1 transition-all',
                 team.isCurrentPick && team.isUserTeam
-                  ? 'bg-green-500 dark:bg-green-600 text-white border-green-500 shadow-md scale-110 font-semibold'
+                  ? 'bg-green-500 dark:bg-green-700 text-white border-green-500 shadow-md scale-110 font-semibold'
                   : team.isCurrentPick
                   ? 'bg-primary text-primary-foreground shadow-md scale-110 font-semibold'
                   : team.hasPickedThisRound
@@ -419,7 +419,7 @@ function FullDraftBanner({
             <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className={cn(
                 'flex items-center justify-center rounded-lg p-2',
-                isUserTurn ? 'bg-green-600 text-white' : 'bg-blue-500 text-white'
+                isUserTurn ? 'bg-green-700 text-white' : 'bg-blue-600 text-white'
               )}>
                 {isUserTurn ? <Swords className="h-5 w-5" /> : <Timer className="h-5 w-5" />}
               </div>
@@ -453,7 +453,7 @@ function FullDraftBanner({
                 className={cn(
                   'flex items-center gap-2 px-4 py-2 rounded-xl font-mono text-lg sm:text-2xl font-bold transition-colors',
                   isTimerCritical ? 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'
-                    : isTimerWarning ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400'
+                    : isTimerWarning ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-400'
                     : 'bg-background/80 text-foreground'
                 )}
                 style={{ color: timerColor }}
@@ -480,14 +480,14 @@ function FullDraftBanner({
               <span className="text-muted-foreground">/ {draftInfo.maxPossiblePicks}</span>
             </div>
             <div className="flex-1 min-w-[80px]">
-              <Progress value={draftInfo.overallProgress} className="h-2" />
+              <Progress aria-label="Draft progress" value={draftInfo.overallProgress} className="h-2" />
             </div>
           </div>
         </motion.div>
       )}
 
       {draftStatus === 'drafting' && (
-        <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
+        <div tabIndex={0} role="region" aria-label="Pick order" className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
           {pickOrder.map((team) => (
             <Badge
               key={team.id}
@@ -495,7 +495,7 @@ function FullDraftBanner({
               className={cn(
                 'flex-shrink-0 text-xs px-3 py-1 transition-all',
                 team.isCurrentPick && team.isUserTeam
-                  ? 'bg-green-500 dark:bg-green-600 text-white border-green-500 shadow-md scale-110 font-semibold'
+                  ? 'bg-green-500 dark:bg-green-700 text-white border-green-500 shadow-md scale-110 font-semibold'
                   : team.isCurrentPick
                   ? 'bg-primary text-primary-foreground shadow-md scale-110 font-semibold'
                   : team.hasPickedThisRound

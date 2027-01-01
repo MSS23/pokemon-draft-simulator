@@ -40,7 +40,7 @@ export function UtilityMatrix({ mine, theirs, data, myName, theirName, seen = NO
   const rows = useMemo(() => utilityMatrix(mine, theirs, data, rules, seen), [mine, theirs, data, rules, seen])
   return (
     <div className="space-y-2">
-    <div className="overflow-x-auto rounded-lg border" data-utility-matrix={rules.doubles ? 'doubles' : 'singles'}>
+    <div tabIndex={0} role="region" aria-label="Utility table" className="overflow-x-auto rounded-lg border" data-utility-matrix={rules.doubles ? 'doubles' : 'singles'}>
       <table className="w-full min-w-[36rem] text-left text-sm">
         <caption className="sr-only">Utility: who on each team can do each job ({rules.doubles ? 'doubles' : 'singles'} order)</caption>
         <thead className="bg-muted/50 text-xs text-muted-foreground">

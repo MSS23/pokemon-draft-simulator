@@ -15,6 +15,7 @@ import { readLeagueRules } from '@/lib/league-rules/schema'
 import { usePrepData } from '@/hooks/usePrepData'
 import { filterByNeeds, needsMet, needsMovepools, parseNeeds } from '@/lib/free-agent-needs'
 import { getPrepRules } from '@/lib/prep/format-rules'
+import { useLeagueNudges } from '@/components/league/trades/useLeagueNudges'
 import { PendingClaims } from '@/components/league/waivers/PendingClaims'
 import { WaiverOrder } from '@/components/league/waivers/WaiverOrder'
 import { leagueTimeZone } from '@/lib/trade-deadline'
@@ -209,7 +210,11 @@ export default function FreeAgentsPage() {
 
   useEffect(() => { loadData() }, [loadData])
 
-  // The weekly run and trades settled by the cron send no nudge, so coming back to the page reads everything again.
+  // Any trade or claim, the cron's included
+  const refresh = useCallback(() => { void loadData(true) }, [loadData])
+  useLeagueNudges(leagueId, user?.id, refresh)
+
+  // A nudge can be missed while the tab sleeps, so coming back to the page reads everything again.
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === 'visible') void loadData(true) }
     window.addEventListener('focus', onReturn)
@@ -335,7 +340,7 @@ export default function FreeAgentsPage() {
   if (error && !league) return (
     <div className="min-h-screen bg-background flex items-center justify-center">
       <div className="text-center space-y-4">
-        <p className="text-destructive font-medium">{error}</p>
+        <h1 className="font-sans font-medium tracking-normal text-destructive">{error}</h1>
         <Button onClick={() => loadData()}>Retry</Button>
       </div>
     </div>

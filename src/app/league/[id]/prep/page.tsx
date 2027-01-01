@@ -57,9 +57,7 @@ export default function PrepPage() {
           LeagueService.getFullSchedule(leagueId),
         ])
         if (cancelled) return
-        // getLeague answers null when offline too: only a real miss leaves the page.
-        if (!leagueData && navigator.onLine) { setNotFound(true); return }
-        if (!leagueData) throw new Error('Offline')
+        if (!leagueData) { setNotFound(true); return }
         const draftFormat = await loadFormatId(leagueData)
         if (cancelled) return
         setUserId(uid ?? null)

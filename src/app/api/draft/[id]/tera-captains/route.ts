@@ -1,7 +1,8 @@
 /**
  * PUT /api/draft/[id]/tera-captains: a coach declares their own team's Tera Captains.
  * Only the team's owner, only picks on that team, checked against the league's rules
- * (count, point caps, ineligible Pokemon) and the declaration deadline. Stored in
+ * (count, point caps, ineligible Pokemon) and the declaration deadline. After the deadline only
+ * a captain that left the team can be replaced (checkCaptainChange). Stored in
  * drafts.settings.teraCaptainDeclarations[teamId] with the service role.
  */
 import { NextResponse, type NextRequest } from 'next/server'
@@ -9,8 +10,8 @@ import { auth } from '@clerk/nextjs/server'
 import { z } from 'zod'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { readLeagueRules } from '@/lib/league-rules/schema'
-import { checkCaptains } from '@/lib/league-rules/tera-captains'
-import { mergeDraftSettings } from '@/lib/league-rules/settings-write'
+import { checkCaptainChange } from '@/lib/league-rules/tera-captains'
+import { changeDraftSettings, mergeSettings } from '@/lib/league-rules/settings-write'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('api/draft/tera-captains')
@@ -28,6 +29,11 @@ const bodySchema = z.strictObject({
   pickIds: z.array(z.string().regex(UUID)).min(1).max(6),
 })
 
+/** Stops the save with an answer for the coach. */
+class Refused extends Error {
+  constructor(readonly status: number, readonly errors: string[]) { super(errors[0]) }
+}
+
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const { userId } = await auth()
@@ -38,30 +44,35 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const { teamId, pickIds } = parsed.data
 
   const db = createServiceRoleClient()
-  const [{ data: draft }, { data: team }, { data: picks }] = await Promise.all([
-    db.from('drafts').select('id, settings').eq('id', id).maybeSingle(),
+  const [{ data: draft }, { data: team }] = await Promise.all([
+    db.from('drafts').select('id').eq('id', id).maybeSingle(),
     db.from('teams').select('id, owner_id, draft_id').eq('id', teamId).maybeSingle(),
-    db.from('picks').select('id, pokemon_name, cost').eq('draft_id', id).eq('team_id', teamId),
   ])
   if (!draft) return reply({ error: 'Draft not found.' }, 404)
   if (!team || team.draft_id !== id) return reply({ error: 'Team not found in this draft.' }, 404)
   if (team.owner_id !== userId) return reply({ error: 'You can only declare captains for your own team.' }, 403)
 
-  const rules = readLeagueRules(draft.settings).teraCaptains
-  if (!rules.enabled) return reply({ error: 'Tera Captains are off in this league.' }, 409)
-  if (rules.declarationDeadline && Date.now() > Date.parse(rules.declarationDeadline)) {
-    return reply({ error: 'Tera Captain declarations are closed.' }, 409)
-  }
-  const roster = (picks ?? []).map(p => ({ id: p.id, name: p.pokemon_name, cost: p.cost ?? 0 }))
-  const check = checkCaptains(rules, roster, pickIds)
-  if (check.errors.length) return reply({ error: check.errors[0], errors: check.errors }, 400)
-
   const declaration = { pickIds, declaredAt: new Date().toISOString() }
+  let total = 0
   try {
-    await mergeDraftSettings(db, id, { teraCaptainDeclarations: { [teamId]: declaration } }, true)
+    // The check runs on the settings the write is compared with, so two saves cannot both fill one open slot.
+    await changeDraftSettings(db, id, async settings => {
+      const rules = readLeagueRules(settings)
+      if (!rules.teraCaptains.enabled) throw new Refused(409, ['Tera Captains are off in this league.'])
+      // Read after the settings: a captain declared there is then never missing from an older roster.
+      const { data: picks, error } = await db.from('picks').select('id, pokemon_name, cost').eq('draft_id', id).eq('team_id', teamId)
+      if (error) throw new Error(error.message)
+      const roster = (picks ?? []).map(p => ({ id: p.id, name: p.pokemon_name, cost: p.cost ?? 0 }))
+      const change = checkCaptainChange(rules.teraCaptains, roster, rules.teraCaptainDeclarations[teamId]?.pickIds ?? [], pickIds, Date.now())
+      if (change.errors.length) throw new Refused(change.window.state === 'closed' ? 409 : 400, change.errors)
+      declaration.pickIds = change.pickIds
+      total = change.total
+      return { settings: mergeSettings(settings, { teraCaptainDeclarations: { [teamId]: declaration } }, true) }
+    })
   } catch (error) {
+    if (error instanceof Refused) return reply({ error: error.message, errors: error.errors }, error.status)
     log.error('save failed', error instanceof Error ? error.message : error)
-    return reply({ error: 'Could not save your Tera Captains.' }, 500)
+    return reply({ error: 'Could not save your Tera Captains. Try again.' }, 500)
   }
-  return reply({ declaration, total: check.total })
+  return reply({ declaration, total })
 }

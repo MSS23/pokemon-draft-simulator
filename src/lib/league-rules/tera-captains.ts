@@ -66,3 +66,59 @@ export function captainsHeadline(rules: TeraCaptainRules): string {
   ].filter(Boolean)
   return `Declare your ${n} Tera Captain${n === 1 ? '' : 's'}${caps.length ? ` (${caps.join(', ')})` : ''}`
 }
+
+export interface CaptainWindow {
+  /** `replace`: after the deadline, only for captains that left the team. */
+  state: 'open' | 'replace' | 'closed'
+  /** Declared captains still on the roster. After the deadline they all stay. */
+  kept: string[]
+  /** Declared captains that were traded or dropped. */
+  departed: string[]
+  /** `replace` only: how many captains may be named now. */
+  slots: number
+}
+
+/** What a coach may still change about their captains at `now`. `declared`: the saved pick ids. */
+export function captainWindow(rules: TeraCaptainRules, roster: readonly Pick<RosterMon, 'id'>[], declared: readonly string[], now: number): CaptainWindow {
+  const onTeam = new Set(roster.map(m => m.id))
+  const kept = declared.filter(id => onTeam.has(id))
+  const departed = declared.filter(id => !onTeam.has(id))
+  if (!rules.declarationDeadline || now <= Date.parse(rules.declarationDeadline)) return { state: 'open', kept, departed, slots: 0 }
+  const slots = Math.max(0, Math.min(declared.length, rules.captainsPerTeam) - kept.length)
+  // An empty roster has nobody to name, and on the page it also means the picks did not load.
+  return slots > 0 && roster.length > 0 ? { state: 'replace', kept, departed, slots } : { state: 'closed', kept, departed, slots: 0 }
+}
+
+export interface CaptainChange extends CaptainCheck {
+  window: CaptainWindow
+  /** What to save when `errors` is empty. */
+  pickIds: string[]
+}
+
+/** Checks a coach's whole choice (`pickIds`) against the deadline, the rules and the roster. */
+export function checkCaptainChange(rules: TeraCaptainRules, roster: RosterMon[], declared: readonly string[], pickIds: string[], now: number): CaptainChange {
+  const window = captainWindow(rules, roster, declared, now)
+  if (!rules.enabled || window.state === 'open') return { window, pickIds, ...checkCaptains(rules, roster, pickIds) }
+  if (window.state === 'closed') return { window, pickIds, total: 0, errors: ['Tera Captain declarations are closed.'] }
+
+  const { kept, departed, slots } = window
+  const added = new Set(pickIds.filter(id => !kept.includes(id))).size
+  const errors: string[] = []
+  if (kept.some(id => !pickIds.includes(id))) errors.push('Your other captains stay. You can only replace a captain that left your team.')
+  if (added < 1 || added > slots) errors.push(slots === 1 ? 'Choose 1 replacement.' : `Choose 1 to ${slots} replacements.`)
+  // One at a time is allowed: with two open slots, the caps may leave room for one Pokemon only.
+  const check = checkCaptains({ ...rules, captainsPerTeam: new Set(pickIds).size }, roster, pickIds)
+  return {
+    window,
+    // A departed captain's id holds the slot that is still open.
+    pickIds: [...pickIds, ...departed.slice(0, Math.max(0, slots - added))],
+    total: check.total,
+    errors: [...errors, ...check.errors],
+  }
+}
+
+/** True when some Pokemon on the roster can fill an open slot next to the captains that stay. */
+export function canReplaceCaptain(rules: TeraCaptainRules, roster: RosterMon[], kept: readonly string[]): boolean {
+  return roster.some(m => !kept.includes(m.id)
+    && checkCaptains({ ...rules, captainsPerTeam: kept.length + 1 }, roster, [...kept, m.id]).errors.length === 0)
+}

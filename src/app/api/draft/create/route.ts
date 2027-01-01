@@ -14,13 +14,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
-import { generateRoomCode } from '@/lib/room-utils'
+import { createRequestKey, findEarlierRooms, insertRoom } from '@/lib/room-create'
 import { DEFAULT_FORMAT } from '@/lib/formats'
 import { getServerFormatPool, getServerSpeciesResolver, type ServerCatalogueEntry, type ServerFormatPool } from '@/lib/server-format-pool'
 import { checkDraftFeasibility } from '@/lib/draft-feasibility'
 import { canonicalCustomPool } from '@/lib/custom-pool-keys'
 import { containsProfanity, validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
 import { validateTierConfig } from '@/lib/tier-utils'
 import { createDraftRequestSchema, validateRequestBody } from '@/lib/schemas'
 import { createServiceRoleClient } from '@/lib/supabase-server'
@@ -30,7 +31,7 @@ import type { TierDefinition } from '@/types'
 
 const log = createLogger('api/draft/create')
 
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/draft/create', async (request: NextRequest) => {
   // 1. Authenticate via Clerk
   const { userId } = await auth()
   if (!userId) {
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
   } catch {
     log.error('Service role key not configured')
     return NextResponse.json(
-      { error: 'Server is missing SUPABASE_SERVICE_ROLE_KEY. Set it in Vercel project env vars.' },
+      { error: 'Drafts cannot be created right now. Please try again later.' },
       { status: 503 },
     )
   }
@@ -144,7 +145,6 @@ export async function POST(request: NextRequest) {
 
   }
 
-  let roomCode = generateRoomCode()
   const isAuction = s.draftType === 'auction'
   const isTiered = s.draftType === 'tiered'
   const dbFormat: 'snake' | 'auction' = isAuction ? 'auction' : 'snake'
@@ -221,6 +221,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // The browser may have lost the answer to a request that did create the room.
+  const createKey = createRequestKey(userId, body)
+  const earlier = await findEarlierRooms<{ id: string; room_code: string; participants: { user_id: string; team_id: string | null }[] }>(
+    supabase, userId, createKey, 'id, room_code, participants(user_id, team_id)')
+  for (const made of earlier) {
+    // The host is seated last, so a room without them is one that never finished.
+    const teamId = made.participants.find((p) => p.user_id === userId)?.team_id
+    if (teamId) return NextResponse.json({ roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId })
+  }
+
   // 5. Optional: insert custom_formats row first (FK target for drafts)
   let customFormatId: string | null = null
   if (body.customFormat) {
@@ -240,7 +250,7 @@ export async function POST(request: NextRequest) {
     if (cfErr || !cf) {
       log.error('custom_formats insert failed', cfErr)
       return NextResponse.json(
-        { error: `Failed to create custom format: ${cfErr?.message ?? 'unknown'}` },
+        { error: 'Failed to save the custom Pokemon pool. Please try again.' },
         { status: 500 },
       )
     }
@@ -249,7 +259,6 @@ export async function POST(request: NextRequest) {
 
   // 6. Insert the draft row
   const draftInsert: Database['public']['Tables']['drafts']['Insert'] = {
-    room_code: roomCode.toLowerCase(),
     name: draftName,
     host_id: userId,
     format: dbFormat,
@@ -278,6 +287,7 @@ export async function POST(request: NextRequest) {
       teraCaptains,
       formePricing,
       complexBans,
+      createKey,
     },
   }
 
@@ -287,23 +297,8 @@ export async function POST(request: NextRequest) {
   if (body.password) draftInsert.has_password = true
   if (customFormatId) draftInsert.custom_format_id = customFormatId
 
-  let draft: { id: string } | null = null
-  let draftErr: { message?: string; code?: string } | null = null
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    roomCode = generateRoomCode()
-    draftInsert.room_code = roomCode.toLowerCase()
-    const result = await supabase
-      .from('drafts')
-      .insert(draftInsert)
-      .select('id')
-      .single()
-    draft = result.data as { id: string } | null
-    draftErr = result.error
-    if (draft) break
-    if (draftErr?.code !== '23505') break
-  }
-
-  if (draftErr || !draft) {
+  const { room, error: draftErr } = await insertRoom(supabase, draftInsert)
+  if (!room) {
     log.error('drafts insert failed', draftErr)
     if (customFormatId) await supabase.from('custom_formats').delete().eq('id', customFormatId)
     return NextResponse.json(
@@ -311,9 +306,10 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     )
   }
-  const draftId = (draft as { id: string }).id
+  const { id: draftId, roomCode } = room
   const rollbackDraft = async () => {
-    await supabase.from('drafts').delete().eq('id', draftId)
+    const { error } = await supabase.from('drafts').delete().eq('id', draftId)
+    if (error) log.error('rollback failed; an unfinished draft remains', { draftId, error: error.message })
     if (customFormatId) {
       await supabase.from('custom_formats').delete().eq('id', customFormatId)
     }
@@ -408,4 +404,4 @@ export async function POST(request: NextRequest) {
     draftUuid: draftId,
     teamId,
   })
-}
+})

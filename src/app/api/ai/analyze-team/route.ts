@@ -32,7 +32,9 @@ const getCachedAnalysis = unstable_cache(
       LeagueStatsService.getAdvancedTeamStats(teamId, db),
     ])
 
-    const { data: picks } = picksResult
+    const { data: picks, error } = picksResult
+    // Thrown, so a failed read is not cached as "no picks".
+    if (error) throw new Error(error.message)
     if (!picks) return null
 
     const mappedPicks: Pick[] = picks.map(p => ({
@@ -65,7 +67,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required', userRole: 'guest' }, { status: 401 })
     }
 
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
     const validation = validateRequestBody(analyzeTeamSchema, body)
 
     if (!validation.success) {
@@ -81,22 +83,24 @@ export async function POST(request: NextRequest) {
     // leagues would look missing. The team must belong to the league's draft,
     // or a member of league A could analyze any team in league B.
     const db = createServiceRoleClient()
-    const [{ data: league }, { data: team }] = await Promise.all([
+    const [{ data: league, error: leagueError }, { data: team, error: teamError }] = await Promise.all([
       db.from('leagues').select('draft_id').eq('id', leagueId).maybeSingle(),
       db.from('teams').select('draft_id').eq('id', teamId).maybeSingle(),
     ])
+    if (leagueError || teamError) throw new Error((leagueError ?? teamError)?.message)
     if (!league) {
       return NextResponse.json({ error: 'League not found' }, { status: 403 })
     }
     if (!team || team.draft_id !== league.draft_id) {
       return NextResponse.json({ error: 'Team is not in this league' }, { status: 403 })
     }
-    const { data: ownTeams } = await db
+    const { data: ownTeams, error: ownError } = await db
       .from('teams')
       .select('id')
       .eq('draft_id', league.draft_id)
       .eq('owner_id', userId)
       .limit(1)
+    if (ownError) throw new Error(ownError.message)
     if (!ownTeams?.length) {
       return NextResponse.json(
         { error: 'Only league participants can analyze teams', userRole: 'spectator' },

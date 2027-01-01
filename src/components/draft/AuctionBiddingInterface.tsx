@@ -10,7 +10,7 @@ import { createLogger } from '@/lib/logger'
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion'
 
 const log = createLogger('AuctionBiddingInterface')
-import { DollarSign, Gavel, Trophy, AlertCircle, Crown } from 'lucide-react'
+import { DollarSign, Gavel, Trophy, AlertCircle, Crown, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import AuctionBidHistory, { BidHistoryEntry } from './AuctionBidHistory'
 import { toast } from 'sonner'
@@ -49,6 +49,8 @@ interface AuctionBiddingInterfaceProps {
     draftOrder: number
   }>
   timeRemaining: number
+  /** The host paused the draft: the clock stands still and bids are closed. */
+  paused?: boolean
   /** The viewer's open roster slots, this lot's included. 0 = full: the server refuses their bids. */
   openSlots: number
   /** Points kept back for each other open slot; 0 when the draft has no points reserve. */
@@ -150,6 +152,7 @@ export default function AuctionBiddingInterface({
   userTeamId,
   teams,
   timeRemaining,
+  paused = false,
   isUserTurn,
   openSlots,
   minBid = 1,
@@ -249,7 +252,7 @@ export default function AuctionBiddingInterface({
 
   /** The rules place_bid enforces, for the quick bids and the typed one alike. */
   const canBid = (amount: number): boolean =>
-    !!currentAuction && !!userTeam && currentAuction.status === 'active' && timeRemaining > 0 &&
+    !!currentAuction && !!userTeam && currentAuction.status === 'active' && !paused && timeRemaining > 0 &&
     !rosterFull && !isUserWinning && !isPlacingBid &&
     !bidProblem(amount, { currentBid: currentAuction.current_bid, budget: userTeam.budgetRemaining, maxSafe })
 
@@ -339,7 +342,8 @@ export default function AuctionBiddingInterface({
             <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
               Team Budgets
             </h4>
-            {teams
+            {/* A copy: sorting the prop gave a team the colour of its budget rank. */}
+            {[...teams]
               .sort((a, b) => b.budgetRemaining - a.budgetRemaining)
               .map((team, idx) => {
                 const color = getTeamColor(teams.indexOf(team))
@@ -355,8 +359,7 @@ export default function AuctionBiddingInterface({
                     )}
                   >
                     <span
-                      className="text-sm font-medium w-36 truncate"
-                      style={{ color: color.hex }}
+                      className={cn('text-sm font-medium w-36 truncate', color.text)}
                     >
                       {team.name}
                       {team.id === userTeamId && (
@@ -387,7 +390,7 @@ export default function AuctionBiddingInterface({
   // Active auction
   const timerColor = getAuctionTimerColor(timeRemaining, totalDuration.current || 60)
   const typedBid = Number(bidAmount)
-  const typedProblem = userTeam && !rosterFull && !isUserWinning && bidAmount
+  const typedProblem = userTeam && !paused && !rosterFull && !isUserWinning && bidAmount
     ? bidProblem(typedBid, { currentBid: currentAuction.current_bid, budget: userTeam.budgetRemaining, maxSafe })
     : null
 
@@ -399,7 +402,7 @@ export default function AuctionBiddingInterface({
       )}
     >
       {/* Final 5 seconds: a ring on the card edge that holds still under reduced motion */}
-      {currentAuction.status === 'active' && isUrgent(timeRemaining) && (
+      {currentAuction.status === 'active' && !paused && isUrgent(timeRemaining) && (
         <div
           data-urgent
           aria-hidden="true"
@@ -422,11 +425,13 @@ export default function AuctionBiddingInterface({
         <div className="flex items-center justify-between px-4 py-3 bg-muted border-b border-border">
           <div className="flex items-center gap-2">
             <Gavel className="h-4 w-4 text-amber-500" />
-            <span className="text-sm font-semibold text-foreground">Live Auction</span>
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
-            </span>
+            <span className="text-sm font-semibold text-foreground">{paused ? 'Auction paused' : 'Live Auction'}</span>
+            {paused ? <Pause className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" /> : (
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <motion.span
@@ -434,12 +439,12 @@ export default function AuctionBiddingInterface({
               className="text-2xl font-mono font-black"
               style={{ color: timerColor }}
               animate={
-                timeRemaining <= 10 && !reducedMotion
+                timeRemaining <= 10 && !paused && !reducedMotion
                   ? { scale: [1, 1.08, 1] }
                   : { scale: 1 }
               }
               transition={
-                timeRemaining <= 10 && !reducedMotion
+                timeRemaining <= 10 && !paused && !reducedMotion
                   ? { duration: 0.6, repeat: Infinity }
                   : {}
               }
@@ -469,7 +474,7 @@ export default function AuctionBiddingInterface({
 
         {/* Going once / twice / SOLD overlay text */}
         <AnimatePresence mode="wait">
-          {timeRemaining <= 5 && timeRemaining > 0 && (
+          {!paused && timeRemaining <= 5 && timeRemaining > 0 && (
             <motion.div
               key={timeRemaining <= 2 ? 'twice' : 'once'}
               className="absolute top-14 left-0 right-0 z-10 text-center pointer-events-none"
@@ -598,6 +603,10 @@ export default function AuctionBiddingInterface({
               </div>
             )}
 
+            {paused && (
+              <p role="status" className="text-center text-sm text-amber-700 dark:text-amber-300">Bids are closed until the host resumes the draft.</p>
+            )}
+
             {/* One tap places the bid */}
             <div role="group" aria-label="Quick bids" className="grid grid-cols-3 gap-2">
               {QUICK_BIDS.map((increment) => {
@@ -608,10 +617,10 @@ export default function AuctionBiddingInterface({
                     variant="outline"
                     onClick={() => void placeBid(amount)}
                     disabled={!canBid(amount)}
-                    aria-label={`Bid $${amount} (+${increment})`}
+                    title={`Bid $${amount}`}
                     className="h-12 border-border bg-muted text-sm font-bold text-foreground hover:bg-muted/80 disabled:opacity-40"
                   >
-                    +{increment}
+                    <span className="sr-only">Bid </span>+{increment}{' '}
                     <span className="ml-1.5 text-xs font-medium text-muted-foreground">${amount}</span>
                   </Button>
                 )
@@ -689,10 +698,11 @@ export default function AuctionBiddingInterface({
 
           {/* Budget bars for all teams */}
           <div className="space-y-1.5">
-            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
               Team Budgets
-            </h4>
-            {teams
+            </h3>
+            {/* A copy: sorting the prop gave a team the colour of its budget rank. */}
+            {[...teams]
               .sort((a, b) => b.budgetRemaining - a.budgetRemaining)
               .map((team) => {
                 const color = getTeamColor(teams.indexOf(team))
@@ -701,13 +711,9 @@ export default function AuctionBiddingInterface({
                 return (
                   <div
                     key={team.id}
-                    className={cn(
-                      'flex items-center gap-2 py-1',
-                      team.id === userTeamId && 'opacity-100',
-                      team.id !== userTeamId && 'opacity-70'
-                    )}
+                    className={cn('flex items-center gap-2 py-1', team.id === userTeamId && 'font-bold')}
                   >
-                    <span className="text-xs w-32 truncate flex items-center gap-1" style={{ color: color.hex }}>
+                    <span className={cn('text-xs w-32 truncate flex items-center gap-1', color.text)}>
                       {isBidder && <Crown className="h-3 w-3 text-amber-500 dark:text-amber-400 flex-shrink-0" />}
                       {team.name}
                     </span>

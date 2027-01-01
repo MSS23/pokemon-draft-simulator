@@ -12,6 +12,7 @@ import { LeagueService } from '@/lib/league-service'
 import DraftResults from '@/components/draft/DraftResults'
 import { CreateLeagueModal } from '@/components/league/CreateLeagueModal'
 import { CreateTournamentModal } from '@/components/league/CreateTournamentModal'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import Link from 'next/link'
@@ -314,7 +315,7 @@ export default function DraftResultsPage() {
           leagueUnknown={leagueUnknown}
           season={season}
           myTeamId={userTeamId}
-          teams={teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length }))}
+          teams={teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length, pickIds: draftState.picks.filter(p => p.team_id === t.id).map(p => p.id) }))}
           minRoster={pokemonPerTeam}
           draftSettings={draftState.draft.settings}
           myRoster={myRoster}
@@ -381,10 +382,9 @@ export default function DraftResultsPage() {
           }}
           startTime={draftState.draft.created_at}
           endTime={draftState.draft.updated_at}
-          onShare={() => {
+          onShare={async () => {
             const shareUrl = `${window.location.origin}/draft/${roomCode}/results`
-            navigator.clipboard.writeText(shareUrl)
-            notify.success('Share Link Copied!', 'Draft results link copied to clipboard')
+            if (await copyText(shareUrl, 'the link')) notify.success('Share Link Copied!', 'Draft results link copied to clipboard')
           }}
           onExport={() => {
             const dataStr = JSON.stringify({

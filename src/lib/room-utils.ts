@@ -37,3 +37,11 @@ export function isValidRoomCode(code: string): boolean {
 export function normalizeRoomCode(code: string): string {
   return code.toUpperCase().trim()
 }
+
+/**
+ * Both spellings a stored room code can have (drafts are lower case, old tournaments upper case).
+ * Use with `.in('room_code', ...)`: `ilike` cannot use the index, and RLS then checks every draft.
+ */
+export function roomCodes(code: string): string[] {
+  return [code.toLowerCase(), code.toUpperCase()]
+}

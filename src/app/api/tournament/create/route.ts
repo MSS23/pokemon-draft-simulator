@@ -8,7 +8,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
-import { generateRoomCode } from '@/lib/room-utils'
+import { createRequestKey, findEarlierRooms, insertRoom } from '@/lib/room-create'
+import { guarded } from '@/lib/api-guard'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 
@@ -24,7 +25,7 @@ interface CreateTournamentBody {
   hostName: string
 }
 
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/tournament/create', async (request: NextRequest) => {
   // 1. Authenticate via Clerk
   const { userId } = await auth()
   if (!userId) {
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
   } catch {
     log.error('Service role key not configured')
     return NextResponse.json(
-      { error: 'Server is missing SUPABASE_SERVICE_ROLE_KEY. Set it in Vercel project env vars.' },
+      { error: 'Tournaments cannot be created right now. Please try again later.' },
       { status: 503 },
     )
   }
@@ -50,6 +51,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
 
   const nameCheck = validateName(body.name, { fieldLabel: 'Tournament name', maxLength: 60 })
   if (!nameCheck.ok) return NextResponse.json({ error: nameCheck.reason }, { status: 400 })
@@ -69,39 +71,44 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'formatId is required' }, { status: 400 })
   }
 
-  const roomCode = generateRoomCode()
+  // 4. The browser may have lost the answer to a request that did create the tournament.
+  const createKey = createRequestKey(userId, body)
+  const earlier = await findEarlierRooms<{ room_code: string; leagues: { id: string }[] }>(supabase, userId, createKey, 'room_code, leagues(id)')
+  // The league row is written last, so a room without one never finished.
+  const made = earlier.find((room) => room.leagues.length > 0)
+  if (made) return NextResponse.json({ leagueId: made.leagues[0].id, roomCode: made.room_code.toUpperCase() })
 
   // 5. Placeholder draft row
-  const { data: draftRow, error: draftErr } = await supabase
-    .from('drafts')
-    .insert({
-      name: body.name,
-      host_id: userId,
-      format: 'snake',
-      ruleset: body.formatId,
-      budget_per_team: 0,
-      max_teams: MAX_PLAYERS,
-      status: 'setup',
-      room_code: roomCode,
-      settings: {
-        draftType: 'points',
-        formatId: body.formatId,
-        tournamentOnly: true,
-        // submit_team_sheet only writes into an existing teamSheets object
-        teamSheets: {},
-      },
-    })
-    .select('id')
-    .single()
+  const { room, error: draftErr } = await insertRoom(supabase, {
+    name: body.name,
+    host_id: userId,
+    format: 'snake',
+    ruleset: body.formatId,
+    budget_per_team: 0,
+    max_teams: MAX_PLAYERS,
+    status: 'setup',
+    settings: {
+      draftType: 'points',
+      formatId: body.formatId,
+      tournamentOnly: true,
+      // submit_team_sheet only writes into an existing teamSheets object
+      teamSheets: {},
+      createKey,
+    },
+  })
 
-  if (draftErr || !draftRow) {
+  if (!room) {
     log.error('drafts insert failed', draftErr)
     return NextResponse.json(
       { error: 'Could not create the tournament lobby. Try again.' },
       { status: 500 },
     )
   }
-  const draftId = (draftRow as { id: string }).id
+  const { id: draftId, roomCode } = room
+  const rollback = async () => {
+    const { error } = await supabase.from('drafts').delete().eq('id', draftId)
+    if (error) log.error('rollback failed; an unfinished tournament remains', { draftId, error: error.message })
+  }
 
   // 6. Host's team
   const { error: teamErr } = await supabase
@@ -116,7 +123,7 @@ export async function POST(request: NextRequest) {
     })
   if (teamErr) {
     log.error('host team insert failed; rolling back', teamErr)
-    await supabase.from('drafts').delete().eq('id', draftId)
+    await rollback()
     return NextResponse.json(
       { error: 'Could not add your team to the tournament. Try again.' },
       { status: 500 },
@@ -146,7 +153,7 @@ export async function POST(request: NextRequest) {
 
   if (leagueErr || !leagueRow) {
     log.error('leagues insert failed; rolling back', leagueErr)
-    await supabase.from('drafts').delete().eq('id', draftId)
+    await rollback()
     return NextResponse.json(
       { error: 'Could not create the tournament. Try again.' },
       { status: 500 },
@@ -157,4 +164,4 @@ export async function POST(request: NextRequest) {
     leagueId: (leagueRow as { id: string }).id,
     roomCode,
   })
-}
+})

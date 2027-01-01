@@ -56,20 +56,20 @@ export const TeamsStrip = memo(function TeamsStrip({
   return (
     <section aria-label="Teams" className={className}>
       <div className={cn('flex items-center justify-between gap-2 px-1', (!chips || apart) && 'mb-1')}>
-        <h3 className={cn(chips && 'sr-only', 'text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground')}>Teams</h3>
+        <h2 className={cn(chips && 'sr-only', 'text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground')}>Teams</h2>
         {chips && apart && (
-          <span data-testid="next-team" className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-600 dark:text-amber-400">Next: {sorted[nextAt].name}</span>
+          <span data-testid="next-team" className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-700 dark:text-amber-400">Next: {sorted[nextAt].name}</span>
         )}
         {label && (
           <span data-testid="viewer-turn" className={cn(
             'shrink-0 text-xs font-semibold',
-            picksUntilViewer === 0 ? 'text-primary' : picksUntilViewer === 1 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+            picksUntilViewer === 0 ? 'text-primary' : picksUntilViewer === 1 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'
           )}>
             {label}
           </span>
         )}
       </div>
-      <ol ref={listRef} className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-1 p-1 -mx-1' : 'flex flex-col gap-1.5')}>
+      <ol ref={listRef} tabIndex={chips ? 0 : undefined} className={cn(chips ? 'flex gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-1 p-1 -mx-1' : 'flex flex-col gap-1.5')}>
         {sorted.map(team => {
           const s = teamSummary(team, maxPicks)
           const c = getTeamColor(team)
@@ -85,7 +85,7 @@ export const TeamsStrip = memo(function TeamsStrip({
                   {upIdx === 0 && <span>Next</span>}
                 </span>
               )}
-              {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
+              {!isCurrent && upIdx >= 0 && <span className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-400 shrink-0">{upIdx === 0 ? 'Next' : '2nd'}</span>}
             </>
           )
           return (
@@ -115,7 +115,7 @@ export const TeamsStrip = memo(function TeamsStrip({
                 {!chips && status}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums [&>span]:whitespace-nowrap">
-                {chips && isViewer && <span className="rounded bg-primary/15 px-1 text-[10px] font-bold uppercase text-primary">You</span>}
+                {chips && isViewer && <span className="rounded bg-primary/15 px-1 text-[10px] font-bold uppercase text-foreground">You</span>}
                 {chips && status}
                 <span data-testid="team-slots">{s.slotsFilled}/{s.rosterSize}</span>
                 {showBudget && <span data-testid="team-budget">{s.budgetLeft} left</span>}

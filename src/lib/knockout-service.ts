@@ -221,20 +221,13 @@ export class KnockoutService {
    */
   static async isCommissioner(leagueId: string, userId: string): Promise<boolean> {
     if (!supabase) return false
-
-    const { data, error } = await supabase
-      .from('leagues')
-      .select('settings')
-      .eq('id', leagueId)
-      .maybeSingle()
-
-    if (error) {
+    try {
+      const { LeagueService } = await import('./league-service')
+      return await LeagueService.isLeagueCommissioner(leagueId, userId)
+    } catch (error) {
       log.warn('Could not check tournament commissioner:', error)
       return false
     }
-    if (!data?.settings) return false
-    const settings = data.settings as Record<string, unknown>
-    return settings.commissionerId === userId
   }
 
   /**

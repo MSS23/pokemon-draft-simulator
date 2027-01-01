@@ -189,6 +189,10 @@ export function getTimerColor(
   return '#ef4444'
 }
 
+const THEMED_TIMER: Record<string, string> = { '#22c55e': 'var(--timer-calm)', '#eab308': 'var(--timer-warn)', '#ef4444': 'var(--timer-low)' }
+/** getTimerColor for pages that follow the theme (the broadcast view is always dark). */
+export const getThemedTimerColor = (secondsRemaining: number, totalSeconds: number): string => THEMED_TIMER[getTimerColor(secondsRemaining, totalSeconds)]
+
 /** The auction timer: the urgency colour of "Going once..." for the last 5 seconds, however short the lot is. */
 export const getAuctionTimerColor = (secondsRemaining: number, totalSeconds: number): string =>
-  isUrgent(secondsRemaining) ? 'hsl(var(--destructive))' : getTimerColor(secondsRemaining, totalSeconds)
+  isUrgent(secondsRemaining) ? 'hsl(var(--destructive))' : getThemedTimerColor(secondsRemaining, totalSeconds)

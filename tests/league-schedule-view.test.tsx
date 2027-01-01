@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { isMatchDue, teamFixtures, nextOpponent, prepTarget, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
+import { byeLabel, isMatchDue, teamFixtures, nextOpponent, prepTarget, overrideWinnerId, type ScheduleWeek } from '@/lib/league-schedule-view'
+import { DEMO_SCHEDULE, DEMO_TEAMS } from '@/lib/demo-league'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
 
 const team = (id: string) => ({ id, name: `Team ${id}` }) as never
@@ -93,6 +94,40 @@ describe('teamFixtures', () => {
 
   it('returns nothing for a team with no matches (bye-only or unknown team)', () => {
     expect(teamFixtures(schedule, 'Z')).toEqual([])
+  })
+})
+
+describe('weeks without a match', () => {
+  const cross = { notes: JSON.stringify({ note: 'Cross-conference' }) }
+  const bracket = { notes: JSON.stringify({ bracketMatchId: 'round-1-match-1' }) }
+  // A, B and C in one conference, X and Y in the other: C never meets them.
+  const season: ScheduleWeek[] = [
+    { weekNumber: 1, matches: [match('a', 'A', 'B')] },
+    { weekNumber: 2, matches: [match('b', 'B', 'C')] },
+    { weekNumber: 3, matches: [match('c', 'A', 'X', cross)] },
+    { weekNumber: 4, matches: [match('d', 'B', 'Y', cross)] },
+    { weekNumber: 5, matches: [match('e', 'A', 'B', bracket)] },
+  ]
+  const outcomes = (id: string) => teamFixtures(season, id).map(f => [f.weekNumber, f.outcome, f.opponentName])
+
+  it('says Bye, or No cross-conference match for the team that never gets one, and nothing in the playoffs', () => {
+    expect(outcomes('C')).toEqual([
+      [1, 'bye', 'Bye'], [2, 'upcoming', 'Team B'], [3, 'bye', 'No cross-conference match'], [4, 'bye', 'No cross-conference match'],
+    ])
+    expect(outcomes('A').map(([week, , name]) => [week, name])).toEqual([[1, 'Team B'], [2, 'Bye'], [3, 'Team X'], [4, 'Bye'], [5, 'Team B']])
+    expect(byeLabel(season, season[4], 'C')).toBeNull()
+    expect(byeLabel(season, { weekNumber: 6, matches: [] }, 'C')).toBeNull()
+  })
+
+  it('is not a match: no link, and prep skips it', () => {
+    render(<TeamFixtureList hrefFor={f => `/m/${f.matchId}`} fixtures={teamFixtures(season, 'C')} currentWeek={1} />)
+    expect(screen.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['/m/b'])
+    expect(screen.getAllByText('No cross-conference match')).toHaveLength(2)
+    expect(nextOpponent(season, 'C')).toBe('B')
+  })
+
+  it('never appears in the demo league, where every team plays every week', () => {
+    for (const t of DEMO_TEAMS) expect(teamFixtures(DEMO_SCHEDULE, t.id).every(f => f.outcome !== 'bye')).toBe(true)
   })
 })
 

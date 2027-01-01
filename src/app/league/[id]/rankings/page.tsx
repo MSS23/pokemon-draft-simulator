@@ -8,6 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -214,11 +215,12 @@ export default function PowerRankingsPage() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
           <CardHeader>
-            <CardTitle>Error</CardTitle>
+            <CardTitle><h1>Could not load the power rankings</h1></CardTitle>
             <CardDescription>{error}</CardDescription>
           </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push(`/league/${leagueId}`)} className="w-full">
+          <CardContent className="space-y-2">
+            {error !== 'League not found' && <Button onClick={() => void loadRankings()} className="w-full">Try again</Button>}
+            <Button variant="outline" onClick={() => router.push(`/league/${leagueId}`)} className="w-full">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to League
             </Button>
@@ -248,19 +250,15 @@ export default function PowerRankingsPage() {
     return (
       <div
         key={ranking.team.id}
-        className={`flex items-center gap-1.5 sm:gap-3 p-2 sm:p-3 rounded-lg border hover:bg-muted/50 transition-colors cursor-pointer ${
+        className={`relative flex items-center gap-1.5 sm:gap-3 p-2 sm:p-3 rounded-lg border hover:bg-muted/50 transition-colors ${
           isFirst ? 'border-yellow-500/50 bg-yellow-500/5' : ''
         }`}
-        onClick={() => router.push(`/league/${leagueId}/team/${ranking.team.id}`)}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(`/league/${leagueId}/team/${ranking.team.id}`) } }}
       >
         {/* Rank */}
         <div className={`text-xl font-bold w-8 text-center shrink-0 ${
-          index === 0 ? 'text-yellow-500' :
-          index === 1 ? 'text-gray-400 dark:text-gray-500' :
-          index === 2 ? 'text-orange-600 dark:text-orange-400' :
+          index === 0 ? 'text-yellow-700 dark:text-yellow-400' :
+          index === 1 ? 'text-muted-foreground' :
+          index === 2 ? 'text-orange-700 dark:text-orange-400' :
           'text-muted-foreground'
         }`}>
           {index + 1}
@@ -273,7 +271,7 @@ export default function PowerRankingsPage() {
 
         {/* Vote input */}
         {showVoting && (
-          <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <div className="relative z-10">
             <Input
               type="number"
               min={1}
@@ -294,7 +292,9 @@ export default function PowerRankingsPage() {
         <TeamIcon teamName={ranking.team.name} teamIndex={Math.max(0, teamOrder.indexOf(ranking.team.id))} size="md" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-sm min-w-0 break-words sm:truncate">{ranking.team.name}</span>
+            {/* The link covers the whole row; the vote box sits above it. */}
+            <Link href={`/league/${leagueId}/team/${ranking.team.id}`} prefetch={false}
+              className="min-w-0 break-words rounded-lg text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:truncate">{ranking.team.name}</Link>
             {isFirst && <Trophy className="h-3.5 w-3.5 text-yellow-500 shrink-0" />}
             {getFormIcon(ranking.form.formType)}
           </div>
@@ -332,7 +332,7 @@ export default function PowerRankingsPage() {
           </div>
           <div className="text-center">
             <div className={`font-semibold ${
-              ranking.stats.pointDifferential >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'
+              ranking.stats.pointDifferential >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'
             }`}>
               {ranking.stats.pointDifferential > 0 ? '+' : ''}{ranking.stats.pointDifferential}
             </div>
@@ -382,7 +382,7 @@ export default function PowerRankingsPage() {
 
         {/* Vote submitted banner */}
         {voteSubmitted && !showVoting && (
-          <div className="text-center py-2 mb-3 text-xs text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-950/30 rounded-lg border border-green-200 dark:border-green-900">
+          <div className="text-center py-2 mb-3 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-950/30 rounded-lg border border-green-200 dark:border-green-900">
             Your Week {currentWeek} rankings are saved on this device.
           </div>
         )}

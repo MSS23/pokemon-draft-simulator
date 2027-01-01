@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { getFormatById } from '@/lib/formats'
+import { roomCodes } from '@/lib/room-utils'
 
 const CACHE_HEADERS = { 'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=60' }
 
@@ -29,7 +30,7 @@ async function lookupInvite(code: string): Promise<InviteSummary | null> {
     const { data } = await createServiceRoleClient()
       .from('drafts')
       .select('status, format, max_teams, formatId:settings->>formatId, teams(id)')
-      .ilike('room_code', code)
+      .in('room_code', roomCodes(code))
       .is('deleted_at', null)
       .maybeSingle()
     const draft = data as unknown as {

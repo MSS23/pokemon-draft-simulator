@@ -16,12 +16,22 @@ type League = { league_id: string; draft_id: string; oldest_claim: string; setti
 const due = (league_id: string, oldest_claim = '2026-12-29T00:00:00Z'): League => ({ league_id, draft_id: `draft-${league_id}`, oldest_claim, settings: weekly, draft_settings: null })
 let leagues: League[]
 let rpc: ReturnType<typeof vi.fn>
-const db = () => ({ rpc }) as never
+/** Accepted trades on each read, in turn: before and after the settling RPC. */
+let accepted: { id: string; league_id: string }[][]
+let httpSend: ReturnType<typeof vi.fn>
+const db = () => ({
+  rpc,
+  from: () => { const q = { select: () => q, eq: () => q, order: async () => ({ data: accepted.shift() ?? [], error: null }) }; return q },
+  channel: (topic: string, options: unknown) => ({ httpSend: (event: string) => httpSend(topic, event, options) }),
+}) as never
+const nudged = () => httpSend.mock.calls.map(c => c[0]).sort()
 const runs = () => rpc.mock.calls.filter(c => c[0] === 'run_waiver_claims').map(c => c[1].p_league_id)
 
 beforeEach(() => {
   vi.clearAllMocks()
   leagues = []
+  accepted = []
+  httpSend = vi.fn(async () => ({ success: true }))
   ensureDraftPrices.mockResolvedValue({ ready: true })
   rpc = vi.fn(async (fn: string, args: { p_after?: string; p_limit: number }) => {
     if (fn === 'system_settle_due_trades') return { data: ['t1'], error: null }
@@ -79,4 +89,28 @@ it('does nothing on a database without the migration, and a failure in one step 
   rpc.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ data: [due('due')], error: null }).mockResolvedValueOnce({ data: ['c1'], error: null })
   await runLeagueUpkeep(db(), NOW)
   expect(announceFreeAgency).toHaveBeenCalledTimes(1)
+})
+
+it('nudges each changed league once, for cancelled trades and rejected claims too, on the private topics pages listen to', async () => {
+  // t1 completed, t2 cancelled because it no longer fits, t3 still in review.
+  accepted = [[{ id: 't1', league_id: 'A' }, { id: 't2', league_id: 'B' }, { id: 't3', league_id: 'C' }], [{ id: 't3', league_id: 'C' }]]
+  leagues = [due('A'), due('rejected'), due('fresh', '2026-12-30T09:30:00Z')]
+  const answer = rpc.getMockImplementation()!
+  rpc.mockImplementation(async (fn: string, args: { p_league_id?: string; p_limit: number }) => args?.p_league_id === 'rejected' ? { data: [], error: null } : answer(fn, args))
+  await runLeagueUpkeep(db(), NOW)
+  expect(nudged()).toEqual(['A', 'B', 'rejected'].flatMap(id => [`league-roster-invalidate:${id}`, `league-trades:${id}`]).sort())
+  for (const [, event, options] of httpSend.mock.calls) {
+    expect(event).toBe('trade_update')
+    expect(options).toEqual({ config: { private: true } })
+  }
+})
+
+it('sends nothing when nothing changed, and a refused nudge stops neither the cron nor the other leagues', async () => {
+  accepted = [[{ id: 't3', league_id: 'C' }], [{ id: 't3', league_id: 'C' }]]
+  await runLeagueUpkeep(db(), NOW)
+  expect(httpSend).not.toHaveBeenCalled()
+  leagues = [due('one'), due('two')]
+  httpSend.mockRejectedValue(new Error('Realtime is down'))
+  await expect(runLeagueUpkeep(db(), NOW)).resolves.toBeUndefined()
+  expect(nudged()).toHaveLength(4)
 })

@@ -354,7 +354,8 @@ export default function CommissionerPage() {
   }
 
   if (isLoading) return <LoadingScreen title="Loading Commissioner Tools..." description="Checking permissions." />
-  if (loadFailed) return (
+  if (loadFailed) return <>
+    <h1 className="sr-only">Commissioner tools</h1>
     <LeagueLoadError
       leagueId={leagueId}
       message="Could not load commissioner tools."
@@ -364,7 +365,7 @@ export default function CommissionerPage() {
         void loadData()
       }}
     />
-  )
+  </>
   if (!league || !isCommissioner) return null
 
   return (
@@ -383,7 +384,7 @@ export default function CommissionerPage() {
           <TabsList className="grid grid-cols-3 md:flex md:justify-start w-full h-auto md:overflow-x-auto max-md:[&>button]:min-h-11 max-md:[&>button]:px-1">
             <TabsTrigger value="matches" className="flex-1 text-xs sm:text-sm">Matches</TabsTrigger>
             <TabsTrigger value="trades" className="flex-1 text-xs sm:text-sm">Trades{pendingTrades.length > 0 && <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1 text-xs">{pendingTrades.length}</Badge>}</TabsTrigger>
-            <TabsTrigger value="announcements" className="flex-1 text-xs sm:text-sm" aria-label="Announcements"><span className="md:hidden">News</span><span className="hidden md:inline">Announcements</span></TabsTrigger>
+            <TabsTrigger value="announcements" className="flex-1 text-xs sm:text-sm"><span className="md:hidden">News</span><span className="hidden md:inline">Announcements</span></TabsTrigger>
             <TabsTrigger value="standings" className="flex-1 text-xs sm:text-sm">Standings</TabsTrigger>
             <TabsTrigger value="week" className="flex-1 text-xs sm:text-sm">Week</TabsTrigger>
             <TabsTrigger value="settings" className="flex-1 text-xs sm:text-sm">
@@ -675,10 +676,10 @@ export default function CommissionerPage() {
               <CardContent>
                 <div className="space-y-4">
                   <div className="p-4 border rounded-lg border-yellow-500/50 bg-yellow-500/5">
-                    <h3 className="font-medium text-sm flex items-center gap-2 mb-2">
+                    <h2 className="font-medium text-sm flex items-center gap-2 mb-2">
                       <AlertTriangle className="h-4 w-4 text-yellow-500" />
                       Force Advance Week
-                    </h3>
+                    </h2>
                     <p className="text-xs text-muted-foreground mb-3">
                       This will cancel any incomplete matches for Week {league.currentWeek} and {league.currentWeek >= league.totalWeeks ? 'end the season' : `advance to Week ${league.currentWeek + 1}`}.
                       This action cannot be undone.

@@ -36,7 +36,7 @@ const h = vi.hoisted(() => {
 vi.mock('@/lib/draft-service', () => ({ DraftService: h.draft }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
 vi.mock('@/lib/notifications', () => ({ notify }))
-vi.mock('@/lib/server-clock', () => ({ syncServerClockOffset: async () => 0 }))
+vi.mock('@/lib/server-clock', () => ({ syncServerClockOffset: async () => 0, getServerClockOffsetMs: () => 0 }))
 vi.mock('@/lib/supabase', () => ({
   supabase: h.supabase,
   prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }),
@@ -83,6 +83,16 @@ describe('useDraftAuction live channel', () => {
     await act(async () => { h.channels[1].onStatus('SUBSCRIBED') })
     await flush()
     expect(result.current.currentAuction?.pokemon_name).toBe('Sableye')
+  })
+
+  it('finds a bid whose event was lost, within 15 seconds', async () => {
+    h.draft.getCurrentAuction.mockResolvedValue(sableye)
+    const { result } = render()
+    await flush()
+    await act(async () => { h.channels[0].onStatus('SUBSCRIBED') })
+    h.draft.getCurrentAuction.mockResolvedValue({ ...sableye, current_bid: 11, current_bidder: 't2' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    expect(result.current.currentAuction?.current_bid).toBe(11)
   })
 
   it('keeps retrying when the rejoin itself fails (network down), and shows the bid made meanwhile', async () => {
@@ -243,6 +253,92 @@ describe('closing a lot and pausing', () => {
     h.draft.placeBid.mockRejectedValue(new Error('Auction is not active'))
     await act(async () => { await result.current.handlePlaceBid(11) })
     expect(notify.error).toHaveBeenCalledWith('Bid Failed', 'Auction is not active')
+  })
+})
+
+describe('the clock while the draft is paused', () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+  type Props = { draftStatus: 'drafting' | 'paused'; turnPausedAt?: string }
+  const open = (initialProps: Props) => renderHook((p: Props) => useDraftAuction({
+    isAuctionDraft: true, roomCode: 'ABCDEF', userId: 'u2', currentTurn: 7, ...p,
+    teams, userTeam: teams[1], selectedPokemon: null, setSelectedPokemon: () => {},
+  }), { initialProps })
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const event = (row: unknown) => act(async () => { h.channels.at(-1)!.onChange({ eventType: 'UPDATE', new: row }) })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    h.channels.length = 0
+    h.draft.getDraftState.mockReset().mockResolvedValue({ draft: { id: 'draft-uuid' } })
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('freezes and resumes whichever of the draft row and the lot row arrives first', async () => {
+    for (const lotFirst of [true, false]) {
+      const lot = { ...sableye, auction_end: at(30_000), paused_at: null as string | null, updated_at: at(-1000) }
+      h.draft.getCurrentAuction.mockReset().mockResolvedValue(lot)
+      const { result, rerender, unmount } = open({ draftStatus: 'drafting' })
+      await flush()
+      await wait(10_000)
+      expect(result.current.auctionTimeRemaining).toBe(20)
+
+      const pausedAt = at(0)
+      const frozen = { ...lot, paused_at: pausedAt, updated_at: pausedAt }
+      // The saved lot changes before its event is sent.
+      if (lotFirst) h.draft.getCurrentAuction.mockResolvedValue(frozen)
+      if (lotFirst) await event(frozen)
+      else rerender({ draftStatus: 'paused', turnPausedAt: pausedAt })
+      await wait(5000)
+      expect(result.current.auctionPausedAt).toBe(pausedAt)
+      expect(result.current.auctionTimeRemaining).toBe(20)
+      h.draft.getCurrentAuction.mockResolvedValue(frozen)
+      if (lotFirst) rerender({ draftStatus: 'paused', turnPausedAt: pausedAt })
+      else await event(frozen)
+      await wait(55_000)
+      expect(result.current.auctionTimeRemaining).toBe(20)
+
+      const resumed = { ...lot, auction_end: at(20_000), updated_at: at(0) }
+      if (lotFirst) await event(resumed)
+      else rerender({ draftStatus: 'drafting' })
+      await flush()
+      expect(result.current.auctionTimeRemaining).toBe(20)
+      h.draft.getCurrentAuction.mockResolvedValue(resumed)
+      if (lotFirst) rerender({ draftStatus: 'drafting' })
+      else await event(resumed)
+      await wait(4000)
+      expect(result.current.auctionPausedAt).toBeNull()
+      expect(result.current.auctionTimeRemaining).toBe(16)
+      unmount()
+    }
+  })
+
+  it('shows the frozen time on a page opened during the pause', async () => {
+    h.draft.getCurrentAuction.mockReset().mockResolvedValue({ ...sableye, auction_end: at(-3_588_000), paused_at: at(-3_600_000) })
+    const { result } = open({ draftStatus: 'paused' })
+    await wait(3000)
+    expect(result.current.auctionTimeRemaining).toBe(12)
+  })
+
+  it('without the paused_at column the clock runs on, because the server still sells the lot', async () => {
+    h.draft.getCurrentAuction.mockReset().mockResolvedValue({ ...sableye, auction_end: at(30_000) })
+    const live = open({ draftStatus: 'drafting' })
+    await flush()
+    await wait(10_000)
+    live.rerender({ draftStatus: 'paused', turnPausedAt: at(10_000) })
+    await wait(9000)
+    expect(live.result.current.auctionTimeRemaining).toBe(11)
+    expect(live.result.current.auctionPausedAt).toBeNull()
+  })
+
+  it('a viewer who missed the host adding time during a pause sees it within 15 seconds', async () => {
+    const lot = { ...sableye, auction_end: at(10_000), paused_at: at(0) }
+    h.draft.getCurrentAuction.mockReset().mockResolvedValue(lot)
+    const { result } = open({ draftStatus: 'paused' })
+    await wait(1000)
+    expect(result.current.auctionTimeRemaining).toBe(10)
+    h.draft.getCurrentAuction.mockResolvedValue({ ...lot, auction_end: at(69_000) })
+    await wait(15_000)
+    expect(result.current.auctionTimeRemaining).toBe(70)
   })
 })
 

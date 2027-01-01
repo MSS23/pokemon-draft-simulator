@@ -89,12 +89,17 @@ export default function MatchReportPage() {
       const league = await LeagueService.getLeague(leagueId)
       if (!league) { setLoadError('League not found.'); return }
       const { data: m, error } = await supabase.from('matches').select('*').eq('id', matchId).single()
-      if (error || !m) { setLoadError('Match not found.'); return }
+      if (error && error.code !== 'PGRST116') throw error
+      if (!m) { setLoadError('Match not found.'); return }
       const team = async (id: string) => league.teams.find(t => t.id === id)
-        ?? await supabase!.from('teams').select('*').eq('id', id).single().then(r => (r.data ? mapTeamRowFull(r.data) : null))
+        ?? await supabase!.from('teams').select('*').eq('id', id).maybeSingle().then(r => {
+          if (r.error) throw r.error
+          return r.data ? mapTeamRowFull(r.data) : null
+        })
       const [home, away] = await Promise.all([team(m.home_team_id), team(m.away_team_id)])
       if (!home || !away) { setLoadError('Match not found.'); return }
-      const { data: pickRows } = await supabase.from('picks').select('*').in('team_id', [home.id, away.id]).order('pick_order', { ascending: true })
+      const { data: pickRows, error: picksError } = await supabase.from('picks').select('*').in('team_id', [home.id, away.id]).order('pick_order', { ascending: true })
+      if (picksError) throw picksError
       const picks: DraftPick[] = (pickRows ?? []).map(p => ({
         id: p.id, draftId: p.draft_id, teamId: p.team_id, pokemonId: p.pokemon_id, pokemonName: p.pokemon_name,
         cost: p.cost || 0, pickOrder: p.pick_order || 0, round: p.round || 1, createdAt: p.created_at,
@@ -135,7 +140,7 @@ export default function MatchReportPage() {
   if (loadError) {
     return (
       <div className="page-reading text-center">
-        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <h1 className="font-sans text-sm tracking-normal text-muted-foreground">{loadError}</h1>
         <Button variant="outline" className="mt-3 min-h-11" onClick={() => void load()}>Retry</Button>
       </div>
     )
@@ -287,7 +292,7 @@ export default function MatchReportPage() {
                           {sub.warnings.map(w => <li key={w} className="flex gap-1"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" aria-hidden="true" />{w}</li>)}
                         </ul>
                       )}
-                      {isCommissioner && !done && (confirmation === 'awaiting_approval' || confirmation === 'disputed') && (
+                      {isCommissioner && !done && (confirmation === 'awaiting_approval' || confirmation === 'disputed') && (sub.winnerTeamId || !bracketMatchId(data.match.notes)) && (
                         <Button size="sm" className="mt-2 min-h-11 sm:min-h-8" disabled={approving !== null} onClick={() => void approve(side)}>
                           <CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" />Approve {names[side]}&apos;s result
                         </Button>
@@ -324,6 +329,8 @@ export default function MatchReportPage() {
           <p className="text-sm text-muted-foreground">{user ? 'Only the two coaches and the commissioner can report this match.' : 'Sign in to report this match.'}</p>
         </HQCard>
       ) : (
+        <>
+        <h2 className="sr-only">Games</h2>
         <MatchReportWorkspace
           vods={vods}
           names={names}
@@ -336,6 +343,7 @@ export default function MatchReportPage() {
           playoffBestOf={data.playoffBestOf}
           onSubmit={games => void submit(games)}
         />
+        </>
       )}
     </div>
   )

@@ -15,6 +15,7 @@ import { createTournament, startTournament, type Tournament } from '@/lib/tourna
 import { syncBracketRows } from '@/app/api/tournament/bracket-sync'
 import { mergeDraftSettings } from '@/lib/league-rules/settings-write'
 import { validateName } from '@/lib/profanity'
+import { guarded } from '@/lib/api-guard'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('api/tournament/create-from-draft')
@@ -29,7 +30,7 @@ interface Body {
   seedByDraftOrder?: boolean
 }
 
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/tournament/create-from-draft', async (request: NextRequest) => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json({ error: 'You must be signed in to create a tournament.' }, { status: 401 })
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 })
   }
+  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 })
 
   const { draftId } = body
   if (!draftId || !UUID_PATTERN.test(draftId)) {
@@ -128,19 +130,18 @@ export async function POST(request: NextRequest) {
       })
       .select('id')
       .single()
-    if (insertError || !inserted) {
-      log.error('League insert failed', { draftId, error: insertError?.message })
-      return NextResponse.json({ error: 'Failed to create tournament.' }, { status: 500 })
-    }
+    if (insertError) log.error('League insert failed', { draftId, error: insertError.message })
 
-    // Two fast clicks can both pass the existence check (no unique index on
-    // leagues.draft_id yet). The oldest knockout wins; the loser removes its own.
-    const { data: after } = await findKnockout().eq('league_type', 'knockout')
+    // Read it back after a failed insert too: a parallel click may have won (one knockout per draft is a
+    // unique index), or the insert was saved and only its answer was lost. The oldest knockout wins.
+    const { data: after, error: afterError } = await findKnockout().eq('league_type', 'knockout')
+    if (afterError) log.error('League re-read failed', { draftId, error: afterError.message })
     league = (after ?? [])[0]
-    if (league && league.id !== inserted.id) {
-      await db.from('leagues').delete().eq('id', inserted.id)
+    if (!league) return NextResponse.json({ error: 'Failed to create tournament. Try again.' }, { status: 500 })
+    if (inserted && league.id !== inserted.id) {
+      const { error: removeError } = await db.from('leagues').delete().eq('id', inserted.id)
+      if (removeError) log.error('Duplicate tournament could not be removed', { leagueId: inserted.id, error: removeError.message })
     }
-    if (!league) return NextResponse.json({ error: 'Failed to create tournament.' }, { status: 500 })
   }
 
   const settings = (league.settings ?? {}) as Record<string, unknown>
@@ -163,4 +164,4 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ league, tournament })
-}
+})

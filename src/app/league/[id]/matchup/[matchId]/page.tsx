@@ -24,9 +24,7 @@ import { PokemonStatusBadge } from '@/components/league/PokemonStatusBadge'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { ArrowLeft, Swords } from 'lucide-react'
 import type { League, Match, Team, Pick, TeamPokemonStatus } from '@/types'
-import { LeagueIcon } from '@/components/ui/LeagueIcon'
 import { buildTeamColorMap, type TeamColorSet } from '@/utils/team-colors'
-import { formatPokemonName } from '@/utils/pokemon'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
@@ -35,6 +33,7 @@ import { MatchupAnalysis } from '@/components/league/MatchupAnalysis'
 import { ScoutingHighlights } from '@/components/league/ScoutingHighlights'
 import { SlantedRoster } from '@/components/pokemon/SlantedTypePanel'
 import { SpectatorMatch } from '@/components/league/SpectatorMatch'
+import { KoLine } from '@/components/league/KoLine'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('MatchupPreview')
@@ -90,14 +89,16 @@ export default function MatchupPreviewPage() {
           .select('*')
           .eq('id', matchId)
           .single()
-        if (matchErr || !matchData) { leaveUnreadable(`/league/${leagueId}`); return }
+        if (matchErr && matchErr.code !== 'PGRST116') throw matchErr
+        if (!matchData) { leaveUnreadable(`/league/${leagueId}`); return }
 
         // Cross-conference opponents are not in this league's team list —
         // fall back to fetching the team row directly instead of redirecting.
         const resolveTeam = async (teamId: string) => {
           const found = leagueData.teams.find(t => t.id === teamId)
           if (found) return found
-          const { data: row } = await supabase!.from('teams').select('*').eq('id', teamId).single()
+          const { data: row, error: teamError } = await supabase!.from('teams').select('*').eq('id', teamId).maybeSingle()
+          if (teamError) throw new Error('Could not load this match. Try again.')
           return row ? mapTeamRowFull(row) : null
         }
         const [homeTeam, awayTeam] = await Promise.all([
@@ -193,7 +194,7 @@ export default function MatchupPreviewPage() {
   if (!league || !match) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="font-medium">This matchup could not be loaded</p>
+        <h1 className="font-sans font-medium tracking-normal">This matchup could not be loaded</h1>
         <p className="text-sm text-muted-foreground">It may have been removed, or the connection dropped.</p>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Try Again</Button>
@@ -314,12 +315,11 @@ export default function MatchupPreviewPage() {
               awayTeamId={match.awayTeamId}
               homeTeamName={match.homeTeam.name}
               awayTeamName={match.awayTeam.name}
-              allPicks={[...homePicks, ...awayPicks]}
               onScoreLive={() => router.push(`/league/${leagueId}/matchup/${matchId}/score`)}
               canScore={canRecord}
             />
           </> : <>
-            <SpectatorMatch key={match.id} match={match} home={homePicks} away={awayPicks} settings={league.settings} />
+            <SpectatorMatch key={match.id} match={match} settings={league.settings} />
             <MatchupAnalysis home={{ team: match.homeTeam, picks: homePicks }} away={{ team: match.awayTeam, picks: awayPicks }} />
           </>}
 
@@ -361,7 +361,6 @@ function KOBreakdownCard({
   awayTeamId,
   homeTeamName,
   awayTeamName,
-  allPicks,
   onScoreLive,
   canScore,
 }: {
@@ -370,7 +369,6 @@ function KOBreakdownCard({
   awayTeamId: string
   homeTeamName: string
   awayTeamName: string
-  allPicks: Pick[]
   onScoreLive: () => void
   canScore: boolean
 }) {
@@ -405,8 +403,8 @@ function KOBreakdownCard({
   const tally = useMemo(() => {
     let h = 0, a = 0
     for (const e of events) {
-      if (e.scorerTeamId === homeTeamId) h++
-      else if (e.scorerTeamId === awayTeamId) a++
+      if (e.scorerTeamId === homeTeamId) h += e.koCount
+      else if (e.scorerTeamId === awayTeamId) a += e.koCount
     }
     return { home: h, away: a }
   }, [events, homeTeamId, awayTeamId])
@@ -436,8 +434,6 @@ function KOBreakdownCard({
         ) : (
           <ol className="space-y-1.5">
             {events.map((ev, idx) => {
-              const scorer = allPicks.find(p => p.id === ev.scorerPickId)
-              const victim = allPicks.find(p => p.id === ev.victimPickId)
               const isHome = ev.scorerTeamId === homeTeamId
               return (
                 <li
@@ -447,27 +443,7 @@ function KOBreakdownCard({
                   <span className="font-mono text-[10px] text-muted-foreground w-6 shrink-0">
                     {idx + 1}.
                   </span>
-                  {scorer && (
-                    <LeagueIcon
-                      pokemonId={scorer.pokemonId}
-                      pokemonName={scorer.pokemonName}
-                      className="w-7 h-7 object-contain shrink-0"
-                    />
-                  )}
-                  <span className={`font-semibold truncate ${isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                    {scorer ? formatPokemonName(scorer.pokemonName) : '—'}
-                  </span>
-                  <span className="text-xs text-muted-foreground shrink-0">KO&apos;d</span>
-                  {victim && (
-                    <LeagueIcon
-                      pokemonId={victim.pokemonId}
-                      pokemonName={victim.pokemonName}
-                      className="w-7 h-7 object-contain shrink-0"
-                    />
-                  )}
-                  <span className="font-semibold truncate flex-1">
-                    {formatPokemonName(victim?.pokemonName ?? ev.victimPokemonName ?? '—')}
-                  </span>
+                  <KoLine event={ev} scorerClassName={isHome ? 'text-blue-600 dark:text-blue-400' : 'text-rose-700 dark:text-rose-400'} />
                   {ev.turnNumber !== null && (
                     <Badge variant="outline" className="text-[10px] shrink-0">
                       T{ev.turnNumber}

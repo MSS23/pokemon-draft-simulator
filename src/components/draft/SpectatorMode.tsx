@@ -29,6 +29,8 @@ interface SpectatorModeProps {
     teamName: string
     pokemonName?: string
     timeRemaining?: number
+    /** The clock stands still at timeRemaining. */
+    paused?: boolean
   }
   recentActivity: Array<{
     id: string
@@ -183,10 +185,12 @@ export default function SpectatorMode({
                      currentAction.type === 'bid' ? 'bidding on' : 'nominating'} 
                     {currentAction.pokemonName && ` ${currentAction.pokemonName}`}
                   </div>
-                  {currentAction.timeRemaining && (
+                  {(currentAction.paused || !!currentAction.timeRemaining) && (
                     <div className="text-xs text-blue-600 dark:text-blue-400">
                       <Clock className="h-3 w-3 inline mr-1" />
-                      {currentAction.timeRemaining}s remaining
+                      {currentAction.paused
+                        ? currentAction.timeRemaining === undefined ? 'Paused' : `Paused with ${currentAction.timeRemaining}s left`
+                        : `${currentAction.timeRemaining}s remaining`}
                     </div>
                   )}
                 </div>
@@ -222,12 +226,12 @@ export default function SpectatorMode({
 
         {/* Activity Feed */}
         <div className="space-y-2">
-          <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          <h2 className="font-sans text-sm font-medium tracking-normal text-gray-700 dark:text-gray-300">
             Recent Activity
-          </h4>
+          </h2>
           
           {recentActivity.length === 0 ? (
-            <div className="text-center py-4 text-gray-500 text-sm">
+            <div className="text-center py-4 text-muted-foreground text-sm">
               <Activity className="h-8 w-8 mx-auto mb-2 opacity-50" />
               <p>{currentPhase === 'setup' ? 'Waiting for the host to start the draft.' : 'No recent activity'}</p>
             </div>
@@ -258,7 +262,7 @@ export default function SpectatorMode({
                       </div>
                     </div>
                     
-                    <div className="text-xs text-gray-500 flex-shrink-0">
+                    <div className="text-xs text-muted-foreground flex-shrink-0">
                       {formatTimestamp(activity.timestamp)}
                     </div>
                   </div>

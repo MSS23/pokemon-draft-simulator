@@ -206,7 +206,7 @@ export function OnTheClockHero({
           </div>
         </div>
         {(isPaused || isQuietPaused || isPenaltyTurn || makeupLabel || nextUpText) && (
-          <div className="mt-1 flex items-center gap-1.5 overflow-x-auto text-[11px] whitespace-nowrap">
+          <div role="group" aria-label="Clock details" tabIndex={0} className="mt-1 flex items-center gap-1.5 overflow-x-auto text-[11px] whitespace-nowrap">
             {badges}
             {nextUpText && <span className="opacity-80">{nextUpText}</span>}
           </div>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
 import { z } from 'zod'
 import { auth } from '@clerk/nextjs/server'
 
@@ -45,7 +46,7 @@ function getSupabase() {
  * POST /api/push/subscribe
  * Store or update a push subscription.
  */
-export async function POST(request: Request) {
+export const POST = guarded('PushSubscribeAPI', async (request: Request) => {
   const supabase = getSupabase()
   if (!supabase) {
     return NextResponse.json({ error: 'Service unavailable' }, { status: 503 })
@@ -115,13 +116,13 @@ export async function POST(request: Request) {
     log.error('Unexpected error storing push subscription', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
-}
+})
 
 /**
  * DELETE /api/push/subscribe
  * Remove a push subscription by endpoint.
  */
-export async function DELETE(request: Request) {
+export const DELETE = guarded('PushSubscribeAPI', async (request: Request) => {
   const supabase = getSupabase()
   if (!supabase) {
     return NextResponse.json({ error: 'Service unavailable' }, { status: 503 })
@@ -183,4 +184,4 @@ export async function DELETE(request: Request) {
     log.error('Unexpected error removing push subscription', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
-}
+})

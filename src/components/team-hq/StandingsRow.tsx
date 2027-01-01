@@ -54,7 +54,8 @@ export function StandingsRow({
   const mobileStats = stats.filter(s => s.mobile !== false)
   const nameEl = (
     <span data-team-name className="text-sm font-semibold leading-snug break-words">
-      {name}
+      {/* The click bubbles to the row, which opens the team for a tap anywhere on it. */}
+      <button type="button" className="rounded text-left font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{name}</button>
       {flag && <span className="ml-1.5">{flag}</span>}
     </span>
   )
@@ -70,7 +71,6 @@ export function StandingsRow({
       aria-label={`${scheduleOpen ? 'Hide' : 'Show'} schedule for ${name}`}
       className="flex h-11 w-11 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={(e) => { e.stopPropagation(); onToggleSchedule() }}
-      onKeyDown={(e) => e.stopPropagation()}
     >
       <ChevronDown className={cn('h-4 w-4 transition-transform', scheduleOpen && 'rotate-180')} aria-hidden />
     </button>
@@ -79,11 +79,8 @@ export function StandingsRow({
   return (
     <div data-standings-row className={isLast ? '' : 'border-b'}>
       <div
-        role="button"
-        tabIndex={0}
         className={cn('px-3 sm:px-4 py-2.5 hover:bg-muted/50 transition-colors cursor-pointer border-l-[3px]', borderClass || 'border-transparent')}
         onClick={onOpen}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
       >
         {/* Phones: stacked */}
         <div data-standings-stacked className="sm:hidden space-y-1.5">

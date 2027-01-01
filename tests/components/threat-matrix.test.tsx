@@ -73,7 +73,7 @@ describe('threat matrix', () => {
     await screen.findByRole('table', { name: 'Threat matrix' })
     fireEvent.click(cell(/^Incineroar into Tsareena: Even, automatic/))
     fireEvent.click(cell(/^Incineroar into Tsareena/))
-    fireEvent.click(cell(/^Incineroar into Tsareena: Favoured, your rating/))
+    fireEvent.click(cell(/^Incineroar into Tsareena: Good \(Favoured\), your rating/))
     expect(cell(/^Incineroar into Tsareena: Even, your rating/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Watch Trop Kick' } })
     fireEvent.click(within(screen.getByRole('group', { name: 'Your rating' })).getByRole('button', { name: 'No answer' }))
@@ -125,10 +125,10 @@ describe('in-place account switch', () => {
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'secret plan' } })
     await act(async () => rerender(ui('user_b')))
     expect(screen.queryByLabelText('Note')).toBeNull()
-    fireEvent.click(cell(/^Garchomp into Tyranitar: \w+, automatic$/))
+    fireEvent.click(cell(/^Garchomp into Tyranitar: [\w ()]+, automatic$/))
     expect(screen.getByLabelText('Note')).toHaveValue('')
     await act(async () => rerender(ui('user_a')))
-    expect(cell(/^Garchomp into Tyranitar: \w+, automatic, note$/)).toBeInTheDocument()
+    expect(cell(/^Garchomp into Tyranitar: [\w ()]+, automatic, note$/)).toBeInTheDocument()
   })
 
   it('trainer info belongs to the account, not the league or matchup', async () => {

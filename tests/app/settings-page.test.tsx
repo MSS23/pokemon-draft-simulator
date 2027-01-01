@@ -8,17 +8,14 @@ const insert = vi.fn()
 const update = vi.fn()
 const PROFILE = { user_id: 'user_1', username: 'ash', display_name: 'Ash', avatar_url: null, favorite_pokemon: 'Pikachu', bio: null, twitter_profile: null, twitch_channel: null, nationality: null }
 let profileRow: typeof PROFILE | null = PROFILE
+let readError: { message: string } | null = null
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
 
 vi.mock('@/lib/supabase', () => ({
   supabase: {
+    rpc: () => ({ maybeSingle: async () => ({ data: readError ? null : profileRow, error: readError }) }), // get_my_profile
     from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: profileRow, error: null }),
-        }),
-      }),
       insert: async (...args: unknown[]) => insert(...args),
       update: (...args: unknown[]) => { update(...args); return { eq: async () => update.mock.results.at(-1)?.value ?? { error: null } } },
     }),
@@ -38,6 +35,7 @@ import SettingsPage from '@/app/settings/page'
 describe('SettingsPage saves', () => {
   beforeEach(() => {
     profileRow = PROFILE
+    readError = null
     insert.mockReset()
     insert.mockResolvedValue({ error: null })
     update.mockReset()
@@ -69,6 +67,17 @@ describe('SettingsPage saves', () => {
     expect(row.username).toBe('ashk')
     expect(row.display_name).toBe('ashk')
     expect(toastSuccess).toHaveBeenCalledWith('Profile saved!')
+  })
+
+  it('offers a retry, not a blank form that would overwrite the profile, when the read fails', async () => {
+    readError = { message: 'timeout' }
+    render(<SettingsPage />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your profile')
+    expect(screen.queryByRole('button', { name: /save profile/i })).toBeNull()
+    readError = null
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: /save profile/i })).toBeVisible()
+    expect(screen.getByDisplayValue('ash')).toBeVisible()
   })
 
   it('maps a username unique violation to a friendly error', async () => {

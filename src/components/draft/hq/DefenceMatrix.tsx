@@ -61,7 +61,7 @@ export function DefenceMatrix({ roster, abilityOverrides }: { roster: Pokemon[];
       {roster.length === 0 ? (
         <EmptyState text="No picks yet." hint="The matrix fills in as you draft." />
       ) : (
-        <div className="relative min-w-0 max-w-full overflow-x-auto rounded-lg border">
+        <div tabIndex={0} role="group" aria-label="Matrix table" className="relative min-w-0 max-w-full overflow-x-auto rounded-lg border">
           <table className="w-full text-xs tabular-nums">
             <thead className="bg-muted text-muted-foreground">
               <tr>

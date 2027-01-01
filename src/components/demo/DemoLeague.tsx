@@ -118,7 +118,7 @@ function Schedule() {
                     <p key={id} className={cn('flex items-center justify-between gap-2', id === m.winnerTeamId ? 'font-semibold' : 'text-muted-foreground')}>
                       <span className="min-w-0 break-words">{name}</span>
                       <span className="flex shrink-0 items-center gap-1 tabular-nums">
-                        {id === m.winnerTeamId && <Trophy className="h-3.5 w-3.5 text-yellow-600 dark:text-yellow-400" aria-label="Winner" />}{games}
+                        {id === m.winnerTeamId && <Trophy className="h-3.5 w-3.5 text-yellow-700 dark:text-yellow-400" aria-label="Winner" />}{games}
                       </span>
                     </p>
                   ))}
@@ -166,6 +166,7 @@ function Teams() {
 function Bracket() {
   return (
     <>
+      <h2 className="sr-only">Playoff bracket</h2>
       <PlayoffBracket tournament={DEMO_BRACKET} />
       <ShareCard card={PLAYOFF_CARD} title="Champion card" summary="The finished bracket as a PNG to share" defaultOpenDesktop />
     </>
@@ -216,7 +217,7 @@ export function DemoLeague({ section }: { section: DemoSection }) {
 
       <div className={cn('page-wide', section === 'prep' ? 'pb-0 sm:pb-0' : 'space-y-4')}>
         <div>
-          <h1 className="page-title">{DEMO_LEAGUE.name}</h1>
+          <h1 className="page-title">{DEMO_LEAGUE.name}<span className="sr-only">: {SECTION_LABELS[section]}</span></h1>
           <p className="text-sm text-muted-foreground">{DEMO_LEAGUE.formatName} · {DEMO_TEAMS.length} teams · season complete · you are viewing as {demoTeam(DEMO_MY_TEAM).name}</p>
         </div>
         <div className="relative mt-3">

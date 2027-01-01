@@ -37,7 +37,7 @@ function SideChart({ title, badge, mons }: { title: string; badge: string; mons:
         hint={`${typed.length} Pokémon, by attacking type`}
       />
       {/* relative: makes this box the containing block of the absolute sr-only labels, so it clips them; static, they widened the page at 360px. */}
-      <div className="relative min-w-0 max-w-full overflow-x-auto">
+      <div tabIndex={0} role="group" aria-label="Scrollable table" className="relative min-w-0 max-w-full overflow-x-auto">
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr>

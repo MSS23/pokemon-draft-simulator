@@ -7,10 +7,14 @@ const h = vi.hoisted(() => ({
   id: 'abc123',
   user: { id: 'user-b' } as { id: string } | null,
   push: vi.fn(),
+  poll: vi.fn(),
   getDraftState: vi.fn(),
   notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), yourTurn: vi.fn(), pickMade: vi.fn() },
   refresh: { current: async () => {} },
   controls: { current: {} as Record<string, unknown> },
+  results: { current: {} as Record<string, unknown> },
+  lots: {} as { bidding?: Record<string, unknown>; timer?: Record<string, unknown> },
+  auction: null as Record<string, unknown> | null,
 }))
 vi.mock('next/navigation', () => {
   const router = { push: h.push, replace: vi.fn(), refresh: vi.fn() }
@@ -21,6 +25,9 @@ vi.mock('next/navigation', () => {
 vi.mock('next/dynamic', () => ({
   default: () => function Lazy(props: Record<string, unknown>) {
     if ('onEndDraft' in props) h.controls.current = props
+    if ('onShare' in props) h.results.current = props
+    if ('onPlaceBid' in props) h.lots.bidding = props
+    if ('onTimeExpired' in props) h.lots.timer = props
     return null
   },
 }))
@@ -28,7 +35,7 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: null, prepareRealtimeAuth: async () => ({ token: null, signedIn: true }) }))
 vi.mock('@/lib/notifications', () => ({ notify: h.notify }))
 vi.mock('@/lib/draft-service', () => ({
-  DraftService: { getDraftState: h.getDraftState, invalidateDraftStateCache: vi.fn(), getCurrentAuction: vi.fn(async () => null) },
+  DraftService: { getDraftState: h.getDraftState, invalidateDraftStateCache: vi.fn(), getCurrentAuction: vi.fn(async () => h.auction) },
 }))
 vi.mock('@/hooks/usePokemon', () => {
   const byId = { data: new Map(), isLoading: true }
@@ -39,7 +46,7 @@ vi.mock('@/hooks/useDraftChat', () => {
   return { useDraftChat: () => chat }
 })
 vi.mock('@/hooks/useDraftRealtime', () => {
-  const live = { connectionStatus: { status: 'connected' }, reconnect: vi.fn(), refresh: vi.fn(), onlineUsers: new Set<string>() }
+  const live = { connectionStatus: { status: 'connected' }, reconnect: vi.fn(), refresh: h.poll, onlineUsers: new Set<string>() }
   return {
     useDraftRealtime: (_d: unknown, _u: unknown, o: { onRefreshNeeded: () => Promise<void> }) => {
       h.refresh.current = o.onRefreshNeeded
@@ -66,6 +73,8 @@ beforeEach(() => {
   h.id = 'abc123'
   h.user = { id: 'user-b' }
   h.controls.current = {}
+  h.auction = null
+  h.lots = {}
   h.getDraftState.mockReset()
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })))
 })
@@ -159,6 +168,30 @@ describe('lobby', () => {
   })
 })
 
+describe('a room that missed something', () => {
+  afterEach(() => vi.useRealTimers())
+  it('asks once more after a failed refetch', async () => {
+    h.getDraftState.mockResolvedValueOnce(room(2))
+    render(ui())
+    await screen.findByText('2/4 Teams')
+    h.getDraftState.mockRejectedValueOnce(new Error('down')).mockResolvedValue(room(3))
+    await act(async () => { await h.refresh.current() })
+    expect(await screen.findByText('3/4 Teams')).toBeVisible()
+  })
+
+  it('checks every 30 seconds while connected', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    h.getDraftState.mockResolvedValue(room(2))
+    render(ui())
+    await screen.findByText('2/4 Teams')
+    h.poll.mockClear()
+    vi.advanceTimersByTime(29_000)
+    expect(h.poll).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1_000)
+    expect(h.poll).toHaveBeenCalledOnce()
+  })
+})
+
 describe('Skip nomination', () => {
   const shown = async (user: string, over: Record<string, unknown>, settings?: Record<string, unknown>) => {
     h.user = { id: user }
@@ -173,5 +206,29 @@ describe('Skip nomination', () => {
     expect(await shown('user-a', { format: 'auction' })).toEqual({ nomination: true, turn: false })
     expect(await shown('user-a', { format: 'auction' }, { timeLimit: 60 })).toEqual({ nomination: false, turn: false })
     expect(await shown('user-a', { format: 'snake' })).toEqual({ nomination: false, turn: true })
+  })
+})
+
+describe('a paused auction', () => {
+  it('keeps the lot on the page with its frozen time and closed bids', async () => {
+    h.auction = { id: 'lot', pokemon_id: '302', pokemon_name: 'Sableye', nominated_by: 't1', current_bid: 1, current_bidder: 't1', status: 'active',
+      auction_end: '2026-01-01T10:00:17Z', paused_at: '2026-01-01T10:00:00Z' }
+    h.getDraftState.mockResolvedValue(room(2, { status: 'paused', format: 'auction' }))
+    render(ui())
+    await waitFor(() => expect(h.lots.bidding).toMatchObject({ paused: true, timeRemaining: 17 }))
+    expect(h.lots.timer).toMatchObject({ pausedAt: '2026-01-01T10:00:00Z' })
+  })
+})
+
+describe('Share after the draft', () => {
+  it('shows the link when the clipboard refuses, and claims nothing', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }, configurable: true })
+    h.getDraftState.mockResolvedValue(room(2, { status: 'completed' }))
+    render(ui())
+    await waitFor(() => expect(h.results.current).toHaveProperty('onShare'))
+    h.notify.success.mockClear()
+    await act(async () => { await (h.results.current.onShare as () => Promise<void>)() })
+    expect(h.notify.error).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('/draft/'), expect.anything())
+    expect(h.notify.success).not.toHaveBeenCalled()
   })
 })

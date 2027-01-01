@@ -16,9 +16,9 @@ const badgeVariants = cva(
           "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
         outline: "text-foreground border-border",
         success:
-          "border-transparent bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+          "border-transparent bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
         warning:
-          "border-transparent bg-amber-500/10 text-amber-600 dark:text-amber-400",
+          "border-transparent bg-amber-500/10 text-amber-700 dark:text-amber-400",
         info:
           "border-transparent bg-blue-500/10 text-blue-600 dark:text-blue-400",
         cost:
@@ -26,7 +26,7 @@ const badgeVariants = cva(
         host:
           "border-transparent bg-primary/10 text-primary font-semibold",
         live:
-          "border-transparent bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+          "border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
         energy:
           "border-transparent bg-primary/10 text-primary",
       },

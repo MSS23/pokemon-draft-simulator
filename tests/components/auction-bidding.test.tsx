@@ -23,7 +23,7 @@ const show = async (over: Partial<Parameters<typeof AuctionBiddingInterface>[0]>
   await act(async () => {})
   return ui
 }
-const quick = (amount: number, inc: number) => screen.getByRole('button', { name: `Bid $${amount} (+${inc})` })
+const quick = (amount: number, inc: number) => screen.getByRole('button', { name: `Bid +${inc} $${amount}` })
 beforeEach(() => { onPlaceBid.mockReset().mockResolvedValue(undefined) })
 
 describe('maxSafeBid', () => {
@@ -99,6 +99,22 @@ describe('auction bidding', () => {
       return [digits, bar]
     }
     expect(await colours(5)).toEqual(['hsl(var(--destructive))', 'hsl(var(--destructive))'])
-    expect(await colours(6)).toEqual(['#22c55e', '#22c55e'])
+    expect(await colours(6)).toEqual(['var(--timer-calm)', 'var(--timer-calm)'])
+  })
+
+  it('keeps the colour of a team when the budgets change their order', async () => {
+    await show()
+    const rows = [...screen.getByText('Team Budgets').parentElement!.querySelectorAll('span.truncate')]
+    expect(rows.map((row) => [row.textContent, row.className.match(/text-(\w+)-800/)?.[1]])).toEqual([['Theirs', 'rose'], ['Mine', 'blue']])
+  })
+
+  it('closes bids and drops every urgency cue while paused', async () => {
+    const { container } = await show({ timeRemaining: 4, paused: true })
+    expect(screen.getByText('Auction paused')).toBeVisible()
+    expect(screen.getByTestId('auction-clock')).toHaveTextContent('0:04')
+    expect(container.querySelector('[data-urgent]')).toBeNull()
+    expect(screen.queryByText(/Going/)).toBeNull()
+    for (const [a, i] of [[11, 1], [12, 2], [15, 5]]) expect(quick(a, i)).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'BID' })).toBeDisabled()
   })
 })

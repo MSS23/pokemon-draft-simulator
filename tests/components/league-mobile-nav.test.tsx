@@ -55,6 +55,14 @@ describe('League navigation', () => {
     expect(current()).toEqual(expected)
   })
 
+  it.each([
+    ['', 'Cup'], ['/schedule', 'Cup: Schedule'], ['/prep', 'Cup: Prep'], ['/weekly-results', 'Cup: Results'], ['/teams', 'Cup: Teams'], ['/team/mine', 'Cup: My team'],
+    ['/team/other', 'Cup: Team'], ['/trades', 'Cup: Trades'], ['/free-agents', 'Cup: Free agency'], ['/stats', 'Cup: Stats'], ['/rankings', 'Cup: Power Rankings'], ['/admin', 'Cup: Commissioner tools'],
+  ])('names the page %s in its one h1', (path, title) => {
+    show(path)
+    expect(screen.getAllByRole('heading', { level: 1 }).map(h => h.textContent)).toEqual([title])
+  })
+
   it.each([['a coach', { myTeamId: 'mine' }], ['a visitor', { myTeamId: null }], ['the commissioner', { isCommissioner: true }]])('shows Stats and Power Rankings on every page to %s', (_who, props) => {
     for (const path of ['', '/schedule', '/stats', '/teams', '/trades', '/admin']) {
       show(path, props)

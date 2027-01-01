@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/copy-text'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('EnhancedErrorBoundary')
@@ -169,7 +170,7 @@ export class EnhancedErrorBoundary extends Component<
     this.setState(prev => ({ showDetails: !prev.showDetails }))
   }
 
-  copyErrorDetails = () => {
+  copyErrorDetails = async () => {
     const { error, errorInfo, errorId } = this.state
     const errorText = `
 Error ID: ${errorId}
@@ -181,11 +182,7 @@ URL: ${window.location.href}
 Timestamp: ${new Date().toISOString()}
     `.trim()
 
-    navigator.clipboard.writeText(errorText).then(() => {
-      toast.success('Error details copied to clipboard')
-    }).catch(() => {
-      toast.error('Failed to copy error details')
-    })
+    if (await copyText(errorText, 'the error details')) toast.success('Error details copied to clipboard')
   }
 
   reportError = async (error: Error, errorInfo: ErrorInfo) => {

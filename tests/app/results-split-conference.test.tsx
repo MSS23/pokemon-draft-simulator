@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
   success: null as unknown as ReturnType<typeof vi.fn>,
   push: null as unknown as ReturnType<typeof vi.fn>,
+  error: null as unknown as ReturnType<typeof vi.fn>,
+  onShare: null as (() => Promise<void>) | null,
   onLeagueCreated: null as ((id: string) => void) | null,
 }))
 
@@ -52,7 +54,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'ROOM1' }), useRouter: () => ({ push: state.push }) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: state.user }) }))
-vi.mock('@/lib/notifications', () => ({ notify: { success: (...a: unknown[]) => state.success(...a), error: vi.fn() } }))
+vi.mock('@/lib/notifications', () => ({ notify: { success: (...a: unknown[]) => state.success(...a), error: (...a: unknown[]) => state.error?.(...a) } }))
 vi.mock('@/lib/draft-service', () => ({
   DraftService: {
     getDraftState: async () => ({
@@ -73,7 +75,7 @@ vi.mock('@/components/draft/DraftRecap', () => ({
   ),
 }))
 vi.mock('@/components/draft/ResultsAnalysis', () => ({ ResultsAnalysis: ({ leagueId }: { leagueId: string | null }) => <p>Analysis league: {leagueId ?? 'none'}</p> }))
-vi.mock('@/components/draft/DraftResults', () => ({ default: () => null }))
+vi.mock('@/components/draft/DraftResults', () => ({ default: ({ onShare }: { onShare: () => Promise<void> }) => { state.onShare = onShare; return null } }))
 vi.mock('@/components/draft/PokePasteExport', () => ({ PokePasteExportButton: () => null }))
 vi.mock('@/components/league/CreateTournamentModal', () => ({ CreateTournamentModal: () => null }))
 vi.mock('@/components/league/CreateLeagueModal', () => ({
@@ -266,4 +268,17 @@ it('loads the schedule once, so the recap, the checklist and the strip name the 
   await waitFor(() => expect(href('Prep Week 1 →')).toBe('/league/conf-b/prep?team=B1&opponent=B2&week=1'))
   expect(schedule).toHaveBeenCalledExactlyOnceWith('conf-b')
   schedule.mockRestore()
+})
+
+it('Share shows the link when the clipboard refuses, and claims nothing', async () => {
+  season('A')
+  state.user = { id: 'user_A1' }
+  state.onShare = null
+  state.error = vi.fn()
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+  render(<DraftResultsPage />)
+  await waitFor(() => expect(state.onShare).not.toBeNull())
+  await act(async () => { await state.onShare!() })
+  expect(state.error).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('/results'), expect.anything())
+  expect(state.success).not.toHaveBeenCalled()
 })

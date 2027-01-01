@@ -114,7 +114,12 @@ After an MCP apply, repair each ledger row to the file version as above.
 
 ### Pending (2026-12-31, production audit, NOT applied anywhere)
 
-Apply in this order, after `066`.
+Order: deploy the app first, then apply `066`, `067`, `068`, `069`. The app works with none of them
+applied: what they add is either missing with a message (weekly claims, Skip nomination) or falls back
+to the old behaviour. An app older than this release does not work with `068` (private leagues) or `069`.
+Run `SET lock_timeout = '500ms';` before `066`, `067` and `068`: a busy table then stops the migration
+with nothing changed, before it can deadlock with a live request. Run it again. `069` does this itself
+(40 attempts) and refuses a knockout result without a winner, sent or approved.
 
 - `20261231120000_auction_pause_and_integrity` (`067`): pausing a draft freezes
   its live lot (`auctions.paused_at`, trigger `drafts_freeze_live_lot`; resume
@@ -130,18 +135,34 @@ Apply in this order, after `066`.
   completed trade; `submit_team_sheet` creates `settings.teamSheets`;
   `delete_user_data` clears Discord ids, team sheets, reschedule ids,
   `commissionerId` and spectator events, and locks the drafts first;
-  `join_draft_atomic` seats a spectator who asks for a team. Safe with the client that is live today.
+  `join_draft_atomic` seats a spectator who asks for a team. Safe with the app before and after this release.
   Test: `tests/migrations-auction-pause-integrity.test.ts`.
 - `20261231130000_private_draft_visibility` (`068`): `can_view_draft(draft)`
   (public and not deleted, or host, participant, team owner, league
   commissioner) replaces `USING (true)` on the 20 SELECT policies under a draft, and
   `drafts_select_member` lets team owners and commissioners read the draft row.
   Private leagues and tournaments opened by link then need a signed-in member.
-  Deploy the app change that passes a service-role client to
-  `LeagueStatsService.getAdvancedTeamStats` in `/api/ai/analyze-team` first, or
-  AI analysis loses its stats for private leagues. Still open to all:
-  `custom_formats` and `user_profiles`.
+  Deploy the app first: an older app reads private leagues as anon on the server
+  (for example `LeagueStatsService.getAdvancedTeamStats` in
+  `/api/ai/analyze-team`) and finds nothing. Still open to all:
+  `custom_formats` and `user_profiles` (closed by `069`).
   Test: `tests/migrations-private-draft-visibility.test.ts`.
+- `20270101120000_history_and_private_columns` (`069`): a Pokemon dropped in
+  free agency keeps its KO and status rows (`dropped_picks`, same id as the old
+  pick, written by trigger `picks_keep_dropped_history`; `dropped_pick_id` and
+  `dropped_scorer_pick_id` on `match_pokemon_kos`, `dropped_pick_id` on
+  `team_pokemon_status`), and a reset clears them; a league or team with waiver
+  claims can be deleted; `custom_formats` readable when public, by the creator
+  and by people who can view a draft that uses it, and created under the own id
+  only; clients select the public columns of `user_profiles` only, and
+  `get_my_profile()` returns the own row; `auto_draft_opt_ins` (own row only)
+  replaces `participants.auto_draft`, which stays and is always false;
+  `confirm_match_side` also compares the games won; `is_league_commissioner`
+  everywhere a policy or function read only `settings.commissionerId`.
+  Deploy the app first: older code reads `user_profiles` with `select('*')`,
+  which fails afterwards, and an older draft-tick stops seeing the opt-ins.
+  KO history lost before it is applied cannot be restored.
+  Test: `tests/migrations-history-and-private-columns.test.ts`.
 
 ## Rules
 

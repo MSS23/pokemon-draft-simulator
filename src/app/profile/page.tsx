@@ -75,7 +75,7 @@ export default function ProfilePage() {
       if (!supabase) throw new Error('Profile unavailable')
 
       const [profileRes, teamsRes] = await Promise.all([
-        supabase.from('user_profiles').select('*').eq('user_id', userId).maybeSingle(),
+        supabase.from('user_profiles').select('user_id, username, display_name, avatar_url, favorite_pokemon, bio, twitter_profile, twitch_channel, nationality').eq('user_id', userId).maybeSingle(),
         supabase
           .from('teams')
           .select('id, drafts!inner(id, status, settings)')

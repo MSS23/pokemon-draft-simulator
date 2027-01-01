@@ -32,7 +32,8 @@ export const MobileTabBar = memo(function MobileTabBar({
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       aria-label="Draft room views"
     >
-      <div className="flex h-full" role="tablist">
+      <div className="flex h-full">
+        <div className="contents" role="tablist" aria-label="Draft room views">
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -54,6 +55,7 @@ export const MobileTabBar = memo(function MobileTabBar({
             )}
           </button>
         ))}
+        </div>
         {showQueue && (
           <button
             type="button"

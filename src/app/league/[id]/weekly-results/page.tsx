@@ -26,10 +26,11 @@ import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
 import { LeagueService } from '@/lib/league-service'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { supabase } from '@/lib/supabase'
+import { loadPicksById, scorerKey, victimKey } from '@/lib/dropped-picks'
 import { getTeamColor, readableTextColor } from '@/utils/team-colors'
 import { formatPokemonName, getPokemonSpriteUrl } from '@/utils/pokemon'
 import { cn } from '@/lib/utils'
-import type { League, Match, Team, Pick } from '@/types'
+import type { League, Match, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('WeeklyResultsPage')
@@ -40,6 +41,8 @@ interface KOEventRow {
   scorer_pick_id: string | null
   scorer_team_id: string | null
   pick_id: string | null
+  dropped_pick_id?: string | null
+  dropped_scorer_pick_id?: string | null
   team_id: string | null
   pokemon_name: string | null
   pokemon_id: string
@@ -69,7 +72,7 @@ export default function WeeklyResultsPage() {
   const [league, setLeague] = useState<(League & { teams: Team[] }) | null>(null)
   const [matches, setMatches] = useState<(Match & { homeTeam: Team; awayTeam: Team })[]>([])
   const [koEvents, setKoEvents] = useState<KOEventRow[]>([])
-  const [picks, setPicks] = useState<Pick[]>([])
+  const [pokemon, setPokemon] = useState<Awaited<ReturnType<typeof loadPicksById>>>(new Map())
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -86,7 +89,7 @@ export default function WeeklyResultsPage() {
         if (!supabase) throw new Error('Supabase not available')
 
         // Pull matches with team joins
-        const { data: rawMatches } = await supabase
+        const { data: rawMatches, error: matchesError } = await supabase
           .from('matches')
           .select(`
             *,
@@ -96,6 +99,7 @@ export default function WeeklyResultsPage() {
           .eq('league_id', leagueId)
           .order('week_number', { ascending: true })
 
+        if (matchesError) throw new Error('Could not load the matches. Try again.')
         if (!mounted) return
         if (rawMatches) {
           type MatchWithTeams = {
@@ -142,32 +146,16 @@ export default function WeeklyResultsPage() {
         // Pull all KO events for this league's matches
         const matchIds = (rawMatches ?? []).map(m => m.id)
         if (matchIds.length > 0) {
-          const { data: koData } = await supabase
+          const { data: koData, error: koError } = await supabase
             .from('match_pokemon_kos')
-            .select('id, match_id, scorer_pick_id, scorer_team_id, pick_id, team_id, pokemon_name, pokemon_id, ko_count')
+            .select('*') // the dropped_* columns exist from migration 069 on
             .in('match_id', matchIds)
-          if (mounted && koData) setKoEvents(koData as unknown as KOEventRow[])
-        }
-
-        // Picks for all teams in the league
-        const teamIds = leagueData.teams.map(t => t.id)
-        if (teamIds.length > 0) {
-          const { data: pickRows } = await supabase
-            .from('picks')
-            .select('*')
-            .in('team_id', teamIds)
-          if (mounted && pickRows) {
-            setPicks(pickRows.map(p => ({
-              id: p.id,
-              draftId: p.draft_id,
-              teamId: p.team_id,
-              pokemonId: p.pokemon_id,
-              pokemonName: p.pokemon_name,
-              cost: p.cost ?? 0,
-              pickOrder: p.pick_order ?? 0,
-              round: p.round ?? 1,
-              createdAt: p.created_at,
-            })))
+          if (koError) throw koError
+          const rows = (koData ?? []) as unknown as KOEventRow[]
+          const named = await loadPicksById(supabase, rows.flatMap(r => [scorerKey(r), victimKey(r)]))
+          if (mounted) {
+            setKoEvents(rows)
+            setPokemon(named)
           }
         }
       } catch (e) {
@@ -197,13 +185,6 @@ export default function WeeklyResultsPage() {
     matches.forEach(m => set.add(m.weekNumber))
     return Array.from(set).sort((a, b) => a - b)
   }, [matches])
-
-  // Build pickId → pick map for quick lookup
-  const pickMap = useMemo(() => {
-    const m = new Map<string, Pick>()
-    picks.forEach(p => m.set(p.id, p))
-    return m
-  }, [picks])
 
   // Per-team per-week cell. teamId → weekNumber → WeekCell
   const teamWeekGrid = useMemo(() => {
@@ -245,33 +226,33 @@ export default function WeeklyResultsPage() {
       const matchKos = koEvents.filter(e => e.match_id === m.id)
       for (const ko of matchKos) {
         // Scorer side gets a kill on their pokemon
-        if (ko.scorer_pick_id && ko.scorer_team_id) {
+        const scorerId = scorerKey(ko)
+        if (scorerId && ko.scorer_team_id) {
           const cell = ko.scorer_team_id === m.homeTeamId ? homeCell : awayCell
-          const pick = pickMap.get(ko.scorer_pick_id)
-          const key = ko.scorer_pick_id
-          const existing = cell.perPokemon.get(key) ?? {
+          const pick = pokemon.get(scorerId)
+          const existing = cell.perPokemon.get(scorerId) ?? {
             kills: 0,
             deaths: 0,
-            pokemonId: pick?.pokemonId ?? '',
-            name: pick?.pokemonName ?? '—',
+            pokemonId: pick?.pokemon_id ?? '',
+            name: pick?.pokemon_name ?? 'Dropped Pokémon',
           }
           existing.kills += ko.ko_count || 1
-          cell.perPokemon.set(key, existing)
+          cell.perPokemon.set(scorerId, existing)
         }
         // Victim side gets a death on their pokemon (kill-tally rows carry a
         // null pick_id and are not faints)
-        if (ko.pick_id && ko.team_id) {
+        const victimId = victimKey(ko)
+        if (victimId && ko.team_id) {
           const cell = ko.team_id === m.homeTeamId ? homeCell : awayCell
-          const pick = pickMap.get(ko.pick_id)
-          const key = ko.pick_id
-          const existing = cell.perPokemon.get(key) ?? {
+          const pick = pokemon.get(victimId)
+          const existing = cell.perPokemon.get(victimId) ?? {
             kills: 0,
             deaths: 0,
-            pokemonId: pick?.pokemonId ?? ko.pokemon_id,
-            name: pick?.pokemonName ?? ko.pokemon_name ?? '—',
+            pokemonId: pick?.pokemon_id ?? ko.pokemon_id,
+            name: pick?.pokemon_name ?? ko.pokemon_name ?? 'Dropped Pokémon',
           }
           existing.deaths += ko.ko_count || 1
-          cell.perPokemon.set(key, existing)
+          cell.perPokemon.set(victimId, existing)
         }
       }
 
@@ -279,7 +260,7 @@ export default function WeeklyResultsPage() {
       grid.get(m.awayTeamId)?.set(m.weekNumber, awayCell)
     }
     return grid
-  }, [teamsSorted, matches, koEvents, pickMap])
+  }, [teamsSorted, matches, koEvents, pokemon])
 
   // Team running totals (for the row footer)
   const teamTotals = useMemo(() => {
@@ -307,8 +288,12 @@ export default function WeeklyResultsPage() {
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <Card className="max-w-md">
           <CardContent className="pt-6">
+            <h1 className="mb-1 section-heading">Could not load the weekly results</h1>
             <p className="text-sm text-muted-foreground mb-4">{error}</p>
-            <Button onClick={() => router.push(`/league/${leagueId}`)}>Back to league</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => window.location.reload()}>Try again</Button>
+              <Button variant="outline" onClick={() => router.push(`/league/${leagueId}`)}>Back to league</Button>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -425,8 +410,8 @@ export default function WeeklyResultsPage() {
                                     <div
                                       className={cn(
                                         'text-[10px] tabular-nums font-semibold',
-                                        cell.diff > 0 && 'text-emerald-600 dark:text-emerald-400',
-                                        cell.diff < 0 && 'text-red-600 dark:text-red-400',
+                                        cell.diff > 0 && 'text-emerald-700 dark:text-emerald-400',
+                                        cell.diff < 0 && 'text-red-700 dark:text-red-400',
                                       )}
                                     >
                                       {cell.diff > 0 ? '+' : ''}{cell.diff}
@@ -445,8 +430,8 @@ export default function WeeklyResultsPage() {
                             <div
                               className={cn(
                                 'text-[10px] tabular-nums font-semibold',
-                                totals.diff > 0 && 'text-emerald-600 dark:text-emerald-400',
-                                totals.diff < 0 && 'text-red-600 dark:text-red-400',
+                                totals.diff > 0 && 'text-emerald-700 dark:text-emerald-400',
+                                totals.diff < 0 && 'text-red-700 dark:text-red-400',
                               )}
                             >
                               {totals.diff > 0 ? '+' : ''}{totals.diff}
@@ -483,9 +468,9 @@ export default function WeeklyResultsPage() {
                                             {formatPokemonName(mon.name)}
                                           </span>
                                           <span className="ml-auto tabular-nums shrink-0">
-                                            <span className="text-emerald-600 dark:text-emerald-400">{mon.kills}</span>
+                                            <span className="text-emerald-700 dark:text-emerald-400">{mon.kills}</span>
                                             <span className="text-muted-foreground">/</span>
-                                            <span className="text-red-600 dark:text-red-400">{mon.deaths}</span>
+                                            <span className="text-red-700 dark:text-red-400">{mon.deaths}</span>
                                           </span>
                                         </li>
                                       ))}
@@ -495,8 +480,8 @@ export default function WeeklyResultsPage() {
                               )
                             })}
                             <td className="border-l border-border bg-muted sm:sticky right-0 z-10 px-2 py-2 text-[10px] text-muted-foreground">
-                              <div>PF: <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">{totals.pf}</span></div>
-                              <div>PA: <span className="text-red-600 dark:text-red-400 tabular-nums">{totals.pa}</span></div>
+                              <div>PF: <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">{totals.pf}</span></div>
+                              <div>PA: <span className="text-red-700 dark:text-red-400 tabular-nums">{totals.pa}</span></div>
                             </td>
                           </tr>
                         )}

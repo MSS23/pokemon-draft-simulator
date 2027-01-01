@@ -1,6 +1,6 @@
 /**
- * "Pick instantly from my queue": a participant flag (participants.auto_draft,
- * migration 20261201120000). When it is on, the server tick
+ * "Pick instantly from my queue": a row in auto_draft_opt_ins (migration
+ * 20270101120000; the participants.auto_draft column before it). When it is on, the server tick
  * (src/lib/draft-tick.ts) picks the first valid queued Pokemon for that team
  * on the first tick of its turn instead of waiting for the timer.
  *
@@ -9,11 +9,9 @@
  * Feed these to AutoDraftControl (src/components/draft/PickQueueParts.tsx).
  */
 import { supabase } from '@/lib/supabase'
-import { createLogger } from '@/lib/logger'
+import { isMissingTable } from '@/lib/dropped-picks'
 
-const log = createLogger('AutoDraft')
-
-// Column and RPC are not in the generated Database types yet.
+// The column and RPC are not in the generated Database types.
 interface UntypedClient {
   from: (table: string) => {
     select: (cols: string) => {
@@ -21,6 +19,7 @@ interface UntypedClient {
         eq: (col: string, value: string) => {
           maybeSingle: () => Promise<{ data: { auto_draft?: boolean | null } | null; error: { message: string } | null }>
         }
+        limit: (n: number) => Promise<{ data: { participant_id: string }[] | null; error: { message: string; code?: string } | null }>
       }
     }
   }
@@ -29,15 +28,17 @@ interface UntypedClient {
 
 const client = () => supabase as unknown as UntypedClient | null
 
-/** Current flag for this user in this draft (draft UUID). False when unknown. */
+/** Current flag for this user in this draft (draft UUID). Throws when it cannot be read: unknown is never "off". */
 export async function getAutoDraft(draftUuid: string, userId: string): Promise<boolean> {
   const db = client()
   if (!db || !draftUuid || !userId) return false
+  // Row level security returns the caller's own opt-in only.
+  const mine = await db.from('auto_draft_opt_ins').select('participant_id').eq('draft_id', draftUuid).limit(1)
+  if (!mine.error) return (mine.data ?? []).length > 0
+  if (!isMissingTable(mine.error)) throw new Error(mine.error.message)
+  // A database without migration 20270101120000.
   const { data, error } = await db.from('participants').select('auto_draft').eq('draft_id', draftUuid).eq('user_id', userId).maybeSingle()
-  if (error) {
-    log.warn('Could not read auto-draft flag', error.message)
-    return false
-  }
+  if (error) throw new Error(error.message)
   return data?.auto_draft === true
 }
 

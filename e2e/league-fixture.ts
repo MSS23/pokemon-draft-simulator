@@ -78,7 +78,8 @@ const league = {
   settings: { commissionerId: 'owner-1', enableTrades: true, weeklyTradeDeadline: false },
   league_teams: teams.map((team) => ({ team })),
 }
-const tables: Record<string, object[]> = {
+/** The rows every league page reads. */
+export const tables: Record<string, object[]> = {
   teams,
   picks,
   matches,
@@ -120,7 +121,11 @@ function select(rows: object[], params: URLSearchParams) {
 }
 
 /** Call after blockRemote: the route added last wins. */
-export async function mockLeague(page: Page, { commissioner = false, signedIn = false, currentWeek = league.current_week } = {}) {
+export async function mockLeague(page: Page, { commissioner = false, signedIn = false, currentWeek = league.current_week, rows: own = {} }: {
+  commissioner?: boolean; signedIn?: boolean; currentWeek?: number
+  /** Other rows for a table. */
+  rows?: Record<string, object[]>
+} = {}) {
   await page.addInitScript((userId) => {
     localStorage.setItem('tour:completed', '1')
     localStorage.setItem('pokemon-draft-user-session', JSON.stringify({ userId, displayName: 'Gate', createdAt: '', lastActivity: '', isAuthenticated: false }))
@@ -132,9 +137,9 @@ export async function mockLeague(page: Page, { commissioner = false, signedIn = 
     if (!['GET', 'HEAD'].includes(request.method())) return route.abort()
     const url = new URL(request.url())
     const table = url.pathname.split('/').pop()!
-    const all = table === 'leagues'
+    const all = own[table] ?? (table === 'leagues'
       ? [{ ...league, current_week: currentWeek, settings: { ...league.settings, ...(commissioner && { commissionerId: VIEWER }) } }]
-      : tables[table] ?? []
+      : tables[table] ?? [])
     const rows = select(signedIn ? JSON.parse(JSON.stringify(all).replaceAll(VIEWER, SIGNED_IN_USER)) : all, url.searchParams)
     // .single() asks for one object instead of a list.
     const single = request.headers().accept?.includes('vnd.pgrst.object')

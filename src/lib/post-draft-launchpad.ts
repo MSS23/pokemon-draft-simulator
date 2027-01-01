@@ -46,7 +46,8 @@ export interface LaunchpadSnapshot {
   scheduleWeeks: number | null
   /** What the viewer preps next (prepTarget). */
   next: PrepTarget | null
-  tera: { enabled: boolean; declaredTeamIds: string[]; deadline: string | null }
+  /** `replaceTeamIds`: teams that declared, but a captain left since; they are not in `declaredTeamIds`. */
+  tera: { enabled: boolean; declaredTeamIds: string[]; replaceTeamIds?: string[]; deadline: string | null }
   /** null = Discord settings not readable (not migrated, or still loading): the step is left out and not counted. */
   discord: { connected: boolean; enabled: boolean; posted: boolean } | null
   /** Roster copied during this visit (not stored). */
@@ -96,7 +97,8 @@ function commissionerSteps(s: LaunchpadSnapshot): LaunchpadStep[] {
 
   if (s.tera.enabled) {
     const declared = s.teams.filter(t => s.tera.declaredTeamIds.includes(t.id)).length
-    const count = `${declared} of ${plural(s.teams.length, 'team')} declared`
+    const replacing = s.teams.filter(t => s.tera.replaceTeamIds?.includes(t.id)).length
+    const count = `${declared} of ${plural(s.teams.length, 'team')} declared${replacing ? `, ${replacing} to replace a captain` : ''}`
     steps.push(!s.league
       ? { id: 'tera-declarations', title: 'Open Tera Captain declarations', status: 'blocked', detail: s.leagueUnknown ? SEASON_UNKNOWN : 'Create the season first. Coaches declare on their team pages.' }
       : {
@@ -138,6 +140,8 @@ function coachSteps(s: LaunchpadSnapshot, teamId: string): LaunchpadStep[] {
       ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'blocked', detail: s.leagueUnknown ? SEASON_UNKNOWN : 'Opens once the season is created.' }
       : declared
         ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'done', detail: 'Captains declared', href: `/league/${s.league.id}/team/${teamId}`, deadline: s.tera.deadline }
+        : s.tera.replaceTeamIds?.includes(teamId)
+        ? { id: 'declare-captains', title: 'Replace a Tera Captain', status: 'todo', detail: 'A captain left your team. Name a replacement on your team page.', href: `/league/${s.league.id}/team/${teamId}` }
         : closed
           ? { id: 'declare-captains', title: 'Declare Tera Captains', status: 'blocked', detail: 'Declarations are closed. Ask the commissioner.', href: `/league/${s.league.id}/team/${teamId}`, deadline: s.tera.deadline }
           : { id: 'declare-captains', title: 'Declare Tera Captains', status: 'todo', detail: 'Pick your captains on your team page.', href: `/league/${s.league.id}/team/${teamId}`, deadline: s.tera.deadline })

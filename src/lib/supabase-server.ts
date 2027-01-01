@@ -33,6 +33,16 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 /**
+ * Postgres stops a statement after about 8 s, so a longer wait means the database or the network is gone.
+ * Without a limit the request hangs until the function is killed. supabase-js returns the abort as `{ error }`.
+ */
+const DB_TIMEOUT_MS = 10_000
+const fetchWithTimeout: typeof fetch = (input, init) => {
+  const timeout = AbortSignal.timeout(DB_TIMEOUT_MS)
+  return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout })
+}
+
+/**
  * Build a Supabase client that forwards the current Clerk session token on
  * every request. Returns an anon-keyed client if the caller is signed out —
  * the same behaviour as the browser client.
@@ -57,6 +67,7 @@ export async function createClerkSupabaseClientServer(): Promise<SupabaseClient<
       detectSessionInUrl: false,
     },
     global: {
+      fetch: fetchWithTimeout,
       headers: {
         'X-Client-Info': 'pokemon-draft-app-server',
       },
@@ -83,5 +94,6 @@ export function createServiceRoleClient(): SupabaseClient<Database> {
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
+    global: { fetch: fetchWithTimeout },
   })
 }

@@ -126,4 +126,19 @@ describe('PostDraftLaunchpad', () => {
     expect(screen.getByText('Declare Tera Captains')).toBeInTheDocument()
     expect(screen.getAllByText(/2099/).length).toBeGreaterThan(0)
   })
+
+  it('does not count a team whose captain left as declared, and asks its coach for a replacement', () => {
+    const draftSettings = {
+      teraCaptains: { enabled: true, declarationDeadline: '2020-01-10T20:00:00Z' },
+      teraCaptainDeclarations: {
+        t1: { pickIds: ['p1', 'p2'], declaredAt: '2019-12-27T10:00:00Z' },
+        t2: { pickIds: ['p3', 'p4'], declaredAt: '2019-12-27T10:00:00Z' },
+      },
+    }
+    fetchMock.mockResolvedValue(new Response('{}', { status: 503 }))
+    const rosters = [{ ...teams[0], pickIds: ['p1', 'p9'] }, { ...teams[1], pickIds: ['p3', 'p4'] }]
+    render(<PostDraftLaunchpad {...base} teams={rosters} draftSettings={draftSettings} userId="u1" isHost={false} league={{ id: 'L1', knockout: false, commissionerId: 'u1' }} myTeamId="t1" myRoster={null} />)
+    expect(screen.getByText('1 of 2 teams declared, 1 to replace a captain')).toBeInTheDocument()
+    expect(screen.getByText('Replace a Tera Captain')).toBeInTheDocument()
+  })
 })

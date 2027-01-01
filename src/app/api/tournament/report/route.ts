@@ -3,11 +3,14 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
 import { reportMatchResult, type Tournament } from '@/lib/tournament-service'
 import { createLogger } from '@/lib/logger'
+import { guarded } from '@/lib/api-guard'
 import { syncBracketRows } from '@/app/api/tournament/bracket-sync'
 
 const log = createLogger('api/tournament/report')
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const isScore = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 
 interface ReportBody {
   leagueId?: string
@@ -23,7 +26,7 @@ interface ReportBody {
  * bracket lives) is commissioner-only under RLS, so a normal participant's
  * client-side save silently updated 0 rows and the bracket never advanced.
  */
-export async function POST(request: NextRequest) {
+export const POST = guarded('api/tournament/report', async (request: NextRequest) => {
   const { userId } = await auth()
   if (!userId) {
     return NextResponse.json({ error: 'You must be signed in to report a result.' }, { status: 401 })
@@ -41,20 +44,24 @@ export async function POST(request: NextRequest) {
   }
   const { leagueId, matchId, winnerId, score } = body
   if (!leagueId || !UUID_PATTERN.test(leagueId) || !matchId || !UUID_PATTERN.test(matchId)
-      || !winnerId || typeof score?.home !== 'number' || typeof score?.away !== 'number') {
+      || !winnerId || !isScore(score?.home) || !isScore(score?.away)) {
     return NextResponse.json({ error: 'Invalid report payload.' }, { status: 400 })
   }
 
   const db = createServiceRoleClient()
 
-  const [{ data: league }, { data: match }] = await Promise.all([
+  const [{ data: league, error: leagueError }, { data: match, error: matchLoadError }] = await Promise.all([
     db.from('leagues').select('id, draft_id, status, settings, updated_at').eq('id', leagueId).maybeSingle(),
     db.from('matches')
-      .select('id, league_id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score')
+      .select('id, league_id, home_team_id, away_team_id, status, winner_team_id, home_score, away_score, completed_at, notes')
       .eq('id', matchId)
       .maybeSingle(),
   ])
 
+  if (leagueError || matchLoadError) {
+    log.error('Tournament lookup failed', { leagueId, matchId, error: (leagueError ?? matchLoadError)?.message })
+    return NextResponse.json({ error: 'Could not load the match. Try again.' }, { status: 500 })
+  }
   if (!league) return NextResponse.json({ error: 'Tournament not found.' }, { status: 404 })
   if (!match || match.league_id !== leagueId) {
     return NextResponse.json({ error: 'Match not found in this tournament.' }, { status: 404 })
@@ -80,7 +87,12 @@ export async function POST(request: NextRequest) {
 
   let isCommissioner = initialSettings.commissionerId === userId
   if (!isCommissioner) {
-    const { data: draft } = await db.from('drafts').select('host_id').eq('id', league.draft_id).maybeSingle()
+    const { data: draft, error: draftError } = await db.from('drafts').select('host_id').eq('id', league.draft_id).maybeSingle()
+    // A player in the match may report without being the host.
+    if (draftError && !isParticipant) {
+      log.error('Tournament host lookup failed', { leagueId, error: draftError.message })
+      return NextResponse.json({ error: 'Could not check who runs this tournament. Try again.' }, { status: 500 })
+    }
     isCommissioner = draft?.host_id === userId
   }
 
@@ -123,6 +135,12 @@ export async function POST(request: NextRequest) {
     if (bracketMatch.status === 'completed') {
       if (bracketMatch.winner?.teamId !== winnerId) {
         return NextResponse.json({ error: 'This match has already been reported.' }, { status: 409 })
+      }
+      const saved = bracketMatch.score
+      const [home, away] = bracketMatch.participant1?.teamId === match.home_team_id
+        ? [saved?.participant1, saved?.participant2] : [saved?.participant2, saved?.participant1]
+      if (saved && (home !== finalScore.home || away !== finalScore.away)) {
+        return NextResponse.json({ error: `This match has already been reported as ${home}-${away}.` }, { status: 409 })
       }
       // Same result already in the bracket: finish the row and next-round
       // writes an earlier attempt may not have reached.
@@ -167,7 +185,11 @@ export async function POST(request: NextRequest) {
       break
     }
 
-    const { data: fresh } = await db.from('leagues').select('settings, updated_at').eq('id', leagueId).maybeSingle()
+    const { data: fresh, error: freshError } = await db.from('leagues').select('settings, updated_at').eq('id', leagueId).maybeSingle()
+    if (freshError) {
+      log.error('Bracket re-read failed', { leagueId, error: freshError.message })
+      return NextResponse.json({ error: 'Could not save the bracket. Try again.' }, { status: 500 })
+    }
     if (!fresh) return NextResponse.json({ error: 'Tournament not found.' }, { status: 404 })
     current = fresh
   }
@@ -176,23 +198,24 @@ export async function POST(request: NextRequest) {
   }
 
   // Bracket first, then the row: losing the race above never leaves a
-  // completed match row whose bracket slot is still pending.
-  if (match.status !== 'completed' || match.winner_team_id !== winnerId) {
-    const { error: matchError } = await db
-      .from('matches')
-      .update({
-        status: 'completed',
-        home_score: finalScore.home,
-        away_score: finalScore.away,
-        winner_team_id: winnerId,
-        completed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', matchId)
-    if (matchError) {
-      log.error('Match update failed', { matchId, error: matchError.message })
-      return NextResponse.json({ error: 'Could not save the match result.' }, { status: 500 })
-    }
+  // completed match row whose bracket slot is still pending. Always written, even when the row read above
+  // already agreed: an override saved since then is put back, and one still under way loses its compare-and-set.
+  const { error: matchError } = await db
+    .from('matches')
+    .update({
+      status: 'completed',
+      home_score: finalScore.home,
+      away_score: finalScore.away,
+      winner_team_id: winnerId,
+      completed_at: match.completed_at ?? new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      // The coaches' confirmed result keeps its own record of which report counts.
+      ...(!canRecordUnconfirmed && { notes: match.notes }),
+    })
+    .eq('id', matchId)
+  if (matchError) {
+    log.error('Match update failed', { matchId, error: matchError.message })
+    return NextResponse.json({ error: 'Could not save the match result.' }, { status: 500 })
   }
 
   // Create rows for newly-unlocked bracket matches. Failing loudly is safe:
@@ -206,4 +229,4 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ success: true, tournament: updated })
-}
+})

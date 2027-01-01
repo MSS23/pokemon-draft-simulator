@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { usePrepData } from '@/hooks/usePrepData'
 import type { MockPokemon } from '@/lib/mock-draft/engine'
+import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { showdownPaste } from '@/lib/picks-bans/catalog'
 import { formatEVs } from '@/lib/pokepaste-parser'
@@ -14,12 +15,7 @@ import { getPrepRules } from '@/lib/prep/format-rules'
 import { playablePaste, playableSets } from '@/lib/vgc-preset-sets'
 
 async function copy(text: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    notify.success(done)
-  } catch {
-    notify.error('Could not copy', 'Your browser blocked clipboard access.')
-  }
+  if (await copyText(text, 'the team')) notify.success(done)
 }
 
 /** My finished six as a full Showdown team, or as species names only. Nothing leaves the browser. */

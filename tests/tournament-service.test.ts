@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   createTournament,
   reportMatchResult,
+  sentResults,
+  sentResultsText,
   shouldPollTournament,
   startTournament,
   type Tournament,
@@ -103,5 +105,38 @@ describe('shouldPollTournament', () => {
     expect(shouldPollTournament(false, 'active', true)).toBe(false)
     expect(shouldPollTournament(false, 'completed', false)).toBe(false)
     expect(shouldPollTournament(false, undefined, false)).toBe(false)
+  })
+})
+
+describe('sentResults', () => {
+  const sent = (homeScore: number, awayScore: number, series?: [number, number]) => ({ homeScore, awayScore, winnerTeamId: homeScore > awayScore ? 'h' : 'a', ...(series && { series }) })
+  const match = (submissions: object, confirmationStatus = 'pending', status = 'scheduled') => ({ homeTeamId: 'h', awayTeamId: 'a', status, notes: JSON.stringify({ submissions, confirmationStatus }) })
+
+  it('tells each player what was sent, own score first', () => {
+    const one = match({ home: sent(2, 1) })
+    expect(sentResults(one, 'h')).toMatchObject({ kind: 'waiting', mine: '2-1' })
+    expect(sentResults(one, 'a')).toMatchObject({ kind: 'confirm', theirs: '1-2', sentByThem: sent(2, 1) })
+    const both = match({ home: sent(2, 1), away: sent(0, 2) }, 'disputed')
+    expect(sentResultsText(sentResults(both, 'a')!, 'Ash')).toBe('Results differ: you sent 2-0, Ash sent 1-2 (your score first). Accept theirs or change yours.')
+    expect(sentResults(match({ home: sent(2, 1), away: sent(2, 1) }, 'awaiting_approval'), 'h')?.kind).toBe('approval')
+  })
+
+  it('does not offer a result without a winner for confirmation', () => {
+    const level = match({ home: { homeScore: 3, awayScore: 3, winnerTeamId: null } })
+    expect(sentResults(level, 'a')?.noWinner).toBe(true)
+    expect(sentResultsText(sentResults(level, 'a')!, 'Ash')).toContain('without a winner')
+    expect(sentResults(match({ home: sent(2, 1) }), 'a')?.noWinner).toBeUndefined()
+  })
+
+  it('shows the series, not the KO totals', () => {
+    expect(sentResults(match({ home: sent(7, 3, [2, 0]) }), 'a')?.theirs).toBe('0-2')
+  })
+
+  it('shows nothing to other viewers, for a finished match, or without a result', () => {
+    expect(sentResults(match({ home: sent(2, 1) }), 'host')).toBeNull()
+    expect(sentResults(match({ home: sent(2, 1) }), null)).toBeNull()
+    expect(sentResults(match({ home: sent(2, 1) }, 'confirmed', 'completed'), 'h')).toBeNull()
+    expect(sentResults(match({}), 'h')).toBeNull()
+    expect(sentResults({ ...match({}), notes: 'not json' }, 'h')).toBeNull()
   })
 })

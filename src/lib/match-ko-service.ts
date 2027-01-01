@@ -5,6 +5,7 @@
  * during league matches.
  */
 
+import { loadPicksById, scorerKey, victimKey } from './dropped-picks'
 import { supabase } from './supabase'
 import { createLogger } from './logger'
 import { buildMatchGameRows, type GameResultInput } from './match-score'
@@ -726,32 +727,42 @@ export class MatchKOService {
     scorerTeamId: string | null
     victimPickId: string | null
     victimTeamId: string | null
-    victimPokemonId: string
-    victimPokemonName: string | null
+    koCount: number
+    /** Named even when the Pokemon has since been traded or dropped. */
+    scorer: { pokemonId: string; pokemonName: string } | null
+    /** Null on a kill tally: KOs without a known victim. */
+    victim: { pokemonId: string; pokemonName: string } | null
     recordedBy: string | null
     createdAt: string
   }>> {
     if (!supabase) throw new Error('Supabase client not initialized')
     const { data, error } = await supabase
       .from('match_pokemon_kos')
-      .select(
-        'id, match_id, game_number, pick_id, pokemon_id, pokemon_name, team_id, scorer_pick_id, scorer_team_id, turn_number, recorded_by, created_at'
-      )
+      .select('*') // the dropped_* columns exist from migration 069 on
       .eq('match_id', matchId)
       .order('turn_number', { ascending: true, nullsFirst: false })
       .order('created_at', { ascending: true })
     if (error) throw new Error(`Failed to list KO events: ${error.message}`)
-    return (data ?? []).map(r => ({
+    const rows = data ?? []
+    const picks = await loadPicksById(supabase, rows.flatMap(r => [scorerKey(r), victimKey(r)]))
+    const named = (id: string | null) => {
+      const pick = id ? picks.get(id) : undefined
+      return pick ? { pokemonId: pick.pokemon_id, pokemonName: pick.pokemon_name } : null
+    }
+    // The row's own pokemon_* name the victim, or the scorer on a kill tally.
+    const own = (r: (typeof rows)[number]) => ({ pokemonId: r.pokemon_id, pokemonName: r.pokemon_name ?? 'Dropped Pokémon' })
+    return rows.map(r => ({
       id: r.id,
       matchId: r.match_id,
       gameNumber: r.game_number,
       turnNumber: r.turn_number ?? null,
+      koCount: r.ko_count || 1,
+      scorer: named(scorerKey(r)) ?? (victimKey(r) ? null : own(r)),
+      victim: victimKey(r) ? named(victimKey(r)) ?? own(r) : null,
       scorerPickId: r.scorer_pick_id ?? null,
       scorerTeamId: r.scorer_team_id ?? null,
       victimPickId: r.pick_id,
       victimTeamId: r.team_id ?? null,
-      victimPokemonId: r.pokemon_id,
-      victimPokemonName: r.pokemon_name ?? null,
       recordedBy: r.recorded_by ?? null,
       createdAt: r.created_at,
     }))
