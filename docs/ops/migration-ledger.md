@@ -210,6 +210,12 @@ with nothing changed, before it can deadlock with a live request. Run it again. 
   is applied the app offers no push alerts. Run with `lock_timeout` 500 ms.
   Test: `tests/migrations-push-alerts.test.ts` (on 067).
 
+- `20270104120000_hot_path_indexes` (`075`): faster reads for members. `my_draft_ids()` is asked once per statement
+  before the per-row `can_view_draft` in nine SELECT policies, plus an index on `leagues.settings->>'commissionerId'`.
+  Nobody can read more or less than before. Needs `068` and `069`; running either of them again restores the slower
+  policies, so run `075` after them. Run with `lock_timeout` 500 ms.
+  Test: `tests/migrations-hot-path.test.ts` (compares every row nine kinds of visitor can read, before and after).
+
 ## Rules
 
 - Do not add the `SUPABASE_ACCESS_TOKEN` / `PROD_*` secrets, or run the

@@ -166,7 +166,7 @@ const acted = answers.filter(a => a.wrote)
 check('rpc: no call by a guest or a stranger writes anything', !acted.length, [...new Set(acted.map(a => `${a.name}: ${a.wrote}`))].join('; '))
 // Yes or no, or an id, about ids the caller must already know; nothing about a room itself. Reported, not failed.
 const SMALL = /^stranger (is_league_commissioner|is_league_team|get_current_team_id|resolve_auction|increment_pokemon_match_stats)\b/
-const HARMLESS = /^(guest|stranger) (clerk_user_id|whoami|get_my_profile|tally_match_score|league_moves_ready|profile_visibility|get_profile_visibility)\b/
+const HARMLESS = /^(guest|stranger) (clerk_user_id|whoami|get_my_profile|tally_match_score|league_moves_ready|profile_visibility|get_profile_visibility|my_draft_ids)\b/
 const told = answers.filter(a => !a.answer.startsWith('ERROR') && !HARMLESS.test(a.name) && !/^\[?\{?"?r"?:? ?(false|null)|"r":(false|null)\}|^null$|"success" ?: ?false/.test(a.answer))
 const small = told.filter(a => SMALL.test(a.name)), big = told.filter(a => !SMALL.test(a.name))
 if (small.length) note(`small answers to a stranger who knows the ids: ${[...new Set(small.map(a => a.name.split(' ')[1]))].join(', ')}`)
