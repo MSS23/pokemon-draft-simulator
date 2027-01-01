@@ -14,7 +14,7 @@
  *   Known limit: a paste whose EVs are all 32 or less and total 66 or less (e.g. "4 Atk" alone)
  *   is read as Stat Points; real spreads always have a stat above 32.
  */
-import { Generations } from '@smogon/calc'
+import { Items } from '@smogon/calc/dist/data/items'
 import type { StatKey } from '@/lib/matchup-calc'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
 import { parsePokePaste, toPokePaste } from '@/lib/pokepaste-parser'
@@ -22,7 +22,7 @@ import { matchMon, readName } from './build-items'
 import { expandHiddenPower } from './flags'
 import { STAT_RULES, type Investment, type PrepRules, type StatSystem } from './format-rules'
 import { toId } from './ids'
-import { convertInvestment, equivalentSpread, evToSp, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
+import { convertInvestment, equivalentSpread, evToSp, findNature, investedTotal, NATURE_NAMES, spreadError, TERA_TYPES, toEvs } from './stats'
 import type { PrepData, PrepMon } from './types'
 
 export { matchMon }
@@ -311,13 +311,13 @@ export function exportTeamPaste(
 
 /** "Adamant (+Atk, -SpA)" or "Serious (neutral)". */
 export function natureLabel(name: string): string {
-  const n = Generations.get(9).natures.get(toId(name) as never)
+  const n = findNature(name)
   if (!n || n.plus === n.minus || !n.plus || !n.minus) return `${name} (neutral)`
   return `${name} (+${STAT_LABEL[n.plus as StatKey]}, -${STAT_LABEL[n.minus as StatKey]})`
 }
 
-const MEGA_STONES = new Set<string>(([6, 9] as const).flatMap(g => [...Generations.get(g).items].filter(i => i.megaStone).map(i => i.id)))
+const MEGA_STONES = new Set<string>(([6, 9] as const).flatMap(g => [...new Items(g)].filter(i => i.megaStone).map(i => i.id)))
 
 /** Held items @smogon/calc knows in the format's generation, for the item box's suggestions; Mega Stones only where Megas are allowed. */
 export const itemNames = (rules: PrepRules): string[] =>
-  [...Generations.get(rules.gen).items].filter(i => rules.megas || !MEGA_STONES.has(i.id)).map(i => i.name).sort()
+  [...new Items(rules.gen)].filter(i => rules.megas || !MEGA_STONES.has(i.id)).map(i => i.name).sort()

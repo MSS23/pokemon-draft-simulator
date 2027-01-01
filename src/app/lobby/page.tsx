@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { getPublicDrafts } from '@/lib/draft-history-service'
-import { LeagueService } from '@/lib/league-service'
+import { getLobbyLeagues } from '@/lib/lobby-leagues'
 import { getFormatById } from '@/lib/formats'
 import { isDraftLive } from '@/utils/draft'
 import { isValidRoomCode } from '@/lib/room-utils'
@@ -35,7 +35,7 @@ export default function LobbyPage() {
   })
   const leagues = useQuery({
     queryKey: ['lobby', 'leagues'],
-    queryFn: () => LeagueService.getLobbyLeagues(),
+    queryFn: getLobbyLeagues,
     ...refresh,
   })
 

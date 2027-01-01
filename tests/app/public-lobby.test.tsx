@@ -6,7 +6,7 @@ import LobbyPage from '@/app/lobby/page'
 
 const mocks = vi.hoisted(() => ({ drafts: vi.fn(), leagues: vi.fn() }))
 vi.mock('@/lib/draft-history-service', () => ({ getPublicDrafts: mocks.drafts }))
-vi.mock('@/lib/league-service', () => ({ LeagueService: { getLobbyLeagues: mocks.leagues } }))
+vi.mock('@/lib/lobby-leagues', () => ({ getLobbyLeagues: mocks.leagues }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <>{children}</> }))
 
 function showLobby() {

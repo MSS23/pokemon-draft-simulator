@@ -27,8 +27,7 @@ import {
   TrendingUp,
   Swords,
 } from "lucide-react";
-import { DraftService } from "@/lib/draft-service";
-import { LeagueService } from "@/lib/league-service";
+import { getPublicDrafts } from "@/lib/draft-history-service";
 import { useAuth } from "@/contexts/AuthContext";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { createLogger } from '@/lib/logger'
@@ -96,7 +95,7 @@ export default function WatchDraftsPage() {
     try {
       setIsDraftsLoading(true);
       setDraftsFailed(false);
-      const data = await DraftService.getPublicDrafts({
+      const data = await getPublicDrafts({
         status: statusFilter === "all" ? undefined : statusFilter,
         limit: 50,
       });
@@ -114,6 +113,8 @@ export default function WatchDraftsPage() {
     try {
       setIsLeaguesLoading(true);
       setLeaguesFailed(false);
+      // Only this tab needs it, and it is the largest module here.
+      const { LeagueService } = await import("@/lib/league-service");
       const data = await LeagueService.getPublicLeagues({
         status: leagueStatusFilter === "all" ? undefined : leagueStatusFilter,
         limit: 30,

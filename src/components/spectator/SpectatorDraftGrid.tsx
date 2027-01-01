@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -13,34 +13,18 @@ import { Pokemon } from '@/types'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
 import { WaiverService } from '@/lib/waiver-service'
 
-interface DraftSettings {
-  formatId?: string
-  [key: string]: unknown
-}
-
-interface DraftPick {
-  pokemon_id: string
-  [key: string]: unknown
-}
-
-interface DraftTeam {
-  id: string
-  name: string
-  [key: string]: unknown
-}
-
 interface SpectatorDraftGridProps {
-  draftData: {
-    id: string
-    customFormatId?: string | null
-    settings: DraftSettings
-    picks: DraftPick[]
-    teams: DraftTeam[]
-  }
-  onPokemonView?: (pokemon: Pokemon) => void
+  draftId: string
+  customFormatId?: string | null
+  formatId?: string
+  picks: { pokemon_id: string }[]
 }
 
-export default function SpectatorDraftGrid({ draftData, onPokemonView }: SpectatorDraftGridProps) {
+/** Cards in the first paint: more than the scroll box shows at once. */
+const FIRST_CARDS = 20
+
+/** The page around it renders again every second for its clocks, so keep the props stable (memo). */
+export default memo(function SpectatorDraftGrid({ draftId, customFormatId, formatId, picks }: SpectatorDraftGridProps) {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedType, setSelectedType] = useState<string>('')
   const [showAvailableOnly, setShowAvailableOnly] = useState(true)
@@ -49,20 +33,24 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
 
   // Legal and priced already, custom pools included.
   const { data: pool, isLoading: poolLoading } = usePokemonListByFormat(
-    draftData.settings?.formatId === 'custom' ? undefined : draftData.settings?.formatId || 'vgc-reg-h',
-    draftData.customFormatId ?? undefined,
+    formatId === 'custom' ? undefined : formatId || 'vgc-reg-h',
+    customFormatId ?? undefined,
   )
   // What this draft charges. Older drafts saved nothing, so they keep the format's price.
   const { data: savedPrices, isLoading: pricesLoading } = useQuery({
-    queryKey: ['saved-draft-prices', draftData.id],
-    queryFn: () => WaiverService.readSavedPrices(draftData.id),
+    queryKey: ['saved-draft-prices', draftId],
+    queryFn: () => WaiverService.readSavedPrices(draftId),
     retry: 1,
     staleTime: Infinity,
   })
   const isLoading = poolLoading || pricesLoading
 
+  // The rest of the pool mounts in a transition, so its 250 cards never block the page.
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => { if (!isLoading) startTransition(() => setShowAll(true)) }, [isLoading])
+
   const filteredPokemon = useMemo(() => {
-    const draftedPokemonIds = new Set(draftData.picks?.map(pick => pick.pokemon_id) || [])
+    const draftedPokemonIds = new Set(picks.map(pick => pick.pokemon_id))
 
     return (pool ?? [])
       .map(pokemon => ({ ...pokemon, cost: savedPrices?.[pokemon.id] ?? pokemon.cost, isDrafted: draftedPokemonIds.has(pokemon.id) }))
@@ -92,7 +80,7 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
         }
         return a.name.localeCompare(b.name)
       })
-  }, [pool, savedPrices, draftData.picks, showAvailableOnly, searchTerm, selectedType])
+  }, [pool, savedPrices, picks, showAvailableOnly, searchTerm, selectedType])
 
   const pokemonTypes = [
     'normal', 'fire', 'water', 'electric', 'grass', 'ice',
@@ -100,15 +88,15 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
     'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'
   ]
 
-  const handleViewDetails = (pokemon: Pokemon) => {
+  // Stable, or every card renders again with the grid.
+  const handleViewDetails = useCallback((pokemon: Pokemon) => {
     setDetailsPokemon(pokemon)
     setIsDetailsOpen(true)
-    onPokemonView?.(pokemon)
-  }
+  }, [])
 
   const availablePokemon = filteredPokemon.filter(p => !p.isDrafted).length
   // "Available only" filters drafted Pokemon out of the list, so count them from the picks.
-  const draftedPokemon = showAvailableOnly ? (draftData.picks?.length ?? 0) : filteredPokemon.filter(p => p.isDrafted).length
+  const draftedPokemon = showAvailableOnly ? picks.length : filteredPokemon.filter(p => p.isDrafted).length
   const totalPokemon = availablePokemon + draftedPokemon
 
   if (isLoading) {
@@ -200,8 +188,9 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
 
           {/* Pokemon Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 max-h-96 overflow-y-auto">
-            {filteredPokemon.map((pokemon) => (
-              <div key={pokemon.id} className="relative">
+            {(showAll ? filteredPokemon : filteredPokemon.slice(0, FIRST_CARDS)).map((pokemon) => (
+              // Cards outside the scroll box are not styled, painted or animated; the clip margin keeps the hover lift whole.
+              <div key={pokemon.id} className="relative h-[200px] [content-visibility:auto] [overflow-clip-margin:40px]">
                 <PokemonCard
                   pokemon={pokemon}
                   onViewDetails={handleViewDetails}
@@ -247,4 +236,4 @@ export default function SpectatorDraftGrid({ draftData, onPokemonView }: Spectat
       />
     </>
   )
-}
+})

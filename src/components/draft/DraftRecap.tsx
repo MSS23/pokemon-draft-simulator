@@ -238,7 +238,8 @@ export function DraftRecap({ draftName, teams, pool, formatId, draftType, budget
 
   if (loading || retry) {
     return (
-      <div className="mb-6 space-y-4">
+      // The recap is taller than the screen: hold that space, or everything below it jumps down when it arrives.
+      <div className={cn('mb-6 space-y-4', loading && 'min-h-dvh')}>
         {nextSteps}
         {loading || !retry ? <HQCard aria-label="Draft recap"><LoadingLine text="Grading the draft…" /></HQCard> : (
           <HQCard aria-label="Draft recap" role="alert" className="flex flex-wrap items-center justify-between gap-3">

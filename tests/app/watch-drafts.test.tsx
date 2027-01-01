@@ -6,7 +6,7 @@ const { drafts, leagues, query } = vi.hoisted(() => ({ drafts: vi.fn(), leagues:
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(query.value) }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: null, loading: false }) }))
 vi.mock('@/components/layout/SidebarLayout', () => ({ SidebarLayout: ({ children }: { children: ReactNode }) => <>{children}</> }))
-vi.mock('@/lib/draft-service', () => ({ DraftService: { getPublicDrafts: drafts } }))
+vi.mock('@/lib/draft-history-service', () => ({ getPublicDrafts: drafts }))
 vi.mock('@/lib/league-service', () => ({ LeagueService: { getPublicLeagues: leagues } }))
 
 import WatchDraftsPage from '@/app/watch-drafts/page'

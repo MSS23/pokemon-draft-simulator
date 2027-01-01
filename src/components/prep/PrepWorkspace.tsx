@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertTriangle, ChevronDown, ClipboardPaste, Users } from 'lucide-react'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
@@ -8,17 +9,11 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine } from '@/components/team-hq/ui'
-import { PrepMovesTab } from '@/components/league/prep/PrepMovesTab'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
 import { PrepSpeedTab } from '@/components/league/prep/PrepSpeedTab'
-import { calcAfterImport, defaultSide, PrepCalcTab, readCalc, type CalcState } from '@/components/league/prep/PrepCalcTab'
-import { TurnPractice } from './TurnPractice'
-import { GameNotebook } from './GameNotebook'
 import { MatchupDoc } from '@/components/prep/doc/MatchupDoc'
 import { VsBanner } from '@/components/league/VsBanner'
-import { PrepBuildTab } from '@/components/prep/build/PrepBuildTab'
 import { MyTeamCard } from '@/components/prep/MyTeamCard'
-import { CalcHandoff } from '@/components/prep/CalcHandoff'
 import { PrepRulesProvider } from '@/components/prep/PrepRulesContext'
 import { LeagueRulesProvider } from '@/components/prep/LeagueRulesContext'
 import { useLeagueRules } from '@/hooks/useLeagueRules'
@@ -29,6 +24,7 @@ import { useThreatBook } from './useThreatBook'
 import { WorkspaceSyncStatus } from './PrepSyncStatus'
 import { createLogger } from '@/lib/logger'
 import type { PokemonSet } from '@/lib/pokepaste-parser'
+import { calcAfterImport, defaultSide, readCalc, type CalcState } from '@/lib/prep/calc-state'
 import { resolveMoves } from '@/lib/prep/flags'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { spreadError } from '@/lib/prep/stats'
@@ -41,6 +37,30 @@ import { formatPokemonName } from '@/utils/pokemon'
 import { getTeamColor } from '@/utils/team-colors'
 
 const log = createLogger('PrepWorkspace')
+
+const TabLoading = () => <LoadingLine text="Loading…" />
+/** Shown in place of a tab whose code did not arrive, so a lost connection never takes the whole page down. */
+const TabFailed = () => (
+  <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+    <p>This tab could not load. Check your connection, then reload the page.</p>
+    <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => window.location.reload()}>Reload</Button>
+  </div>
+)
+const failed = (err: unknown) => { log.error('A prep tab could not load:', err); return TabFailed }
+// The Matchup doc is what a visit starts on. These load when their tab opens; the calc brings @smogon/calc with it.
+const PrepBuildTab = dynamic(() => import('@/components/prep/build/PrepBuildTab').then(m => m.PrepBuildTab, failed), { loading: TabLoading })
+const PrepMovesTab = dynamic(() => import('@/components/league/prep/PrepMovesTab').then(m => m.PrepMovesTab, failed), { loading: TabLoading })
+const PrepCalcTab = dynamic(() => import('@/components/league/prep/PrepCalcTab').then(m => m.PrepCalcTab, failed), { loading: TabLoading })
+const CalcHandoff = dynamic(() => import('@/components/prep/CalcHandoff').then(m => m.CalcHandoff))
+const TurnPractice = dynamic(() => import('./TurnPractice').then(m => m.TurnPractice, failed), { loading: TabLoading })
+const GameNotebook = dynamic(() => import('./GameNotebook').then(m => m.GameNotebook, failed), { loading: TabLoading })
+
+/** Notes under this key that may not have reached the account yet: their tab must mount, because mounting sends them. */
+function hasUnsent(prefix: string): boolean {
+  try {
+    return Object.keys(localStorage).some(k => k.startsWith(prefix) && !localStorage.getItem(k)?.includes('"dirty":false'))
+  } catch { return false }
+}
 
 export interface PrepTeam { id: string; name: string }
 export interface PrepPick { id: string; teamId: string; pokemonId: string; pokemonName: string; /** Price paid, shown on the Matchup doc. */ cost?: number }
@@ -136,6 +156,12 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
   }, [rawSets, rules])
   // ?tab= opens a deep dive; otherwise the Matchup doc. Not stored, so the doc is what a visit starts on.
   const [tab, setTab] = useState<Tab>(() => { const t = searchParams.get('tab'); return isTab(t) ? t : 'doc' })
+  // Game notes and Practice stay mounted once opened, so unsaved text survives a tab change.
+  const [opened, setOpened] = useState<Tab[]>([tab])
+  if (!opened.includes(tab)) setOpened([...opened, tab])
+  const matchupKeys = { games: `${store}:games:${teamId}:${opponentId}`, practice: `${store}:practice:${teamId}:${opponentId}` }
+  const unsentGames = useMemo(() => hasUnsent(matchupKeys.games), [matchupKeys.games])
+  const unsentPractice = useMemo(() => hasUnsent(matchupKeys.practice), [matchupKeys.practice])
   // Calc and Build state are read through readCalc / readBuild: corrupt storage falls back to empty,
   // and a spread saved under another stat system is converted.
   const [rawCalc, setRawCalc, syncCalc] = usePrepState<unknown>(store && teamId && opponentId ? `${store}:calc:${teamId}:${opponentId}` : null, null)
@@ -391,15 +417,18 @@ export function PrepWorkspace({ fixtures = [], bestOf = 3, formatId, teams, myTe
               : <LoadingLine text="Loading rosters…" />}
           </TabsContent>
           <TabsContent value="practice" forceMount className="mt-4 data-[state=inactive]:hidden">
-            <TurnPractice storage={store && store + ':practice:' + teamId + ':' + opponentId} mine={mine} theirs={theirs} data={prep} />
+            {(opened.includes('practice') || unsentPractice) &&
+              <TurnPractice storage={store && matchupKeys.practice} mine={mine} theirs={theirs} data={prep} />}
           </TabsContent>
           <TabsContent value="games" forceMount className="mt-4 data-[state=inactive]:hidden">
-            {mine.length > 0 && <div className="mb-4"><MyTeamCard mine={mine} chosen={build.chosen} /></div>}
-            {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep}
-              storage={store && store + ':games:' + teamId + ':' + opponentId}
-              team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
-              bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
-              : <p className="text-sm">Both teams need drafted Pokémon to take game notes.</p>}
+            {(opened.includes('games') || unsentGames) && <>
+              {mine.length > 0 && <div className="mb-4"><MyTeamCard mine={mine} chosen={build.chosen} /></div>}
+              {mine.length && theirs.length ? <GameNotebook onBuildItemChange={updateBuildItem} onTeamImport={importTeam} chosen={build.chosen} data={prep}
+                storage={store && matchupKeys.games}
+                team={teamName(teamId)} opponent={teamName(opponentId)} mine={mine} theirs={theirs}
+                bestOf={bestOf} fixtures={fixtures.filter(f => (f.home === teamId && f.away === opponentId) || (f.away === teamId && f.home === opponentId))} />
+                : <p className="text-sm">Both teams need drafted Pokémon to take game notes.</p>}
+            </>}
           </TabsContent>
           <TabsContent value="build" className="mt-4">
             {pokemonById

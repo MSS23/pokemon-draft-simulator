@@ -146,7 +146,8 @@ describe('switching account while the workspace stays open on the same matchup',
   ])('the next account never sees the %s', async (_, tab, field) => {
     nav.search = `team=t1&opponent=t2&tab=${tab}`
     const { rerender } = render(as('user_a'))
-    await waitFor(() => expect(visiblePanel().getByText('My team (Showdown)')).toBeTruthy())
+    // The tab's own code loads when it opens.
+    await waitFor(() => { expect(visiblePanel().getByText('My team (Showdown)')).toBeTruthy(); field() })
     type(field())
     rerender(as('user_a'))
     expect(field()).toHaveValue(SECRET) // an ordinary re-render keeps the edit

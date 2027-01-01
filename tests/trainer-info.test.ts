@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { EMPTY_TRAINER, readTrainer, TRAINER_FIELDS, trainerKey, trainerSchema } from '@/lib/prep/trainer-info'
+import { EMPTY_TRAINER, readTrainer, TRAINER_FIELDS, trainerKey } from '@/lib/prep/trainer-info'
+import { trainerSchema } from '@/lib/prep/trainer-schema'
 
 it('one record per account, whatever league or draft it was opened from', () => {
   expect(trainerKey('prep:l1:user_a')).toBe('prep:account:user_a:trainer')

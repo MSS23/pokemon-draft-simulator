@@ -13,6 +13,10 @@ const ONLY = process.env.PERF_ONLY?.split(',')
 const LEAGUE = `/league/${LEAGUE_ID}`
 const league = (page: Page) => mockLeague(page, { signedIn: true })
 const none = async () => {}
+/** A completed draft: four teams of two. */
+const finished = (page: Page) => mockDraft(page, { status: 'completed', drafted: [
+  ['445', 'Garchomp'], ['700', 'Sylveon'], ['94', 'Gengar'], ['149', 'Dragonite'], ['248', 'Tyranitar'], ['59', 'Arcanine'], ['130', 'Gyarados'], ['143', 'Snorlax'],
+].map(([id, name]) => ({ id, name, cost: 10 })) })
 /** `ready` is what the visitor came for. */
 const SCREENS: { name: string; path: string; ready: string; mock: (page: Page) => Promise<unknown>; signedIn?: boolean }[] = [
   { name: 'home', path: '/', ready: 'h1', mock: none },
@@ -27,7 +31,11 @@ const SCREENS: { name: string; path: string; ready: string; mock: (page: Page) =
   { name: 'league-prep', path: `${LEAGUE}/prep`, ready: '[role=tab]', mock: league, signedIn: true },
   { name: 'league-free-agents', path: `${LEAGUE}/free-agents`, ready: 'h2', mock: league, signedIn: true },
   { name: 'room', path: `/draft/${ROOM}`, ready: '[data-connection="live"]', mock: mockDraft },
-  { name: 'spectate', path: `/spectate/${ROOM}`, ready: '[data-pokemon-card], img[alt]', mock: mockDraft },
+  { name: 'spectate', path: `/spectate/${ROOM}`, ready: '[role=article]', mock: mockDraft },
+  { name: 'draft-prep', path: `/draft/${ROOM}/prep`, ready: '[role=tab]', mock: finished },
+  { name: 'draft-results', path: `/draft/${ROOM}/results`, ready: 'h1:has-text("Draft Recap")', mock: finished },
+  { name: 'watch-drafts', path: '/watch-drafts', ready: 'button:text-is("Spectate")', mock: mockDraft },
+  { name: 'lobby', path: '/lobby', ready: 'main >> text=Gate draft', mock: mockDraft },
 ]
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 

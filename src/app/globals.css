@@ -632,6 +632,12 @@
     50% { box-shadow: 0 0 0 8px hsl(var(--energy) / 0); }
   }
 
+  /* On-the-clock banner of the spectator page (DraftProgress): compositor only */
+  @keyframes clockBreathe { 50% { transform: scale(1.02); } }
+  @keyframes clockGlow { 50% { opacity: 1; } }
+  @keyframes clockCritical { 50% { transform: scale(1.05); } }
+  @keyframes clockTeamIn { from { opacity: 0; transform: translateY(8px); } }
+
   /* Your-turn flash overlay */
   @keyframes turnFlashFade {
     0% { opacity: 1; }

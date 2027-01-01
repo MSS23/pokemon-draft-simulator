@@ -84,23 +84,6 @@ export const pulseVariants: Variants = {
 }
 
 // ---------------------------------------------------------------------------
-// On the clock — glow + pulse for the current drafter
-// ---------------------------------------------------------------------------
-
-export const onTheClockVariants: Variants = {
-  initial: { scale: 1, boxShadow: '0 0 0 0 rgba(59,130,246,0)' },
-  animate: {
-    scale: [1, 1.02, 1],
-    boxShadow: [
-      '0 0 0 0 rgba(59,130,246,0)',
-      '0 0 20px 4px rgba(59,130,246,0.4)',
-      '0 0 0 0 rgba(59,130,246,0)',
-    ],
-    transition: { duration: 1.8, repeat: Infinity, ease: 'easeInOut' },
-  },
-}
-
-// ---------------------------------------------------------------------------
 // Timer urgency — drives color shift (use with style binding)
 // ---------------------------------------------------------------------------
 

@@ -316,25 +316,13 @@ export default function SpectateRoomPage() {
                 currentTurn={currentTurn}
                 totalTeams={draftState.teams.length}
                 maxRounds={rosterSize}
-                draftStatus="drafting"
                 timeRemaining={turnSecondsLeft}
-                teams={draftState.teams.map((team) => {
-                  const participant = draftState.participants.find(
-                    (p) => p.team_id === team.id,
-                  );
-                  const teamPicks = draftState.picks
-                    .filter((pick) => pick.team_id === team.id)
-                    .map((pick) => pick.pokemon_id);
-
-                  return {
-                    id: team.id,
-                    name: team.name,
-                    userName: participant?.display_name || "No trainer listed",
-                    draftOrder: team.draft_order,
-                    picks: teamPicks,
-                    budgetRemaining: team.budget_remaining,
-                  };
-                })}
+                teams={draftState.teams.map((team) => ({
+                  id: team.id,
+                  name: team.name,
+                  draftOrder: team.draft_order,
+                  picks: draftState.picks.filter((pick) => pick.team_id === team.id).map((pick) => pick.pokemon_id),
+                }))}
               />
             </div>
           )}
@@ -373,13 +361,10 @@ export default function SpectateRoomPage() {
           {/* Pokemon Pool */}
           <div className="mb-6">
             <SpectatorDraftGrid
-              draftData={{
-                id: draftState.draft.id,
-                customFormatId: draftState.draft.custom_format_id,
-                settings: draftState.draft.settings || {},
-                picks: draftState.picks,
-                teams: draftState.teams,
-              }}
+              draftId={draft.id}
+              customFormatId={draft.custom_format_id}
+              formatId={draft.settings?.formatId as string | undefined}
+              picks={draftState.picks}
             />
           </div>
         </div>

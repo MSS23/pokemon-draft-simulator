@@ -5,7 +5,11 @@
  * At level 50, n SP gives exactly the stat of 8n - 4 EVs (0 -> 0, 32 -> 252), so one
  * conversion serves stats, the damage calc and Showdown pastes.
  */
-import { Generations } from '@smogon/calc'
+// The data files one by one: the package's index also loads every species and move (about 110 KB),
+// which only the damage calc needs.
+import { Abilities } from '@smogon/calc/dist/data/abilities'
+import { Natures } from '@smogon/calc/dist/data/natures'
+import { Types } from '@smogon/calc/dist/data/types'
 import type { BaseStats, StatKey } from '@/lib/matchup-calc'
 import type { Investment, PrepRules, StatSystem } from './format-rules'
 
@@ -56,9 +60,14 @@ export function computeStat(rules: PrepRules, stat: StatKey, base: number, inves
   return Math.floor(((core + 5) * pct) / 100)
 }
 
+const NATURES = new Natures()
+const ABILITIES = new Abilities(9)
+
+export const findNature = (name: string) => NATURES.get(name.toLowerCase() as never)
+
 /** Nature multiplier on one stat: 1.1, 1 or 0.9. Unknown or missing nature is neutral. */
 export function natureMod(nature: string | undefined, stat: StatKey): 0.9 | 1 | 1.1 {
-  const n = nature ? Generations.get(9).natures.get(nature.toLowerCase() as never) : undefined
+  const n = nature ? findNature(nature) : undefined
   if (!n || stat === 'hp') return 1
   if (n.plus === stat && n.minus !== stat) return 1.1
   if (n.minus === stat && n.plus !== stat) return 0.9
@@ -77,10 +86,10 @@ export function spreadError(rules: Pick<PrepRules, 'perStat' | 'total' | 'units'
 
 /** The calc's spelling of an ability ("Well Baked Body" -> "Well-Baked Body"); unknown names pass through. */
 export const abilityName = (ability: string): string =>
-  Generations.get(9).abilities.get(ability.toLowerCase().replace(/[^a-z0-9]/g, '') as never)?.name ?? ability
+  ABILITIES.get(ability.toLowerCase().replace(/[^a-z0-9]/g, '') as never)?.name ?? ability
 
 /** All 25 natures by name (the same in every generation here). */
-export const NATURE_NAMES: string[] = [...Generations.get(9).natures].map(n => n.name).sort()
+export const NATURE_NAMES: string[] = [...NATURES].map(n => n.name).sort()
 
 /** Tera types, for the Build and calc pickers. */
-export const TERA_TYPES: string[] = [...Generations.get(9).types].map(t => t.name).filter(t => t !== '???').sort()
+export const TERA_TYPES: string[] = [...new Types(9)].map(t => t.name).filter(t => t !== '???').sort()

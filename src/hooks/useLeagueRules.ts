@@ -1,19 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { LEAGUE_RULES_OFF } from '@/lib/league-rules/off'
 import type { LeagueRules } from '@/lib/league-rules/schema'
 
 /** Only the keys readLeagueRules reads: the rest of `settings` holds the team sheets, which never need to reach the viewer here. */
 const RULE_COLUMNS = 'teraCaptains:settings->teraCaptains, teraCaptainDeclarations:settings->teraCaptainDeclarations, formePricing:settings->formePricing, complexBans:settings->complexBans'
-/** What readLeagueRules({}) gives, written out: the reader brings zod, which the league pages must not wait for. */
-export const NO_RULES: LeagueRules = {
-  teraCaptains: {
-    enabled: false, captainsPerTeam: 2, maxCombinedPoints: 25, maxPointsEach: null, ineligiblePokemon: [],
-    teraBannedTypes: [], teraBannedPokemon: [], declarationDeadline: null,
-  },
-  formePricing: { mode: 'shared', exclusive: false, prices: {}, groups: {} },
-  complexBans: [],
-  teraCaptainDeclarations: {},
-}
 
 export const leagueRulesQueryKey = (draftId: string | null | undefined) => ['league-rules', draftId] as const
 
@@ -30,9 +21,10 @@ export function useLeagueRules(draftId: string | null | undefined): { rules: Lea
     queryFn: async () => {
       const { data, error } = await supabase!.from('drafts').select(RULE_COLUMNS).eq('id', draftId!).maybeSingle()
       if (error) throw error
-      const { readLeagueRules } = await import('@/lib/league-rules/schema')
-      return readLeagueRules(data)
+      // Most drafts have no power-rules: only the others load the parser (zod, 27 KB).
+      if (!data || Object.values(data).every(value => value == null)) return LEAGUE_RULES_OFF
+      return (await import('@/lib/league-rules/schema')).readLeagueRules(data)
     },
   })
-  return { rules: query.data ?? NO_RULES, isLoading: query.isLoading }
+  return { rules: query.data ?? LEAGUE_RULES_OFF, isLoading: query.isLoading }
 }

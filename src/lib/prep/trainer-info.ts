@@ -2,7 +2,6 @@
  * The coach's own details for the printable team sheet. One record per account (not per league or
  * matchup), so it is filled in once: `prep:account:<user>:trainer`.
  */
-import { z } from 'zod'
 import { oneLine } from '@/lib/one-line'
 
 export const TRAINER_FIELDS = [
@@ -24,12 +23,3 @@ export function readTrainer(raw: unknown): TrainerInfo {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return Object.fromEntries(TRAINER_FIELDS.map(f => [f.key, oneLine(r[f.key], f.max)])) as TrainerInfo
 }
-
-const field = (key: keyof TrainerInfo) => {
-  const { max } = TRAINER_FIELDS.find(f => f.key === key)!
-  return z.string().max(max).refine(s => s === oneLine(s, max), 'One line only')
-}
-/** Server-side shape (PUT /api/user/prep). */
-export const trainerSchema = z.strictObject({
-  player: field('player'), profile: field('profile'), playerId: field('playerId'), battleTeam: field('battleTeam'),
-})

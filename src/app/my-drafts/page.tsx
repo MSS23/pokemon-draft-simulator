@@ -18,7 +18,6 @@ import { AuthModal } from '@/components/auth/AuthModal'
 import { notify } from '@/lib/notifications'
 import { friendlyError } from '@/lib/friendly-error'
 import type { Match, League, Team, Draft } from '@/types'
-import { format, isFuture, isToday } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { createLogger } from '@/lib/logger'
 import { isTournamentPlaceholder } from '@/utils/draft'
@@ -172,7 +171,7 @@ export default function MyDraftsPage() {
 
   const upcomingMatches = matches.filter(m =>
     m.status === 'scheduled' &&
-    (!m.scheduledDate || isFuture(new Date(m.scheduledDate)) || isToday(new Date(m.scheduledDate)))
+    (!m.scheduledDate || new Date(m.scheduledDate).getTime() >= new Date().setHours(0, 0, 0, 0))
   )
 
   const completedMatches = matches.filter(m => m.status === 'completed')
@@ -594,7 +593,7 @@ function MatchCard({ match, onClick }: { match: MatchWithDetails; onClick: () =>
             {match.scheduledDate && (
               <div className="mt-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
                 <Calendar className="h-4 w-4" />
-                {format(new Date(match.scheduledDate), 'EEEE, MMMM d, yyyy • h:mm a')}
+                {new Date(match.scheduledDate).toLocaleDateString('en-US', { dateStyle: 'full' })} • {new Date(match.scheduledDate).toLocaleTimeString('en-US', { timeStyle: 'short' })}
               </div>
             )}
           </div>

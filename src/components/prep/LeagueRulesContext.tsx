@@ -1,7 +1,8 @@
 'use client'
 
 import { createContext, useContext } from 'react'
-import { readLeagueRules, type LeagueRules } from '@/lib/league-rules/schema'
+import { LEAGUE_RULES_OFF } from '@/lib/league-rules/off'
+import type { LeagueRules } from '@/lib/league-rules/schema'
 
 export interface PrepLeagueRules {
   rules: LeagueRules
@@ -9,7 +10,7 @@ export interface PrepLeagueRules {
   captainNames: string[]
 }
 
-const LeagueRulesContext = createContext<PrepLeagueRules>({ rules: readLeagueRules({}), captainNames: [] })
+const LeagueRulesContext = createContext<PrepLeagueRules>({ rules: LEAGUE_RULES_OFF, captainNames: [] })
 
 /** The league's power-rules for Matchup Prep, set by PrepWorkspace; every rule off outside it. */
 export const LeagueRulesProvider = LeagueRulesContext.Provider

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import dynamic from 'next/dynamic'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,8 +11,6 @@ import { DraftService, type DraftState as DBDraftState } from '@/lib/draft-servi
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService } from '@/lib/league-service'
 import DraftResults from '@/components/draft/DraftResults'
-import { CreateLeagueModal } from '@/components/league/CreateLeagueModal'
-import { CreateTournamentModal } from '@/components/league/CreateTournamentModal'
 import { copyText } from '@/lib/copy-text'
 import { notify } from '@/lib/notifications'
 import { LoadingScreen } from '@/components/ui/loading-states'
@@ -26,6 +25,10 @@ import { useSeasonStart } from '@/hooks/useSeasonStart'
 import { freeAgentsHref } from '@/lib/free-agent-needs'
 import { recapSteps, shortRosters } from '@/lib/post-draft-launchpad'
 import { createLogger } from '@/lib/logger'
+
+// Only for the host and the commissioner, who can create a season.
+const CreateLeagueModal = dynamic(() => import('@/components/league/CreateLeagueModal').then(m => m.CreateLeagueModal))
+const CreateTournamentModal = dynamic(() => import('@/components/league/CreateTournamentModal').then(m => m.CreateTournamentModal))
 
 const log = createLogger('DraftResultsPage')
 
@@ -227,7 +230,8 @@ export default function DraftResultsPage() {
   })()
   const pokemonPerTeam = draftState.draft.settings?.pokemonPerTeam || 6
 
-  const rosterAlert = isHost || (!!authUser && league?.commissionerId === authUser.id)
+  const canRunSeason = isHost || (!!authUser && league?.commissionerId === authUser.id)
+  const rosterAlert = canRunSeason
     ? shortRosters(teams.map(t => ({ id: t.id, name: t.name, picks: t.picks.length })), pokemonPerTeam)
     : null
 
@@ -405,7 +409,7 @@ export default function DraftResultsPage() {
         />
 
         {/* League Creation Modal */}
-        {draftState && (
+        {canRunSeason && (
           <CreateLeagueModal
             isOpen={isLeagueModalOpen}
             onClose={() => setIsLeagueModalOpen(false)}
@@ -418,7 +422,7 @@ export default function DraftResultsPage() {
         )}
 
         {/* Tournament Creation Modal */}
-        {draftState && (
+        {canRunSeason && (
           <CreateTournamentModal
             isOpen={isTournamentModalOpen}
             onClose={() => setIsTournamentModalOpen(false)}

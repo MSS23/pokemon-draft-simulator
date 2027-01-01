@@ -33,7 +33,6 @@ import { getPokemonAnimatedUrl, advancePokemonImage } from '@/utils/pokemon'
 import { createLogger } from '@/lib/logger'
 import { SlotPreview } from '@/components/mock-draft/SlotPreview'
 import { auctionNominatorTeamId, isDraftLive, isTournamentPlaceholder, snakeOrderForTurn } from '@/utils/draft'
-import { motion } from 'framer-motion'
 import { LaunchNotice } from '@/components/dashboard/LaunchNotice'
 import { PausedDraftsNudge } from '@/components/dashboard/PausedDraftsNudge'
 import { InviteShareButton } from '@/components/draft/InviteShareButton'
@@ -157,14 +156,6 @@ function buildDraftSummaries(
 const readyToStart = (d: DraftSummary) => d.status === 'setup' && d.is_host && d.teams_joined >= 2
 
 /* ── Fade-in animation helpers ── */
-const fadeUp = {
-  hidden: { opacity: 0, y: 12 },
-  visible: (i: number) => ({
-    opacity: 1, y: 0,
-    transition: { delay: i * 0.04, duration: 0.35, ease: [0.25, 0.1, 0.25, 1] as const },
-  }),
-}
-
 export default function DashboardPage() {
   const router = useRouter()
   const { user, loading: authLoading } = useAuth()
@@ -534,12 +525,7 @@ export default function DashboardPage() {
       <div className="page-container space-y-4 sm:space-y-6">
 
         {/* Header */}
-        <motion.div
-          className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.3 }}
-        >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
           <div>
             <p className="text-xs text-muted-foreground mb-1">Welcome back, {displayName}</p>
             <h1 className="page-title [overflow-wrap:anywhere]">Today</h1>
@@ -572,7 +558,7 @@ export default function DashboardPage() {
               </>
             )}
           </div>
-        </motion.div>
+        </div>
 
         {/* ═══════════════════ Error ═══════════════════ */}
         {fetchError && (
@@ -741,7 +727,8 @@ export default function DashboardPage() {
                         ) : (
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                             {list.map((draft, i) => (
-                              <motion.div key={draft.draft_id} custom={i} variants={fadeUp} initial="hidden" animate="visible">
+                              <div key={draft.draft_id} style={{ animationDelay: `${i * 40}ms` }}
+                                className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 motion-safe:duration-300 motion-safe:fill-mode-backwards">
                                 <Card
                                   className="card-interactive group relative"
                                 >
@@ -836,7 +823,7 @@ export default function DashboardPage() {
                                     </div>
                                   </CardContent>
                                 </Card>
-                              </motion.div>
+                              </div>
                             ))}
                           </div>
                         )}

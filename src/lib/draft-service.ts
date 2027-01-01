@@ -24,7 +24,6 @@ import type {
   AuctionRow,
   CustomFormatInsert,
 } from '@/types/supabase-helpers'
-import bcrypt from 'bcryptjs'
 import { createLogger } from '@/lib/logger'
 import { analytics } from '@/lib/analytics'
 import { validateTierConfig } from '@/lib/tier-utils'
@@ -396,6 +395,7 @@ export class DraftService {
     // works under service-role contexts (legacy / direct DB tests). The
     // production create flow now goes through /api/draft/create.
     if (password) {
+      const { default: bcrypt } = await import('bcryptjs') // not in every draft page's bundle
       const passwordHash = await bcrypt.hash(password, 12)
       const { error: pwError } = await supabase
         .from('draft_passwords')

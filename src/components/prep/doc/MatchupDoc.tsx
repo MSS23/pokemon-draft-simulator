@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Binoculars, Gauge, Grid3x3, NotebookPen, ShieldAlert, Swords, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { TeamChart, STAR_NOTE } from '@/components/league/prep/PrepTypesTab'
 import { SpeedPanel } from '@/components/league/prep/PrepSpeedTab'
@@ -83,8 +83,8 @@ export function useDocNavTop(): number {
     const el = document.querySelector<HTMLElement>('[data-league-nav]')
     if (!el) return
     const measure = () => setTop(APP_HEADER_PX + el.offsetHeight)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
+    // The observer reports the first size after layout; reading it here would force one (330 ms on a slow phone).
+    if (typeof ResizeObserver === 'undefined') return measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
@@ -207,6 +207,9 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
   const scrollOffset = navTop + SECTION_NAV_PX + SCROLL_GAP
   const [active, setActive] = useActiveSection(ids, scrollOffset)
   const navList = useRef<HTMLUListElement>(null)
+  // The sections below the type charts mount in a transition, so they never hold up the first screens.
+  const [rest, setRest] = useState(false)
+  useEffect(() => startTransition(() => setRest(true)), [])
 
   // Keep the active chip in view in the sideways-scrolling nav (phones), without moving the page.
   useEffect(() => {
@@ -298,6 +301,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
         ) : needBoth}
       </Section>
 
+      {rest && <>
       <Section {...section('doc-speed')} hint={rules.hints.speed}>
         {both ? (
           <HQCard>
@@ -339,6 +343,7 @@ export function MatchupDoc({ myTeam, opponent, mine, theirs, costs, data, prepEr
       <Section {...section('doc-notes')}>
         <DocNotes storeKey={storeKey} myTeamId={myTeam.id} opponentId={opponent.id} theirs={theirs} />
       </Section>
+      </>}
     </article>
   )
 }
