@@ -7,6 +7,7 @@ import { AlertTriangle, ChevronDown, ClipboardPaste, Users } from 'lucide-react'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
+import { loadFailed } from '@/components/ui/load-failed'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CollapsibleBlock, EmptyState, HQCard, HQ_SELECT, LoadingLine } from '@/components/team-hq/ui'
 import { PrepTypesTab } from '@/components/league/prep/PrepTypesTab'
@@ -39,21 +40,13 @@ import { getTeamColor } from '@/utils/team-colors'
 const log = createLogger('PrepWorkspace')
 
 const TabLoading = () => <LoadingLine text="Loading…" />
-/** Shown in place of a tab whose code did not arrive, so a lost connection never takes the whole page down. */
-const TabFailed = () => (
-  <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-    <p>This tab could not load. Check your connection, then reload the page.</p>
-    <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => window.location.reload()}>Reload</Button>
-  </div>
-)
-const failed = (err: unknown) => { log.error('A prep tab could not load:', err); return TabFailed }
 // The Matchup doc is what a visit starts on. These load when their tab opens; the calc brings @smogon/calc with it.
-const PrepBuildTab = dynamic(() => import('@/components/prep/build/PrepBuildTab').then(m => m.PrepBuildTab, failed), { loading: TabLoading })
-const PrepMovesTab = dynamic(() => import('@/components/league/prep/PrepMovesTab').then(m => m.PrepMovesTab, failed), { loading: TabLoading })
-const PrepCalcTab = dynamic(() => import('@/components/league/prep/PrepCalcTab').then(m => m.PrepCalcTab, failed), { loading: TabLoading })
-const CalcHandoff = dynamic(() => import('@/components/prep/CalcHandoff').then(m => m.CalcHandoff))
-const TurnPractice = dynamic(() => import('./TurnPractice').then(m => m.TurnPractice, failed), { loading: TabLoading })
-const GameNotebook = dynamic(() => import('./GameNotebook').then(m => m.GameNotebook, failed), { loading: TabLoading })
+const PrepBuildTab = dynamic(() => import('@/components/prep/build/PrepBuildTab').then(m => m.PrepBuildTab, loadFailed), { loading: TabLoading })
+const PrepMovesTab = dynamic(() => import('@/components/league/prep/PrepMovesTab').then(m => m.PrepMovesTab, loadFailed), { loading: TabLoading })
+const PrepCalcTab = dynamic(() => import('@/components/league/prep/PrepCalcTab').then(m => m.PrepCalcTab, loadFailed), { loading: TabLoading })
+const CalcHandoff = dynamic(() => import('@/components/prep/CalcHandoff').then(m => m.CalcHandoff, loadFailed))
+const TurnPractice = dynamic(() => import('./TurnPractice').then(m => m.TurnPractice, loadFailed), { loading: TabLoading })
+const GameNotebook = dynamic(() => import('./GameNotebook').then(m => m.GameNotebook, loadFailed), { loading: TabLoading })
 
 /** Notes under this key that may not have reached the account yet: their tab must mount, because mounting sends them. */
 function hasUnsent(prefix: string): boolean {

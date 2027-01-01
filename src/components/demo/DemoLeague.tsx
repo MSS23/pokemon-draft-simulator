@@ -13,6 +13,7 @@ import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
 import { HQCard, LoadingLine, MonChip, SectionHeader } from '@/components/team-hq/ui'
 import { Button } from '@/components/ui/button'
+import { loadFailed } from '@/components/ui/load-failed'
 import { ScrollStrip } from '@/components/ui/scroll-strip'
 import { useDraftRecapData, type RecapInput } from '@/hooks/useDraftRecapData'
 import {
@@ -25,7 +26,7 @@ import { cn } from '@/lib/utils'
 import { getTeamColor } from '@/utils/team-colors'
 
 // The prep tools (damage calc included) load only when that section opens.
-const PrepWorkspace = dynamic(() => import('@/components/prep/PrepWorkspace').then(m => m.PrepWorkspace), {
+const PrepWorkspace = dynamic(() => import('@/components/prep/PrepWorkspace').then(m => m.PrepWorkspace, loadFailed), {
   loading: () => <div className="page-wide"><LoadingLine text="Loading matchup prep…" /></div>,
 })
 

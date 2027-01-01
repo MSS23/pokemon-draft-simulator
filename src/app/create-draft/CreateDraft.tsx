@@ -8,11 +8,15 @@ import { Shield } from "lucide-react";
 import { SidebarLayout } from "@/components/layout/SidebarLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { loadFailed } from "@/components/ui/load-failed";
 import { LoadingScreen } from "@/components/ui/loading-states";
 import { useAuth } from "@/contexts/AuthContext";
 
 // Its own chunk: signed-out visitors never see the form.
-const CreateDraftForm = dynamic(() => import("./CreateDraftForm").then((m) => m.CreateDraftForm), {
+const CreateDraftForm = dynamic(() => import("./CreateDraftForm").then((m) => m.CreateDraftForm, (error) => {
+  const Failed = loadFailed(error);
+  return () => <SidebarLayout><Failed /></SidebarLayout>;
+}), {
   loading: () => <SidebarLayout><LoadingScreen title="Setting Up Draft..." description="Preparing draft configuration." /></SidebarLayout>,
 });
 

@@ -61,6 +61,7 @@ import { useLate } from "@/hooks/useLate";
 import { HIDE_WHILE_RESTORING, setRestoring, SHOW_WHILE_RESTORING } from "@/lib/restoring";
 import { attemptDone, attemptToken } from "@/lib/create-attempt";
 import { clearSent, readUnsent, saveUnsent } from "@/lib/unsent-input";
+import { grantDraftAccess } from "@/lib/draft-access";
 import { cn } from "@/lib/utils";
 import { CREATE_FORM, readSetup, type SavedSetup } from "./saved-setup";
 import { createLogger } from '@/lib/logger'
@@ -596,7 +597,6 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
         });
       } catch { /* analytics failure is non-fatal */ }
 
-      const { grantDraftAccess } = await import("@/lib/draft-access");
       grantDraftAccess(roomCode, true);
       notify.success("Draft Created!", `Room ${roomCode} is ready for players`);
       attemptDone(user.id, CREATE_FORM, attempt);

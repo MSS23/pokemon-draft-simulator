@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useState } from 'react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { PbSetup, type PbSetupValues } from '@/components/picks-bans/PbSetup'
+import { loadFailed } from '@/components/ui/load-failed'
 import { createRoom, joinRoom, roomErrorText } from '@/components/picks-bans/usePbRoom'
 import { DEFAULT_FORMAT } from '@/lib/formats'
 import { newSeed } from '@/lib/mock-draft/engine'
@@ -57,8 +58,8 @@ function Loading({ text }: { text: string }) {
 
 // The board, its pool and the bot load when a series opens: the setup screen needs none of them.
 const loading = () => <Loading text="Preparing your draft…" />
-const Practice = dynamic(() => import('@/components/picks-bans/PbSeries').then((m) => m.Practice), { loading })
-const Room = dynamic(() => import('@/components/picks-bans/PbSeries').then((m) => m.Room), { loading })
+const Practice = dynamic(() => import('@/components/picks-bans/PbSeries').then((m) => m.Practice, loadFailed), { loading })
+const Room = dynamic(() => import('@/components/picks-bans/PbSeries').then((m) => m.Room, loadFailed), { loading })
 
 const savePractice = (state: SeriesState) => writeJson(PRACTICE_KEY, state)
 

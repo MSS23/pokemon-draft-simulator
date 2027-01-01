@@ -10,6 +10,7 @@ describe('friendlyError', () => {
     expect(friendlyError(new Error('duplicate key value violates unique constraint "picks_draft_id_pokemon_id_key"'), 'Try again')).toBe('Try again')
     expect(friendlyError(new Error('Failed to fetch'), 'Try again')).toBe('Try again')
     expect(friendlyError(new Error('JWT expired'), 'Try again')).toBe('Try again')
+    expect(friendlyError(new Error('Loading chunk 812 failed.\n(error: https://draftpokemon.com/_next/static/chunks/812.js)'), 'Try again')).toBe('Try again')
   })
   it('falls back for non-errors and empty messages', () => {
     expect(friendlyError('boom', 'Try again')).toBe('Try again')

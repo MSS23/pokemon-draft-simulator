@@ -13,10 +13,11 @@ import { MatchRecorderModal } from '@/components/league/MatchRecorderModal'
 // COST: bracket is render-conditional on tournament state — keep its chunk
 // out of the initial bundle.
 const PlayoffBracket = dynamic(
-  () => import('@/components/league/PlayoffBracket').then(m => ({ default: m.PlayoffBracket })),
+  () => import('@/components/league/PlayoffBracket').then(m => m.PlayoffBracket, loadFailed),
   { ssr: false }
 )
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
+import { loadFailed } from '@/components/ui/load-failed'
 import { LoadingScreen } from '@/components/ui/loading-states'
 import { buildTeamColorMap } from '@/utils/team-colors'
 import { useAuth } from '@/contexts/AuthContext'
