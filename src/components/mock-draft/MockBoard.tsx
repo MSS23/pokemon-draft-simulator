@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, ArrowUp, ListPlus, SlidersHorizontal, Undo2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -58,6 +58,7 @@ interface MockBoardProps {
 }
 
 const EAGER_POOL_ROWS = 12
+const noChange = () => () => {}
 
 export function MockBoard({ state, onStateChange, notice, prepData = null, onQuit }: MockBoardProps) {
   const board = useRef<HTMLDivElement>(null)
@@ -76,6 +77,7 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
   const [pending, setPending] = useState<string | null>(null)
   const [confirmQuit, setConfirmQuit] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const started = useSyncExternalStore(noChange, () => true, () => false) // false in the server's HTML only
   const seat = currentSeat(state)
   const userSeat = state.config.userSeat
   const userTurn = seat === userSeat
@@ -514,7 +516,8 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
                   const name = formatPokemonName(p.name)
                   return (
                     <li key={p.id} data-pool-id={p.id} data-highlighted={highlighted === p.id || undefined}
-                      className={cn('flex items-stretch gap-1 rounded-lg', highlighted === p.id && 'bg-primary/10 ring-2 ring-inset ring-primary')}>
+                      // Rows below the first screen skip layout and paint until they are scrolled near.
+                      className={cn('flex items-stretch gap-1 rounded-lg', row >= EAGER_POOL_ROWS && '[content-visibility:auto] [contain-intrinsic-size:auto_5rem]', highlighted === p.id && 'bg-primary/10 ring-2 ring-inset ring-primary')}>
                       <button
                         type="button"
                         onClick={() => setPending(p.id)}
@@ -528,8 +531,9 @@ export function MockBoard({ state, onStateChange, notice, prepData = null, onQui
                           !legal && 'opacity-50',
                         )}
                       >
-                        {/* Rows in the first screen load at once: lazy loading inside this scroll box left them blank after a filter change. */}
-                        <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 shrink-0 object-contain" lazy={row >= EAGER_POOL_ROWS} />
+                        {/* Rows in the first screen load at once: lazy loading inside this scroll box left them blank after a filter change.
+                            In the server's HTML all are small and lazy: GIFs there came before the stylesheet and held up the scripts. */}
+                        <PokemonSprite pokemonId={p.id} pokemonName={p.name} className="w-10 h-10 shrink-0 object-contain" lazy={row >= EAGER_POOL_ROWS || !started} small={!started} />
                         <span className="flex-1 min-w-0">
                           <span className="block break-words text-sm font-medium sm:text-base">{name}</span>
                           <span className="flex flex-wrap items-center gap-1">

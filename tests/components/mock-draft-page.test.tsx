@@ -32,6 +32,8 @@ vi.mock('@/lib/pokemon-api', () => ({
   loadPrepData: vi.fn(async () => { throw new Error('not in this test') }),
 }))
 
+// The page loads the results on demand; here they are ready, so no wait depends on how fast the file compiles.
+import '@/components/mock-draft/MockRecap'
 import { MockDraft } from '@/components/mock-draft/MockDraft'
 
 import { suggestedBudget } from '@/lib/seo/format-content'

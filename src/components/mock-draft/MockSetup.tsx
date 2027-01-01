@@ -6,21 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { DEFAULT_FORMAT, OFFERED_FORMATS } from '@/lib/formats'
+import { OFFERED_FORMATS } from '@/lib/formats'
 import { MOCK_LIMITS, newSeed, type BotDifficulty, type MockDraftConfig, type MockDraftType } from '@/lib/mock-draft/engine'
 import { minimumFillBudget, suggestedBudget } from '@/lib/seo/format-content'
-import { PRACTICE_TEAMS } from '@/lib/mock-draft/slot'
+import { MOCK_DEFAULTS } from '@/lib/mock-draft/quick'
 import { cn } from '@/lib/utils'
-
-export const MOCK_DEFAULTS = {
-  formatId: DEFAULT_FORMAT,
-  draftType: 'points' as MockDraftType,
-  teams: PRACTICE_TEAMS,
-  rosterSize: 8,
-  budget: 100,
-  timerSeconds: 0,
-  difficulty: 'normal' as BotDifficulty,
-}
 
 const TIMERS = [
   { value: 0, label: 'Off' },

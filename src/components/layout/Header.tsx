@@ -9,7 +9,7 @@ import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { MobileSidebar } from './MobileSidebar'
 import { HelpCircle, UserRound } from 'lucide-react'
 import { authUserNameSource, deriveDisplayName } from '@/lib/display-name'
-import { TOUR_OPEN_EVENT } from '@/components/tour/TourGuide'
+import { TOUR_OPEN_EVENT } from '@/components/tour/tour-event'
 import { useMeasuredHeight } from '@/hooks/useMeasuredHeight'
 
 export function Header() {

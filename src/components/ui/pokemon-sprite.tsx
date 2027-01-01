@@ -14,6 +14,8 @@ interface PokemonSpriteProps {
   still?: boolean
   /** Until the real image has loaded, show the small PNG, and until that has loaded too, the name's initials. For panels that would look empty without it. */
   preview?: boolean
+  /** Only the small PNG, for HTML that is on screen before React runs; the real image then takes its place without a gap. */
+  small?: boolean
 }
 
 /**
@@ -21,7 +23,7 @@ interface PokemonSpriteProps {
  * Showdown GIF, PokeAPI GIF, official artwork, static PNG, base species (forms),
  * Showdown dex PNG, then a local placeholder.
  */
-export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still: forceStill = false, preview = false }: PokemonSpriteProps) {
+export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 object-contain', lazy = true, still: forceStill = false, preview = false, small = false }: PokemonSpriteProps) {
   const viewerWantsStill = useStillSprites()
   const still = forceStill || viewerWantsStill
   // The fallback step belongs to one Pokemon. Resetting it in an effect let the
@@ -38,10 +40,10 @@ export function PokemonSprite({ pokemonId, pokemonName, className = 'w-8 h-8 obj
     return still ? all.filter(url => !url.endsWith('.gif')) : all
   }, [pokemonId, pokemonName, still])
   // Past the end of the chain: local placeholder, never a broken image.
-  const src = chain[fallbackLevel] ?? POKEMON_PLACEHOLDER_SRC
+  const previewSrc = getPokemonSpriteUrl(pokemonId)
+  const src = small ? previewSrc : chain[fallbackLevel] ?? POKEMON_PLACEHOLDER_SRC
 
   const [loadedSrc, setLoadedSrc] = useState('')
-  const previewSrc = getPokemonSpriteUrl(pokemonId)
   const [loadedPreview, setLoadedPreview] = useState('')
   const waiting = preview && loadedSrc !== src
   // An image from the cache can finish before React listens for its load event.

@@ -11,17 +11,20 @@
  * PostHog stores nothing on the device (no cookie, no consent prompt), as /privacy says: change both together.
  */
 
-import posthog from 'posthog-js'
+import type { PostHog } from 'posthog-js'
+import { whenIdle } from '@/lib/when-idle'
 
 export const DEFAULT_POSTHOG_HOST = 'https://eu.i.posthog.com'
 const PRODUCTION_HOSTS = new Set(['draftpokemon.com', 'www.draftpokemon.com'])
 
-type State = 'pending' | 'ready' | 'disabled'
+type State = 'pending' | 'loading' | 'ready' | 'disabled'
 let state: State = 'pending'
+// 94 KB compressed, so it is fetched after the page is idle, and only where it is used.
+let posthog: PostHog
 
-// Calls made before initAnalytics() ran (child effects run before the provider's
-// effect, and init waits for Clerk to load) are queued and flushed on init, or
-// discarded if analytics is disabled.
+// Calls made before PostHog runs (child effects run before the provider's
+// effect, init waits for Clerk, and then posthog-js has to load) are queued and
+// flushed on init, or discarded if analytics is disabled.
 const MAX_QUEUE = 100
 let queue: Array<() => void> = []
 
@@ -48,11 +51,26 @@ export function initAnalytics(userId: string | null) {
 
   // Only on the production domain — no noise from localhost or preview deploys
   if (!key || !PRODUCTION_HOSTS.has(window.location.hostname)) {
-    state = 'disabled'
-    queue = []
+    disable()
     return
   }
 
+  state = 'loading'
+  forgetStoredIdentity(key)
+  whenIdle(() => {
+    import('posthog-js').then((loaded) => {
+      posthog = loaded.default
+      start(key, host, userId)
+    }).catch(disable) // blocked or offline
+  })
+}
+
+function disable() {
+  state = 'disabled'
+  queue = []
+}
+
+function start(key: string, host: string, userId: string | null) {
   let reconciled = false
   const reconcileOnce = () => {
     if (reconciled) return
@@ -60,7 +78,6 @@ export function initAnalytics(userId: string | null) {
     try { reconcileIdentity(userId) } catch { /* analytics failure is non-fatal */ }
   }
 
-  forgetStoredIdentity(key)
   posthog.init(key, {
     // posthog-js runs `loaded` before capturing the initial pageview.
     loaded: reconcileOnce,

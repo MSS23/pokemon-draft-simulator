@@ -7,10 +7,9 @@ import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen, Globe, HelpCircle, History, Home, Info, KeyRound, ListChecks, MessageSquareText, Plus, Swords, Trophy, UserRound,
 } from 'lucide-react'
-import { TOUR_OPEN_EVENT } from '@/components/tour/TourGuide'
+import { TOUR_OPEN_EVENT } from '@/components/tour/tour-event'
 import { teamInitials } from '@/components/league/TeamIcon'
 import { useAuth } from '@/contexts/AuthContext'
-import { fetchMyLeagues } from '@/lib/my-leagues'
 import { cn } from '@/lib/utils'
 import { SidebarLink } from './SidebarLink'
 
@@ -30,7 +29,7 @@ function Section({ title, className, children }: { title: string; className?: st
 /** Leagues the signed-in user plays in: initials, name, what is next, and a red dot when it waits for them. */
 function MyLeagues({ userId, children }: { userId: string; children: ReactNode }) {
   const pathname = usePathname() ?? ''
-  const { data } = useQuery({ queryKey: ['my-leagues', userId], queryFn: () => fetchMyLeagues(userId), staleTime: 60_000 })
+  const { data } = useQuery({ queryKey: ['my-leagues', userId], queryFn: async () => (await import('@/lib/my-leagues')).fetchMyLeagues(userId), staleTime: 60_000 })
   const leagues = (data ?? []).slice(0, MAX_LEAGUES)
   // Without a league only All leagues is left, which phones have on the bar.
   return <Section title="My leagues" className={leagues.length ? undefined : ON_PHONE_BAR}>{leagues.map(league => {

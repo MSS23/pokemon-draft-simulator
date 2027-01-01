@@ -1,6 +1,6 @@
 'use client'
 
-import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/report-error'
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, RotateCcw, Home } from 'lucide-react'
@@ -15,7 +15,7 @@ export default function Error({
 }) {
   useEffect(() => {
     // Errors caught by a boundary are not rethrown, so Sentry's global handler never sees them.
-    Sentry.captureException(error)
+    reportError(error)
   }, [error])
 
   return (

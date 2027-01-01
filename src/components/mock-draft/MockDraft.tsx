@@ -3,37 +3,27 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SidebarLayout } from '@/components/layout/SidebarLayout'
 import { initialPracticeSlot } from '@/lib/mock-draft/slot'
-import { suggestedBudget } from '@/lib/seo/format-content'
-import { MOCK_DEFAULTS, MockSetup } from '@/components/mock-draft/MockSetup'
+import { MOCK_DEFAULTS, newMock, quickMock, toMockPool, type SavedMock } from '@/lib/mock-draft/quick'
+import { MockSetup } from '@/components/mock-draft/MockSetup'
 import { MockBoard } from '@/components/mock-draft/MockBoard'
-import { MockRecap } from '@/components/mock-draft/MockRecap'
 import { usePrepData } from '@/hooks/usePrepData'
 import { getPrepRules } from '@/lib/prep/format-rules'
 import { fetchPokemonForFormat } from '@/lib/pokemon-api'
+import { Button } from '@/components/ui/button'
 import { analytics } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
 import { DEFAULT_FORMAT, isFormatOffered } from '@/lib/formats'
 import { HIDE_WHILE_RESTORING, setRestoring, SHOW_WHILE_RESTORING } from '@/lib/restoring'
 import { MOCK_STORAGE_KEY as STORAGE_KEY } from '@/lib/mock-draft/slot'
 import {
-  createMockDraft,
   MOCK_LIMITS,
   isComplete,
-  minimumMockBudget,
   newSeed,
   restoreMockDraft,
   type MockDraftConfig,
   type MockDraftState,
   type MockPokemon,
 } from '@/lib/mock-draft/engine'
-
-interface SavedMock {
-  setup: MockDraftConfig
-  state: MockDraftState
-  startedAt: number
-  notice: string | null
-  completedTracked: boolean
-}
 
 /** The saved mock, rebuilt and validated; null (and the caller clears the key) when missing or malformed. */
 function loadSaved(): SavedMock | null {
@@ -73,30 +63,17 @@ function save(saved: SavedMock | null) {
   } catch { /* storage full or blocked: the mock still works, it just won't resume */ }
 }
 
-const toMockPool = (pokemon: Awaited<ReturnType<typeof fetchPokemonForFormat>>): MockPokemon[] =>
-  pokemon.map((p) => ({
-    id: p.id, name: p.name, types: p.types.map((t) => t.name), cost: p.cost, bst: p.stats?.total ?? 0,
-    ...(p.stats && {
-      speed: p.stats.speed, attack: p.stats.attack, specialAttack: p.stats.specialAttack,
-      bulk: p.stats.hp + p.stats.defense + p.stats.specialDefense,
-    }),
-    abilities: p.abilities ?? [],
-  }))
+// The results bring grades, share cards and Team HQ, which nobody needs before the last pick.
+const loadRecap = () => import('@/components/mock-draft/MockRecap').then((m) => m.MockRecap)
 
-/** Points drafts need enough budget for every roster to fill; raise it if not. */
-function fitBudget(config: MockDraftConfig, pool: MockPokemon[]): { config: MockDraftConfig; notice: string | null } {
-  if (config.draftType !== 'points') return { config, notice: null }
-  const min = minimumMockBudget(pool, config.teams, config.rosterSize)
-  if (config.budget >= min) return { config, notice: null }
-  return {
-    config: { ...config, budget: min },
-    notice: `Budget raised from ${config.budget} to ${min} so every team can fill ${config.rosterSize} slots in this format.`,
-  }
-}
-
-/** `slot` and `instant` (?quick=1 or ?start=1) come from the URL, so the server renders the setup form a plain visit opens with. */
-export function MockDraft({ slot = null, instant = false }: { slot?: string | null; instant?: boolean }) {
-  const [saved, setSaved] = useState<SavedMock | null>(null)
+/**
+ * `slot` and `instant` (?quick=1 or ?start=1) come from the URL, so the server renders what the visit opens with: the
+ * setup form, or the board of `starter`, a new mock that a saved one still replaces before paint.
+ */
+export function MockDraft({ slot = null, instant = false, starter = null }: { slot?: string | null; instant?: boolean; starter?: SavedMock | null }) {
+  const [saved, setSaved] = useState<SavedMock | null>(starter)
+  const [Recap, setRecap] = useState<Awaited<ReturnType<typeof loadRecap>> | null>(null)
+  const [recapFailed, setRecapFailed] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -117,13 +94,15 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
     return pending
   }, [])
 
+  const playing = !!saved
   useEffect(() => {
+    if (playing) return // no form on screen that needs the prices
     let live = true
     loadPool(setupFormat)
       .then((pool) => { if (live) setSetupPool({ formatId: setupFormat, costs: pool.map((p) => p.cost) }) })
       .catch(() => { /* start() reports load errors */ })
     return () => { live = false }
-  }, [setupFormat, loadPool])
+  }, [playing, setupFormat, loadPool])
 
   const commit = useCallback((next: SavedMock | null) => {
     savedRef.current = next
@@ -131,11 +110,9 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
     save(next)
   }, [])
 
-  const begin = useCallback((setup: MockDraftConfig, pool: MockPokemon[]) => {
-    const { config, notice } = fitBudget(setup, pool)
-    const state = createMockDraft(config, pool)
-    commit({ setup, state, startedAt: Date.now(), notice, completedTracked: false })
-    analytics.mockStarted({ formatId: config.formatId, teams: config.teams })
+  const begin = useCallback((mock: SavedMock) => {
+    commit(mock)
+    analytics.mockStarted({ formatId: mock.setup.formatId, teams: mock.setup.teams })
   }, [commit])
 
   // Before paint, so a saved mock never shows the setup form first.
@@ -167,18 +144,17 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
       return
     }
 
+    if (starter) {
+      begin({ ...starter, startedAt: Date.now() })
+      readyWith(savedRef.current)
+      return
+    }
+
     loadPool(MOCK_DEFAULTS.formatId).then(pool => {
       if (!live) return
       const previous = loadSaved()
       if (resumable(previous)) return readyWith(previous)
-      const { teams, rosterSize } = MOCK_DEFAULTS
-      const budget = suggestedBudget(pool.map(p => p.cost), teams, rosterSize)
-      begin({
-        ...MOCK_DEFAULTS,
-        budget: budget ?? minimumMockBudget(pool, teams, rosterSize),
-        userSeat: Number(seat) - 1,
-        seed: newSeed(),
-      }, pool)
+      begin(quickMock(pool, seat))
       readyWith(savedRef.current)
     }).catch(err => {
       if (!live) return
@@ -186,13 +162,13 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
       readyWith(loadSaved())
     })
     return () => { live = false }
-  }, [begin, commit, loadPool])
+  }, [begin, commit, loadPool, starter])
 
   const start = async (setup: MockDraftConfig) => {
     setBusy(true)
     setError(null)
     try {
-      begin(setup, await loadPool(setup.formatId))
+      begin(newMock(setup, await loadPool(setup.formatId)))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start the mock draft.')
     } finally {
@@ -223,7 +199,7 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
       return
     }
     try {
-      begin({ ...saved.setup, seed: newSeed() }, saved.state.pool)
+      begin(newMock({ ...saved.setup, seed: newSeed() }, saved.state.pool))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start the mock draft.')
       commit(null)
@@ -232,11 +208,21 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
 
   const quit = () => commit(null)
   const page = useRef<HTMLDivElement>(null)
-  const stage = !ready && instant ? 'loading' : !saved ? 'setup' : isComplete(saved.state) ? 'recap' : 'board'
+  const finished = !!saved && isComplete(saved.state)
+  const stage = !saved ? (!ready && instant ? 'loading' : 'setup') : !finished ? 'board' : Recap ? 'recap' : 'recap-loading'
+
+  const openRecap = useCallback(() => {
+    setRecapFailed(false)
+    loadRecap().then((component) => setRecap(() => component)).catch(() => setRecapFailed(true))
+  }, [])
+  // After the first picks, so the results are there when the draft ends; once more at the end if that failed.
+  const wantRecap = finished ? 'now' : saved && saved.state.picks.length >= saved.state.teams.length ? 'soon' : null
+  useEffect(() => { if (wantRecap) openRecap() }, [wantRecap, openRecap])
 
   const lastStage = useRef(stage)
 
   useEffect(() => {
+    if (stage === 'recap-loading') return
     // Not for the form that is already on screen: the visitor may have scrolled before React started.
     if (stage !== 'loading' && stage !== lastStage.current) page.current?.scrollIntoView?.({ block: 'start' })
     // The board and its focused button are gone, so focus moves to the results.
@@ -248,7 +234,7 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
     <SidebarLayout>
       <div ref={page} className="page-container space-y-4">
         <h1 className="page-title">Mock Draft</h1>
-        {!ready && <p role="status" className={cn('text-muted-foreground', !instant && SHOW_WHILE_RESTORING)}>Preparing your draft…</p>}
+        {!ready && <p role="status" className={cn('text-muted-foreground', stage !== 'loading' && SHOW_WHILE_RESTORING)}>Preparing your draft…</p>}
         {stage === 'loading' ? null : !saved ? (
           <div className={HIDE_WHILE_RESTORING}>
             <MockSetup
@@ -261,10 +247,19 @@ export function MockDraft({ slot = null, instant = false }: { slot?: string | nu
               poolCosts={setupPool?.formatId === setupFormat ? setupPool.costs : null}
             />
           </div>
-        ) : isComplete(saved.state) ? (
-          <MockRecap state={saved.state} onTryAgain={tryAgain} onRunForReal={() => analytics.mockToRealClicked()} />
+        ) : Recap && finished ? (
+          <Recap state={saved.state} onTryAgain={tryAgain} onRunForReal={() => analytics.mockToRealClicked()} />
+        ) : finished ? (
+          <div role="status" className="text-muted-foreground">
+            {recapFailed
+              ? <p>Your results could not be loaded. Your draft is saved. <Button variant="outline" className="ml-2 h-11" onClick={openRecap}>Try again</Button></p>
+              : <p>Preparing your results…</p>}
+          </div>
         ) : (
-          <MockBoard state={saved.state} prepData={prepData} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
+          <div className={HIDE_WHILE_RESTORING}>
+            {/* By seed: a saved mock that replaces the starter gets a board of its own. */}
+            <MockBoard key={saved.state.config.seed} state={saved.state} prepData={prepData} onStateChange={onStateChange} notice={saved.notice} onQuit={quit} />
+          </div>
         )}
       </div>
     </SidebarLayout>

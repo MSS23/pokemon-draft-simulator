@@ -12,7 +12,6 @@ import { ImagePreferenceProvider } from "@/contexts/ImagePreferenceContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { Header } from "@/components/layout/Header";
 import { TourProvider } from "@/components/tour/TourProvider";
-import { PerformanceMonitorProvider } from "@/components/providers/PerformanceMonitorProvider";
 import { AnalyticsProvider } from "@/components/providers/AnalyticsProvider";
 import { AppToaster } from "@/components/ui/app-toaster";
 import { validateEnv } from "@/lib/env";
@@ -148,7 +147,6 @@ export default async function RootLayout({
       >
         <ClerkAppearanceProvider>
         <AnalyticsProvider>
-        <PerformanceMonitorProvider>
           <ErrorBoundaryProvider>
               <ThemeProvider
                 defaultTheme="system"
@@ -215,7 +213,6 @@ export default async function RootLayout({
                 </ImagePreferenceProvider>
               </ThemeProvider>
           </ErrorBoundaryProvider>
-        </PerformanceMonitorProvider>
         </AnalyticsProvider>
         </ClerkAppearanceProvider>
       </body>

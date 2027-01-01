@@ -57,6 +57,21 @@ for (const { name, path, heading } of SCREENS) {
   }
 }
 
+test('the header menus load on demand, open on the first tap and can be left again', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await blockRemote(page, baseURL)
+  await page.goto('/about', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Toggle theme' }).click()
+  await page.getByRole('menuitem', { name: 'Dark' }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  const menu = page.getByRole('dialog', { name: 'Menu' })
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused()
+})
+
 test('the first wizard step keeps its button clear of the phone nav, signed out', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await blockRemote(page, baseURL)

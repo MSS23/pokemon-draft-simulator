@@ -2,7 +2,6 @@ import { Pokemon, PokemonType, PokemonStats, Move } from '@/types'
 import { getTypeColor, NO_GIF_IDS } from '@/utils/pokemon'
 import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine } from '@/domain/rules'
-import { supabase } from '@/lib/supabase'
 import { createLogger } from '@/lib/logger'
 import { normalizePokemonName } from '@/lib/csv-parser'
 import type { PrepData } from '@/lib/prep/types'
@@ -825,6 +824,8 @@ export const loadPokemonNameIndex = async (): Promise<Map<string, PokemonCatalog
 
 // Fetch Pokemon for custom formats from database
 export const fetchPokemonForCustomFormat = async (customFormatId: string): Promise<Pokemon[]> => {
+  // Only custom pools are in the database; every other page that reads Pokemon data goes without its client.
+  const { supabase } = await import('@/lib/supabase')
   if (!supabase) {
     throw new Error('Supabase not available')
   }

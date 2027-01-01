@@ -44,7 +44,7 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 const dataDir = () => join(process.cwd(), 'public', 'data')
 // The results are shared by every request: never change them.
 const loadManifest = once(async () => JSON.parse(await readFile(join(dataDir(), 'format-manifest.json'), 'utf8')) as FormatManifest)
-const loadIndex = once(async () => JSON.parse(await readFile(
+export const loadIndex = once(async () => JSON.parse(await readFile(
   join(dataDir(), `pokemon_index_${(await loadManifest()).pokemonIndexHash}.json`),
   'utf8',
 )) as Record<string, IndexEntry>)

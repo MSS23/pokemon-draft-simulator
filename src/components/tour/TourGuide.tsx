@@ -1,15 +1,11 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { X, Search, Sparkles, Loader2 } from 'lucide-react'
 import { getPokemonAnimatedUrl, advancePokemonImage, formatPokemonName } from '@/utils/pokemon'
-
-// ─── Tour event ───────────────────────────────────────────────────────────────
-
-export const TOUR_OPEN_EVENT = 'poke-draft:tour:open'
 
 // ─── Popular Pokemon for the picker ─────────────────────────────────────────
 
@@ -772,36 +768,8 @@ export function TourGuide({ steps, isOpen, onClose }: TourGuideProps) {
 
 // ─── GlobalTourGuide ──────────────────────────────────────────────────────────
 
-export function GlobalTourGuide() {
-  const pathname = usePathname()
-  const [isOpen, setIsOpen] = useState(false)
-
-  // Auto-open on first login
-  useEffect(() => {
-    const pending = localStorage.getItem('tour:pendingStart')
-    if (pending) {
-      localStorage.removeItem('tour:pendingStart')
-      const done = localStorage.getItem('tour:completed')
-      if (!done) {
-        localStorage.removeItem('tour:favoritePokemon') // force picker on first run
-        setIsOpen(true)
-      }
-    }
-  }, [])
-
-  // Listen for manual trigger from ? button
-  useEffect(() => {
-    const handler = () => setIsOpen(true)
-    window.addEventListener(TOUR_OPEN_EVENT, handler)
-    return () => window.removeEventListener(TOUR_OPEN_EVENT, handler)
-  }, [])
-
-  const steps = useMemo(() => {
-    for (const [route, routeSteps] of Object.entries(ROUTE_STEPS)) {
-      if (pathname === route) return routeSteps
-    }
-    return GENERIC_TOUR_STEPS
-  }, [pathname])
-
-  return <TourGuide steps={steps} isOpen={isOpen} onClose={() => setIsOpen(false)} />
+/** Opened by TourProvider, which loads this file only then. */
+export function GlobalTourGuide({ isOpen, onClose }: Omit<TourGuideProps, 'steps'>) {
+  const steps = ROUTE_STEPS[usePathname() ?? ''] ?? GENERIC_TOUR_STEPS
+  return <TourGuide steps={steps} isOpen={isOpen} onClose={onClose} />
 }
