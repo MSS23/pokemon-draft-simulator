@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { HQCard, SectionHeader } from '@/components/team-hq/ui'
 import { cn } from '@/lib/utils'
-import { readUnsent, saveUnsent } from '@/lib/unsent-input'
+import { clearSent, readUnsent, saveUnsent } from '@/lib/unsent-input'
+import { MAX_GAMES, readReport, reportForm, type GameState, type UnsentReport } from '@/lib/unsent-report'
 import { parseYouTubeUrl } from '@/lib/match-video'
 import {
   assignSides, cycleCredit, parseShowdownLog,
@@ -20,32 +21,6 @@ import type { VodBookState } from '@/components/prep/useVodBook'
 import { VodPanel } from './VodPanel'
 
 export type MatchPlatform = 'showdown' | 'switch' | 'both'
-
-interface GameState {
-  report: ReportGame
-  parsed?: ParsedGame
-  homeSide?: Side
-  sidesConfident?: boolean
-}
-
-const MAX_GAMES = 5
-
-/** Name of a match's unsent report in `unsent-input`. */
-export const reportForm = (matchId: string) => `report:${matchId}`
-
-/** The saved games, or null when they are damaged or name a Pokemon that has left these rosters. */
-function readGames(raw: unknown, rosters: Record<TeamSide, RosterMon[]>): GameState[] | null {
-  const games = (raw as { games?: GameState[] } | null)?.games
-  if (!Array.isArray(games) || !games.length || games.length > MAX_GAMES) return null
-  const known = new Set([...rosters.home, ...rosters.away].map(r => r.pickId))
-  const fits = (key: unknown) => typeof key === 'string' && (key.startsWith('species:') || known.has(key))
-  try {
-    const usable = games.every(({ report: r, parsed }) => [...r.brought.home, ...r.brought.away].every(fits) && Array.isArray(r.warnings)
-      && r.events.every(e => fits(e.victim) && (e.killer === undefined || fits(e.killer))) && Object.keys(r.quick ?? {}).every(fits)
-      && (!parsed || (Array.isArray(parsed.warnings) && !!parsed.players)))
-    return usable ? games : null
-  } catch { return null }
-}
 
 /** Fetches a replay through /api/replay/parse (SSRF-checked server side) and parses it here. */
 async function loadReplay(url: string, leagueId: string | undefined): Promise<{ log: string; replayUrl: string; id: string }> {
@@ -72,23 +47,26 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   leagueId?: string
   koRules?: Partial<KORules>
   submitting?: boolean
-  onSubmit: (games: ReportGame[]) => void
+  /** Calls `onSent` once the report has arrived. */
+  onSubmit: (games: ReportGame[], onSent: () => void) => void
   /** My private bookmarks on this match's videos; null when signed out. */
   vods?: VodBookState | null
   /** A season playoff match: only a finished series of this length can be sent. */
   playoffBestOf?: number
   /** Whose report this is and for which match: it is kept in this browser until it is sent. Another owner needs another `key`. */
-  unsent?: { userId: string; matchId: string }
+  unsent?: { userId: string; matchId: string; /** When this side's result on the page was sent; null = none. */ base: string | null }
 }) {
-  const [restored, setRestored] = useState(() => unsent ? readGames(readUnsent(unsent.userId, reportForm(unsent.matchId)), rosters) : null)
-  const [games, setGames] = useState<GameState[]>(restored ?? [{ report: emptyGame(1) }])
-  const unsentUser = unsent?.userId, unsentMatch = unsent?.matchId
-  const kept = useRef(games)
+  const [saved, setSaved] = useState(() => unsent ? readReport(readUnsent(unsent.userId, reportForm(unsent.matchId)), rosters, unsent.base) : null)
+  const restored = typeof saved === 'object' && saved !== null
+  const [games, setGames] = useState<GameState[]>(restored ? saved.games : [{ report: emptyGame(1) }])
+  const unsentUser = unsent?.userId, unsentMatch = unsent?.matchId, base = unsent?.base ?? null
+  /** Games that need no save: the empty ones of a fresh page, and those that have arrived. */
+  const nothingNew = useRef(restored ? null : games)
   useEffect(() => {
-    if (!unsentUser || !unsentMatch || kept.current === games) return // as opened: nothing was entered
-    kept.current = games
-    saveUnsent(unsentUser, reportForm(unsentMatch), { games })
-  }, [unsentUser, unsentMatch, games])
+    if (!unsentUser || !unsentMatch || nothingNew.current === games) return
+    // `base` changes when the page shows a newer result of this side: what is entered here is now based on that one.
+    saveUnsent(unsentUser, reportForm(unsentMatch), { games, base } satisfies UnsentReport)
+  }, [unsentUser, unsentMatch, games, base])
   const [active, setActive] = useState(0)
   const [replayInput, setReplayInput] = useState('')
   const [videoInput, setVideoInput] = useState('')
@@ -172,12 +150,20 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
 
   const startOver = () => {
     const fresh = [{ report: emptyGame(1) }]
-    kept.current = fresh
+    nothingNew.current = fresh
     if (unsent) saveUnsent(unsent.userId, reportForm(unsent.matchId), null)
-    setRestored(null)
+    setSaved(null)
     setGames(fresh)
     setActive(0)
     setManual(false)
+  }
+
+  const send = () => {
+    setSaved(null)
+    onSubmit(games.map(g => g.report), () => {
+      nothingNew.current = games
+      if (unsent) clearSent(unsent.userId, reportForm(unsent.matchId), { games, base } satisfies UnsentReport)
+    })
   }
 
   const errors = games.flatMap(g => gameErrors(g.report, bringSize))
@@ -186,6 +172,7 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
   const showdownFirst = platform !== 'switch'
   const hasData = ({ parsed, report: r }: GameState) => !!parsed || !!r.youtube || r.brought.home.length > 0 || r.brought.away.length > 0
   const hasGame = hasData(current)
+  const started = games.some(g => hasData(g) || g.report.winner)
   const entryOpen = !current.parsed && (hasGame || manual)
 
   const replayForm = (
@@ -214,6 +201,16 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
 
   return (
     <div className="space-y-3">
+      {!started && (saved === 'outdated' || saved === 'unfit') && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+          <p className="min-w-0 flex-1 basis-60">
+            {saved === 'outdated'
+              ? 'You have an older report here that you did not send. A newer result for your side was sent since, so the old one is not shown.'
+              : 'The report you did not send no longer fits this match, for example after a trade. Please enter it again.'}
+          </p>
+          <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={startOver}>Delete the old report</Button>
+        </div>
+      )}
       {restored && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm">
           <p>This is the report you did not send.</p>
@@ -289,14 +286,14 @@ export function MatchReportWorkspace({ names, rosters, bringSize, platform, leag
       </div>
 
       {/* On a phone it stays in view once there is something to send; before that it would cover the replay field. */}
-      <HQCard className={cn(games.some(g => hasData(g) || g.report.winner) && 'sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 md:static')}>
+      <HQCard className={cn(started && 'sticky bottom-0 max-md:bottom-[var(--mobile-nav-height)] z-10 md:static')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-sm font-semibold tabular-nums">Series: {names.home} {homeWins}–{awayWins} {names.away}</p>
             {unfinished && <p className="text-xs text-muted-foreground">Playoff best of {playoffBestOf}: send it once one team has won {Math.ceil(playoffBestOf / 2)}.</p>}
             {errors.length > 0 && <p className="text-xs text-muted-foreground">{errors[0]}{errors.length > 1 ? ` (+${errors.length - 1} more)` : ''}</p>}
           </div>
-          <Button disabled={errors.length > 0 || submitting || unfinished || homeWins === awayWins} className="min-h-11 sm:min-h-9" onClick={() => { setRestored(null); onSubmit(games.map(g => g.report)) }}>
+          <Button disabled={errors.length > 0 || submitting || unfinished || homeWins === awayWins} className="min-h-11 sm:min-h-9" onClick={send}>
             {submitting ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             Submit result
           </Button>

@@ -23,16 +23,19 @@ export interface SavedSetup<Form> {
 }
 
 /** A saved setup that is safe to show, or null. Every part that cannot be used falls back to its default. */
-export function readSetup<Form extends { formatId: string; password: string }>(raw: unknown, initial: Form, formatParam: string | null): SavedSetup<Form> | null {
+export function readSetup<Form extends { formatId: string; password: string; useCustomFormat: boolean }>(raw: unknown, initial: Form, formatParam: string | null): SavedSetup<Form> | null {
   if (!raw || typeof raw !== 'object') return null
   const saved = raw as Partial<Record<keyof SavedSetup<Form>, unknown>>
   const formData = { ...inShapeOf(initial, saved.formData), password: '' }
   const askedForAnother = !!formatParam && formatParam !== saved.formatParam
   if (askedForAnother || !getFormatById(formData.formatId) || !isFormatOffered(formData.formatId)) formData.formatId = initial.formatId
   const list = <T,>(value: unknown, row: T): T[] => (Array.isArray(value) ? value.map((v) => inShapeOf(row, v)) : [])
-  const tiers = list(saved.tierConfig, DEFAULT_TIER_CONFIG[0])
-  const pricing = saved.customPricing && typeof saved.customPricing === 'object' && Object.values(saved.customPricing).every(Number.isFinite)
+  const hadPool = !!saved.customPricing
+  const pricing = !askedForAnother && saved.customPricing && typeof saved.customPricing === 'object' && Object.values(saved.customPricing).every(Number.isFinite)
     ? saved.customPricing as Record<string, number> : null
+  // A link to another format asks for that format's pool: the custom one goes, with the tiers that came with it.
+  if (askedForAnother) formData.useCustomFormat = false
+  const tiers = askedForAnother && hadPool ? [] : list(saved.tierConfig, DEFAULT_TIER_CONFIG[0])
   const rules = inShapeOf(DEFAULT_LEAGUE_RULES, saved.leagueRules)
   const { teraCaptains, formePricing, complexBans } = readLeagueRules((saved.leagueRules as Partial<LeagueRulesState> | undefined)?.power)
   return {

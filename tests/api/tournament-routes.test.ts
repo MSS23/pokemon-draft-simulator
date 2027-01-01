@@ -128,7 +128,7 @@ vi.mock('@/lib/supabase-server', () => ({
 import { POST as report } from '@/app/api/tournament/report/route'
 import { POST as start } from '@/app/api/tournament/start/route'
 import { POST as createFromDraft } from '@/app/api/tournament/create-from-draft/route'
-import { POST as createLobby } from '@/app/api/tournament/create/route'
+import { POST as createLobby, maxDuration } from '@/app/api/tournament/create/route'
 
 const LEAGUE = '11111111-1111-4111-8111-111111111111'
 const DRAFT = '22222222-2222-4222-8222-222222222222'
@@ -593,6 +593,55 @@ describe('/api/tournament/create', () => {
     expect(tables.drafts[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/)
   })
 
+  const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+  it('keeps a finished tournament when only the last answer was lost, and answers with it', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op) => t === 'leagues' && op === 'insert' ? LOST : null
+    const res = await post(createLobby, { ...body, attempt: A })
+    expect(res.status).toBe(200)
+    expect((await res.json()).leagueId).toBe(tables.leagues[0].id)
+    expect(tables.drafts).toHaveLength(1)
+  })
+
+  it('removes nothing while it cannot tell whether the tournament is finished; the retry finds it', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op, nth) => (t === 'leagues' && op === 'insert') ? LOST : t === 'drafts' && op === 'select' && nth === 2 ? DOWN : null
+    const res = await post(createLobby, { ...body, attempt: A })
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ pending: true })
+    fault = null
+    expect((await (await post(createLobby, { ...body, attempt: A })).json()).leagueId).toBe(tables.leagues[0].id)
+    expect(tables.drafts).toHaveLength(1)
+  })
+
+  it('never makes a second room while the first request can still run; it says so after 20 s', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    await post(createLobby, { ...body, attempt: A })
+    const [league] = tables.leagues.splice(0)
+    vi.useFakeTimers()
+    try {
+      tables.drafts[0].created_at = new Date(Date.now() - 15_000).toISOString()
+      const copy = post(createLobby, { ...body, attempt: A })
+      await vi.advanceTimersByTimeAsync(21_000)
+      expect(await (await copy).json()).toMatchObject({ pending: true })
+      expect(tables.drafts).toHaveLength(1)
+      tables.leagues.push(league)
+      expect((await (await post(createLobby, { ...body, attempt: A })).json()).leagueId).toBe(league.id)
+      expect(maxDuration).toBe(30)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('tells attempts apart by their token, however alike and however late', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    const first = await (await post(createLobby, { ...body, attempt: A })).json()
+    expect(await (await post(createLobby, { ...body, attempt: B })).json()).not.toEqual(first)
+    expect(tables.drafts).toHaveLength(2)
+    Object.assign(tables.drafts[0], { created_at: new Date(Date.now() - 3_600_000).toISOString(), status: 'active' })
+    expect(await (await post(createLobby, { ...body, attempt: A })).json()).toEqual(first)
+    for (const attempt of ['x', 7, {}]) expect((await post(createLobby, { ...body, attempt })).status).toBe(400)
+  })
+
   it('a copy that fails never removes the tournament the other one made', async () => {
     tables = { drafts: [], teams: [], leagues: [] }
     fault = (t, op, nth) => t === 'drafts' && op === 'insert' && nth === 2 ? DOWN : null
@@ -615,7 +664,7 @@ describe('/api/tournament/create', () => {
     expect((await post(createLobby, body)).status).toBe(500)
     expect(tables.drafts).toHaveLength(1)
     fault = null
-    tables.drafts[0].created_at = new Date(Date.now() - 20_000).toISOString() // younger: it may still be in the making
+    tables.drafts[0].created_at = new Date(Date.now() - 41_000).toISOString() // younger: it may still be in the making
     const res = await post(createLobby, body)
     expect(res.status).toBe(200)
     expect((await res.json()).leagueId).toBe(tables.leagues[0].id)

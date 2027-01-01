@@ -14,7 +14,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
-import { createRequestKey, createRoomOnce } from '@/lib/room-create'
+import { createRequest, createRoomOnce, readFinished, stillCreating, type Finished } from '@/lib/room-create'
 import { DEFAULT_FORMAT } from '@/lib/formats'
 import { getServerFormatPool, getServerSpeciesResolver, type ServerCatalogueEntry, type ServerFormatPool } from '@/lib/server-format-pool'
 import { checkDraftFeasibility } from '@/lib/draft-feasibility'
@@ -30,6 +30,9 @@ import type { Database } from '@/lib/supabase'
 import type { TierDefinition } from '@/types'
 
 const log = createLogger('api/draft/create')
+
+/** With ABANDONED_MS in room-create: a room this old and unfinished has no request working on it any more. */
+export const maxDuration = 30
 
 export const POST = guarded('api/draft/create', async (request: NextRequest) => {
   // 1. Authenticate via Clerk
@@ -61,7 +64,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error }, { status: 400 })
   }
-  const body = parsed.data
+  const { attempt, ...body } = parsed.data
 
   const hostNameCheck = validateName(body.hostName, { fieldLabel: 'Host name', maxLength: 50 })
   if (!hostNameCheck.ok) {
@@ -221,7 +224,18 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     }
   }
 
-  const createKey = createRequestKey(userId, body)
+  const thisRequest = createRequest(userId, attempt, body)
+  const finished: Finished<
+    { room_code: string; participants: { user_id: string; team_id: string | null }[] },
+    { roomCode: string; draftId: string; draftUuid: string; teamId: string }
+  > = {
+    columns: 'room_code, participants(user_id, team_id)',
+    // The host is seated last, so a room without them is not finished.
+    answer: (made) => {
+      const teamId = made.participants.find((p) => p.user_id === userId)?.team_id
+      return teamId ? { roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId } : null
+    },
+  }
 
   // 5. Optional: insert custom_formats row first (FK target for drafts)
   let customFormatId: string | null = null
@@ -279,7 +293,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
       teraCaptains,
       formePricing,
       complexBans,
-      createKey,
+      createKey: thisRequest.key,
     },
   }
 
@@ -289,18 +303,12 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
   if (body.password) draftInsert.has_password = true
   if (customFormatId) draftInsert.custom_format_id = customFormatId
 
-  const created = await createRoomOnce<
-    { room_code: string; participants: { user_id: string; team_id: string | null }[] },
-    { roomCode: string; draftId: string; draftUuid: string; teamId: string }
-  >(supabase, createKey, { ...draftInsert, host_id: userId }, 'room_code, participants(user_id, team_id)', (made) => {
-    // The host is seated last, so a room without them is not finished.
-    const teamId = made.participants.find((p) => p.user_id === userId)?.team_id
-    return teamId ? { roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId } : null
-  })
+  const created = await createRoomOnce(supabase, thisRequest, { ...draftInsert, host_id: userId }, finished)
   if (!('room' in created)) {
     // This request's own copy of the pool; an earlier room keeps the one it was made with.
     if (customFormatId) await supabase.from('custom_formats').delete().eq('id', customFormatId)
     if ('made' in created) return NextResponse.json(created.made)
+    if ('pending' in created) return stillCreating()
     log.error('drafts insert failed', created.error)
     return NextResponse.json(
       { error: 'Failed to create draft' },
@@ -372,7 +380,11 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     })
 
   if (pErr) {
-    log.error('participants insert failed; rolling back', pErr)
+    log.error('participants insert failed', pErr)
+    const check = await readFinished(supabase, draftId, finished)
+    // Nobody knows whether the host is seated: keep the room, a retry finds out.
+    if ('error' in check) return stillCreating()
+    if (check.made) return NextResponse.json(check.made)
     await supabase.from('teams').delete().eq('id', teamId)
     await rollbackDraft()
     return NextResponse.json(

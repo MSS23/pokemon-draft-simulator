@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLate } from '@/hooks/useLate'
 import { analytics } from '@/lib/analytics'
+import { attemptDone, attemptToken } from '@/lib/create-attempt'
 import { validateDiscordWebhookUrl } from '@/lib/discord-webhook'
 import { grantDraftAccess } from '@/lib/draft-access'
 import { checkDraftFeasibility } from '@/lib/draft-feasibility'
@@ -107,12 +108,15 @@ const onDiscordSave = (changed: () => void) => {
   return () => { discordListeners.delete(changed) }
 }
 
-async function requestRoom(sent: WizardState, budget: number): Promise<Room> {
+async function requestRoom(owner: string, sent: WizardState, budget: number): Promise<Room> {
+  const request = wizardRequest(sent, budget)
+  const attempt = attemptToken(owner, 'start-league', request)
   const res = await fetch('/api/draft/create', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(wizardRequest(sent, budget)),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request, attempt }),
   })
   const body = await res.json().catch(() => ({})) as { roomCode?: string; draftUuid?: string; error?: string }
   if (!res.ok || !body.roomCode || !body.draftUuid) throw new Error(body.error || CREATE_FAILED)
+  attemptDone(owner, 'start-league', attempt)
   return { code: body.roomCode, draftId: body.draftUuid }
 }
 
@@ -286,7 +290,7 @@ function Wizard({ signedIn }: { signedIn: boolean | null }) {
     const setup = rosterProblem ?? setupProblem
     if (setup) return setError(`${setup.replace(/\.?$/, '.')} Go back to Draft to change it.`)
     if (webhookProblem) return setError(webhookProblem)
-    creation = { owner: userId!, sent: state, room: requestRoom(state, budget), follower: null }
+    creation = { owner: userId!, sent: state, room: requestRoom(userId!, state, budget), follower: null }
     void follow(creation)
   }
 

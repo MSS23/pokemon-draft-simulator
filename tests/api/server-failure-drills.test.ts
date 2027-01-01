@@ -199,6 +199,28 @@ describe('draft create, half finished or retried', () => {
     expect(queries.find((q) => q.table === 'custom_formats' && q.verb === 'delete')?.calls).toContainEqual(['eq', ['id', 'custom_formats-1']])
   })
 
+  it('keeps a room whose host was seated although the answer was lost, and answers with it', async () => {
+    answer = (q) => q.table === 'participants' && q.verb === 'insert' ? { error: { message: 'TimeoutError', code: '' } }
+      : q.table === 'drafts' && q.verb === 'select' && q.calls.some(([, [column]]) => column === 'id') ? { data: [made([host])] } : ok(q)
+    const res = await routes['draft create']()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ draftUuid: 'd1', teamId: 't1' })
+    expect(queries.some((q) => q.verb === 'delete')).toBe(false)
+  })
+
+  it('removes nothing when it cannot tell whether the host was seated', async () => {
+    answer = (q) => (q.table === 'participants' && q.verb === 'insert') || (q.table === 'drafts' && q.verb === 'select' && q.calls.some(([, [column]]) => column === 'id')) ? DOWN : ok(q)
+    const res = await routes['draft create']()
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ pending: true })
+    expect(queries.some((q) => q.verb === 'delete')).toBe(false)
+  })
+
+  it('refuses an attempt token that is not one', async () => {
+    answer = ok
+    expect((await createDraft(req('/api/draft/create', 'POST', payload({ attempt: 'x' })))).status).toBe(400)
+  })
+
   it('answers a repeated request with the room the first one made', async () => {
     answer = (q) => q.table === 'drafts' && q.verb === 'select'
       ? { data: [made([host])] } : ok(q)
@@ -209,7 +231,7 @@ describe('draft create, half finished or retried', () => {
   })
 
   it('does not reuse a room whose host was never seated', async () => {
-    answer = (q) => q.table === 'drafts' && q.verb === 'select' ? { data: [made([], 20_000)] } : ok(q)
+    answer = (q) => q.table === 'drafts' && q.verb === 'select' ? { data: [made([], 41_000)] } : ok(q)
     expect((await (await routes['draft create']()).json()).draftUuid).toBe('drafts-1')
   })
 

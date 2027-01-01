@@ -1,22 +1,56 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/lib/supabase'
+import { NextResponse } from 'next/server'
 import { generateRoomCode } from '@/lib/room-utils'
 
-/** A host who sends exactly the same setup again within this time gets the room the first request made. */
+/** Without an attempt token (a tab opened before there were any), the same setup again within this time is a retry. */
 const RETRY_WINDOW_MS = 2 * 60_000
-/** A room still unfinished after this long belongs to a request that died, and the host gets a new one. */
-const FINISH_MS = 15_000
+/**
+ * A room still unfinished after this long belongs to a request that died, and the host gets a new one. Both create
+ * routes have `maxDuration = 30`, so no request is still running then; the rest is for a statement it left behind.
+ */
+const ABANDONED_MS = 40_000
+/** How long a copy of a request waits for the room before it answers "still being created". */
+const WAIT_MS = 20_000
 
 interface RoomRow { id: string; created_at: string; status: string; deleted_at: string | null }
 type DbError = { message?: string; code?: string } | null
 
+/** The browser's token for one attempt to create a room (src/lib/create-attempt.ts). */
+export const ATTEMPT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** One create request and its retries. `key` is stored in `settings.createKey`; `hasToken` = a retry is known for sure, however late. */
+export interface CreateRequest { key: string; hasToken: boolean }
+
 /**
- * Names one create request; stored in `settings.createKey`. Keyed (HMAC), because settings are readable in the
- * room and the body can hold the password.
+ * Names the request by its attempt token, or by its body when it has none. Keyed (HMAC), because settings are
+ * readable in the room and the body can hold the password.
  */
-export const createRequestKey = (userId: string, body: unknown) =>
-  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').update(JSON.stringify([userId, body])).digest('hex')
+export const createRequest = (userId: string, attempt: string | null | undefined, body: unknown): CreateRequest => ({
+  key: createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').update(JSON.stringify([userId, attempt ? { attempt } : body])).digest('hex'),
+  hasToken: !!attempt,
+})
+
+/** For a request that cannot know yet whether its room gets finished. Sent again with the same token, it finds out. */
+export const stillCreating = () => NextResponse.json(
+  { error: 'Your room is still being created. Wait a few seconds, then try again.', pending: true },
+  { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
+)
+
+/** How a route recognises a finished room: the columns to read, and the answer for it, or null without the row the route writes last. */
+export interface Finished<Row, Made> { columns: string; answer: (room: Row & RoomRow) => Made | null }
+
+/**
+ * Whether this room is finished after all. Ask before a rollback: when the last insert fails, only its answer may be
+ * lost, and a copy of the request may already have answered with the room.
+ */
+export async function readFinished<Row, Made>(db: SupabaseClient<Database>, id: string, finished: Finished<Row, Made>): Promise<{ made: Made | null } | { error: DbError }> {
+  const { data, error } = await db.from('drafts').select(`id, created_at, status, deleted_at, ${finished.columns}`).eq('id', id).limit(1)
+  if (error) return { error }
+  const room = (data as unknown as (Row & RoomRow)[] | null)?.[0]
+  return { made: room ? finished.answer(room) : null }
+}
 
 /** Keyed with the secret: `createKey` can be read in the room, and nobody may work out the id of a later private room from it. */
 function roomId(createKey: string, previousId = ''): string {
@@ -28,42 +62,42 @@ function roomId(createKey: string, previousId = ''): string {
  * Inserts the draft row under a free room code (stored in lower case, returned in upper case), once per create request.
  * The browser may send a request again because it lost the answer, or twice at the same moment. Copies in flight
  * together work out the same row id, so the primary key lets one insert through; the others wait for that room and
- * answer with it (`made`). `finished` gives the answer for a room that has the row its route writes last, else null.
- * shortcut: a first request that needs over FINISH_MS still gets a second room next to it.
+ * answer with it (`made`), or say after a while that it is still being created (`pending`).
  */
 export async function createRoomOnce<Row, Made>(
   db: SupabaseClient<Database>,
-  createKey: string,
+  request: CreateRequest,
   draft: Omit<Database['public']['Tables']['drafts']['Insert'], 'room_code'> & { host_id: string },
-  columns: string,
-  finished: (room: Row & RoomRow) => Made | null,
-): Promise<{ room: { id: string; roomCode: string } } | { made: Made } | { error: DbError }> {
+  finished: Finished<Row, Made>,
+): Promise<{ room: { id: string; roomCode: string } } | { made: Made } | { pending: true } | { error: DbError }> {
+  const giveUp = Date.now() + WAIT_MS
   let inserts = 0
   for (;;) {
     const { data, error: readError } = await db
       .from('drafts')
-      .select(`id, created_at, status, deleted_at, ${columns}`)
+      .select(`id, created_at, status, deleted_at, ${finished.columns}`)
       .eq('host_id', draft.host_id)
-      .eq('settings->>createKey', createKey)
+      .eq('settings->>createKey', request.key)
       .order('created_at', { ascending: false })
       .limit(5)
     if (readError) return { error: readError }
     // Generated types lack the relations of drafts (same cast as the join route).
     const rooms = (data ?? []) as unknown as (Row & RoomRow)[]
     const age = (room: RoomRow) => Date.now() - Date.parse(room.created_at)
-    const recent = rooms.filter((room) => room.status === 'setup' && !room.deleted_at && age(room) < RETRY_WINDOW_MS)
-    for (const room of recent) {
-      const made = finished(room)
+    const mine = rooms.filter((room) => !room.deleted_at && room.status !== 'deleted' && (request.hasToken || (room.status === 'setup' && age(room) < RETRY_WINDOW_MS)))
+    for (const room of mine) {
+      const made = finished.answer(room)
       if (made !== null) return { made }
     }
-    if (recent.some((room) => age(room) < FINISH_MS)) {
+    if (mine.some((room) => age(room) < ABANDONED_MS)) {
+      if (Date.now() >= giveUp) return { pending: true }
       await new Promise((resolve) => setTimeout(resolve, 300))
       continue
     }
 
     inserts += 1
     // The last try takes any id, in case the computed one belongs to a row this read cannot find.
-    const id = inserts < 5 ? roomId(createKey, rooms[0]?.id) : randomUUID()
+    const id = inserts < 5 ? roomId(request.key, rooms[0]?.id) : randomUUID()
     const roomCode = generateRoomCode()
     const room_code = roomCode.toLowerCase()
     const { data: saved, error } = await db.from('drafts').insert({ ...draft, id, room_code }).select('id').single()

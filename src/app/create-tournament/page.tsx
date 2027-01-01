@@ -14,6 +14,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { DEFAULT_FORMAT, OFFERED_FORMATS, getFormatById } from '@/lib/formats'
 import { notify } from '@/lib/notifications'
 import { friendlyError } from '@/lib/friendly-error'
+import { attemptDone, attemptToken } from '@/lib/create-attempt'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
 import {
@@ -64,29 +65,26 @@ export default function CreateTournamentPage() {
       const displayName = user.user_metadata?.display_name || user.email?.split('@')[0] || 'Host'
       // Server-side route: bypasses RLS via service role key + Clerk auth(),
       // matching the /api/draft/create flow.
+      const request = { name: name.trim(), formatId, tournamentType, matchFormat, hostName: displayName }
+      const attempt = attemptToken(user.id, 'create-tournament', request)
       const res = await fetch('/api/tournament/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          formatId,
-          tournamentType,
-          matchFormat,
-          hostName: displayName,
-        }),
+        body: JSON.stringify({ ...request, attempt }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
+        if (data.pending) { notify.info('Almost there', data.error); setIsCreating(false); return }
         throw new Error(data.error || `Tournament creation failed (HTTP ${res.status})`)
       }
       const { leagueId, roomCode } = (await res.json()) as { leagueId: string; roomCode: string }
+      attemptDone(user.id, 'create-tournament', attempt)
       notify.success('Tournament Created!', `Room code: ${roomCode}`)
       router.push(`/tournament/${leagueId}`)
     } catch (err) {
       log.error('Failed to create tournament:', err)
       notify.error('Failed', friendlyError(err, 'Could not create tournament'))
-    } finally {
-      setIsCreating(false)
+      setIsCreating(false) // not after a success: a second tap while the page opens would make another tournament
     }
   }, [user, name, formatId, tournamentType, matchFormat, router])
 

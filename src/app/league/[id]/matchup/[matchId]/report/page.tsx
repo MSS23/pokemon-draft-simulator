@@ -10,7 +10,7 @@ import { LoadingScreen } from '@/components/ui/loading-states'
 import { HQCard, SectionHeader, StatusPill } from '@/components/team-hq/ui'
 import { VodPanel } from '@/components/league/report/VodPanel'
 import { useVodBook } from '@/components/prep/useVodBook'
-import { MatchReportWorkspace, reportForm, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
+import { MatchReportWorkspace, type MatchPlatform } from '@/components/league/report/MatchReportWorkspace'
 import { useAuth } from '@/contexts/AuthContext'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { matchFacts, matchSeries } from '@/lib/league-schedule-view'
@@ -28,6 +28,7 @@ import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { supabase } from '@/lib/supabase'
 import { saveUnsent } from '@/lib/unsent-input'
+import { reportForm } from '@/lib/unsent-report'
 import { createLogger } from '@/lib/logger'
 import type { ExtendedLeagueSettings, Match, Pick as DraftPick, Team } from '@/types'
 
@@ -62,6 +63,9 @@ interface Loaded {
 const parseNotes = (raw: string | null): Loaded['notes'] => {
   try { return raw ? JSON.parse(raw) : {} } catch { return {} }
 }
+
+/** Tells two submissions of one side apart; null = none sent. */
+const sentAt = (sub: Submission | undefined): string | null => (sub ? sub.submittedAt ?? 'unknown' : null)
 
 /** Per-game winners and KO tallies in the shape the score and stats code takes. */
 function seriesFromReport(games: Pick<ReportGame, 'gameNumber' | 'winner'>[] | SubmittedReport['games'], homeId: string, awayId: string): GameResultInput[] {
@@ -179,10 +183,18 @@ export default function MatchReportPage() {
     }
   }
 
-  const submit = async (games: ReportGame[]) => {
-    const side = mySide ?? 'home'
+  const side = mySide ?? 'home'
+  const submit = async (games: ReportGame[], onSent: () => void) => {
     setSubmitting(true)
     try {
+      // Another device or tab may have sent this side's result since the page was loaded; never replace it unseen.
+      const { data: now, error: nowError } = await supabase!.from('matches').select('notes').eq('id', matchId).single()
+      if (nowError) throw nowError
+      if (sentAt(parseNotes(now.notes).submissions?.[side]) !== sentAt(subs[side])) {
+        notify.warning('Not sent: there is a newer result', 'It was sent for your side since you opened this page. Check it above. Send yours again only if it should replace it.')
+        await load()
+        return
+      }
       const report = buildSubmittedReport(games, rosters)
       const series = seriesFromReport(games, home.id, away.id)
       const hasRosters = picks.length > 0
@@ -199,7 +211,7 @@ export default function MatchReportPage() {
         replayUrls,
         { games: report.games, gameKOs: report.gameKOs, warnings },
       )
-      saveUnsent(user?.id, reportForm(matchId), null)
+      onSent()
       if (status === 'confirmed') {
         await recordStats(series, report.gameKOs, winnerTeamId)
         notify.success('Result confirmed', 'Standings are updated.')
@@ -341,7 +353,7 @@ export default function MatchReportPage() {
         <h2 className="sr-only">Games</h2>
         <MatchReportWorkspace
           key={`${user?.id}:${matchId}`}
-          unsent={user ? { userId: user.id, matchId } : undefined}
+          unsent={user ? { userId: user.id, matchId, base: sentAt(subs[side]) } : undefined}
           vods={vods}
           names={names}
           rosters={rosters}
@@ -351,7 +363,7 @@ export default function MatchReportPage() {
           koRules={settings.koRules}
           submitting={submitting}
           playoffBestOf={data.playoffBestOf}
-          onSubmit={games => void submit(games)}
+          onSubmit={(games, onSent) => void submit(games, onSent)}
         />
         </>
       )}

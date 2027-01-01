@@ -7,6 +7,7 @@ import { CreateDraft } from '@/app/create-draft/CreateDraft'
 import { readSetup } from '@/app/create-draft/saved-setup'
 import { DEFAULT_LEAGUE_RULES } from '@/app/create-draft/league-rules'
 import { DEFAULT_TIER_CONFIG } from '@/lib/tier-utils'
+import { USAGE_PRICING_TEMPLATES } from '@/lib/usage-pricing-templates'
 
 const auth = vi.hoisted(() => ({ user: null as null | object, loading: true }))
 const nav = vi.hoisted(() => ({ query: '', push: vi.fn() }))
@@ -37,7 +38,7 @@ const fillIn = async () => {
   await userEvent.type(screen.getByLabelText('Password (optional)'), 'hunter2')
 }
 
-beforeEach(() => { localStorage.clear(); nav.query = ''; signIn('ash'); vi.stubGlobal('scrollTo', vi.fn()) })
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); nav.push.mockClear(); nav.query = ''; signIn('ash'); vi.stubGlobal('scrollTo', vi.fn()) })
 
 it('comes back after a reload, without the password and before Clerk answers', async () => {
   const first = render(page('ash'))
@@ -98,6 +99,41 @@ it('is kept when creating fails and removed once the room is made', async () => 
   expect(saved()).toBeNull()
 })
 
+it('a success that comes late leaves what another tab has typed since', async () => {
+  let answer = (_: Response) => {}
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { answer = r })))
+  render(page('ash'))
+  await fillIn()
+  await click('Create Draft Room')
+  const other = saved()!.replace('Indigo', 'Johto')
+  localStorage.setItem('unsent:ash:create-draft', other)
+  await act(async () => answer(new Response('{"roomCode":"ABC123"}')))
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/draft/abc123?isHost=true'))
+  expect(saved()).toBe(other)
+})
+
+it('sends one token per attempt: kept for a retry, new after a change, and no second tap after a success', async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"error":"Your room is still being created. Wait a few seconds, then try again.","pending":true}', { status: 503 }))
+  vi.stubGlobal('fetch', fetch)
+  const tokens = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body as string).attempt as string)
+  const create = async (times: number) => { await click('Create Draft Room'); await waitFor(() => expect(fetch).toHaveBeenCalledTimes(times)); await waitFor(() => expect(screen.getByRole('button', { name: 'Create Draft Room' })).toBeEnabled()) }
+  render(page('ash'))
+  await fillIn()
+  await create(1)
+  await create(2)
+  await userEvent.type(screen.getByLabelText('Password (optional)'), '!')
+  await create(3)
+  const [first, second, third] = tokens()
+  expect(first).toMatch(/^[0-9a-f-]{36}$/)
+  expect(second).toBe(first)
+  expect(third).not.toBe(first)
+  expect(JSON.stringify(Object.values(sessionStorage)) + sessionStorage.getItem('create-attempt:ash:create-draft')).not.toContain('hunter2')
+  fetch.mockImplementation(async () => new Response('{"roomCode":"ABC123"}'))
+  await click('Create Draft Room')
+  await waitFor(() => expect(nav.push).toHaveBeenCalled())
+  expect(screen.getByRole('button', { name: 'Creating...' })).toBeDisabled()
+})
+
 it('offers a reload on the last step when Clerk never answers', async () => {
   render(page('ash'))
   await fillIn()
@@ -112,7 +148,7 @@ it('offers a reload on the last step when Clerk never answers', async () => {
   } finally { vi.useRealTimers() }
 })
 
-const initial = { formatId: 'vgc-reg-md', teamName: '', isPublic: false, password: '' }
+const initial = { formatId: 'vgc-reg-md', teamName: '', isPublic: false, password: '', useCustomFormat: false }
 it('a damaged or older save never breaks the form', () => {
   for (const raw of [null, 'x', 7]) expect(readSetup(raw, initial, null)).toBeNull()
   const read = readSetup({ step: 9, formData: { teamName: 5, formatId: 'gone', isPublic: 'yes', password: 'p' }, tierConfig: 'x', customPricing: { a: 'b' }, selectedTemplateId: 'gone', leagueRules: { priceCaps: [null, { minCost: '3' }], power: 4 } }, initial, null)!
@@ -126,4 +162,15 @@ it('a link with another format wins over the saved one, a reload of the same lin
   const asked = { ...initial, formatId: 'vgc-reg-mc' }
   expect(readSetup(raw, asked, 'vgc-reg-mc')!.formData.formatId).toBe('vgc-reg-mb')
   expect(readSetup({ ...raw, formatParam: null }, asked, 'vgc-reg-mc')!.formData.formatId).toBe('vgc-reg-mc')
+})
+
+it('a link with another format drops the saved custom pool, its tiers and its template', () => {
+  const raw = {
+    formatParam: null, formData: { ...initial, useCustomFormat: true }, customPricing: { pikachu: 9 }, selectedTemplateId: USAGE_PRICING_TEMPLATES[0].id,
+    tierConfig: [{ ...DEFAULT_TIER_CONFIG[0], label: 'From the pool' }],
+  }
+  expect(readSetup(raw, initial, null)).toMatchObject({ customPricing: { pikachu: 9 }, selectedTemplateId: USAGE_PRICING_TEMPLATES[0].id, formData: { useCustomFormat: true } })
+  expect(readSetup(raw, { ...initial, formatId: 'vgc-reg-mc' }, 'vgc-reg-mc')).toMatchObject({
+    customPricing: null, selectedTemplateId: null, tierConfig: DEFAULT_TIER_CONFIG, formData: { useCustomFormat: false, formatId: 'vgc-reg-mc' },
+  })
 })

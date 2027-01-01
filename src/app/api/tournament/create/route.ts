@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
-import { createRequestKey, createRoomOnce } from '@/lib/room-create'
+import { ATTEMPT_RE, createRequest, createRoomOnce, readFinished, stillCreating, type Finished } from '@/lib/room-create'
 import { guarded } from '@/lib/api-guard'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
@@ -23,7 +23,12 @@ interface CreateTournamentBody {
   tournamentType: 'single-elimination' | 'double-elimination'
   matchFormat: 'best_of_1' | 'best_of_3'
   hostName: string
+  /** The browser's token for this attempt; absent from tabs opened before there was one. */
+  attempt?: string | null
 }
+
+/** With ABANDONED_MS in room-create: a room this old and unfinished has no request working on it any more. */
+export const maxDuration = 30
 
 export const POST = guarded('api/tournament/create', async (request: NextRequest) => {
   // 1. Authenticate via Clerk
@@ -45,13 +50,17 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
   }
 
   // 3. Parse + validate
-  let body: CreateTournamentBody
+  let sent: CreateTournamentBody
   try {
-    body = (await request.json()) as CreateTournamentBody
+    sent = (await request.json()) as CreateTournamentBody
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
-  if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  if (!sent || typeof sent !== 'object') return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  const { attempt, ...body } = sent
+  if (attempt != null && !(typeof attempt === 'string' && ATTEMPT_RE.test(attempt))) {
+    return NextResponse.json({ error: 'Invalid attempt' }, { status: 400 })
+  }
 
   const nameCheck = validateName(body.name, { fieldLabel: 'Tournament name', maxLength: 60 })
   if (!nameCheck.ok) return NextResponse.json({ error: nameCheck.reason }, { status: 400 })
@@ -72,8 +81,13 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
   }
 
   // 4. Placeholder draft row, or the tournament an earlier copy of this request made
-  const createKey = createRequestKey(userId, body)
-  const created = await createRoomOnce<{ room_code: string; leagues: { id: string }[] }, { leagueId: string; roomCode: string }>(supabase, createKey, {
+  const thisRequest = createRequest(userId, attempt, body)
+  const finished: Finished<{ room_code: string; leagues: { id: string }[] }, { leagueId: string; roomCode: string }> = {
+    columns: 'room_code, leagues(id)',
+    // The league row is written last, so a room without one is not finished.
+    answer: (made) => made.leagues.length > 0 ? { leagueId: made.leagues[0].id, roomCode: made.room_code.toUpperCase() } : null,
+  }
+  const created = await createRoomOnce(supabase, thisRequest, {
     name: body.name,
     host_id: userId,
     format: 'snake',
@@ -87,12 +101,12 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
       tournamentOnly: true,
       // submit_team_sheet only writes into an existing teamSheets object
       teamSheets: {},
-      createKey,
+      createKey: thisRequest.key,
     },
-  // The league row is written last, so a room without one is not finished.
-  }, 'room_code, leagues(id)', (made) => made.leagues.length > 0 ? { leagueId: made.leagues[0].id, roomCode: made.room_code.toUpperCase() } : null)
+  }, finished)
 
   if ('made' in created) return NextResponse.json(created.made)
+  if ('pending' in created) return stillCreating()
   if ('error' in created) {
     log.error('drafts insert failed', created.error)
     return NextResponse.json(
@@ -148,7 +162,11 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
     .single()
 
   if (leagueErr || !leagueRow) {
-    log.error('leagues insert failed; rolling back', leagueErr)
+    log.error('leagues insert failed', leagueErr)
+    const check = await readFinished(supabase, draftId, finished)
+    // Nobody knows whether the league is there: keep the room, a retry finds out.
+    if ('error' in check) return stillCreating()
+    if (check.made) return NextResponse.json(check.made)
     await rollback()
     return NextResponse.json(
       { error: 'Could not create the tournament. Try again.' },

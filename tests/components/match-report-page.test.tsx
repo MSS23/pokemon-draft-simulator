@@ -8,6 +8,7 @@ const teams = [{ id: 't1', name: 'Kanto', ownerId: 'user_1' }, { id: 't2', name:
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'L', matchId: 'm1' }) }))
 const viewer = vi.hoisted(() => ({ user: { id: 'user_c' } as { id: string } | null }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => viewer }))
+const onSent = vi.hoisted(() => vi.fn())
 const submitMatchResult = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', () => ({
   supabase: {
@@ -22,8 +23,7 @@ vi.mock('@/lib/league-service', () => ({
   LeagueService: { submitMatchResult, getLeague: async () => ({ id: 'L', name: 'Rage', settings: {}, teams }), addGameWins: async (rows: unknown[]) => rows, isLeagueCommissioner: async () => true, getPlayoffState: async () => playoff.current }, mapTeamRowFull: vi.fn(),
 }))
 vi.mock('@/components/league/report/MatchReportWorkspace', () => ({
-  reportForm: (id: string) => `report:${id}`,
-  MatchReportWorkspace: (p: { playoffBestOf?: number; onSubmit: (games: object[]) => void }) => <><p>series {p.playoffBestOf ?? 'free'}</p><button onClick={() => p.onSubmit([])}>Send</button></>,
+  MatchReportWorkspace: (p: { playoffBestOf?: number; onSubmit: (games: object[], onSent: () => void) => void }) => <><p>series {p.playoffBestOf ?? 'free'}</p><button onClick={() => p.onSubmit([], onSent)}>Send</button></>,
 }))
 
 import MatchReportPage from '@/app/league/[id]/matchup/[matchId]/report/page'
@@ -51,21 +51,31 @@ it.each(['confirmed', 'disputed'])('asks for nothing once the match is completed
   expect(screen.queryByRole('button', { name: /^Approve/ })).toBeNull()
 })
 
-it('drops the unsent report once it is sent or the match is over, and keeps it when sending fails', async () => {
-  const key = 'unsent:user_c:report:m1'
-  localStorage.setItem(key, '{}')
+it('tells the form that its report has arrived only when it has, and drops the save of a finished match', async () => {
   submitMatchResult.mockRejectedValueOnce(new Error('down'))
   await show('scheduled', {})
   fireEvent.click(screen.getByText('Send'))
   await waitFor(() => expect(submitMatchResult).toHaveBeenCalledTimes(1))
-  expect(localStorage.getItem(key)).toBe('{}')
+  expect(onSent).not.toHaveBeenCalled()
   submitMatchResult.mockResolvedValue({ status: 'pending' })
-  fireEvent.click(screen.getByText('Send'))
-  await waitFor(() => expect(localStorage.getItem(key)).toBeNull())
+  await waitFor(() => { fireEvent.click(screen.getByText('Send')); expect(onSent).toHaveBeenCalled() })
   cleanup()
+  const key = 'unsent:user_c:report:m1'
   localStorage.setItem(key, '{}')
   await show('completed', {})
   await waitFor(() => expect(localStorage.getItem(key)).toBeNull())
+})
+
+it('does not send over a newer result of the same side, shows it, and sends when asked again', async () => {
+  submitMatchResult.mockResolvedValue({ status: 'pending' })
+  await show('scheduled', {})
+  const newer = { ...sent('t1'), homeScore: 6, submittedAt: '2027-01-01T10:00:00Z' }
+  row.current = { ...row.current, notes: JSON.stringify({ submissions: { home: newer } }) } // another device
+  fireEvent.click(screen.getByText('Send'))
+  expect(await screen.findByText(/Kanto 6–3 Johto/)).toBeInTheDocument()
+  expect(submitMatchResult).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Send'))
+  await waitFor(() => expect(submitMatchResult).toHaveBeenCalledTimes(1))
 })
 
 it('gives a signed-out coach a way in that comes back here', async () => {

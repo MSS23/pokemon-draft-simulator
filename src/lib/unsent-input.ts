@@ -10,13 +10,21 @@ export function readUnsent(userId: string | null | undefined, form: string): unk
   try { return JSON.parse(localStorage.getItem(unsentKey(userId, form)) ?? 'null') } catch { return null }
 }
 
-/** `null` removes it: the input was sent or the user starts over. */
+/** `null` removes it: the user starts over, or there is nothing left to send. After sending, use clearSent. */
 export function saveUnsent(userId: string | null | undefined, form: string, input: object | null): void {
   if (!userId) return
   try {
     if (input) localStorage.setItem(unsentKey(userId, form), JSON.stringify(input))
     else localStorage.removeItem(unsentKey(userId, form))
   } catch { /* storage full or blocked: the form still works, a reload starts over */ }
+}
+
+/** `sent` has arrived: removes the save of exactly that. What was typed since, here or in another tab, stays. */
+export function clearSent(userId: string | null | undefined, form: string, sent: object): void {
+  if (!userId) return
+  try {
+    if (localStorage.getItem(unsentKey(userId, form)) === JSON.stringify(sent)) localStorage.removeItem(unsentKey(userId, form))
+  } catch { /* storage blocked: there is no save */ }
 }
 
 /** `saved` in the shape of `initial`: a part of another type (an older version, a damaged save) falls back to the initial one. */

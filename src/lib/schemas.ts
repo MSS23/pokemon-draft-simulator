@@ -53,6 +53,8 @@ export const analyzeTeamSchema = z.object({
  * cross-field context (pokemonPerTeam vs draftType, tier caps) stay in the route.
  */
 export const createDraftRequestSchema = z.object({
+  /** The browser's token for this attempt (src/lib/create-attempt.ts); absent from tabs opened before there was one. */
+  attempt: z.uuid().nullish(),
   name: z.string().max(100).nullish(),
   hostName: z.string(),
   teamName: z.string(),

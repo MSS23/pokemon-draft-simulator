@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { useState } from 'react'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { KOMatrix } from '@/components/league/report/KOMatrix'
 import { MatchReportWorkspace } from '@/components/league/report/MatchReportWorkspace'
 import { ShowdownReview } from '@/components/league/report/ShowdownReview'
@@ -106,7 +106,7 @@ describe('ShowdownReview', () => {
 describe('MatchReportWorkspace, a report that was not sent', () => {
   const key = 'unsent:ash:report:m1'
   const show = (over: object = {}) => render(
-    <MatchReportWorkspace names={names} rosters={rosters} bringSize={2} platform="switch" onSubmit={vi.fn()} unsent={{ userId: 'ash', matchId: 'm1' }} {...over} />)
+    <MatchReportWorkspace names={names} rosters={rosters} bringSize={2} platform="switch" onSubmit={vi.fn()} unsent={{ userId: 'ash', matchId: 'm1', base: null }} {...over} />)
   const fill = () => {
     const first = show()
     expect(localStorage.getItem(key)).toBeNull() // opening the page saves nothing
@@ -140,13 +140,68 @@ describe('MatchReportWorkspace, a report that was not sent', () => {
   })
 
   it.each([
-    ['another account', { unsent: { userId: 'brock', matchId: 'm1' } }],
-    ['another match', { unsent: { userId: 'ash', matchId: 'm2' } }],
+    ['another account', { unsent: { userId: 'brock', matchId: 'm1', base: null } }],
+    ['another match', { unsent: { userId: 'ash', matchId: 'm2', base: null } }],
     ['a roster that lost one of its Pokémon', { rosters: { ...rosters, home: [rosters.home[1]] } }],
   ])('is not shown for %s', (_, over) => {
     fill()
     show(over)
     expect(screen.queryByText('This is the report you did not send.')).toBeNull()
+  })
+
+  const OLD = /older report here/
+  const byHand = () => fireEvent.click(screen.getByRole('button', { name: /Enter it by hand/ }))
+
+  it('is not shown, and the coach is told, once a newer result was sent for this side', () => {
+    fill()
+    const view = show({ unsent: { userId: 'ash', matchId: 'm1', base: '2027-01-01T10:00:00Z' } })
+    expect(screen.getByText(OLD)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Enter it by hand/ })).toBeInTheDocument() // an empty report
+    byHand()
+    fireEvent.click(chip('Dragonite'))
+    expect(screen.queryByText(OLD)).toBeNull() // new input: nothing on the page deletes it as "old"
+    view.unmount()
+    show({ unsent: { userId: 'ash', matchId: 'm1', base: '2027-01-01T10:00:00Z' } })
+    expect(chip('Dragonite')).toHaveAttribute('aria-pressed', 'true')
+    expect(chip('Incineroar')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('a Pokémon traded to the other team is never credited to its old one', () => {
+    fill() // Incineroar, entered for the home team
+    show({ rosters: { home: [rosters.home[1]], away: [...rosters.away, rosters.home[0]] } })
+    expect(screen.getByText(/no longer fits this match/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete the old report' }))
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('once it has arrived only what was sent is cleared, and it is not saved again', () => {
+    let arrived = () => {}
+    const onSubmit = vi.fn((_: unknown, onSent: () => void) => { arrived = onSent })
+    const props = { onSubmit, unsent: { userId: 'ash', matchId: 'm1', base: null } }
+    const view = show(props)
+    const report = (base: string | null) => <MatchReportWorkspace names={names} rosters={rosters} bringSize={2} platform="switch" {...props} unsent={{ ...props.unsent, base }} />
+    byHand()
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Winner' })).getByRole('radio', { name: /Home Team/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit result' }))
+    const other = '{"games":"typed in another tab"}'
+    const mine = localStorage.getItem(key)!
+    localStorage.setItem(key, other)
+    act(() => arrived())
+    expect(localStorage.getItem(key)).toBe(other)
+    localStorage.setItem(key, mine)
+    act(() => arrived())
+    view.rerender(report('2027-01-01T10:00:00Z')) // the page reads the match again
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it.each([
+    ['winner', { winner: 'nobody' }], ['credit', { events: [{ victim: 'a1', victimTeam: 'away', killer: 'h1', credit: 'x' }] }],
+    ['side', { events: [{ victim: 'a1', victimTeam: 'north', credit: 'none' }] }], ['killer', { events: [{ victim: 'a1', victimTeam: 'away', killer: 'a2', credit: 'direct' }] }],
+    ['video', { youtube: { videoId: 'x', url: 'https://youtu.be/x' } }], ['counts', { quick: { h1: { k: 'many', d: 0 } } }],
+  ])('a save with an impossible %s opens an empty report', (_, part) => {
+    localStorage.setItem(key, JSON.stringify({ base: null, games: [{ report: { ...emptyGame(1), ...part } }] }))
+    show()
+    expect(screen.getByText(/no longer fits this match/)).toBeInTheDocument()
   })
 
   it('ignores a damaged save', () => {

@@ -59,7 +59,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { LoadingLine } from "@/components/team-hq/ui";
 import { useLate } from "@/hooks/useLate";
 import { HIDE_WHILE_RESTORING, setRestoring, SHOW_WHILE_RESTORING } from "@/lib/restoring";
-import { readUnsent, saveUnsent } from "@/lib/unsent-input";
+import { attemptDone, attemptToken } from "@/lib/create-attempt";
+import { clearSent, readUnsent, saveUnsent } from "@/lib/unsent-input";
 import { cn } from "@/lib/utils";
 import { CREATE_FORM, readSetup, type SavedSetup } from "./saved-setup";
 import { createLogger } from '@/lib/logger'
@@ -270,13 +271,13 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
     }
     setRestoring(false);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once; another account is another form (key in CreateDraft)
+  const unsent = useMemo<SavedSetup<typeof formData>>(() => ({
+    step, formatParam, tierConfig, customPricing, selectedTemplateId, leagueRules,
+    formData: { ...formData, password: "" }, hadPassword: passwordLost || !!formData.password,
+  }), [step, formatParam, formData, passwordLost, tierConfig, customPricing, selectedTemplateId, leagueRules]);
   useEffect(() => {
-    if (showTemplates) return;
-    saveUnsent(account, CREATE_FORM, {
-      step, formatParam, tierConfig, customPricing, selectedTemplateId, leagueRules,
-      formData: { ...formData, password: "" }, hadPassword: passwordLost || !!formData.password,
-    } satisfies SavedSetup<typeof formData>);
-  }, [account, showTemplates, step, formatParam, formData, passwordLost, tierConfig, customPricing, selectedTemplateId, leagueRules]);
+    if (!showTemplates) saveUnsent(account, CREATE_FORM, unsent);
+  }, [account, showTemplates, unsent]);
 
   const applyPresetTemplate = useCallback((preset: DraftTemplatePreset) => {
     setFormData((prev) => ({
@@ -540,49 +541,51 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
       // Server-side route: bypasses RLS via service role key + Clerk auth().
       // Keeps creation available even if the native Clerk → Supabase bridge
       // is temporarily unavailable or misconfigured.
+      const request = {
+        name: `${formData.userName}'s Draft`,
+        hostName: formData.userName,
+        teamName: formData.teamName,
+        settings: {
+          maxTeams: parseInt(formData.maxTeams),
+          draftType: formData.draftType as "tiered" | "points" | "auction",
+          timeLimit: parseInt(formData.timeLimit),
+          pokemonPerTeam: pokemonCount,
+          budgetPerTeam: parseInt(formData.budgetPerTeam),
+          formatId: customPricing ? "custom" : formData.formatId,
+          scoringSystem: formData.draftType === "tiered" ? "tiered" : "budget",
+          tierConfig: formData.draftType === "tiered" ? { tiers: tierConfig } : undefined,
+          createLeague: formData.createLeague,
+          splitIntoConferences: formData.splitIntoConferences,
+          leagueWeeks: parseInt(formData.leagueWeeks),
+          ...leagueRulesPayload(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction", !!customPricing),
+        },
+        isPublic: formData.isPublic,
+        description: formData.description || null,
+        tags: formData.tags
+          ? formData.tags.split(",").map((t) => t.trim()).filter(Boolean)
+          : null,
+        password: !formData.isPublic && formData.password ? formData.password : null,
+        customFormat: customPricing
+          ? {
+              name: `${formData.userName}'s Custom Format`,
+              description: formData.description || "Custom Pokemon pricing format",
+              pokemonPricing: customPricing,
+            }
+          : undefined,
+      };
+      const attempt = attemptToken(user.id, CREATE_FORM, request);
       const res = await fetch("/api/draft/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: `${formData.userName}'s Draft`,
-          hostName: formData.userName,
-          teamName: formData.teamName,
-          settings: {
-            maxTeams: parseInt(formData.maxTeams),
-            draftType: formData.draftType as "tiered" | "points" | "auction",
-            timeLimit: parseInt(formData.timeLimit),
-            pokemonPerTeam: pokemonCount,
-            budgetPerTeam: parseInt(formData.budgetPerTeam),
-            formatId: customPricing ? "custom" : formData.formatId,
-            scoringSystem: formData.draftType === "tiered" ? "tiered" : "budget",
-            tierConfig: formData.draftType === "tiered" ? { tiers: tierConfig } : undefined,
-            createLeague: formData.createLeague,
-            splitIntoConferences: formData.splitIntoConferences,
-            leagueWeeks: parseInt(formData.leagueWeeks),
-            ...leagueRulesPayload(leagueRules, parseInt(formData.timeLimit) || 0, formData.draftType === "auction", !!customPricing),
-          },
-          isPublic: formData.isPublic,
-          description: formData.description || null,
-          tags: formData.tags
-            ? formData.tags.split(",").map((t) => t.trim()).filter(Boolean)
-            : null,
-          password: !formData.isPublic && formData.password ? formData.password : null,
-          customFormat: customPricing
-            ? {
-                name: `${formData.userName}'s Custom Format`,
-                description: formData.description || "Custom Pokemon pricing format",
-                pokemonPricing: customPricing,
-              }
-            : undefined,
-        }),
+        body: JSON.stringify({ ...request, attempt }),
       });
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        if (data.pending) { notify.info("Almost there", data.error); setIsCreating(false); return; }
         throw new Error(data.error || `Draft creation failed (HTTP ${res.status})`);
       }
       const { roomCode } = (await res.json()) as { roomCode: string };
-      saveUnsent(account, CREATE_FORM, null);
 
       try {
         analytics.draftCreated({
@@ -596,6 +599,8 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
       const { grantDraftAccess } = await import("@/lib/draft-access");
       grantDraftAccess(roomCode, true);
       notify.success("Draft Created!", `Room ${roomCode} is ready for players`);
+      attemptDone(user.id, CREATE_FORM, attempt);
+      clearSent(account, CREATE_FORM, unsent);
       router.push(
         `/draft/${roomCode.toLowerCase()}?isHost=true`,
       );
@@ -605,8 +610,7 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
         "Failed to Create Draft",
         friendlyError(error, "Failed to create draft room. Please try again."),
       );
-    } finally {
-      setIsCreating(false);
+      setIsCreating(false); // not after a success: a second tap while the room opens would make another one
     }
   };
 
