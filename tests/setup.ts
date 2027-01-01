@@ -1,6 +1,9 @@
 import { afterEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
+
+// Lazy parts of a page load through import(), which takes over the default 1 s when all files run at once.
+configure({ asyncUtilTimeout: 5000 })
 
 // Cleanup after each test
 afterEach(() => {
