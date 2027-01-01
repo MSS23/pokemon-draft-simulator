@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { getFormatById } from '@/lib/formats'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import type { FormeRow } from '@/lib/league-rules/forme-pricing'
 import type { Pokemon } from '@/types'
 

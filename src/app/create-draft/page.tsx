@@ -3,7 +3,7 @@ import { restoringScript } from "@/lib/restoring";
 import { accountOnServer } from "@/lib/server-signed-in";
 import { unsentKey } from "@/lib/unsent-input";
 import { CreateDraft } from "./CreateDraft";
-import { CREATE_FORM } from "./saved-setup";
+import { CREATE_FORM } from "./form-name";
 
 export default async function CreateDraftPage() {
   const [account, requestHeaders] = await Promise.all([accountOnServer(), headers()]);

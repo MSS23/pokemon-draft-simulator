@@ -6,9 +6,6 @@ import { USAGE_PRICING_TEMPLATES } from '@/lib/usage-pricing-templates'
 import type { TierDefinition } from '@/types'
 import { DEFAULT_LEAGUE_RULES, type LeagueRulesState } from './league-rules'
 
-/** Name of the unsent create-draft form in `unsent-input`. */
-export const CREATE_FORM = 'create-draft'
-
 export interface SavedSetup<Form> {
   step: number
   /** ?format= of the page it was made on; another link later asks for its own format. */

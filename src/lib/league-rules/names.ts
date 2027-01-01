@@ -1,4 +1,4 @@
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import { formatPokemonName } from '@/utils/pokemon'
 
 /**

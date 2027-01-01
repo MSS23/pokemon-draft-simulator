@@ -1,7 +1,6 @@
 'use client'
 
 import { ClerkProvider } from '@clerk/nextjs'
-import { dark } from '@clerk/themes'
 import { useEffect, useState } from 'react'
 
 // Reads the `dark` class that ThemeProvider writes onto <html>. Using a
@@ -40,6 +39,33 @@ const sharedElements = {
   // on light). Bumped so the wordmark is legible without competing visually
   // with primary content.
   logoBox: 'opacity-80',
+}
+
+// `dark` of @clerk/themes written out: the package cannot be split, so importing it brings all five themes to every page.
+const dark = {
+  __type: 'prebuilt_appearance' as const,
+  name: 'dark',
+  variables: {
+    colorBackground: '#212126',
+    colorNeutral: 'white',
+    colorPrimary: '#ffffff',
+    colorPrimaryForeground: 'black',
+    colorForeground: 'white',
+    colorInputForeground: 'white',
+    colorInput: '#26262B',
+  },
+  elements: {
+    providerIcon__apple: { filter: 'invert(1)' },
+    providerIcon__github: { filter: 'invert(1)' },
+    providerIcon__okx_wallet: { filter: 'invert(1)' },
+    providerIcon__vercel: { filter: 'invert(1)' },
+    activeDeviceIcon: {
+      '--cl-chassis-bottom': '#d2d2d2',
+      '--cl-chassis-back': '#e6e6e6',
+      '--cl-chassis-screen': '#e6e6e6',
+      '--cl-screen': '#111111',
+    },
+  },
 }
 
 const darkAppearance = {

@@ -8,7 +8,7 @@
  * picked, so they are dropped. Used by /api/draft/create (settings.customPoolKeys
  * and the feasibility pool) and draft-tick (backfill + auto-pick candidates).
  */
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 
 /** Exact mirror of the SQL normaliser:
  *  regexp_replace(lower(replace(replace(x, '♀', 'f'), '♂', 'm')), '[^a-z0-9]+', '', 'g') */

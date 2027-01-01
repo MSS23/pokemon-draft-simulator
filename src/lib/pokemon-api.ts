@@ -3,7 +3,7 @@ import { getTypeColor, NO_GIF_IDS } from '@/utils/pokemon'
 import { getFormatById, DEFAULT_FORMAT } from '@/lib/formats'
 import { createFormatRulesEngine } from '@/domain/rules'
 import { createLogger } from '@/lib/logger'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import type { PrepData } from '@/lib/prep/types'
 import {
   buildPokemonNameIndex,

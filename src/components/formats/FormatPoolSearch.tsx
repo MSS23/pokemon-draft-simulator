@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import { getPokemonSpriteUrl } from '@/utils/pokemon'
 
 export interface PoolTier { cost: number; list: Array<{ id: string; name: string }> }

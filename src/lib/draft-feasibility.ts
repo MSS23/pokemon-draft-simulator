@@ -8,7 +8,7 @@
  * Checks are per team. They do not require every team to afford a distinct
  * cheapest set at the same time.
  */
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import { getPokemonTier } from '@/lib/tier-utils'
 import type { TierDefinition } from '@/types'
 import { costInCap, type PriceCap } from '@/lib/queue-validity'

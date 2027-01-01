@@ -15,7 +15,7 @@ import { useAuth } from "@/contexts/AuthContext";
 // Its own chunk: signed-out visitors never see the form.
 const CreateDraftForm = dynamic(() => import("./CreateDraftForm").then((m) => m.CreateDraftForm, (error) => {
   const Failed = loadFailed(error);
-  return () => <SidebarLayout><Failed /></SidebarLayout>;
+  return function CreateDraftFailed() { return <SidebarLayout><Failed /></SidebarLayout>; };
 }), {
   loading: () => <SidebarLayout><LoadingScreen title="Setting Up Draft..." description="Preparing draft configuration." /></SidebarLayout>,
 });

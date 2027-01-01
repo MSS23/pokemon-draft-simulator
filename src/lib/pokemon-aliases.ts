@@ -9,7 +9,7 @@
  * resolve_draft_pick_rule compares against the title-cased pick name.
  */
 import type { PokemonIndexEntry } from '@/lib/pokemon-api'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import { HYPHENATED_SPECIES } from '@/utils/pokemon'
 
 export interface PokemonFormEntry extends PokemonIndexEntry {

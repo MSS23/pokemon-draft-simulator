@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
   // lazily imported ones, into one ~475 KB chunk loaded on every route.
   webpack: (config, { isServer }) => {
     if (!isServer) {
+      // Only Clerk's provider for the Pages Router imports this, which the App Router never renders: 20 KB on every page.
+      config.resolve.alias['next/router$'] = false
       // Bundle analyzer (only when ANALYZE=true)
       if (process.env.ANALYZE === 'true') {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

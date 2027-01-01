@@ -63,7 +63,8 @@ import { attemptDone, attemptToken } from "@/lib/create-attempt";
 import { clearSent, readUnsent, saveUnsent } from "@/lib/unsent-input";
 import { grantDraftAccess } from "@/lib/draft-access";
 import { cn } from "@/lib/utils";
-import { CREATE_FORM, readSetup, type SavedSetup } from "./saved-setup";
+import { CREATE_FORM } from "./form-name";
+import { readSetup, type SavedSetup } from "./saved-setup";
 import { createLogger } from '@/lib/logger'
 import { TierDefinition } from '@/types'
 import {
