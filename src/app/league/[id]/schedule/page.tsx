@@ -40,6 +40,7 @@ export default function SchedulePage() {
   // Filters
   const [filterWeek, setFilterWeek] = useState<number | 'all'>('all')
   const [myGamesOnly, setMyGamesOnly] = useState(false)
+  const [showCompleted, setShowCompleted] = useState(false)
 
   const { user } = useAuth()
 
@@ -147,6 +148,10 @@ export default function SchedulePage() {
     if (week.weekNumber === currentWeek) return 'current'
     return 'upcoming'
   }
+  // The season opens at the current week. Once every week is played there is nothing to skip to, so nothing folds.
+  const completedWeeks = filterWeek === 'all' ? filteredSchedule.filter(week => getWeekStatus(week) === 'completed') : []
+  const canFold = completedWeeks.length > 0 && completedWeeks.length < filteredSchedule.length
+  const shownWeeks = canFold && !showCompleted ? filteredSchedule.filter(week => !completedWeeks.includes(week)) : filteredSchedule
 
   return (
     <div className="min-h-screen bg-background pokemon-bg transition-colors duration-500">
@@ -239,7 +244,12 @@ export default function SchedulePage() {
 
         {/* Full Season Schedule */}
         <div className="space-y-3">
-          {filteredSchedule.map(week => {
+          {canFold && (
+            <Button variant="outline" className="min-h-11 w-full" aria-expanded={showCompleted} onClick={() => setShowCompleted(shown => !shown)}>
+              {showCompleted ? 'Hide' : 'Show'} completed weeks ({completedWeeks.length})
+            </Button>
+          )}
+          {shownWeeks.map(week => {
             const status = getWeekStatus(week)
             const completedCount = week.matches.filter(m => m.status === 'completed').length
             const fullWeek = schedule.find(w => w.weekNumber === week.weekNumber)!

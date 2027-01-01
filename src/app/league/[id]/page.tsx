@@ -35,6 +35,7 @@ import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsR
 import { SectionHeader } from '@/components/team-hq/ui'
 import { TiebreakersInfo } from '@/components/league/TiebreakersInfo'
 import { TeamFixtureList } from '@/components/league/TeamFixtureList'
+import { NoSchedule } from '@/components/league/NoSchedule'
 import { isMatchDue, matchFacts, teamFixtures } from '@/lib/league-schedule-view'
 import {
   groupByDivision,
@@ -530,9 +531,13 @@ export default function LeaguePage() {
                 </>}
               />
             ) : (
-              <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No fixtures in week {currentViewWeek} yet. The commissioner can generate the schedule from the league menu.</p>
+              <div className="rounded-xl border bg-card p-4">
+                {fullSchedule.length > 0
+                  ? <p className="text-sm text-muted-foreground">No matches in week {currentViewWeek}.</p>
+                  : <NoSchedule leagueId={leagueId} canImport={isCommissioner && league.leagueType !== 'knockout'} />}
+              </div>
             )}
-            {isCommissioner && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href="#record-week">Record this week&apos;s results</a>}
+            {isCommissioner && weekFixtures.length > 0 && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href="#record-week">Record this week&apos;s results</a>}
         {otherOpen.length > 0 && <section className="rounded-xl border bg-card px-4">
           <div className="py-3">
             <h2 className="section-heading">{myPrep ? 'My other open matches' : 'My open matches'}</h2>
@@ -841,6 +846,7 @@ export default function LeaguePage() {
                       <div className="border-t px-4 py-2 bg-muted/10">
                         <Button
                           size="sm"
+                          variant={isMatchDue(match, league.currentWeek || 1) ? 'default' : 'outline'}
                           className="w-full h-11 sm:h-8"
                           onClick={() => handleRecordMatch(match)}
                         >
@@ -889,13 +895,13 @@ export default function LeaguePage() {
           </div>
         )}
 
-        {weekFixtures.length === 0 && (
+        {weekFixtures.length === 0 && fullSchedule.length > 0 && (
           <Card className="mb-6">
             <CardContent className="py-8">
               <div className="flex flex-col items-center text-center">
                 <CalendarDays className="h-10 w-10 text-muted-foreground/40 mb-3" />
                 <p className="font-medium">No fixtures this week</p>
-                <p className="text-sm text-muted-foreground mt-1">{league.totalWeeks > 1 ? 'Use the week arrows to browse the schedule' : 'The schedule has not been generated yet'}</p>
+                <p className="text-sm text-muted-foreground mt-1">Use the week arrows to browse the schedule</p>
               </div>
             </CardContent>
           </Card>

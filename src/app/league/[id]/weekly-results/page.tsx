@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { LeagueNav } from '@/components/league/LeagueNav'
+import { NoSchedule } from '@/components/league/NoSchedule'
 import { WeeklyHighlights } from '@/components/league/WeeklyHighlights'
 import { useViewerId } from '@/hooks/useViewerId'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
@@ -63,9 +64,20 @@ export default function WeeklyResultsPage() {
   const [matches, setMatches] = useState<(Match & { homeTeam: Team; awayTeam: Team })[]>([])
   // The same match reports as the highlights, so both show the same KOs.
   const reports = useQuery(leagueMvpQuery(leagueId))
+  const [isCommissioner, setIsCommissioner] = useState(false)
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  // Only a league without matches asks: its commissioner gets the import button.
+  useEffect(() => {
+    if (isLoading || !league || !viewerId || matches.length > 0) return
+    let mounted = true
+    LeagueService.isLeagueCommissioner(leagueId, viewerId, league)
+      .then(result => { if (mounted) setIsCommissioner(result) })
+      .catch(() => { /* stays a visitor */ })
+    return () => { mounted = false }
+  }, [isLoading, league, viewerId, matches.length, leagueId])
 
   useEffect(() => {
     let mounted = true
@@ -269,9 +281,7 @@ export default function WeeklyResultsPage() {
           <Card className="mt-6">
             <CardContent className="pt-6 text-center text-sm text-muted-foreground">
               <Calendar className="h-8 w-8 mx-auto mb-2 opacity-40" />
-              No weeks scheduled yet.
-              <br />
-              The commissioner can generate the schedule from the league admin page.
+              <NoSchedule leagueId={leagueId} canImport={isCommissioner && league.leagueType !== 'knockout'} />
             </CardContent>
           </Card>
         ) : (

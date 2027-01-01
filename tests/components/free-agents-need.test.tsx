@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 const nav = vi.hoisted(() => ({ search: '', replace: vi.fn(), push: vi.fn(), moves: { data: null as unknown, isLoading: false, error: null as Error | null } }))
 const router = vi.hoisted(() => ({ replace: (...a: unknown[]) => nav.replace(...a), push: (...a: unknown[]) => nav.push(...a) }))
+const pool = vi.hoisted(() => ({ failed: false, refetch: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'L1' }), useRouter: () => router, usePathname: () => '/league/L1/free-agents',
   useSearchParams: () => new URLSearchParams(nav.search),
@@ -16,7 +17,7 @@ vi.mock('@/lib/waiver-service', () => ({ WaiverService: {
   getDraftedPokemonIds: async () => new Set(['4']), getDraftPrices: async () => { throw new Error('offline') }, getWaiverSettings: async () => ({ allowInSeasonWaivers: true }), getWaiverHistory: async () => [],
 } }))
 const mon = (id: string, name: string, type: string, abilities: string[] = []) => ({ id, name, types: [{ name: type, color: '#000' }], abilities, cost: 10, stats: { total: 500, speed: 80 } })
-vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: () => ({ isLoading: false, data: [
+vi.mock('@/hooks/usePokemon', () => ({ usePokemonListByFormat: () => ({ isLoading: false, refetch: pool.refetch, data: pool.failed ? undefined : [
   mon('1', 'Garchomp', 'dragon'), mon('2', 'Arcanine', 'fire', ['intimidate']), mon('3', 'Kangaskhan', 'normal'), mon('4', 'Incineroar', 'fire', ['intimidate']),
 ] }) }))
 vi.mock('@/hooks/useFormePricedPool', () => ({ useFormePricedPool: (pokemon: unknown) => ({ pokemon, formeLocks: {} }) }))
@@ -29,6 +30,7 @@ const names = async () => (await screen.findAllByText(/Garchomp|Arcanine|Kangask
 describe('Free Agents ?need=', () => {
   beforeEach(() => {
     nav.search = ''
+    pool.failed = false
     nav.replace.mockReset()
     nav.moves = { data: { moves: {}, learnsets: { kangaskhan: ['fakeout'] } }, isLoading: false, error: null }
   })
@@ -65,5 +67,12 @@ describe('Free Agents ?need=', () => {
     nav.moves = { data: null, isLoading: false, error: new Error('offline') }
     render(<FreeAgentsPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Moves did not load')
+  })
+
+  it('a pool that did not load is never "all drafted"', async () => {
+    pool.failed = true
+    render(<FreeAgentsPage />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The Pokemon list could not be loaded')
+    expect(screen.queryByText(/All Pokemon have been drafted/)).toBeNull()
   })
 })

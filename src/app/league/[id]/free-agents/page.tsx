@@ -81,7 +81,7 @@ export default function FreeAgentsPage() {
   const deferredSearch = useDeferredValue(searchQuery)
 
   // Fetch pokemon list based on format
-  const { data: basePokemon, isLoading: pokemonLoading } = usePokemonListByFormat(
+  const { data: basePokemon, isLoading: pokemonLoading, refetch: reloadPool } = usePokemonListByFormat(
     formatId,
     customFormatId,
     !!formatId || !!customFormatId
@@ -570,6 +570,14 @@ export default function FreeAgentsPage() {
             {/* Pokemon grid */}
             {pokemonLoading || movesLoading ? (
               <div className="text-center py-8 text-sm text-muted-foreground">Loading Pokemon data...</div>
+            ) : !allPokemon?.length ? (
+              // No pool is not an empty pool: it failed to load, or the draft that says which one is gone.
+              <div role="alert" className="py-8 text-center text-muted-foreground">
+                <p>{draftMissing
+                  ? "This league's draft was deleted, so its Pokemon pool can't be loaded. Free agents are unavailable."
+                  : 'The Pokemon list could not be loaded, so free agents are not shown.'}</p>
+                {(formatId || customFormatId) && !draftMissing && <Button variant="outline" className="mt-3" onClick={() => void reloadPool()}>Try again</Button>}
+              </div>
             ) : (
               <>
               <p className="text-xs text-muted-foreground mb-2">
@@ -626,15 +634,13 @@ export default function FreeAgentsPage() {
               </p>
             )}
 
-            {filteredPokemon.length === 0 && !pokemonLoading && searchQuery && (
+            {filteredPokemon.length === 0 && !pokemonLoading && !!allPokemon?.length && searchQuery && (
               <p className="text-center py-8 text-muted-foreground">No Pokemon matching &ldquo;{searchQuery}&rdquo;</p>
             )}
-            {filteredPokemon.length === 0 && !pokemonLoading && !movesLoading && !searchQuery && (
+            {filteredPokemon.length === 0 && !pokemonLoading && !movesLoading && !!allPokemon?.length && !searchQuery && (
               <p className="text-center py-8 text-muted-foreground">
                 {availablePokemon.length > 0
                   ? 'No free agent fills these needs. Remove one to see more.'
-                  : draftMissing
-                  ? "This league's draft was deleted, so its Pokemon pool can't be loaded. Free agents are unavailable."
                   : 'All Pokemon have been drafted!'}
               </p>
             )}

@@ -27,10 +27,28 @@ it('shows Bye and No cross-conference match, in My Games too, and a played week 
   ]
   render(<SchedulePage />)
   const mine = await screen.findByRole('button', { name: /My Games/ }) // on by default for a coach
-  expect(screen.getByText('Bye: Team C')).toBeInTheDocument()
+  // The season opens at the current week; the played one is behind one row.
+  expect(screen.queryByText('Bye: Team C')).toBeNull()
   expect(screen.getByText('No cross-conference match: Team C')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Show completed weeks (1)' }))
+  expect(screen.getByText('Bye: Team C')).toBeInTheDocument()
   expect(screen.getByText('Completed')).toBeInTheDocument()
   fireEvent.click(mine)
   expect(screen.getByText('Bye: Team C')).toBeInTheDocument()
   expect(screen.getByText('No cross-conference match: Team C')).toBeInTheDocument()
+})
+
+it('a finished season folds nothing, and choosing a played week shows it', async () => {
+  const played = (week: number) => ({ weekNumber: week, matches: [match(`m${week}`, 'A', 'B', { status: 'completed', winnerTeamId: 'A' })] })
+  m.schedule = [played(0), played(1)]
+  render(<SchedulePage />)
+  fireEvent.click(await screen.findByRole('button', { name: /My Games/ }))
+  expect(screen.getAllByText('Completed')).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: /completed weeks/ })).toBeNull()
+  cleanup()
+  m.schedule = [played(1), { weekNumber: 2, matches: [match('c', 'B', 'C')] }]
+  render(<SchedulePage />)
+  fireEvent.change(await screen.findByLabelText('Filter by week'), { target: { value: '1' } })
+  fireEvent.click(screen.getByRole('button', { name: /My Games/ }))
+  expect(screen.getByText('Completed')).toBeInTheDocument()
 })
