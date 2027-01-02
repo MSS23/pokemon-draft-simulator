@@ -16,7 +16,7 @@ const script = () => {
 
 let lib: typeof import('@/lib/clerk-supabase-token')
 let sent: string[]
-let call: (method?: string) => Promise<Response>
+let call: (method?: string, url?: string) => Promise<Response>
 beforeEach(async () => {
   vi.useFakeTimers()
   vi.resetModules()
@@ -25,9 +25,9 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => { sent.push(new Headers(init.headers).get('Authorization')!); return new Response('[]') })
   lib = await import('@/lib/clerk-supabase-token')
   // As fetchWithAuth of supabase-js does it: a token first, then the request.
-  call = async (method = 'GET') => {
+  call = async (method = 'GET', url = 'http://db/rest/v1/drafts') => {
     const token = (await lib.getRequestToken()) ?? ANON
-    return lib.fetchWithRealToken(ANON)('http://db/rest', { method, headers: { Authorization: `Bearer ${token}` } })
+    return lib.fetchWithRealToken(ANON)(url, { method, headers: { Authorization: `Bearer ${token}` } })
   }
 })
 afterEach(() => {
@@ -37,9 +37,9 @@ afterEach(() => {
   history.replaceState(null, '', '/')
   for (const name of NAMES) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`
 })
-const waits = async (method?: string) => {
+const waits = async (method?: string, url?: string) => {
   const before = sent.length
-  const done = call(method)
+  const done = call(method, url)
   await vi.advanceTimersByTimeAsync(1000)
   expect(sent).toHaveLength(before)
   return done
@@ -76,10 +76,10 @@ describe('before clerk-js has loaded', () => {
     expect(lib.cookieSaysSignedOut('__client_uat=0', '', 'pk_test_x')).toBe(false)
   })
 
-  it.each(['POST', 'PATCH', 'DELETE'])('%s waits for the real token even with the signed-out cookie', async (method) => {
+  it.each([['POST'], ['PATCH'], ['DELETE'], ['GET', 'http://db/rest/v1/rpc/test']])('%s waits for the real token even with the signed-out cookie', async (method, url?: string) => {
     cookie('__client_uat', '0')
     const loaded = script()
-    const done = waits(method)
+    const done = waits(method, url)
     await vi.advanceTimersByTimeAsync(1000)
     loaded(session)
     await done

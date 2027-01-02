@@ -115,7 +115,8 @@ export async function getRequestToken(): Promise<string | null> {
  */
 export const fetchWithRealToken = (anonKey: string): typeof fetch => async (input, init) => {
   const headers = new Headers(init?.headers)
-  const reads = /^(GET|HEAD)$/i.test(init?.method ?? 'GET')
+  const url = input instanceof Request ? input.url : String(input)
+  const reads = /^(GET|HEAD)$/i.test(init?.method ?? 'GET') && !url.includes('/rest/v1/rpc/')
   if (reads || headers.get('Authorization') !== `Bearer ${anonKey}`) return fetch(input, init)
   const token = await getClerkSupabaseToken()
   if (!token) return fetch(input, init)
