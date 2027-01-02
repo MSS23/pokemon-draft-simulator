@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import { PokemonSprite } from '@/components/ui/pokemon-sprite'
 import { cn } from '@/lib/utils'
 import { formatPokemonName } from '@/utils/pokemon'
-import { normalizePokemonName } from '@/lib/csv-parser'
+import { normalizePokemonName } from '@/lib/pokemon-key'
 import {
   evaluateQueue,
   isQueued,

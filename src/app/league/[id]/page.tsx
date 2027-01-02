@@ -14,6 +14,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -25,11 +26,11 @@ import { notify } from '@/lib/notifications'
 import { StartPlayoffsModal } from '@/components/league/StartPlayoffsModal'
 // COST: the playoffs render only when a bracket exists — lazy-load so
 // non-playoff visitors don't ship the chunk.
-const LeaguePlayoffs = dynamic(() => import('@/components/league/LeaguePlayoffs').then(m => m.LeaguePlayoffs), { ssr: false })
+const LeaguePlayoffs = dynamic(() => import('@/components/league/LeaguePlayoffs').then(m => m.LeaguePlayoffs, loadFailed), { ssr: false })
 // Dialogs are rendered only while open, so their code loads on the first tap.
-const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal), { ssr: false })
-const LeagueSettingsModal = dynamic(() => import('@/components/league/LeagueSettingsModal').then(m => m.LeagueSettingsModal), { ssr: false })
-const LeagueMvp = dynamic(() => import('@/components/league/LeagueMvp').then(m => m.LeagueMvp), { ssr: false })
+const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal, loadFailed), { ssr: false })
+const LeagueSettingsModal = dynamic(() => import('@/components/league/LeagueSettingsModal').then(m => m.LeagueSettingsModal, loadFailed), { ssr: false })
+const LeagueMvp = dynamic(() => import('@/components/league/LeagueMvp').then(m => m.LeagueMvp, loadFailed), { ssr: false })
 import { TeamIcon } from '@/components/league/TeamIcon'
 import { StandingsRow, type StandingStat } from '@/components/team-hq/StandingsRow'
 import { SectionHeader } from '@/components/team-hq/ui'

@@ -34,13 +34,12 @@ it('keeps the damage calc when the card above it cannot load', async () => {
   expect(await screen.findByText('calculator')).toBeInTheDocument()
 }, 20_000)
 
+// Decoration may fail silently: `() => () => null`.
 it('gives every part that loads later a fallback', () => {
   const root = join(__dirname, '..', '..', 'src')
-  // Not checked yet: these still need `loadFailed`.
-  const later = /^(app[\\/](draft|league)[\\/]|components[\\/]league[\\/])/
   const bare = readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter(file => file.endsWith('.tsx') && !later.test(file))
+    .filter(file => file.endsWith('.tsx'))
     .flatMap(file => [...readFileSync(join(root, file), 'utf8').matchAll(/= dynamic\(\s*\(\) => import\([^)]*\)([\s\S]{0,160})/g)]
-      .filter(([, rest]) => !rest.includes('loadFailed')).map(() => file))
+      .filter(([, rest]) => !/loadFailed|=> null/.test(rest)).map(() => file))
   expect(bare).toEqual([])
 })

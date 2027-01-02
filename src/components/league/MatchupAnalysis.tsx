@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { Zap } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { MatchupDetails } from '@/components/league/MatchupDetails'
@@ -14,11 +15,11 @@ import type { Pick, Team } from '@/types'
 import { TYPE_COLORS } from '@/utils/pokemon'
 
 const MatchupSpeedTiers = dynamic(
-  () => import('@/components/league/MatchupSpeedTiers').then(m => m.MatchupSpeedTiers),
+  () => import('@/components/league/MatchupSpeedTiers').then(m => m.MatchupSpeedTiers, loadFailed),
   { ssr: false }
 )
 const MatchupDamageCalc = dynamic(
-  () => import('@/components/league/MatchupDamageCalc').then(m => m.MatchupDamageCalc),
+  () => import('@/components/league/MatchupDamageCalc').then(m => m.MatchupDamageCalc, loadFailed),
   { ssr: false }
 )
 

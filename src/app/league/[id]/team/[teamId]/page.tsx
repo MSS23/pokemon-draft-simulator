@@ -58,6 +58,7 @@ import type { Pick, Team } from '@/types'
 import { createLogger } from '@/lib/logger'
 import { friendlyError } from '@/lib/friendly-error'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { PokePasteImport } from '@/components/league/PokePasteImport'
 import { ownerSetsKey, usePrepState } from '@/components/prep/usePrepState'
 import { TeraCaptainsCard } from '@/components/league/TeraCaptainsCard'
@@ -68,8 +69,8 @@ const log = createLogger('LeagueTeamPage')
 
 type ViewerRole = 'owner' | 'opponent' | 'spectator'
 
-const TeamIdentityModal = dynamic(() => import('@/components/league/TeamIdentityModal').then(m => m.TeamIdentityModal), { ssr: false })
-const SpreadConverter = dynamic(() => import('@/components/prep/build/SpreadConverter').then(m => m.SpreadConverter))
+const TeamIdentityModal = dynamic(() => import('@/components/league/TeamIdentityModal').then(m => m.TeamIdentityModal, loadFailed), { ssr: false })
+const SpreadConverter = dynamic(() => import('@/components/prep/build/SpreadConverter').then(m => m.SpreadConverter, loadFailed))
 
 export default function TeamDetailPage() {
   const params = useParams()

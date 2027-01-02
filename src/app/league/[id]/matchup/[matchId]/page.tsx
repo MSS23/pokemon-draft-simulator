@@ -11,6 +11,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -36,10 +37,10 @@ import { createLogger } from '@/lib/logger'
 import { notify } from '@/lib/notifications'
 
 // Below the rosters, or behind a button: their code (the analysis alone brings the damage calc) never holds up the match.
-const MatchupAnalysis = dynamic(() => import('@/components/league/MatchupAnalysis').then(m => m.MatchupAnalysis), { ssr: false, loading: () => <div className="min-h-screen" /> })
-const SpectatorMatch = dynamic(() => import('@/components/league/SpectatorMatch').then(m => m.SpectatorMatch), { ssr: false })
-const ShareCard = dynamic(() => import('@/components/league/ShareCard').then(m => m.ShareCard), { ssr: false, loading: () => <div className="min-h-96" /> })
-const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal), { ssr: false })
+const MatchupAnalysis = dynamic(() => import('@/components/league/MatchupAnalysis').then(m => m.MatchupAnalysis, loadFailed), { ssr: false, loading: () => <div className="min-h-screen" /> })
+const SpectatorMatch = dynamic(() => import('@/components/league/SpectatorMatch').then(m => m.SpectatorMatch, loadFailed), { ssr: false })
+const ShareCard = dynamic(() => import('@/components/league/ShareCard').then(m => m.ShareCard, loadFailed), { ssr: false, loading: () => <div className="min-h-96" /> })
+const MatchRecorderModal = dynamic(() => import('@/components/league/MatchRecorderModal').then(m => m.MatchRecorderModal, loadFailed), { ssr: false })
 
 const log = createLogger('MatchupPreview')
 

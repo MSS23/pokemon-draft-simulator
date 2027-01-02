@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { useParams, useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -27,8 +28,8 @@ import { recapSteps, shortRosters } from '@/lib/post-draft-launchpad'
 import { createLogger } from '@/lib/logger'
 
 // Only for the host and the commissioner, who can create a season.
-const CreateLeagueModal = dynamic(() => import('@/components/league/CreateLeagueModal').then(m => m.CreateLeagueModal))
-const CreateTournamentModal = dynamic(() => import('@/components/league/CreateTournamentModal').then(m => m.CreateTournamentModal))
+const CreateLeagueModal = dynamic(() => import('@/components/league/CreateLeagueModal').then(m => m.CreateLeagueModal, loadFailed))
+const CreateTournamentModal = dynamic(() => import('@/components/league/CreateTournamentModal').then(m => m.CreateTournamentModal, loadFailed))
 
 const log = createLogger('DraftResultsPage')
 

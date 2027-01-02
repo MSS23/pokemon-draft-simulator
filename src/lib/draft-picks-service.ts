@@ -4,6 +4,7 @@
  * Standalone functions for making picks, validating turns, undoing picks,
  * advancing turns, and auto-skipping.
  */
+import { getPokemonTier } from '@/lib/tier-utils'
 import { notifyDiscord } from '@/lib/discord-notify'
 import { supabase } from './supabase'
 import { broadcastOnDraftChannel } from './draft-broadcast'
@@ -135,7 +136,6 @@ export async function makePick(draftId: string, userId: string, pokemonId: strin
   if (scoringSystem === 'tiered') {
     const tierConfig = draftState.draft.settings?.tierConfig as { tiers: import('@/types').TierDefinition[] } | undefined
     if (tierConfig?.tiers?.length) {
-      const { getPokemonTier } = await import('@/lib/tier-utils')
       const tier = getPokemonTier(validatedCost, tierConfig.tiers)
       if (!tier) {
         throw new Error(`${pokemonName} doesn't fit into any tier in this draft.`)

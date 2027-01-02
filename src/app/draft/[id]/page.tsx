@@ -14,6 +14,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef, useTransition } from 'react'
 import dynamic from 'next/dynamic'
+import { loadFailed } from '@/components/ui/load-failed'
 import { useParams, useSearchParams, useRouter } from 'next/navigation'
 import { usePokemonListByFormat } from '@/hooks/usePokemon'
 import { useFormePricedPool } from '@/hooks/useFormePricedPool'
@@ -99,64 +100,64 @@ import type { Pokemon } from '@/types'
 const log = createLogger('DraftPage')
 
 // Heavy components - lazy load with loading states
-const DraftConfirmationModal = dynamic(() => import('@/components/draft/DraftConfirmationModal'), { ssr: false })
+const DraftConfirmationModal = dynamic(() => import('@/components/draft/DraftConfirmationModal').then(m => m.default, loadFailed), { ssr: false })
 
-const DraftControls = dynamic(() => import('@/components/draft/DraftControls'), {
+const DraftControls = dynamic(() => import('@/components/draft/DraftControls').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-20 bg-muted rounded-lg animate-pulse" />
 })
 
-const DraftResults = dynamic(() => import('@/components/draft/DraftResults'), {
+const DraftResults = dynamic(() => import('@/components/draft/DraftResults').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-screen bg-muted animate-pulse" />
 })
 
-const AuctionBiddingInterface = dynamic(() => import('@/components/draft/AuctionBiddingInterface'), {
+const AuctionBiddingInterface = dynamic(() => import('@/components/draft/AuctionBiddingInterface').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-64 bg-muted rounded-lg animate-pulse" />
 })
 
-const AuctionTimer = dynamic(() => import('@/components/draft/AuctionTimer'), {
+const AuctionTimer = dynamic(() => import('@/components/draft/AuctionTimer').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-32 bg-muted rounded-lg animate-pulse" />
 })
 
-const AuctionNomination = dynamic(() => import('@/components/draft/AuctionNomination'), {
+const AuctionNomination = dynamic(() => import('@/components/draft/AuctionNomination').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-40 bg-muted rounded-lg animate-pulse" />
 })
 
-const SpectatorMode = dynamic(() => import('@/components/draft/SpectatorMode'), {
+const SpectatorMode = dynamic(() => import('@/components/draft/SpectatorMode').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-96 bg-muted rounded-lg animate-pulse" />
 })
 
-const AuctionNotifications = dynamic(() => import('@/components/draft/AuctionNotifications'), {
+const AuctionNotifications = dynamic(() => import('@/components/draft/AuctionNotifications').then(m => m.default, loadFailed), {
   ssr: false
 })
 
-const WishlistManager = dynamic(() => import('@/components/draft/WishlistManager'), { ssr: false })
+const WishlistManager = dynamic(() => import('@/components/draft/WishlistManager').then(m => m.default, loadFailed), { ssr: false })
 
-const MobileWishlistSheet = dynamic(() => import('@/components/draft/MobileWishlistSheet'), { ssr: false })
+const MobileWishlistSheet = dynamic(() => import('@/components/draft/MobileWishlistSheet').then(m => m.default, loadFailed), { ssr: false })
 
-const DraftOrderReveal = dynamic(() => import('@/components/draft/DraftOrderReveal'), { ssr: false })
+const DraftOrderReveal = dynamic(() => import('@/components/draft/DraftOrderReveal').then(m => m.default, loadFailed), { ssr: false })
 
-const ConfettiCelebration = dynamic(() => import('@/components/draft/ConfettiCelebration'), { ssr: false })
+const ConfettiCelebration = dynamic(() => import('@/components/draft/ConfettiCelebration').then(m => m.default, () => () => null), { ssr: false })
 
-const SeasonActions = dynamic(() => import('@/components/draft/SeasonActions').then(m => m.SeasonActions), { ssr: false })
+const SeasonActions = dynamic(() => import('@/components/draft/SeasonActions').then(m => m.SeasonActions, loadFailed), { ssr: false })
 
-const PokemonDetailsModal = dynamic(() => import('@/components/pokemon/PokemonDetailsModal'), { ssr: false })
+const PokemonDetailsModal = dynamic(() => import('@/components/pokemon/PokemonDetailsModal').then(m => m.default, loadFailed), { ssr: false })
 
-const DraftActivitySidebar = dynamic(() => import('@/components/draft/DraftActivitySidebar'), { ssr: false })
+const DraftActivitySidebar = dynamic(() => import('@/components/draft/DraftActivitySidebar').then(m => m.default, loadFailed), { ssr: false })
 
-const AuthModal = dynamic(() => import('@/components/auth/AuthModal').then(m => m.AuthModal), { ssr: false })
+const AuthModal = dynamic(() => import('@/components/auth/AuthModal').then(m => m.AuthModal, loadFailed), { ssr: false })
 
-const DraftTour = dynamic(() => import('@/components/draft/DraftTour').then(m => m.DraftTour), { ssr: false })
+const DraftTour = dynamic(() => import('@/components/draft/DraftTour').then(m => m.DraftTour, loadFailed), { ssr: false })
 
 // Board views: fetched once the pool is up (loadBoardViews), so a tab opens at once.
-const loadDraftBoard = () => import('@/components/draft/DraftBoard').then(m => m.DraftBoard)
-const loadTeamHQ = () => import('@/components/draft/hq/TeamHQPanel').then(m => m.TeamHQPanel)
-const loadTypeChart = () => import('@/components/draft/room/TypeChart').then(m => m.TypeChart)
+const loadDraftBoard = () => import('@/components/draft/DraftBoard').then(m => m.DraftBoard, loadFailed)
+const loadTeamHQ = () => import('@/components/draft/hq/TeamHQPanel').then(m => m.TeamHQPanel, loadFailed)
+const loadTypeChart = () => import('@/components/draft/room/TypeChart').then(m => m.TypeChart, loadFailed)
 const loadBoardViews = () => { void Promise.all([loadDraftBoard(), loadTeamHQ(), loadTypeChart()]).catch(() => {}) }
 const boardLoading = () => <div className="h-64 bg-muted rounded-lg animate-pulse" />
 const DraftBoard = dynamic(loadDraftBoard, { ssr: false, loading: boardLoading })
