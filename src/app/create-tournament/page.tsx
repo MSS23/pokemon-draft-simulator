@@ -66,7 +66,7 @@ export default function CreateTournamentPage() {
       // Server-side route: bypasses RLS via service role key + Clerk auth(),
       // matching the /api/draft/create flow.
       const request = { name: name.trim(), formatId, tournamentType, matchFormat, hostName: displayName }
-      const attempt = attemptToken(user.id, 'create-tournament', request)
+      const attempt = attemptToken(user.id, 'create-tournament')
       const res = await fetch('/api/tournament/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

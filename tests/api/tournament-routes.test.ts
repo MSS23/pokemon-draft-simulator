@@ -90,7 +90,7 @@ function query(table: string) {
       return { data: returning ? hit.map(r => ({ ...r })) : null, error: null }
     }
     if (op === 'insert') {
-      if (failInsert === table) return { data: null, error: { message: 'violates foreign key constraint' } }
+      if (failInsert === table) return { data: null, error: { message: 'violates foreign key constraint', code: '23503' } }
       const list = (Array.isArray(payload) ? payload : [payload!]).map(p => ({ id: `${table}-${rows.length + 1}`, created_at: new Date(Date.now() + ++tick).toISOString(), updated_at: `t${tick}`, ...p }))
       const taken = (row: Row) => rows.some(r => table === 'drafts' ? r.room_code === row.room_code || r.id === row.id
         : table === 'leagues' && row.league_type === 'knockout' && r.league_type === 'knockout' && r.draft_id === row.draft_id)
@@ -615,6 +615,17 @@ describe('/api/tournament/create', () => {
     expect(tables.drafts).toHaveLength(1)
   })
 
+  it('never removes a tournament whose league is saved only after the connection was lost', async () => {
+    tables = { drafts: [], teams: [], leagues: [] }
+    fault = (t, op) => t === 'leagues' && op === 'insert' ? DOWN : null // not there yet when the route looks
+    const res = await post(createLobby, { ...body, attempt: A })
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ pending: true })
+    fault = null
+    tables.leagues.push({ id: 'late', draft_id: tables.drafts[0].id, league_type: 'knockout' })
+    expect((await (await post(createLobby, { ...body, attempt: A })).json()).leagueId).toBe('late')
+  })
+
   it('never makes a second room while the first request can still run; it says so after 20 s', async () => {
     tables = { drafts: [], teams: [], leagues: [] }
     await post(createLobby, { ...body, attempt: A })
@@ -660,7 +671,7 @@ describe('/api/tournament/create', () => {
 
   it('does not answer with a tournament that never finished', async () => {
     tables = { drafts: [], teams: [], leagues: [] }
-    fault = (t, op) => (t === 'leagues' && op === 'insert') || (t === 'drafts' && op === 'delete') ? DOWN : null
+    fault = (t, op) => t === 'leagues' && op === 'insert' ? { ...DOWN, code: '23514' } : t === 'drafts' && op === 'delete' ? DOWN : null
     expect((await post(createLobby, body)).status).toBe(500)
     expect(tables.drafts).toHaveLength(1)
     fault = null

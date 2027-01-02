@@ -245,6 +245,22 @@ describe('069 match results', () => {
   ])('%s: %#', async (_, home, away, status) => {
     expect(await both(after, home, away)).toBe(status)
   })
+
+  it('refuses a result based on an older one of its side, and nothing else', async () => {
+    const db = await copy(after), T1 = '2027-01-02T10:00:00.000Z', T2 = '2027-01-02T10:00:01.000Z'
+    const send = (side: string, extra: Sub) => as(db, side === 'home' ? 'coach' : 'rival', `SELECT confirm_match_side('${MATCH}', '${side}', $1::jsonb) r`, [JSON.stringify(sub(null, extra))])
+    const saved = async () => (await db.query<{ at: string }>(`SELECT notes::jsonb #>> '{submissions,home,submittedAt}' AS "at" FROM matches WHERE id = '${MATCH}'`)).rows[0].at
+    await send('home', { submittedAt: T1, basedOn: null })
+    await expect(send('home', { submittedAt: T2, basedOn: null })).rejects.toMatchObject({ code: 'PT409' }) // the other tab
+    expect(await saved()).toBe(T1)
+    await send('home', { submittedAt: T2, basedOn: T1 })
+    expect(await saved()).toBe(T2)
+    await send('home', {}) // a client without the key: the last one counts
+    expect(await saved()).toBeNull()
+    await expect(send('home', { basedOn: T2 })).rejects.toMatchObject({ code: 'PT409' })
+    await send('home', { basedOn: 'unknown' })
+    await send('away', { basedOn: null, homeScore: 9 }) // the other side's result does not matter
+  })
 })
 
 it('069 refuses a knockout result without a winner, sent or approved', async () => {

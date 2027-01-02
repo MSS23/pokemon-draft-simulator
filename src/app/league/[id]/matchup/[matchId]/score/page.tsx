@@ -13,7 +13,7 @@
  * No raw score entry. The KO log is the source of truth.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
@@ -24,7 +24,7 @@ import { ArrowLeft, Crosshair, Undo2, Check, Loader2, AlertTriangle } from 'luci
 import { supabase } from '@/lib/supabase'
 import { LeagueService, mapTeamRowFull } from '@/lib/league-service'
 import { MatchKOService } from '@/lib/match-ko-service'
-import { readUnsent, saveUnsent } from '@/lib/unsent-input'
+import { clearSent, readUnsent, saveUnsent } from '@/lib/unsent-input'
 import { UserSessionService } from '@/lib/user-session'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLeaveUnreadableLeague } from '@/hooks/useLeaveUnreadableLeague'
@@ -235,8 +235,13 @@ export default function MatchScorePage() {
 
   const canEdit = !!userTeamId || isCommissioner
 
+  /** Counts the choices, so a KO that is saved late clears only the choice it was made with. */
+  const choice = useRef(0)
+  const savingKO = useRef(false)
+
   /** The choice outlives a reload, for this account and match only. Null once the KO is saved or the coach starts over. */
   const chooseScorer = (pickId: string | null) => {
+    choice.current += 1
     setActiveScorerPickId(pickId)
     setRestored(false)
     saveUnsent(user?.id, scorerForm(matchId), pickId ? { scorer: pickId } : null)
@@ -277,6 +282,12 @@ export default function MatchScorePage() {
       return
     }
 
+    if (savingKO.current) {
+      notify.info('Still saving the last KO', 'Tap the opponent again in a moment')
+      return
+    }
+    savingKO.current = true
+    const sent = choice.current
     try {
       await MatchKOService.recordScoredKO({
         matchId,
@@ -286,11 +297,18 @@ export default function MatchScorePage() {
         victimTeamId: pick.teamId,
         recordedBy: currentUserId,
       })
-      chooseScorer(null)
+      // Another scorer chosen while this was saving, here or in another tab, stays.
+      if (choice.current === sent) {
+        setActiveScorerPickId(null)
+        setRestored(false)
+        clearSent(user?.id, scorerForm(matchId), { scorer: scorer.id })
+      }
     } catch (e) {
       log.error('Record KO failed:', e)
       notify.error('Failed to record KO', friendlyError(e, 'Try again'))
       return
+    } finally {
+      savingKO.current = false
     }
     try {
       // Optimistically refresh — realtime will reconcile too

@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase', () => {
   const channel: object = { on: () => channel, subscribe: () => channel }
   return { supabase: { channel: () => channel, removeChannel: () => {}, from: (table: string) => {
     const mon = (id: string, team_id: string, pokemon_name: string) => ({ id, team_id, pokemon_id: '1', pokemon_name })
-    const data = () => (table === 'matches' ? db.match : [mon('p1', db.garchompOn, 'garchomp'), mon('p2', 't2', 'milotic')])
+    const data = () => (table === 'matches' ? db.match : [mon('p1', db.garchompOn, 'garchomp'), mon('p2', 't2', 'milotic'), mon('p3', 't1', 'sylveon')])
     const q: Record<string, unknown> = { then: (done: (v: unknown) => unknown) => Promise.resolve({ data: data(), error: null }).then(done) }
     for (const f of ['select', 'eq', 'in', 'order', 'single']) q[f] = () => q
     return q
@@ -74,6 +74,27 @@ it('a KO that was saved is never called failed when only the log did not refresh
   await waitFor(() => expect(notify.warning).toHaveBeenCalledWith('KO saved', expect.any(String)))
   expect(notify.error).not.toHaveBeenCalled()
   expect(garchomp).toHaveAttribute('aria-pressed', 'false')
+})
+
+it('a KO that is saved late clears only the scorer it was made with, and no second tap logs it twice', async () => {
+  const [garchomp, milotic] = await open()
+  const sylveon = screen.getByRole('button', { name: /Sylveon/ })
+  let saved = () => {}
+  ko.recordScoredKO.mockImplementationOnce(() => new Promise<void>(r => { saved = r }))
+  fireEvent.click(garchomp)
+  fireEvent.click(milotic)
+  fireEvent.click(milotic)
+  expect(ko.recordScoredKO).toHaveBeenCalledTimes(1)
+  fireEvent.click(garchomp) // cancel
+  fireEvent.click(sylveon)
+  const reads = ko.listMatchKOEvents.mock.calls.length
+  saved()
+  await waitFor(() => expect(ko.listMatchKOEvents.mock.calls.length).toBeGreaterThan(reads))
+  expect(sylveon).toHaveAttribute('aria-pressed', 'true')
+  expect(localStorage.getItem(KEY)).toBe('{"scorer":"p3"}')
+  fireEvent.click(milotic)
+  await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull())
+  expect(ko.recordScoredKO).toHaveBeenLastCalledWith(expect.objectContaining({ scorerPickId: 'p3' }))
 })
 
 it('starts over', async () => {

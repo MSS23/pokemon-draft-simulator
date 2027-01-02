@@ -39,6 +39,7 @@ vi.mock('@/lib/supabase-server', () => ({
       builder.gte = () => builder
       builder.limit = () => builder
       builder.order = () => builder
+      builder.update = () => builder
       builder.single = async () => ({ data: { id: `${table}-1` }, error: null })
       builder.then = (resolve: (v: unknown) => void) => resolve({ error: null })
       return builder

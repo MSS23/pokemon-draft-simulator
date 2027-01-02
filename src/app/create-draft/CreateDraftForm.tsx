@@ -575,7 +575,7 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
             }
           : undefined,
       };
-      const attempt = attemptToken(user.id, CREATE_FORM, request);
+      const attempt = attemptToken(user.id, CREATE_FORM);
       const res = await fetch("/api/draft/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

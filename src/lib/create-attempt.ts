@@ -1,38 +1,31 @@
 /**
- * Names one attempt to create a room, so the server can tell a retry (the same token: it answers with the room the
- * first request made) from a second room with the same settings (another token). A changed setup is another attempt.
- * Kept in the tab for a reload, without the password.
+ * Names one attempt to create a room, so the server can tell a retry (the same token) from a second room with the same
+ * settings (another token). The server keys a room by this token together with the whole request, the password included
+ * (src/lib/room-create.ts), so a changed setup is another room without the browser keeping anything of it. The token is
+ * random, lasts until the room is made, and stays in the tab for a reload.
  */
-interface Attempt { token: string; body: string }
-/** What this page sent last, password included: in memory only. */
-const sent = new Map<string, Attempt>()
+const open = new Map<string, string>() // for a browser that blocks storage
 const keyOf = (userId: string, form: string) => `create-attempt:${userId}:${form}`
 
-function readSaved(key: string): Attempt | null {
+function readSaved(key: string): string | undefined {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Partial<Attempt> | null
-    return typeof saved?.token === 'string' && typeof saved.body === 'string' ? { token: saved.token, body: saved.body } : null
-  } catch { return null }
+    const token: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null')?.token
+    return typeof token === 'string' ? token : undefined
+  } catch { return undefined }
 }
 
-/** The token to send with this body: the open attempt's when nothing has changed since, else a new one. */
-export function attemptToken(userId: string, form: string, body: object): string {
+/** The open attempt's token, or a new one. */
+export function attemptToken(userId: string, form: string): string {
   const key = keyOf(userId, form)
-  const full = JSON.stringify(body)
-  const { password, ...rest } = body as { password?: string | null }
-  const open = JSON.stringify(rest)
-  const before = sent.get(key)
-  // After a reload nobody can tell whether the password is still the same, so a body with one starts a new attempt.
-  const saved = before || password ? null : readSaved(key)
-  const token = before?.body === full ? before.token : saved?.body === open ? saved.token : crypto.randomUUID()
-  sent.set(key, { token, body: full })
-  try { sessionStorage.setItem(key, JSON.stringify({ token, body: open })) } catch { /* storage blocked: a reload starts a new attempt */ }
+  const token = open.get(key) ?? readSaved(key) ?? crypto.randomUUID()
+  open.set(key, token)
+  try { sessionStorage.setItem(key, JSON.stringify({ token })) } catch { /* storage blocked: a reload starts a new attempt */ }
   return token
 }
 
 /** The room is made: the same settings sent again now mean another room. */
 export function attemptDone(userId: string, form: string, token: string): void {
   const key = keyOf(userId, form)
-  if (sent.get(key)?.token === token) sent.delete(key)
-  try { if (readSaved(key)?.token === token) sessionStorage.removeItem(key) } catch { /* storage blocked */ }
+  if (open.get(key) === token) open.delete(key)
+  try { if (readSaved(key) === token) sessionStorage.removeItem(key) } catch { /* storage blocked */ }
 }

@@ -168,9 +168,36 @@ describe('draft create, half finished or retried', () => {
   })
 
   it.each(['pokemon_tiers', 'teams', 'participants'])('removes the draft when %s cannot be saved', async (table) => {
-    answer = (q) => q.table === table && q.verb === 'insert' ? DOWN : ok(q)
+    answer = (q) => q.table === table && q.verb === 'insert' ? { data: null, error: { message: 'violates check', code: '23514' } } : ok(q)
     await expectCleanFailure(await routes['draft create']())
     expect(queries.some((q) => q.table === 'drafts' && q.verb === 'delete')).toBe(true)
+  })
+
+  it.each(['', 'ECONNRESET', 'EPIPE', '08006', '57P01', '40003', 'PGRST003'])('never removes the draft when the last insert ends without a verdict (%s)', async (code) => {
+    answer = (q) => q.table === 'participants' && q.verb === 'insert' ? { data: null, error: { message: 'lost', code } } : ok(q)
+    const res = await routes['draft create']()
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ pending: true })
+    expect(queries.some((q) => q.verb === 'delete')).toBe(false)
+  })
+
+  const publishes = (q: Query) => q.table === 'drafts' && q.verb === 'update' && q.calls.some(([, [row]]) => (row as { is_public?: boolean } | undefined)?.is_public === true)
+
+  it('lists a public room only once it is finished, and a retry makes up for a lost listing', async () => {
+    const open = () => createDraft(req('/api/draft/create', 'POST', payload({ isPublic: true })))
+    answer = (q) => publishes(q) ? DOWN : ok(q)
+    const res = await open()
+    expect(await res.json()).toMatchObject({ pending: true })
+    expect(queries.find((q) => q.table === 'drafts' && q.verb === 'insert')!.calls[0][1][0]).toMatchObject({ is_public: false })
+    expect(queries.findIndex(publishes)).toBeGreaterThan(queries.findIndex((q) => q.table === 'participants' && q.verb === 'insert'))
+
+    queries = []
+    answer = (q) => q.table === 'drafts' && q.verb === 'select' ? { data: [made([host])] } : ok(q)
+    expect((await open()).status).toBe(200)
+    expect(queries.find(publishes)?.calls).toContainEqual(['eq', ['id', 'd1']])
+    queries = []
+    expect((await routes['draft create']()).status).toBe(200) // private
+    expect(queries.some(publishes)).toBe(false)
   })
 
   it('removes a draft whose insert was saved but whose answer was lost', async () => {
@@ -248,6 +275,11 @@ describe('draft create, half finished or retried', () => {
     expect(open).toMatch(/^[0-9a-f]{64}$/)
     expect(await keyOf({})).toBe(open)
     expect(await keyOf({ password: 'hunter2' })).not.toBe(open)
+    // A reload keeps the token: the same password finds its room, a blank or another one never gets that room.
+    const attempt = '11111111-1111-4111-8111-111111111111'
+    const locked = await keyOf({ attempt, password: 'hunter2' })
+    expect(await keyOf({ attempt, password: 'hunter2' })).toBe(locked)
+    expect(new Set([locked, await keyOf({ attempt }), await keyOf({ attempt, password: 'hunter3' }), open]).size).toBe(4)
   })
 })
 

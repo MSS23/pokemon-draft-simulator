@@ -24,11 +24,11 @@ export const ATTEMPT_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export interface CreateRequest { key: string; hasToken: boolean }
 
 /**
- * Names the request by its attempt token, or by its body when it has none. Keyed (HMAC), because settings are
- * readable in the room and the body can hold the password.
+ * Names the request by its body, with its attempt token when it has one: a retry must ask for exactly the same room,
+ * password included. Keyed (HMAC), because settings are readable in the room and nobody may test passwords against it.
  */
 export const createRequest = (userId: string, attempt: string | null | undefined, body: unknown): CreateRequest => ({
-  key: createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').update(JSON.stringify([userId, attempt ? { attempt } : body])).digest('hex'),
+  key: createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').update(JSON.stringify(attempt ? [userId, attempt, body] : [userId, body])).digest('hex'),
   hasToken: !!attempt,
 })
 
@@ -42,9 +42,17 @@ export const stillCreating = () => NextResponse.json(
 export interface Finished<Row, Made> { columns: string; answer: (room: Row & RoomRow) => Made | null }
 
 /**
- * Whether this room is finished after all. Ask before a rollback: when the last insert fails, only its answer may be
- * lost, and a copy of the request may already have answered with the room.
+ * Whether the database certainly refused the statement. Anything else (network, timeout, 5xx, a lost connection) may
+ * still be running or saved. Only after a refused last insert may a route roll its room back: otherwise a copy of the
+ * request may already have answered with the finished room.
  */
+export function wasRejected(error: DbError): boolean {
+  const code = error?.code ?? ''
+  if (/^PGRST/.test(code)) return /^PGRST[1-9]\d\d$/.test(code) // PGRST0xx: no or a lost connection
+  return /^(?=.*\d)[0-9A-Z]{5}$/.test(code) && !/^(08|57P|58|XX|40003)/.test(code) // SQLSTATE, without the connection and server failures
+}
+
+/** Whether this room is finished after all, when the last insert may have been saved without an answer. */
 export async function readFinished<Row, Made>(db: SupabaseClient<Database>, id: string, finished: Finished<Row, Made>): Promise<{ made: Made | null } | { error: DbError }> {
   const { data, error } = await db.from('drafts').select(`id, created_at, status, deleted_at, ${finished.columns}`).eq('id', id).limit(1)
   if (error) return { error }

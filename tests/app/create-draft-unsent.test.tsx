@@ -112,7 +112,7 @@ it('a success that comes late leaves what another tab has typed since', async ()
   expect(saved()).toBe(other)
 })
 
-it('sends one token per attempt: kept for a retry, new after a change, and no second tap after a success', async () => {
+it('sends one token per attempt, stores nothing of the setup with it, and takes no second tap after a success', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"error":"Your room is still being created. Wait a few seconds, then try again.","pending":true}', { status: 503 }))
   vi.stubGlobal('fetch', fetch)
   const tokens = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body as string).attempt as string)
@@ -123,11 +123,11 @@ it('sends one token per attempt: kept for a retry, new after a change, and no se
   await create(2)
   await userEvent.type(screen.getByLabelText('Password (optional)'), '!')
   await create(3)
-  const [first, second, third] = tokens()
+  const [first, second, third] = tokens() // the server tells a changed setup apart by its body
   expect(first).toMatch(/^[0-9a-f-]{36}$/)
   expect(second).toBe(first)
-  expect(third).not.toBe(first)
-  expect(JSON.stringify(Object.values(sessionStorage)) + sessionStorage.getItem('create-attempt:ash:create-draft')).not.toContain('hunter2')
+  expect(third).toBe(first)
+  expect(JSON.parse(sessionStorage.getItem('create-attempt:ash:create-draft')!)).toEqual({ token: first })
   fetch.mockImplementation(async () => new Response('{"roomCode":"ABC123"}'))
   await click('Create Draft Room')
   await waitFor(() => expect(nav.push).toHaveBeenCalled())

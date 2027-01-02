@@ -158,7 +158,9 @@ with nothing changed, before it can deadlock with a live request. Run it again. 
   only; clients select the public columns of `user_profiles` only, and
   `get_my_profile()` returns the own row; `auto_draft_opt_ins` (own row only)
   replaces `participants.auto_draft`, which stays and is always false;
-  `confirm_match_side` also compares the games won; `is_league_commissioner`
+  `confirm_match_side` also compares the games won, and refuses (`PT409`) a
+  submission whose `basedOn` is not the result that side has now;
+  `is_league_commissioner`
   everywhere a policy or function read only `settings.commissionerId`.
   Deploy the app first: older code reads `user_profiles` with `select('*')`,
   which fails afterwards, and an older draft-tick stops seeing the opt-ins.

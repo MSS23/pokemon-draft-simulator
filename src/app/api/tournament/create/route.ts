@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceRoleClient } from '@/lib/supabase-server'
-import { ATTEMPT_RE, createRequest, createRoomOnce, readFinished, stillCreating, type Finished } from '@/lib/room-create'
+import { ATTEMPT_RE, createRequest, createRoomOnce, readFinished, stillCreating, wasRejected, type Finished } from '@/lib/room-create'
 import { guarded } from '@/lib/api-guard'
 import { validateName } from '@/lib/profanity'
 import { createLogger } from '@/lib/logger'
@@ -163,10 +163,11 @@ export const POST = guarded('api/tournament/create', async (request: NextRequest
 
   if (leagueErr || !leagueRow) {
     log.error('leagues insert failed', leagueErr)
-    const check = await readFinished(supabase, draftId, finished)
-    // Nobody knows whether the league is there: keep the room, a retry finds out.
-    if ('error' in check) return stillCreating()
-    if (check.made) return NextResponse.json(check.made)
+    if (!wasRejected(leagueErr)) {
+      // The league may be there, or about to be: never delete the room, a retry finds out.
+      const check = await readFinished(supabase, draftId, finished)
+      return 'made' in check && check.made ? NextResponse.json(check.made) : stillCreating()
+    }
     await rollback()
     return NextResponse.json(
       { error: 'Could not create the tournament. Try again.' },

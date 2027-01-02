@@ -184,15 +184,19 @@ export default function MatchReportPage() {
   }
 
   const side = mySide ?? 'home'
+  /** Another device or tab has sent this side's result since the page was loaded: show it, never replace it unseen. */
+  const showNewer = async () => {
+    notify.warning('Not sent: there is a newer result', 'It was sent for your side since you opened this page. Check it above. Send yours again only if it should replace it.')
+    await load()
+  }
   const submit = async (games: ReportGame[], onSent: () => void) => {
     setSubmitting(true)
     try {
-      // Another device or tab may have sent this side's result since the page was loaded; never replace it unseen.
+      // Before migration 069 this is the only check; from then on confirm_match_side decides, under its lock.
       const { data: now, error: nowError } = await supabase!.from('matches').select('notes').eq('id', matchId).single()
       if (nowError) throw nowError
       if (sentAt(parseNotes(now.notes).submissions?.[side]) !== sentAt(subs[side])) {
-        notify.warning('Not sent: there is a newer result', 'It was sent for your side since you opened this page. Check it above. Send yours again only if it should replace it.')
-        await load()
+        await showNewer()
         return
       }
       const report = buildSubmittedReport(games, rosters)
@@ -210,6 +214,7 @@ export default function MatchReportPage() {
         { homeScore: score.home, awayScore: score.away, winnerTeamId },
         replayUrls,
         { games: report.games, gameKOs: report.gameKOs, warnings },
+        sentAt(subs[side]),
       )
       onSent()
       if (status === 'confirmed') {
@@ -224,6 +229,7 @@ export default function MatchReportPage() {
       }
       await load()
     } catch (err) {
+      if ((err as { code?: string }).code === 'PT409') return await showNewer()
       notify.error('Could not submit', friendlyError(err, 'Could not submit the result.'))
     } finally {
       setSubmitting(false)

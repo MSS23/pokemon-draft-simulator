@@ -78,6 +78,24 @@ it('does not send over a newer result of the same side, shows it, and sends when
   await waitFor(() => expect(submitMatchResult).toHaveBeenCalledTimes(1))
 })
 
+it('shows the newer result when the database refuses this one', async () => {
+  await show('scheduled', {})
+  const newer = { ...sent('t1'), homeScore: 6, submittedAt: '2027-01-01T10:00:00Z' }
+  submitMatchResult.mockReset().mockImplementation(async () => {
+    row.current = { ...row.current, notes: JSON.stringify({ submissions: { home: newer } }) } // the other tab was faster
+    throw Object.assign(new Error('A newer result was sent for this side'), { code: 'PT409' })
+  })
+  onSent.mockClear()
+  fireEvent.click(screen.getByText('Send'))
+  expect(await screen.findByText(/Kanto 6–3 Johto/)).toBeInTheDocument()
+  expect(submitMatchResult.mock.calls[0][5]).toBe('unknown') // the result on the page has no time
+  expect(onSent).not.toHaveBeenCalled()
+  submitMatchResult.mockReset().mockResolvedValue({ status: 'pending' })
+  fireEvent.click(screen.getByText('Send'))
+  await waitFor(() => expect(submitMatchResult).toHaveBeenCalled())
+  expect(submitMatchResult.mock.calls[0][5]).toBe('2027-01-01T10:00:00Z')
+})
+
 it('gives a signed-out coach a way in that comes back here', async () => {
   viewer.user = null
   await show('scheduled', {})

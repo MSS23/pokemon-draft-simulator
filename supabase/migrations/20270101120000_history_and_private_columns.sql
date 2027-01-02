@@ -13,7 +13,9 @@
 --   4. participants.auto_draft was readable by the whole room and hints at a private queue. The opt-in
 --      moves to auto_draft_opt_ins, which only its owner reads. The old column stays, always false.
 --   5. confirm_match_side compared the winner and the KO totals, so a 2-0 and a 2-1 confirmed each other.
---      It now compares the games won too, when both sides sent them.
+--      It now compares the games won too, when both sides sent them. Two tabs of one side also replaced
+--      each other's result unseen: a submission that says what it was based on (basedOn = the
+--      submittedAt of that side's result on the page, null for none) is now refused over a newer one.
 --   6. Policies and functions that knew only settings.commissionerId use is_league_commissioner (066),
 --      which falls back to the draft host.
 --
@@ -334,6 +336,14 @@ BEGIN
     v_notes := jsonb_build_object('note', v_match.notes);
   END;
 
+  -- Without the key (older clients, the live scorer, tournaments) the last one sent counts, as before.
+  -- 'unknown' stands for a saved result without a time, as on the report page.
+  v_mine := NULLIF(v_notes #> ARRAY['submissions', p_side], 'null'::jsonb);
+  IF p_submission ? 'basedOn'
+    AND (CASE WHEN v_mine IS NOT NULL THEN COALESCE(v_mine->>'submittedAt', 'unknown') END) IS DISTINCT FROM p_submission->>'basedOn' THEN
+    RAISE EXCEPTION 'A newer result was sent for this side' USING ERRCODE = 'PT409';
+  END IF;
+
   v_notes := v_notes || jsonb_build_object('submissions',
     COALESCE(v_notes->'submissions', '{}'::jsonb) || jsonb_build_object(p_side, p_submission));
   v_mine := p_submission;
@@ -552,6 +562,6 @@ CREATE POLICY matches_delete_commish_only ON public.matches
 INSERT INTO public._migrations (name, description, rollback_sql)
 SELECT
   '069_history_and_private_columns',
-  'dropped_picks plus dropped_pick_id / dropped_scorer_pick_id keep KO rows and status rows of Pokemon dropped in free agency; waiver_claims go with their league or team; custom_formats readable by creator, draft viewers or when public, created under the own id only; SELECT on the public user_profiles columns only, get_my_profile() for the own row; auto_draft_opt_ins replaces participants.auto_draft; confirm_match_side compares the series; is_league_commissioner in confirm_match_side, approve_match_result, submit_match_side and the update / delete policies on match_pokemon_kos, team_pokemon_status, league_teams and matches.',
+  'dropped_picks plus dropped_pick_id / dropped_scorer_pick_id keep KO rows and status rows of Pokemon dropped in free agency; waiver_claims go with their league or team; custom_formats readable by creator, draft viewers or when public, created under the own id only; SELECT on the public user_profiles columns only, get_my_profile() for the own row; auto_draft_opt_ins replaces participants.auto_draft; confirm_match_side compares the series and refuses to replace a newer result of the same side; is_league_commissioner in confirm_match_side, approve_match_result, submit_match_side and the update / delete policies on match_pokemon_kos, team_pokemon_status, league_teams and matches.',
   'GRANT SELECT ON public.user_profiles TO anon, authenticated; recreate custom_formats_select USING (true) and custom_formats_insert WITH CHECK (clerk_user_id() IS NOT NULL); UPDATE participants SET auto_draft = true WHERE id IN (SELECT participant_id FROM auto_draft_opt_ins), then restore set_auto_draft from 20261201120000 and DROP TABLE auto_draft_opt_ins; restore confirm_match_side and approve_match_result from 20261227120000, submit_match_side from its earlier migration and the five policies from 20260823120000 and later; DROP TRIGGER picks_keep_dropped_history ON picks and drafts_clear_dropped_picks ON drafts; recreate waiver_claims_league_id_fkey and waiver_claims_team_id_fkey without ON DELETE CASCADE; recreate dropped_picks_select USING (true), or the rollback of 068 cannot drop can_view_draft. Keep dropped_picks and its columns: dropping them deletes the kept KO history.'
 WHERE NOT EXISTS (SELECT 1 FROM public._migrations WHERE name = '069_history_and_private_columns');

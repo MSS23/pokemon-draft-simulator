@@ -197,11 +197,18 @@ describe('MatchReportWorkspace, a report that was not sent', () => {
   it.each([
     ['winner', { winner: 'nobody' }], ['credit', { events: [{ victim: 'a1', victimTeam: 'away', killer: 'h1', credit: 'x' }] }],
     ['side', { events: [{ victim: 'a1', victimTeam: 'north', credit: 'none' }] }], ['killer', { events: [{ victim: 'a1', victimTeam: 'away', killer: 'a2', credit: 'direct' }] }],
-    ['video', { youtube: { videoId: 'x', url: 'https://youtu.be/x' } }], ['counts', { quick: { h1: { k: 'many', d: 0 } } }],
+    ['video', { youtube: { videoId: 'x', url: 'https://youtu.be/x' } }], ['video object', { youtube: {} }], ['counts', { quick: { h1: { k: 'many', d: 0 } } }],
   ])('a save with an impossible %s opens an empty report', (_, part) => {
     localStorage.setItem(key, JSON.stringify({ base: null, games: [{ report: { ...emptyGame(1), ...part } }] }))
     show()
     expect(screen.getByText(/no longer fits this match/)).toBeInTheDocument()
+  })
+
+  it('restores a video as the parser builds it, not as it was stored', () => {
+    const youtube = { videoId: 'dQw4w9WgXcQ', url: 'https://youtu.be/dQw4w9WgXcQ?t=90', startSeconds: 'x' }
+    localStorage.setItem(key, JSON.stringify({ base: null, games: [{ report: { ...emptyGame(1), youtube } }] }))
+    show()
+    expect(JSON.parse(localStorage.getItem(key)!).games[0].report.youtube).toEqual({ videoId: 'dQw4w9WgXcQ', startSeconds: 90, url: expect.stringContaining('dQw4w9WgXcQ') })
   })
 
   it('ignores a damaged save', () => {

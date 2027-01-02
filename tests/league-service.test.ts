@@ -529,6 +529,18 @@ describe('LeagueService', () => {
       })
     })
 
+    it('says what the result is based on only when asked to, and passes the refusal on with its code', async () => {
+      matchRow()
+      mockSupabase.rpc.mockReset()
+      mockSupabase.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message: 'A newer result was sent for this side' } })
+      const result = { homeScore: 2, awayScore: 1, winnerTeamId: 'team-1' }
+      await expect(LeagueService.submitMatchResult('match-1', 'team-1', result, undefined, undefined, null)).rejects.toMatchObject({ code: 'PT409' })
+      await expect(LeagueService.submitMatchResult('match-1', 'team-1', result)).rejects.toThrow()
+      const [based, plain] = mockSupabase.rpc.mock.calls.map(c => c[1].p_submission)
+      expect(based).toHaveProperty('basedOn', null)
+      expect(plain).not.toHaveProperty('basedOn')
+    })
+
     it('returns confirmed without client-side match writes when both sides agree', async () => {
       matchRow()
       mockSupabase.rpc.mockResolvedValue({ data: { notes: {}, status: 'confirmed' }, error: null })

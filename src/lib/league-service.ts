@@ -1166,7 +1166,9 @@ export class LeagueService {
       series?: [number, number]
     },
     replayUrls?: Record<string, string>,
-    report?: { games: { winner?: string | null }[]; gameKOs: unknown; warnings: string[] }
+    report?: { games: { winner?: string | null }[]; gameKOs: unknown; warnings: string[] },
+    /** `submittedAt` of this side's result the sender saw (null = none). From migration 069 a newer one refuses this with code PT409. */
+    basedOn?: string | null
   ): Promise<{ status: MatchConfirmationStatus }> {
     if (!supabase) throw new Error('Supabase not configured')
 
@@ -1196,6 +1198,7 @@ export class LeagueService {
       winnerTeamId: result.winnerTeamId,
       submittedAt: new Date().toISOString(),
       ...(result.series && { series: result.series }),
+      ...(basedOn !== undefined && { basedOn }),
     }
     // Participants cannot UPDATE matches directly (migration 050), so replay
     // links ride along in this side's submission.
@@ -1218,7 +1221,7 @@ export class LeagueService {
 
     if (rpcError || !data) {
       log.error('confirm_match_side failed:', rpcError)
-      throw new Error(rpcError?.message || 'Failed to submit match result')
+      throw Object.assign(new Error(rpcError?.message || 'Failed to submit match result'), { code: rpcError?.code })
     }
 
     if (data.status === 'confirmed') notifyDiscord('match', matchId)

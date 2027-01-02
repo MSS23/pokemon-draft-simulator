@@ -110,7 +110,7 @@ const onDiscordSave = (changed: () => void) => {
 
 async function requestRoom(owner: string, sent: WizardState, budget: number): Promise<Room> {
   const request = wizardRequest(sent, budget)
-  const attempt = attemptToken(owner, 'start-league', request)
+  const attempt = attemptToken(owner, 'start-league')
   const res = await fetch('/api/draft/create', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...request, attempt }),
   })

@@ -1,31 +1,24 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const body = { name: 'Cup', hostName: 'Ash' }
 /** A fresh module is a reloaded page: memory is gone, sessionStorage stays. */
 const page = async () => { vi.resetModules(); return import('@/lib/create-attempt') }
 beforeEach(() => sessionStorage.clear())
 
-it('keeps the token for a retry and a reload, and renews it after a change or a success', async () => {
+it('keeps the token for a retry and a reload, per account and form, and renews it after a success only', async () => {
   let { attemptToken, attemptDone } = await page()
-  const first = attemptToken('ash', 'cup', body)
-  expect(attemptToken('ash', 'cup', { ...body })).toBe(first);
+  const first = attemptToken('ash', 'cup')
+  expect(attemptToken('ash', 'cup')).toBe(first);
   ({ attemptToken, attemptDone } = await page())
-  expect(attemptToken('ash', 'cup', body)).toBe(first)
-  expect(attemptToken('brock', 'cup', body)).not.toBe(first)
-  const changed = attemptToken('ash', 'cup', { ...body, name: 'Other' })
-  expect(changed).not.toBe(first)
-  attemptDone('ash', 'cup', first) // a late success of the older attempt
-  expect(attemptToken('ash', 'cup', { ...body, name: 'Other' })).toBe(changed)
-  attemptDone('ash', 'cup', changed)
-  expect(attemptToken('ash', 'cup', { ...body, name: 'Other' })).not.toBe(changed)
+  expect(attemptToken('ash', 'cup')).toBe(first)
+  expect(attemptToken('brock', 'cup')).not.toBe(first)
+  expect(attemptToken('ash', 'league')).not.toBe(first)
+  attemptDone('ash', 'cup', 'another') // a late success of an older attempt
+  expect(attemptToken('ash', 'cup')).toBe(first)
+  attemptDone('ash', 'cup', first)
+  expect(attemptToken('ash', 'cup')).not.toBe(first)
 })
 
-it('never stores a password, and starts anew when it cannot tell whether the password changed', async () => {
-  const withPassword = { ...body, password: 'hunter2' }
-  let { attemptToken } = await page()
-  const first = attemptToken('ash', 'cup', withPassword)
-  expect(attemptToken('ash', 'cup', withPassword)).toBe(first)
-  expect(sessionStorage.getItem('create-attempt:ash:cup')).not.toContain('hunter2');
-  ({ attemptToken } = await page())
-  expect(attemptToken('ash', 'cup', withPassword)).not.toBe(first)
+it('stores the random token and nothing of the setup', async () => {
+  const token = (await page()).attemptToken('ash', 'cup')
+  expect(JSON.parse(sessionStorage.getItem('create-attempt:ash:cup')!)).toEqual({ token })
 })

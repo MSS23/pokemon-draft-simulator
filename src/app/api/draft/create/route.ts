@@ -14,7 +14,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { auth } from '@clerk/nextjs/server'
 import bcrypt from 'bcryptjs'
-import { createRequest, createRoomOnce, readFinished, stillCreating, type Finished } from '@/lib/room-create'
+import { createRequest, createRoomOnce, readFinished, stillCreating, wasRejected, type Finished } from '@/lib/room-create'
 import { DEFAULT_FORMAT } from '@/lib/formats'
 import { getServerFormatPool, getServerSpeciesResolver, type ServerCatalogueEntry, type ServerFormatPool } from '@/lib/server-format-pool'
 import { checkDraftFeasibility } from '@/lib/draft-feasibility'
@@ -236,6 +236,17 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
       return teamId ? { roomCode: made.room_code.toUpperCase(), draftId: made.room_code.toLowerCase(), draftUuid: made.id, teamId } : null
     },
   }
+  /** Lists a public room only now that it is finished, so one that a dead request left behind is never listed. A retry does it again. */
+  const answerWith = async (room: { roomCode: string; draftId: string; draftUuid: string; teamId: string }) => {
+    if (body.isPublic) {
+      const { error } = await supabase.from('drafts').update({ is_public: true }).eq('id', room.draftUuid)
+      if (error) {
+        log.error('publishing the draft failed', error)
+        return stillCreating()
+      }
+    }
+    return NextResponse.json(room)
+  }
 
   // 5. Optional: insert custom_formats row first (FK target for drafts)
   let customFormatId: string | null = null
@@ -271,6 +282,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     max_teams: s.maxTeams,
     budget_per_team: isTiered ? 99999 : budgetPerTeam,
     status: 'setup',
+    is_public: false, // until it is finished: answerWith
     current_round: 1,
     settings: {
       timeLimit: s.timeLimit,
@@ -297,7 +309,6 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     },
   }
 
-  if (body.isPublic != null) draftInsert.is_public = body.isPublic
   if (body.description) draftInsert.description = body.description
   if (body.tags) draftInsert.tags = body.tags
   if (body.password) draftInsert.has_password = true
@@ -307,7 +318,7 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
   if (!('room' in created)) {
     // This request's own copy of the pool; an earlier room keeps the one it was made with.
     if (customFormatId) await supabase.from('custom_formats').delete().eq('id', customFormatId)
-    if ('made' in created) return NextResponse.json(created.made)
+    if ('made' in created) return answerWith(created.made)
     if ('pending' in created) return stillCreating()
     log.error('drafts insert failed', created.error)
     return NextResponse.json(
@@ -381,10 +392,11 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
 
   if (pErr) {
     log.error('participants insert failed', pErr)
-    const check = await readFinished(supabase, draftId, finished)
-    // Nobody knows whether the host is seated: keep the room, a retry finds out.
-    if ('error' in check) return stillCreating()
-    if (check.made) return NextResponse.json(check.made)
+    if (!wasRejected(pErr)) {
+      // The host may be seated, or about to be: never delete the room, a retry finds out.
+      const check = await readFinished(supabase, draftId, finished)
+      return 'made' in check && check.made ? answerWith(check.made) : stillCreating()
+    }
     await supabase.from('teams').delete().eq('id', teamId)
     await rollbackDraft()
     return NextResponse.json(
@@ -393,10 +405,5 @@ export const POST = guarded('api/draft/create', async (request: NextRequest) => 
     )
   }
 
-  return NextResponse.json({
-    roomCode,
-    draftId: roomCode.toLowerCase(),
-    draftUuid: draftId,
-    teamId,
-  })
+  return answerWith({ roomCode, draftId: roomCode.toLowerCase(), draftUuid: draftId, teamId })
 })

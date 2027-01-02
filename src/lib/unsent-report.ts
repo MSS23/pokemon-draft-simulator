@@ -1,4 +1,4 @@
-import { parseYouTubeUrl } from '@/lib/match-video'
+import { parseYouTubeUrl, type YouTubeVideo } from '@/lib/match-video'
 import type { ReportGame, RosterMon, TeamSide } from '@/lib/match-report'
 import type { ParsedGame, Side } from '@/lib/showdown-replay'
 
@@ -24,6 +24,12 @@ const isText = (v: unknown): v is string => typeof v === 'string'
 const isCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0
 const texts = (v: unknown) => Array.isArray(v) && v.every(isText)
 
+/** The video as the parser builds it, never as it was stored; null when the link and the id do not belong together. */
+function savedVideo(saved: YouTubeVideo): YouTubeVideo | null {
+  const video = parseYouTubeUrl(saved.url)
+  return video && video.videoId === saved.videoId ? video : null
+}
+
 /** Every part the page reads, and every Pokemon on the roster of the side it is entered for. Throws on a missing part. */
 function gameFits({ report: r, parsed, homeSide }: GameState, number: number, rosters: Record<TeamSide, RosterMon[]>): boolean {
   const on = (team: TeamSide, key: unknown) => isText(key) && (key.startsWith('species:') || rosters[team].some(m => m.pickId === key))
@@ -31,7 +37,7 @@ function gameFits({ report: r, parsed, homeSide }: GameState, number: number, ro
   return r.gameNumber === number
     && ['showdown', 'switch_manual'].includes(r.source)
     && [null, 'home', 'away'].includes(r.winner)
-    && (r.youtube === undefined || parseYouTubeUrl(r.youtube.url)?.videoId === r.youtube.videoId)
+    && (r.youtube === undefined || savedVideo(r.youtube) !== null)
     && sides(team => Array.isArray(r.brought[team]) && r.brought[team].every(key => on(team, key)))
     && (!r.leads || sides(team => Array.isArray(r.leads![team]) && r.leads![team].every(key => on(team, key))))
     && (!r.tera || r.tera.every(t => isText(t.type) && (t.team === 'home' || t.team === 'away') && on(t.team, t.mon)))
@@ -60,6 +66,7 @@ export function readReport(raw: unknown, rosters: Record<TeamSide, RosterMon[]>,
   if ((saved.base ?? null) !== base) return 'outdated'
   try {
     const games = saved.games!
-    return games.length > 0 && games.length <= MAX_GAMES && games.every((g, i) => gameFits(g, i + 1, rosters)) ? { games } : 'unfit'
+    if (!games.length || games.length > MAX_GAMES || !games.every((g, i) => gameFits(g, i + 1, rosters))) return 'unfit'
+    return { games: games.map(g => g.report.youtube ? { ...g, report: { ...g.report, youtube: savedVideo(g.report.youtube)! } } : g) }
   } catch { return 'unfit' }
 }
