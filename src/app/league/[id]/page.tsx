@@ -87,6 +87,8 @@ export default function LeaguePage() {
   const [homeTeamPicks, setHomeTeamPicks] = useState<Pick[]>([])
   const [awayTeamPicks, setAwayTeamPicks] = useState<Pick[]>([])
   const [viewingWeek, setViewingWeek] = useState<number | null>(null)
+  /** The week asked for while its matches load: the heading changes together with them. */
+  const [openingWeek, setOpeningWeek] = useState<number | null>(null)
   const [isCommissioner, setIsCommissioner] = useState(false)
   const [showSchedule, setShowSchedule] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -112,6 +114,7 @@ export default function LeaguePage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   // null until the first read has settled: the banner is taller with the rosters, so the page waits for them.
   const [fixtureRosters, setFixtureRosters] = useState<Record<string, FixtureRosters> | null>(null)
+  const [rostersFailed, setRostersFailed] = useState(false)
   const [rosterVersion, setRosterVersion] = useState(0)
   const [fullSchedule, setFullSchedule] = useState<LeagueSchedule>([])
   // Standings row whose schedule is open. undefined = default (the viewer's own team).
@@ -194,6 +197,7 @@ export default function LeaguePage() {
     let live = true
     const loadAllRosters = async () => {
       let picks: RosterMon[] = []
+      let failed = false
       if (supabase) {
         const { data, error } = await supabase
           .from('picks')
@@ -201,10 +205,12 @@ export default function LeaguePage() {
           .in('team_id', [...new Set(weekFixtures.flatMap(m => [m.homeTeamId, m.awayTeamId]))])
           .order('pick_order')
         if (error) log.error('Failed to load fixture rosters:', error)
+        failed = !!error
         picks = (data ?? []).map(p => ({ id: p.id, teamId: p.team_id, pokemonId: p.pokemon_id, pokemonName: p.pokemon_name }))
       }
-      // A failed read still resolves the cards (empty rosters), never an endless spinner.
-      if (live) setFixtureRosters(Object.fromEntries(weekFixtures.map(m => [m.id, {
+      if (!live) return
+      setRostersFailed(failed)
+      setFixtureRosters(failed ? {} : Object.fromEntries(weekFixtures.map(m => [m.id, {
         home: picks.filter(p => p.teamId === m.homeTeamId),
         away: picks.filter(p => p.teamId === m.awayTeamId),
       }])))
@@ -235,6 +241,7 @@ export default function LeaguePage() {
   const weekAsk = useRef(0)
   const loadLeagueData = useCallback(async (shownWeek: number | null = null) => {
     weekAsk.current++
+    setOpeningWeek(null)
     try {
       setIsLoading(true)
       setError(null)
@@ -315,12 +322,13 @@ export default function LeaguePage() {
   }
 
   const currentViewWeek = viewingWeek ?? league?.currentWeek ?? 1
+  const askedWeek = openingWeek ?? currentViewWeek
   const siblingFixtures = siblingWeeks[currentViewWeek] ?? []
 
   const handleChangeWeek = async (newWeek: number) => {
     if (!league || newWeek < 1 || newWeek > league.totalWeeks) return
     const ask = ++weekAsk.current
-    setViewingWeek(newWeek)
+    setOpeningWeek(newWeek)
     try {
       const [fixtures, sibFixtures] = await Promise.all([
         LeagueService.getWeekFixtures(leagueId, newWeek, league),
@@ -331,11 +339,12 @@ export default function LeaguePage() {
       // Clear cached rosters from previous week
       setFixtureRosters({})
       setWeekFixtures(fixtures)
+      setViewingWeek(newWeek)
+      setOpeningWeek(null)
     } catch (err) {
       log.error('Error loading week fixtures:', err)
       if (ask !== weekAsk.current) return
-      // The matches on screen are still an earlier week's, so the heading goes back to it.
-      setViewingWeek(weekFixtures[0]?.weekNumber ?? viewingWeek)
+      setOpeningWeek(null)
       notify.error('Could not open that week', friendlyError(err, 'Try again.'))
     }
   }
@@ -535,6 +544,12 @@ export default function LeaguePage() {
                   : <NoSchedule leagueId={leagueId} canImport={isCommissioner && league.leagueType !== 'knockout'} />}
               </div>
             )}
+            {rostersFailed && weekFixtures.length > 0 && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 text-sm">
+                The rosters of this week&apos;s matches did not load.
+                <Button variant="outline" size="sm" className="h-11 md:h-9" onClick={() => setRosterVersion(v => v + 1)}>Try again</Button>
+              </div>
+            )}
             {isCommissioner && weekFixtures.length > 0 && <a className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline" href="#record-week">Record this week&apos;s results</a>}
         {otherOpen.length > 0 && <section className="rounded-xl border bg-card px-4">
           <div className="py-3">
@@ -727,14 +742,15 @@ export default function LeaguePage() {
           <div className={weekFixtures.length > 0 ? 'mb-6' : 'mb-3'}>
             <div className="flex items-center flex-wrap justify-between gap-1 mb-3">
               <div className="flex items-center gap-1 sm:gap-2">
-                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Previous week" disabled={currentViewWeek <= 1} onClick={() => handleChangeWeek(currentViewWeek - 1)}>
+                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Previous week" disabled={askedWeek <= 1} onClick={() => handleChangeWeek(askedWeek - 1)}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <h2 className="section-heading">Week {currentViewWeek}</h2>
-                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Next week" disabled={currentViewWeek >= league.totalWeeks} onClick={() => handleChangeWeek(currentViewWeek + 1)}>
+                <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-7 sm:w-7" aria-label="Next week" disabled={askedWeek >= league.totalWeeks} onClick={() => handleChangeWeek(askedWeek + 1)}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
-                {currentViewWeek === league.currentWeek && (
+                <span role="status" className="text-xs text-muted-foreground">{openingWeek && `Opening week ${openingWeek}…`}</span>
+                {!openingWeek && currentViewWeek === league.currentWeek && (
                   <Badge variant="default" size="sm">Current</Badge>
                 )}
               </div>
@@ -796,7 +812,7 @@ export default function LeaguePage() {
                       </div>
 
                       {/* Rosters side-by-side */}
-                      <div className={`grid-cols-2 divide-x border-t ${isUserInMatch ? 'grid' : 'hidden sm:grid'}`}>
+                      {!rostersFailed && <div className={`grid-cols-2 divide-x border-t ${isUserInMatch ? 'grid' : 'hidden sm:grid'}`}>
                         <div className="p-3 space-y-1">
                           {rosters ? (
                             rosters.home.length > 0 ? (
@@ -833,7 +849,7 @@ export default function LeaguePage() {
                             </div>
                           )}
                         </div>
-                      </div>
+                      </div>}
                       <span className="flex sm:hidden min-h-11 items-center justify-center gap-1 border-t text-xs font-medium text-primary">
                         View matchup <ChevronRight className="h-4 w-4" />
                       </span>

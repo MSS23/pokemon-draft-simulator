@@ -28,7 +28,7 @@ function fakeDb(rows: Record<string, unknown>) {
 }
 
 describe('LeagueStatsService.getAdvancedTeamStats with an injected client', () => {
-  it('reads through the passed client and does not serve it from cache', async () => {
+  it('reads through the passed client, each time', async () => {
     const { db, from } = fakeDb({
       teams: { id: 't1', name: 'Team One' },
       standings: { wins: 2, losses: 1, draws: 0, points_for: 30, points_against: 10 },

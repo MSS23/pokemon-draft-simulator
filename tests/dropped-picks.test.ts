@@ -83,7 +83,7 @@ describe('KOs of a Pokemon dropped in free agency', () => {
     db.tables.match_pokemon_kos = kos.filter(k => k.team_id === TEAM)
     expect(await LeagueStatsService.getAdvancedTeamStats(TEAM)).toMatchObject({ totalKOsTaken: 1 })
     db.errors.match_pokemon_kos = { code: '500', message: 'offline' }
-    await expect(LeagueStatsService.getAdvancedTeamStats('not cached')).rejects.toThrow('KO totals')
+    await expect(LeagueStatsService.getAdvancedTeamStats(TEAM)).rejects.toThrow('KO totals')
   })
 
   it('before the migration nothing fails, and any other read error is not hidden', async () => {

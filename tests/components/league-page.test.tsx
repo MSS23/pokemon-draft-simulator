@@ -130,9 +130,10 @@ it('a week that cannot be read is an error and the heading stays on the week sho
   const next = await screen.findByRole('button', { name: 'Next week' })
   service.getWeekFixtures.mockRejectedValueOnce(new Error("Could not load this week's matches. Try again."))
   fireEvent.click(next)
-  expect(next.parentElement).toHaveTextContent('Week 2')
+  expect(next.parentElement).toHaveTextContent('Opening week 2')
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Could not open that week', "Could not load this week's matches. Try again."))
-  await waitFor(() => expect(next.parentElement).toHaveTextContent('Week 1'))
+  await waitFor(() => expect(next.parentElement).not.toHaveTextContent('Opening'))
+  expect(next.parentElement).toHaveTextContent('Week 1')
 })
 
 it('reads the league and its schedule once, and takes this week, the settings and the announcements from them', async () => {
@@ -243,6 +244,10 @@ it('of two weeks opened quickly the last one stays, whichever answers first', as
   const next = await screen.findByRole('button', { name: 'Next week' })
   fireEvent.click(next)
   fireEvent.click(next)
+  // Until the answer is here the page stays week 1 as a whole, so no match is recorded under another week's heading.
+  const open = next.closest('div.mb-6')!
+  expect(within(open as HTMLElement).getByRole('heading', { name: /^Week/ })).toHaveTextContent('Week 1')
+  expect(open).toHaveTextContent(/Opening week 3.*Ember Knights/)
   await answer('A', 3, [fixture('three', 3, 1)])
   await answer('A', 2, [fixture('two', 2, 2)])
   const card = (await screen.findByRole('button', { name: 'Next week' })).closest('div.mb-6')
@@ -261,4 +266,19 @@ it('says so when the rosters to record with cannot be read, instead of an empty 
   fireEvent.click((await screen.findAllByRole('button', { name: /^Record result$/i }))[0])
   await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Could not open the result form', 'The rosters did not load. Try again.'))
   expect(screen.queryByRole('button', { name: 'Save result' })).toBeNull()
+})
+
+it('says so when the rosters of the matches cannot be read, instead of teams without Pokemon, and reads them again', async () => {
+  const channel: object = { on: () => channel, subscribe: () => channel }
+  const order = vi.fn().mockResolvedValue({ data: null, error: { message: 'down' } })
+  db.client = { channel: () => channel, removeChannel: () => {}, from: () => ({ select: () => ({ in: () => ({ order }) }) }) }
+  await myLeague([fixture('one', 1, 1)])
+  showPage()
+  const notice = await screen.findByRole('alert')
+  expect(notice).toHaveTextContent('did not load')
+  expect(screen.queryByText('No Pokemon drafted')).toBeNull()
+  order.mockResolvedValue({ data: [{ id: 'p', team_id: 't0', pokemon_id: '445', pokemon_name: 'garchomp' }], error: null })
+  fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+  expect((await screen.findAllByText('Garchomp')).length).toBeGreaterThan(0)
+  expect(screen.queryByRole('alert')).toBeNull()
 })

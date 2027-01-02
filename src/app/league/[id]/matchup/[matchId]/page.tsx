@@ -7,7 +7,7 @@ import { FixtureClock } from '@/components/league/FixtureClock'
 import { RescheduleProposals } from '@/components/league/RescheduleProposals'
 import { matchVideo } from '@/lib/match-video'
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
@@ -390,15 +390,22 @@ function KOBreakdownCard({
   onScoreLive: () => void
   canScore: boolean
 }) {
-  const [events, setEvents] = useState<Awaited<ReturnType<typeof MatchKOService.listMatchKOEvents>>>([])
+  const [events, setEvents] = useState<Awaited<ReturnType<typeof MatchKOService.listMatchKOEvents>> | null>(null)
+  const [failed, setFailed] = useState(false)
+  const reads = useRef(0)
 
-  useEffect(() => {
-    let mounted = true
-    MatchKOService.listMatchKOEvents(matchId)
-      .then(ev => { if (mounted) setEvents(ev) })
-      .catch(() => {})
-    return () => { mounted = false }
+  const load = useCallback(async () => {
+    const read = ++reads.current
+    try {
+      const rows = await MatchKOService.listMatchKOEvents(matchId)
+      if (read !== reads.current) return // a later read answers for this one
+      setEvents(rows)
+      setFailed(false)
+    } catch {
+      if (read === reads.current) setFailed(true)
+    }
   }, [matchId])
+  useEffect(() => { void load() }, [load])
 
   useEffect(() => {
     if (!supabase) return
@@ -409,18 +416,15 @@ function KOBreakdownCard({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'match_pokemon_kos', filter: `match_id=eq.${matchId}` },
-        async () => {
-          try { setEvents(await MatchKOService.listMatchKOEvents(matchId)) }
-          catch { /* ignore */ }
-        }
+        () => void load()
       )
       .subscribe()
     return () => { void supabase!.removeChannel(ch) }
-  }, [matchId])
+  }, [matchId, load])
 
   const tally = useMemo(() => {
     let h = 0, a = 0
-    for (const e of events) {
+    for (const e of events ?? []) {
       if (e.scorerTeamId === homeTeamId) h += e.koCount
       else if (e.scorerTeamId === awayTeamId) a += e.koCount
     }
@@ -433,7 +437,7 @@ function KOBreakdownCard({
         <div>
           <CardTitle className="text-base">KO Breakdown</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Live tally: {homeTeamName} {tally.home} — {tally.away} {awayTeamName}
+            {events ? <>Live tally: {homeTeamName} {tally.home} — {tally.away} {awayTeamName}</> : <>{homeTeamName} vs {awayTeamName}</>}
           </p>
         </div>
         {canScore && (
@@ -444,8 +448,16 @@ function KOBreakdownCard({
         )}
       </CardHeader>
       <CardContent>
-        {events.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6">
+        {failed && (
+          <div role="alert" className="flex flex-wrap items-center justify-center gap-3 py-3 text-sm">
+            {events ? 'The latest KOs did not load.' : 'The KOs of this match did not load.'}
+            <Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>Try again</Button>
+          </div>
+        )}
+        {!events ? (
+          !failed && <p className="text-sm text-muted-foreground text-center py-6">Loading KOs…</p>
+        ) : events.length === 0 ? (
+          !failed && <p className="text-sm text-muted-foreground text-center py-6">
             No KOs logged yet.{' '}
             {canScore && <span>Open scoring to start tracking the match.</span>}
           </p>

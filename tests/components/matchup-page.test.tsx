@@ -7,7 +7,7 @@ import { emptyGame } from '@/lib/match-report'
 const viewer = vi.hoisted(() => ({ id: 'user_h' as string | null }))
 const service = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>))
 const stats = vi.hoisted(() => ({} as Record<string, ReturnType<typeof vi.fn>>))
-const db = vi.hoisted(() => ({ match: {} as Record<string, unknown>, ruleset: '', draftReads: [] as string[], picksError: null as object | null, games: async (): Promise<object[]> => [] }))
+const db = vi.hoisted(() => ({ match: {} as Record<string, unknown>, ruleset: '', draftReads: [] as string[], picksError: null as object | null, games: async (): Promise<object[]> => [], kos: async (): Promise<object[]> => [] }))
 const notify = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn() }))
 vi.mock('@/lib/notifications', () => ({ notify }))
 // One router object, as Next gives: a new one each render would reload the page for ever.
@@ -28,7 +28,7 @@ vi.mock('@/lib/supabase', () => {
 vi.mock('@/lib/league-service', () => ({ LeagueService: service, mapTeamRowFull: (row: unknown) => row }))
 vi.mock('@/lib/league-stats-service', () => ({ LeagueStatsService: stats }))
 vi.mock('@/lib/match-ko-service', () => ({ MatchKOService: {
-  getMatchGames: () => db.games(), listMatchKOEvents: async () => [], getPickStatuses: async (_league: string, ids: string[]) => [{ pickId: 'p1', status: 'fainted', totalKos: 4 }].filter(s => ids.includes(s.pickId)),
+  getMatchGames: () => db.games(), listMatchKOEvents: () => db.kos(), getPickStatuses: async (_league: string, ids: string[]) => [{ pickId: 'p1', status: 'fainted', totalKos: 4 }].filter(s => ids.includes(s.pickId)),
 } }))
 vi.mock('@/hooks/usePokemon', () => ({ usePokemonIndexById: () => ({ data: undefined }) }))
 vi.mock('@/hooks/useStillSprites', () => ({ useStillSprites: () => true }))
@@ -65,6 +65,7 @@ beforeEach(() => {
   db.draftReads = []
   db.picksError = null
   db.games = async () => []
+  db.kos = async () => []
   const report = { games: [{ ...emptyGame(1), winner: 'home', brought: { home: ['p3'], away: [] }, leads: { home: ['p3'], away: [] },
     events: [{ victim: 'p1', victimTeam: 'away', killer: 'p3', credit: 'direct' }] }], gameKOs: {} }
   for (const [name, value] of Object.entries({
@@ -242,4 +243,16 @@ it.each([
   render(<QueryClientProvider client={new QueryClient()}><MatchupPreviewPage /></QueryClientProvider>)
   expect(await screen.findByText('This matchup could not be loaded')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Try Again' })).toBeVisible()
+})
+
+it('a KO log that cannot be read is an error with a retry, never 0 to 0 and no KOs', async () => {
+  db.kos = async () => { throw new Error('down') }
+  await show()
+  const notice = await screen.findByText(/The KOs of this match did not load/)
+  expect(screen.queryByText(/No KOs logged yet/)).toBeNull()
+  expect(screen.queryByText(/Live tally/)).toBeNull()
+  db.kos = async () => []
+  fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText(/No KOs logged yet/)).toBeInTheDocument()
+  expect(screen.queryByText(/did not load/)).toBeNull()
 })
