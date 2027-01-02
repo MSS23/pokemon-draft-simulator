@@ -76,6 +76,20 @@ describe('useWishlistSync', () => {
     expect(h.state.wishlistFetches).toBe(initial + 1)
   })
 
+  it('opens a new channel when the server closed it, and reads the queue again', async () => {
+    renderHook(() => useWishlistSync({ draftId: 'abcdef', participantId: 'p-1' }))
+    await flush()
+    h.state.subscribeCb?.('SUBSCRIBED')
+    await flush()
+    const before = h.state.wishlistFetches
+    h.state.subscribeCb?.('CLOSED')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(h.state.channelCalls).toBe(2)
+    h.state.subscribeCb?.('SUBSCRIBED')
+    await flush()
+    expect(h.state.wishlistFetches).toBe(before + 1)
+  })
+
   it('does not re-create a channel after unmount and removes it (H-09)', async () => {
     const { unmount } = renderHook(() => useWishlistSync({ draftId: 'abcdef', participantId: 'p-1' }))
     await flush()

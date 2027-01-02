@@ -69,13 +69,14 @@ describe('report-error', () => {
     watchErrors()
     fail(new Error('boom'))
     reject(new Error('rejected'))
-    reject({ code: '42501', message: 'permission denied' }) // what Supabase gives
+    reject({ code: '42501', message: 'permission denied', details: { password: 'hunter2' } }) // what Supabase gives
     await settle()
     expect(exceptions().map(({ type, value, mechanism }) => [type, value, mechanism?.handled])).toEqual([
       ['Error', 'boom', false],
       ['Error', 'rejected', false],
-      ['UnhandledRejection', 'Object captured as promise rejection with keys: code, message', false],
+      ['UnhandledRejection', 'Object captured as promise rejection with keys: code, details, message', false],
     ])
+    expect(JSON.stringify(sentry.sent)).not.toContain('hunter2')
   })
 
   it('still leaves out what `ignoreErrors` names', async () => {

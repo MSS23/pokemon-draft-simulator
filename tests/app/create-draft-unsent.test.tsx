@@ -112,6 +112,20 @@ it('a success that comes late leaves what another tab has typed since', async ()
   expect(saved()).toBe(other)
 })
 
+it('makes no room without the lost password until the host asks for it a second time', async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"roomCode":"ABC123"}'))
+  vi.stubGlobal('fetch', fetch)
+  const first = render(page('ash'))
+  await fillIn()
+  first.unmount()
+  render(page('ash'))
+  await click('Create Draft Room')
+  expect(fetch).not.toHaveBeenCalled()
+  await click('Create Draft Room')
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(fetch.mock.calls[0][1].body as string).password).toBeNull()
+})
+
 it('sends one token per attempt, stores nothing of the setup with it, and takes no second tap after a success', async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"error":"Your room is still being created. Wait a few seconds, then try again.","pending":true}', { status: 503 }))
   vi.stubGlobal('fetch', fetch)

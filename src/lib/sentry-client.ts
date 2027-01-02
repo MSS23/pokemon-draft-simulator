@@ -28,6 +28,8 @@ function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent | null {
       }
     }
   }
+  // What a rejected plain object held: Sentry copies it here whole.
+  if (event.extra) delete event.extra.__serialized__
   if (event.user) {
     // Keep id only — drop email, ip_address, username, etc.
     event.user = { id: event.user.id }

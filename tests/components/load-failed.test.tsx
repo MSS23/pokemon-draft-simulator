@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { loadFailed } from '@/components/ui/load-failed'
 import { PrepWorkspace } from '@/components/prep/PrepWorkspace'
 
 vi.mock('next/navigation', () => ({
@@ -33,6 +34,14 @@ it('keeps the damage calc when the card above it cannot load', async () => {
   expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
   expect(await screen.findByText('calculator')).toBeInTheDocument()
 }, 20_000)
+
+it('a closed dialog that cannot load shows nothing', () => {
+  const Failed = loadFailed(new Error('gone')) as React.ComponentType<{ isOpen?: boolean }>
+  const { container, rerender } = render(<Failed isOpen={false} />)
+  expect(container).toBeEmptyDOMElement()
+  rerender(<Failed isOpen />)
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+})
 
 // Decoration may fail silently: `() => () => null`.
 it('gives every part that loads later a fallback', () => {

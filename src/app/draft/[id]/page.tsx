@@ -54,6 +54,8 @@ import { useDraftActivity } from '@/hooks/useDraftActivity'
 
 // Critical components - load immediately
 import { RoomClock, ClockValue } from '@/components/draft/room/RoomClock'
+// Not lazy: it asks the server to close a lot, which a lost download would stop.
+import AuctionTimer from '@/components/draft/AuctionTimer'
 import { RoomPool } from '@/components/draft/room/RoomPool'
 import TeamRoster from '@/components/team/TeamRoster'
 import SoundToggle from '@/components/draft/SoundToggle'
@@ -115,11 +117,6 @@ const DraftResults = dynamic(() => import('@/components/draft/DraftResults').the
 const AuctionBiddingInterface = dynamic(() => import('@/components/draft/AuctionBiddingInterface').then(m => m.default, loadFailed), {
   ssr: false,
   loading: () => <div className="h-64 bg-muted rounded-lg animate-pulse" />
-})
-
-const AuctionTimer = dynamic(() => import('@/components/draft/AuctionTimer').then(m => m.default, loadFailed), {
-  ssr: false,
-  loading: () => <div className="h-32 bg-muted rounded-lg animate-pulse" />
 })
 
 const AuctionNomination = dynamic(() => import('@/components/draft/AuctionNomination').then(m => m.default, loadFailed), {

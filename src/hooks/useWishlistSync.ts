@@ -84,6 +84,8 @@ export function useWishlistSync({
 
     let cancelled = false
     let refetchTimer: ReturnType<typeof setTimeout> | null = null
+    let rejoinTimer: ReturnType<typeof setTimeout> | null = null
+    let rejoins = 0
 
     const refetchWishlist = async () => {
       try {
@@ -123,7 +125,7 @@ export function useWishlistSync({
     const setupSubscription = () => {
       if (!supabase || cancelled) return
 
-      const channel = supabase
+      const channel = channelRef.current = supabase
         // private: true — gated by realtime.messages RLS (migration 029):
         // only participants of this draft can subscribe to wishlist events.
         // Per-user wishlist privacy is still enforced at the
@@ -131,6 +133,7 @@ export function useWishlistSync({
         // Topic must carry the draft UUID: the realtime.messages policy
         // authorises `wishlist_<uuid>`, not the room code.
         .channel(`wishlist_${draftId}`, { config: { private: true } })
+      channel
         .on(
           'postgres_changes',
           {
@@ -170,26 +173,33 @@ export function useWishlistSync({
           }
         )
         .subscribe((status) => {
+          if (cancelled || channelRef.current !== channel) return
           if (status === 'SUBSCRIBED') {
+            rejoins = 0
             log.info(`Subscribed to wishlist changes for draft ${draftId}`)
             // Also runs after a rejoin: changes made while the channel was down sent no event here.
             void refetchWishlist()
           } else if (status === 'CHANNEL_ERROR') {
             // realtime-js rejoins errored channels itself; no manual retry.
             log.error(`Wishlist subscription error for draft ${draftId}`)
+          } else if (status === 'CLOSED') {
+            // The server closed it (an expired token); realtime-js does not rejoin a closed channel.
+            channelRef.current = null
+            void supabase?.removeChannel(channel)
+            rejoinTimer = setTimeout(connect, Math.min(30_000, 1000 * 2 ** rejoins++))
           }
         })
-
-      channelRef.current = channel
     }
 
     // A failed token mint still subscribes: realtime-js rejoins with the next token.
-    void prepareRealtimeAuth().catch(() => null).then(setupSubscription)
+    const connect = () => { void prepareRealtimeAuth().catch(() => null).then(setupSubscription) }
+    connect()
 
     // Cleanup on unmount
     return () => {
       cancelled = true
       if (refetchTimer) clearTimeout(refetchTimer)
+      if (rejoinTimer) clearTimeout(rejoinTimer)
       if (channelRef.current) {
         // removeChannel (not just unsubscribe) so a remount does not get this
         // stale channel back from supabase.channel(topic).

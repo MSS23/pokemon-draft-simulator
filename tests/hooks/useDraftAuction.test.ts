@@ -232,6 +232,18 @@ describe('closing a lot and pausing', () => {
     expect(result.current.currentAuction).toBeNull()
   })
 
+  it('a clock far ahead does not use up the requests before the lot really ends', async () => {
+    const { result } = render()
+    await flush()
+    let closing: Promise<void>
+    await act(async () => { closing = result.current.handleAuctionTimeExpired() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(h.draft.resolveAuction).toHaveBeenCalledTimes(5)
+    h.draft.getCurrentAuction.mockResolvedValue(null)
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); await closing! })
+    expect(result.current.currentAuction).toBeNull()
+  })
+
   it('loads the lot again on resume, with its extended end', async () => {
     const { result, rerender } = render()
     await flush()

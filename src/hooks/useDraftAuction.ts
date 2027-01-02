@@ -5,7 +5,8 @@ import { friendlyError } from '@/lib/friendly-error'
 import { notify } from '@/lib/notifications'
 import { createLogger } from '@/lib/logger'
 import { supabase, prepareRealtimeAuth } from '@/lib/supabase'
-import { getServerClockOffsetMs } from '@/lib/server-clock'
+import { getServerClockOffsetMs, syncServerClockOffset } from '@/lib/server-clock'
+import { useLatest } from '@/hooks/useLatest'
 import { lotPause } from '@/lib/auction-pause'
 import { auctionNominatorTeamId } from '@/utils/draft'
 import { formatPokemonName } from '@/utils/pokemon'
@@ -295,14 +296,22 @@ export function useDraftAuction({
     }
   }, [currentAuction, roomCode, userId, draftStatus, loadCurrentAuction])
 
+  const lotRef = useLatest({ id: currentAuction?.id, pausedAt: auctionPausedAt })
+  const expiryRunRef = useRef<object | null>(null)
+  useEffect(() => () => { expiryRunRef.current = null }, [])
   const handleAuctionTimeExpired = useCallback(async () => {
     if (!currentAuction) return
+    const run = expiryRunRef.current = {}
+    const mine = () => expiryRunRef.current === run && lotRef.current.id === currentAuction.id && !lotRef.current.pausedAt
 
     // resolve_auction is a no-op until the server clock passes auction_end, so
     // a client clock that is slightly ahead must retry instead of leaving the
-    // auction on "SOLD!" until the cron sweep.
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+    // auction on "SOLD!" until the cron sweep: fast at first, then every 15 s for about 9 minutes.
+    for (let attempt = 0; attempt < 41; attempt++) {
+      if (attempt > 0) {
+        await new Promise(resolve => setTimeout(resolve, attempt < 5 ? 1000 : 15_000))
+        if (!mine()) return
+      }
       // Per attempt: one failed request must not end the retries.
       try {
         await DraftService.resolveAuction(roomCode.toLowerCase(), currentAuction.id)
@@ -312,11 +321,13 @@ export function useDraftAuction({
           notify.info('Auction Ended', `Auction for ${currentAuction.pokemon_name} has concluded`, { duration: 3000 })
           return
         }
+        // Still open: this clock may be ahead. A corrected one shows the time left and calls again at the real end.
+        if (attempt === 0) void syncServerClockOffset({ force: true })
       } catch (err) {
         log.error('Error resolving auction:', err)
       }
     }
-  }, [currentAuction, roomCode, loadCurrentAuction])
+  }, [currentAuction, roomCode, loadCurrentAuction, lotRef])
 
   const handleExtendAuctionTime = useCallback(async (seconds: number) => {
     if (!currentAuction) return

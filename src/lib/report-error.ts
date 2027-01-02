@@ -17,7 +17,9 @@ function load(): void {
     window.removeEventListener('error', onError)
     window.removeEventListener('unhandledrejection', onRejection)
     client = loaded
-    for (const send of waiting.splice(0)) send(loaded)
+    for (const send of waiting.splice(0)) {
+      try { send(loaded) } catch { /* an older window.onerror failed: the rest still goes out */ }
+    }
   }).catch(() => {
     loading = null // offline, or an old tab after a deploy: the next error, page or connection tries again
   })

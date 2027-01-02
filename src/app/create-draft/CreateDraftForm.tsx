@@ -538,6 +538,12 @@ export function CreateDraftForm({ account = null, onStartOver }: { account?: str
       return;
     }
 
+    if (passwordLost && !formData.isPublic) {
+      setPasswordLost(false);
+      notify.warning("The room password was not kept", "Type it again, or press Create once more to make the room without a password.");
+      return;
+    }
+
     setIsCreating(true);
     try {
       // Server-side route: bypasses RLS via service role key + Clerk auth().
