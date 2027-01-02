@@ -27,10 +27,10 @@ vi.mock('next/dynamic', () => ({
     if ('onEndDraft' in props) h.controls.current = props
     if ('onShare' in props) h.results.current = props
     if ('onPlaceBid' in props) h.lots.bidding = props
-    if ('onTimeExpired' in props) h.lots.timer = props
     return null
   },
 }))
+vi.mock('@/components/draft/AuctionTimer', () => ({ default: (props: Record<string, unknown>) => { h.lots.timer = props; return null } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: null, prepareRealtimeAuth: async () => ({ token: null, signedIn: true }) }))
 vi.mock('@/lib/notifications', () => ({ notify: h.notify }))
