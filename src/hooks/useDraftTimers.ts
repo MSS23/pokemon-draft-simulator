@@ -252,23 +252,24 @@ export function useDraftTimers({
   // non-owner client cannot pick for an absent player under the hardened
   // make_draft_pick / RLS. The Vercel cron backstop covers the all-tabs-closed
   // case. Concurrent client ticks are harmless (the server no-ops all but one).
-  const autoSkipInFlightRef = useRef(false)
+  const autoSkipRunRef = useRef<object | null>(null)
   const turnStartedAtRef = useLatest(turnStartedAt)
   const audienceRef = useLatest({ viewerTeamId, teams })
   const handleAutoSkip = useCallback(async () => {
     if (!draftId || timeLimit <= 0) return
-    if (autoSkipInFlightRef.current) return
-    autoSkipInFlightRef.current = true
+    if (autoSkipRunRef.current) return
+    const run = autoSkipRunRef.current = {}
     const turn = turnStartedAtRef.current
+    const expired = () => autoSkipRunRef.current === run && turnStartedAtRef.current === turn
 
     try {
       // One POST can miss: the client clock may be slightly ahead (not_expired),
       // the server may be inside its error grace, or the request may fail.
       // Retry while this is still the same turn so the clock never sits at 0:00
       // waiting for the five-minute cron.
-      for (let attempt = 0; attempt < TICK_ATTEMPTS + TICK_SLOW_ATTEMPTS && turnStartedAtRef.current === turn; attempt++) {
+      for (let attempt = 0; attempt < TICK_ATTEMPTS + TICK_SLOW_ATTEMPTS && expired(); attempt++) {
         if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt < TICK_ATTEMPTS ? TICK_RETRY_MS : TICK_SLOW_RETRY_MS))
-        if (turnStartedAtRef.current !== turn) break
+        if (!expired()) break
         log.info('Timer expired — requesting server tick', { draftId, attempt })
         try {
           const res = await fetch(`/api/draft/${draftId}/tick`, { method: 'POST' })
@@ -293,7 +294,7 @@ export function useDraftTimers({
       }
       // The resulting state change propagates via the realtime subscription.
     } finally {
-      autoSkipInFlightRef.current = false
+      if (autoSkipRunRef.current === run) autoSkipRunRef.current = null
     }
   }, [draftId, timeLimit, turnStartedAtRef, audienceRef])
 
@@ -306,7 +307,13 @@ export function useDraftTimers({
       autoSkipTimerRef.current = null
     }
 
-    if (!isDrafting || timeLimit <= 0 || pickTimeRemaining > 0 || !turnStartedAt) return
+    if (!isDrafting || timeLimit <= 0 || !turnStartedAt) return
+    if (pickTimeRemaining > 0) {
+      // Time left again (the clock was corrected): stop asking, and ask anew at the real end.
+      expiredTurnHandledRef.current = null
+      autoSkipRunRef.current = null
+      return
+    }
     if (expiredTurnHandledRef.current === turnStartedAt) return
 
     // COST: every connected client used to POST within 1–3s of expiry, so a

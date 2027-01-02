@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useMemo } from 'react'
+import { useEffect, useRef, useMemo } from 'react'
 import { useDraftStore } from '@/stores/draftStore'
 import { selectUserWishlist } from '@/stores/selectors'
 import { WishlistService } from '@/lib/wishlist-service'
-import { supabase } from '@/lib/supabase'
+import { prepareRealtimeAuth, supabase } from '@/lib/supabase'
 import { WishlistItem } from '@/types'
 import { RealtimeChannel } from '@supabase/supabase-js'
 import { createLogger } from '@/lib/logger'
@@ -14,30 +14,10 @@ const EMPTY_WISHLIST: WishlistItem[] = []
 const EMPTY_SELECTOR = () => EMPTY_WISHLIST
 
 interface UseWishlistSyncOptions {
+  /** drafts.id (uuid), not the room code: the channel and its filters need it. */
   draftId: string
   participantId?: string
   enabled?: boolean
-}
-
-async function readDraftUuid(roomCode: string): Promise<string | null> {
-  if (!supabase) return null
-
-  const { data, error } = await supabase
-    .from('drafts')
-    .select('id')
-    .eq('room_code', roomCode)
-    .single()
-
-  if (error) {
-    log.error('Error loading draft UUID:', error)
-    return null
-  }
-
-  if (!data) {
-    return null
-  }
-
-  return (data as { id: string }).id
 }
 
 export function useWishlistSync({
@@ -55,16 +35,6 @@ export function useWishlistSync({
   )
   const userWishlist = useDraftStore(wishlistSelector)
   const channelRef = useRef<RealtimeChannel | null>(null)
-  const draftUuidRef = useRef<Promise<string | null> | null>(null)
-
-  // The first load and the channel ask at the same moment: one read serves both. A failed read is not kept.
-  const getDraftUuid = useCallback((roomCode: string): Promise<string | null> => {
-    const reading = draftUuidRef.current ??= readDraftUuid(roomCode).catch(() => null).then(uuid => {
-      if (!uuid) draftUuidRef.current = null
-      return uuid
-    })
-    return reading
-  }, [])
 
   // Initialize wishlist data
   useEffect(() => {
@@ -75,17 +45,10 @@ export function useWishlistSync({
         // Load all wishlist items for the draft
         if (!supabase) return
 
-        // Resolve room code to UUID
-        const draftUuid = await getDraftUuid(draftId)
-        if (!draftUuid) {
-          log.error('Draft not found for room code:', draftId)
-          return
-        }
-
         const { data, error } = await supabase
           .from('wishlist_items')
           .select('*')
-          .eq('draft_id', draftUuid)
+          .eq('draft_id', draftId)
           .order('participant_id, priority')
 
         if (error) {
@@ -113,7 +76,7 @@ export function useWishlistSync({
     }
 
     loadInitialWishlist()
-  }, [draftId, enabled, setWishlistItems, getDraftUuid])
+  }, [draftId, enabled, setWishlistItems])
 
   // Set up real-time subscription
   useEffect(() => {
@@ -126,12 +89,10 @@ export function useWishlistSync({
       try {
         // Refetch all wishlist items to ensure consistency
         if (!supabase || cancelled) return
-        const uuid = await getDraftUuid(draftId)
-        if (!uuid || cancelled) return
         const { data, error } = await supabase
           .from('wishlist_items')
           .select('*')
-          .eq('draft_id', uuid)
+          .eq('draft_id', draftId)
           .order('participant_id, priority')
 
         if (error) {
@@ -159,12 +120,8 @@ export function useWishlistSync({
       }
     }
 
-    const setupSubscription = async () => {
-      if (!supabase) return
-
-      // Get the actual draft UUID
-      const draftUuid = await getDraftUuid(draftId)
-      if (!draftUuid || cancelled) return
+    const setupSubscription = () => {
+      if (!supabase || cancelled) return
 
       const channel = supabase
         // private: true — gated by realtime.messages RLS (migration 029):
@@ -173,14 +130,14 @@ export function useWishlistSync({
         // public.wishlist_items SELECT policy layer (sec-p1).
         // Topic must carry the draft UUID: the realtime.messages policy
         // authorises `wishlist_<uuid>`, not the room code.
-        .channel(`wishlist_${draftUuid}`, { config: { private: true } })
+        .channel(`wishlist_${draftId}`, { config: { private: true } })
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'wishlist_items',
-            filter: `draft_id=eq.${draftUuid}`
+            filter: `draft_id=eq.${draftId}`
           },
           () => {
             // Trailing debounce: a burst of row changes ends in one refetch
@@ -198,9 +155,7 @@ export function useWishlistSync({
             event: 'INSERT',
             schema: 'public',
             table: 'picks',
-            // draftId is the room code; picks.draft_id is a uuid. A non-uuid
-            // filter value makes Realtime reject the whole channel subscription.
-            filter: `draft_id=eq.${draftUuid}`
+            filter: `draft_id=eq.${draftId}`
           },
           async (payload) => {
             // When a Pokemon is picked, mark it as unavailable in all wishlists
@@ -228,7 +183,8 @@ export function useWishlistSync({
       channelRef.current = channel
     }
 
-    setupSubscription()
+    // A failed token mint still subscribes: realtime-js rejoins with the next token.
+    void prepareRealtimeAuth().catch(() => null).then(setupSubscription)
 
     // Cleanup on unmount
     return () => {
@@ -241,7 +197,7 @@ export function useWishlistSync({
         channelRef.current = null
       }
     }
-  }, [draftId, enabled, setWishlistItems, getDraftUuid])
+  }, [draftId, enabled, setWishlistItems])
 
   // Helper functions for common operations
   const addToWishlist = async (pokemon: import('@/types').Pokemon) => {

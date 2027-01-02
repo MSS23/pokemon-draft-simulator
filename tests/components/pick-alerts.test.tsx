@@ -203,6 +203,24 @@ describe('countdown after the phone was locked', () => {
     expect(said.play).not.toHaveBeenCalled()
   })
 
+  it('asks the server again at the real end when a wrong clock reached 0 too early', async () => {
+    ahead = 60_000
+    const { result } = renderHook(() => useDraftTimers({ turnStartedAt: new Date(T0).toISOString(), timeLimit: 60, isDrafting: true, isUserTurn: true, draftId: 'early', roomCode: 'r' }))
+    const ticks = () => vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/draft/early/tick').length
+    for (let i = 0; i < 4; i++) await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(ticks()).toBeGreaterThan(0)
+    ahead = 0
+    await act(async () => { show('visible') })
+    expect(result.current.pickTimeRemaining).toBe(58)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    vi.mocked(fetch).mockClear()
+    await act(async () => { await vi.advanceTimersByTimeAsync(50_000) })
+    expect(ticks()).toBe(0)
+    for (let i = 0; i < 9; i++) await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(result.current.pickTimeRemaining).toBe(0)
+    expect(ticks()).toBeGreaterThan(0)
+  })
+
   it('does not trust a reply that slept in the phone', async () => {
     await syncServerClockOffset()
     vi.stubGlobal('fetch', vi.fn(async () => {

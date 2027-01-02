@@ -1125,7 +1125,7 @@ export default function DraftRoomPage() {
   }), [roomTeams, draftState?.participants, draftState?.userTeamId, realtimeResult.onlineUsers, realtimeDown, needsSnapshot, roomCurrentTeamId])
 
   // --- Mobile queue sheet: store-backed list + mutations (WishlistManager owns the realtime channel) ---
-  const queueSync = useWishlistSync({ draftId: roomCode.toLowerCase(), participantId: userParticipantId, enabled: false })
+  const queueSync = useWishlistSync({ draftId: draftUuid ?? '', participantId: userParticipantId, enabled: false })
   const { removeFromWishlist: queueRemove, removeManyFromWishlist: queueRemoveMany, reorderWishlist: queueReorder } = queueSync
   const handleQueueRemove = useCallback(async (pokemonId: string) => {
     if (!(await queueRemove(pokemonId))) notify.error('Queue', 'Could not remove from queue')
@@ -1279,7 +1279,7 @@ export default function DraftRoomPage() {
         {!isSpectator && draftState?.userTeamId && userParticipantId && (
           <EnhancedErrorBoundary>
             <WishlistManager
-              draftId={roomCode.toLowerCase()}
+              draftId={draftState.draft.id}
               participantId={userParticipantId}
               userTeam={userTeam}
               currentBudget={userTeam?.budgetRemaining ?? 0}
@@ -1753,14 +1753,15 @@ export default function DraftRoomPage() {
                       minBid={showBudget ? 1 : 0}
                       onPlaceBid={auction.handlePlaceBid}
                     />}</ClockValue>
-                    <AuctionTimer
-                      auctionEndTime={auction.currentAuction.auction_end}
-                      isActive={auction.currentAuction.status === 'active'}
+                    <ClockValue>{clock => <AuctionTimer
+                      auctionEndTime={auction.currentAuction!.auction_end}
+                      timeRemaining={clock.lotTimeRemaining}
+                      isActive={auction.currentAuction!.status === 'active'}
                       pausedAt={auction.auctionPausedAt}
                       onTimeExpired={auction.handleAuctionTimeExpired}
                       onExtendTime={(isHost || isAdmin) ? auction.handleExtendAuctionTime : undefined}
                       isHost={isHost}
-                    />
+                    />}</ClockValue>
                   </div>
                 ) : (
                   <AuctionNomination

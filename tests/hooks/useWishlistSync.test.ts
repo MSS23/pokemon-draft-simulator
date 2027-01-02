@@ -41,7 +41,7 @@ const h = vi.hoisted(() => {
   return { state, supabase, channel }
 })
 
-vi.mock('@/lib/supabase', () => ({ supabase: h.supabase }))
+vi.mock('@/lib/supabase', () => ({ supabase: h.supabase, prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }) }))
 vi.mock('@/lib/wishlist-service', () => ({ WishlistService: { markPokemonDrafted: vi.fn() } }))
 
 import { useWishlistSync } from '@/hooks/useWishlistSync'

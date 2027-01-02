@@ -38,18 +38,18 @@ export function useDraftSession({
   isSpectatorParam,
   participants,
 }: UseDraftSessionParams): DraftSessionResult {
-  const { user: authUser, loading } = useAuth()
+  const { user: authUser } = useAuth()
 
   const [showJoinAuthModal, setShowJoinAuthModal] = useState(false)
   const [isJoiningFromLink, setIsJoiningFromLink] = useState(false)
 
-  // Priority: 1) Clerk user ID, 2) stored participation, 3) stored session, 4) sessionStorage, 5) guest ID
+  // Priority: 1) Clerk user ID, 2) stored participation, 3) stored session, 4) sessionStorage, 5) new guest ID
   const userId = useMemo(() => {
     if (authUser?.id) {
       return authUser.id
     }
-    // An account's id left in this browser is a hint while Clerk loads. After that, signed out, it is somebody else's.
-    const usable = (id?: string) => !!id && (loading || id.startsWith('guest-'))
+    // An account id comes only from Clerk, never from this browser: the session it belonged to may be over.
+    const usable = (id?: string | null) => !!id?.startsWith('guest-')
 
     const participation = UserSessionService.getDraftParticipation(roomCode?.toLowerCase() || '')
     if (participation && usable(participation.userId)) {
@@ -64,7 +64,7 @@ export function useDraftSession({
     if (typeof window !== 'undefined' && roomCode) {
       const draftSessionKey = `draft-user-${roomCode.toLowerCase()}`
       const storedId = sessionStorage.getItem(draftSessionKey)
-      if (storedId) {
+      if (storedId && usable(storedId)) {
         return storedId
       }
     }
@@ -77,7 +77,7 @@ export function useDraftSession({
     }
 
     return guestId
-  }, [authUser?.id, loading, roomCode])
+  }, [authUser?.id, roomCode])
 
   const isAdmin = useMemo(() => {
     if (!participants || !userId) return false

@@ -171,20 +171,25 @@ describe('ViewerRole derivation in useDraftSession', () => {
 })
 
 describe('an account that is no longer signed in', () => {
-  it('is a hint while Clerk loads, and nobody after that', async () => {
+  it.each(['participation', 'session', 'legacy key'])('is nobody from the first render, whatever the %s in this browser says', async source => {
     const { useAuth } = await import('@/contexts/AuthContext')
     const { UserSessionService } = await import('@/lib/user-session')
     const { useDraftSession } = await import('@/hooks/useDraftSession')
-    vi.mocked(UserSessionService.getDraftParticipation).mockReturnValue({ userId: 'user_host' } as never)
+    vi.mocked(UserSessionService.getDraftParticipation).mockReturnValue(source === 'participation' ? { userId: 'user_host' } as never : null)
+    vi.mocked(UserSessionService.getCurrentSession).mockReturnValue(source === 'session' ? { userId: 'user_host' } as never : null)
+    sessionStorage.clear()
+    if (source === 'legacy key') sessionStorage.setItem('draft-user-abcd09', 'user_host')
     const participants = [{ userId: 'user_host', is_admin: true, team_id: 't', is_host: true }]
     const useRoom = () => useDraftSession({ roomCode: 'ABCD09', isHostParam: false, isSpectatorParam: false, participants })
-    ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: null, loading: true })
-    const { result, rerender } = renderHook(useRoom)
-    expect(result.current.isHost).toBe(true)
-    ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: null, loading: false })
-    rerender()
-    expect(result.current).toMatchObject({ isHost: false, isAdmin: false, viewerRole: 'lobby' })
-    expect(result.current.userId).toMatch(/^guest-/)
+    for (const loading of [true, false]) {
+      ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: null, loading })
+      const { result } = renderHook(useRoom)
+      expect(result.current).toMatchObject({ isHost: false, isAdmin: false, viewerRole: 'lobby' })
+      expect(result.current.userId).toMatch(/^guest-/)
+    }
+    ;(useAuth as ReturnType<typeof vi.fn>).mockReturnValue({ user: { id: 'user_host' }, loading: false })
+    expect(renderHook(useRoom).result.current.isHost).toBe(true)
+    vi.mocked(UserSessionService.getCurrentSession).mockReturnValue(null)
     vi.mocked(UserSessionService.getDraftParticipation).mockReturnValue(null)
   })
 })

@@ -11,7 +11,7 @@ vi.mock('@/lib/prep/format-rules', async original => {
   const actual = await original<typeof import('@/lib/prep/format-rules')>()
   return { ...actual, getPrepRules: (id?: string) => { poolRender(); return actual.getPrepRules(id) } }
 })
-const reads = vi.hoisted(() => ({ uuid: [] as Array<{ id: string } | null>, asked: 0 }))
+const reads = vi.hoisted(() => ({ asked: 0, channels: [] as string[] }))
 vi.mock('@/lib/server-clock', async original => ({
   ...(await original<object>()), syncServerClockOffset: async () => 0, getServerClockOffsetMs: () => 0, isServerClockSynced: () => true,
 }))
@@ -19,9 +19,9 @@ vi.mock('@/lib/supabase', () => {
   const channel = { on: () => channel, subscribe: () => channel, unsubscribe: () => {} }
   const query = {
     select: () => query, eq: () => query, order: async () => ({ data: [], error: null }),
-    single: async () => { reads.asked++; const data = reads.uuid.shift() ?? null; return { data, error: data ? null : { message: 'down' } } },
+    single: async () => { reads.asked++; return { data: null, error: { message: 'down' } } },
   }
-  return { supabase: { from: () => query, channel: () => channel, removeChannel: () => {} }, prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }) }
+  return { supabase: { from: () => query, channel: (topic: string) => { reads.channels.push(topic); return channel }, removeChannel: () => {} }, prepareRealtimeAuth: async () => ({ token: 't', signedIn: true }) }
 })
 vi.mock('@/lib/wishlist-service', () => ({ WishlistService: { getUserWishlist: async () => [], subscribeToWishlistChanges: () => null } }))
 
@@ -99,19 +99,12 @@ describe('first load', () => {
     await waitFor(() => expect(result.current).toMatchObject({ mode: 'separate', exclusive: true }))
   })
 
-  it('asks for the draft id once for the queue and its channel, and again after a failure', async () => {
-    reads.asked = 0; reads.uuid = [{ id: 'uuid' }]
-    const first = renderHook(() => useWishlistSync({ draftId: 'abcdef', participantId: 'p1' }))
+  it('loads and subscribes the queue by the id the room has, so no failed lookup can stop it', async () => {
+    reads.asked = 0
+    renderHook(() => useWishlistSync({ draftId: 'draft-uuid', participantId: 'p1' }))
     await act(async () => { await new Promise(r => setTimeout(r, 20)) })
-    expect(reads.asked).toBe(1)
-    first.unmount()
-
-    reads.asked = 0; reads.uuid = [null, { id: 'uuid' }]
-    const second = renderHook(p => useWishlistSync(p), { initialProps: { draftId: 'abcdef', participantId: 'p1', enabled: true } })
-    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
-    second.rerender({ draftId: 'abcdef', participantId: 'p1', enabled: false })
-    second.rerender({ draftId: 'abcdef', participantId: 'p1', enabled: true })
-    await act(async () => { await new Promise(r => setTimeout(r, 20)) })
-    expect(reads.asked).toBe(2)
+    expect(reads.asked).toBe(0)
+    expect(reads.channels).toEqual(['wishlist_draft-uuid'])
+    expect(readFileSync('src/app/draft/[id]/page.tsx', 'utf8')).toMatch(/<WishlistManager\s+draftId=\{draftState\.draft\.id\}/)
   })
 })
