@@ -14,7 +14,7 @@ describe('draft audit fixes', () => {
 
   it('the expiry tick keeps retrying slowly after the fast attempts', () => {
     const src = read('src/hooks/useDraftTimers.ts')
-    expect(src).toContain('attempt < TICK_ATTEMPTS + TICK_SLOW_ATTEMPTS && turnStartedAtRef.current === turn')
+    expect(src).toContain('attempt < TICK_ATTEMPTS + TICK_SLOW_ATTEMPTS && expired()')
     expect(src).toContain('attempt < TICK_ATTEMPTS ? TICK_RETRY_MS : TICK_SLOW_RETRY_MS')
   })
 
