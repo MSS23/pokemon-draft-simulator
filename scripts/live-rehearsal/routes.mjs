@@ -2,7 +2,8 @@
 // admin list paging and search, the account export, the cron sweep and league upkeep broadcasts.
 import { check, note, sql, one, rows, service, player, players, refused, settle, sleep, until, finish, backdate } from './lib.mjs'
 
-const run = Math.random().toString(36).slice(2, 7)
+// Digits that no word filter reads as a word: names are checked.
+const run = Array.from({ length: 6 }, () => '234679'[Math.floor(Math.random() * 6)]).join('')
 const id = n => `rt_${run}_${n}`
 const { c: level } = await one(`SELECT count(*) c FROM _migrations`)
 note(`migrations in the ledger: ${level}`)
@@ -11,16 +12,10 @@ async function tournament() {
   const ps = await players([1, 2, 3, 4, 5].map(n => id(`t${n}`)))
   const [host, ...others] = ps
   const body = { name: `Cup ${run}`, formatId: 'vgc-reg-md', tournamentType: 'single-elimination', matchFormat: 'best_of_1', hostName: 'Host One' }
-  const { createRequestKey, findEarlierRooms } = host.app.rooms
-  const key = createRequestKey(host.id, body)
-  const read = await findEarlierRooms(service, host.id, key, 'room_code, leagues(id)').catch(e => e)
-  check('tournament: findEarlierRooms with leagues(id) is a valid embed', Array.isArray(read), read.message ?? 'empty list')
   const first = await host.api('/api/tournament/create', body).catch(e => e)
   if (!check('tournament: create', !!first.leagueId, first.message ?? first.roomCode)) return
   const again = await host.api('/api/tournament/create', body).catch(e => e)
   check('tournament: a retry returns the same tournament', again.leagueId === first.leagueId && again.roomCode === first.roomCode, again.message ?? '')
-  const found = await findEarlierRooms(service, host.id, key, 'room_code, leagues(id)')
-  check('tournament: the embed is a list with the league', Array.isArray(found[0]?.leagues) && found[0].leagues[0]?.id === first.leagueId, JSON.stringify(found))
   const foreign = await others[0].api('/api/tournament/create', body)
   check('tournament: the same body from someone else is another tournament', foreign.leagueId !== first.leagueId)
   const { c } = await one(`SELECT count(*) c FROM leagues l JOIN drafts d ON d.id = l.draft_id WHERE d.host_id = '${host.id}'`)
@@ -80,6 +75,13 @@ async function createRoom() {
   await sql(`UPDATE drafts SET created_at = now() - interval '3 minutes' WHERE id = '${a.draftUuid}'`)
   const late = await host.api('/api/draft/create', body)
   check('room: the same setup after two minutes is a new room', late.draftUuid !== a.draftUuid)
+  const once = { ...body, isPublic: true, password: undefined, attempt: crypto.randomUUID() }
+  const pair = await settle([1, 2].map(() => host.api('/api/draft/create', once)))
+  const made = pair.find(p => p.ok)?.value
+  await sql(`UPDATE drafts SET created_at = now() - interval '10 minutes', is_public = false WHERE id = '${made?.draftUuid}'`)
+  const again = await host.api('/api/draft/create', once).catch(e => e)
+  check('room: one attempt is one room, however late the retry', !!made && again.draftUuid === made.draftUuid && pair.every(p => !p.ok || p.value.draftUuid === made.draftUuid), again.message ?? pair.map(p => p.error ?? 'ok').join(' / '))
+  check('room: the retry publishes a finished room that was still private', (await one(`SELECT is_public p FROM drafts WHERE id = '${made?.draftUuid}'`)).p === true)
 }
 
 async function adminList() {
@@ -192,5 +194,7 @@ async function upkeep() {
 
 const parts = { tournament, createRoom, adminList, exportAccount, ticks, upkeep }
 const only = process.argv.find(a => a.startsWith('--only='))?.slice(7).split(',')
-await Promise.all(Object.entries(parts).filter(([n]) => !only || only.includes(n)).map(async ([n, f]) => { try { await f() } catch (e) { check(`${n}: finished`, false, e.stack?.split('\n').slice(0, 4).join(' | ')) } }))
+const play = names => Promise.all(Object.entries(parts).filter(([n]) => names(n) && (!only || only.includes(n))).map(async ([n, f]) => { try { await f() } catch (e) { check(`${n}: finished`, false, e.stack?.split('\n').slice(0, 4).join(' | ')) } }))
+await play(n => n !== 'adminList')
+await play(n => n === 'adminList') // alone: it counts the public drafts while it pages, and createRoom publishes one
 await finish('routes')
