@@ -109,6 +109,9 @@ After an MCP apply, repair each ledger row to the file version as above.
 
 ### Production audit (2026-12-31): `067` applied to production 2027-01-01, `068` and `069` NOT applied
 
+The app of commit `5e9beda2` is live since 2027-01-02 09:37 UTC. It works with the database at `067`; `068` to `075` can now go in, in
+order, on the owner's yes.
+
 `066` and `067` went in on 2027-01-01 about 10:00 UTC, after the app of commit `c07fb5a` was live, with the
 Supabase CLI (`db query`, one transaction per file, `lock_timeout` 500 ms). Each wrote its
 `schema_migrations` row with the file version, so nothing needs repairing. Row counts and the budget total were

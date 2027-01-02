@@ -24,7 +24,7 @@ The gate measured differently then: Clerk was blocked, so signed-out pages waite
 
 ## Live version against the new one (2027-01-02, same session, alternating)
 
-Clerk answers, and signed-out visitors carry Clerk's signed-out cookie, as on a second visit. `c07fb5a` (live):
+Clerk answers, and signed-out visitors carry Clerk's signed-out cookie, as on a second visit. `c07fb5a` (live until 2027-01-02, when `5e9beda2` replaced it):
 
 ```
 home                 ready 405  fcp 1340  lcp 1340  tbt 1070  cls 0  jsKB 497  dataKB 0  reads 0  twice 0
